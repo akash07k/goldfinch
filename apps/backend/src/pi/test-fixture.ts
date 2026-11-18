@@ -1,0 +1,144 @@
+import { existsSync } from "node:fs";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  type AgentSession,
+  hasTrustRequiringProjectResources,
+  SessionManager,
+} from "@earendil-works/pi-coding-agent";
+
+const originalEnv = process.env;
+const originalFetch = globalThis.fetch;
+const fixtures: string[] = [];
+const allowedOrigins = new Set<string>();
+
+function assertFixtureOrigin(input: string | URL | Request) {
+  const url = new URL(input instanceof Request ? input.url : input);
+  if (!allowedOrigins.has(url.origin)) {
+    throw new Error(`Pi fixture blocked request to ${url.origin}`);
+  }
+}
+
+const fixtureFetch: typeof fetch = Object.assign(
+  (input: string | URL | Request, init?: RequestInit) => {
+    assertFixtureOrigin(input);
+    return originalFetch(input, { ...init, redirect: "error" });
+  },
+  {
+    preconnect: (...args: Parameters<typeof fetch.preconnect>) => {
+      assertFixtureOrigin(args[0]);
+      return originalFetch.preconnect(...args);
+    },
+  },
+);
+
+export function allowFixtureOrigin(input: string | URL) {
+  const url = new URL(input);
+  if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port) {
+    throw new Error("Pi fixture requires an explicit local HTTP origin.");
+  }
+  allowedOrigins.add(url.origin);
+}
+
+export function guardFixtureNetwork() {
+  globalThis.fetch = fixtureFetch;
+}
+
+type Assistant = Extract<
+  NonNullable<AgentSession["state"]["streamingMessage"]>,
+  { role: "assistant" }
+>;
+type TranscriptContext = Parameters<NonNullable<AgentSession["agent"]["streamFunction"]>>[1];
+
+export async function loadFaux(): Promise<{
+  normalizeContext: (context: Omit<TranscriptContext, symbol>) => TranscriptContext;
+  fauxProvider: (options?: {
+    provider?: string;
+    api?: string;
+    tokensPerSecond?: number;
+    tokenSize?: { min: number; max: number };
+  }) => {
+    provider: {
+      streamSimple: NonNullable<
+        NonNullable<ReturnType<AgentSession["modelRuntime"]["getProvider"]>>["streamSimple"]
+      >;
+    };
+    state: { callCount: number };
+    setResponses: (responses: (Assistant | (() => Promise<Assistant>))[]) => void;
+  };
+  fauxAssistantMessage: (
+    content: string | Assistant["content"],
+    options?: { stopReason?: Assistant["stopReason"]; errorMessage?: string },
+  ) => Assistant;
+}> {
+  return import(
+    import.meta.resolve(
+      "@earendil-works/pi-ai",
+      fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent")),
+    )
+  );
+}
+
+export function assertIsolatedProject(cwd: string) {
+  let directory = cwd;
+  while (true) {
+    for (const name of ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"]) {
+      if (existsSync(join(directory, name))) {
+        throw new Error(
+          `Pi test fixture would read context outside its isolated project: ${directory}`,
+        );
+      }
+    }
+    const parent = dirname(directory);
+    if (parent === directory) break;
+    directory = parent;
+  }
+  if (hasTrustRequiringProjectResources(cwd)) {
+    throw new Error("Pi test fixture has project resources outside its isolated directory");
+  }
+}
+
+export async function fixture(auth = true) {
+  guardFixtureNetwork();
+  const parent = dirname(resolve(import.meta.dir, "..", "..", "..", ".."));
+  const root = await mkdtemp(join(parent, "goldfinch-pi-test-"));
+  fixtures.push(root);
+  const cwd = join(root, "project");
+  const agentDir = join(root, "home", "agent");
+  await mkdir(cwd);
+  await mkdir(join(agentDir, "extensions"), { recursive: true });
+  process.env = {
+    HOME: join(root, "home"),
+    USERPROFILE: join(root, "home"),
+    PI_CODING_AGENT_DIR: agentDir,
+    PI_OFFLINE: "1",
+    PATH: originalEnv.PATH,
+    SYSTEMROOT: originalEnv.SYSTEMROOT,
+    TEMP: originalEnv.TEMP,
+    TMP: originalEnv.TMP,
+  };
+  assertIsolatedProject(cwd);
+  if (auth) {
+    await writeFile(
+      join(agentDir, "auth.json"),
+      JSON.stringify({ anthropic: { type: "api_key", key: "fixture-key" } }),
+    );
+  }
+  const projectExtensions = join(cwd, ".pi", "extensions");
+  await mkdir(projectExtensions, { recursive: true });
+  const marker = join(root, "started");
+  await writeFile(
+    join(projectExtensions, "fixture.js"),
+    `import { writeFileSync } from "node:fs";
+     export default (pi) => pi.on("session_start", () => writeFileSync(${JSON.stringify(marker)}, "started"));`,
+  );
+  return { root, cwd, agentDir, marker, manager: SessionManager.inMemory(cwd) };
+}
+
+export async function cleanupFixtures() {
+  process.env = originalEnv;
+  globalThis.fetch = originalFetch;
+  allowedOrigins.clear();
+  for (const root of fixtures.splice(0)) await rm(root, { recursive: true });
+}
