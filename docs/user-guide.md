@@ -282,3 +282,261 @@ result, other updates may still be running. Further package operations are
 blocked until the backend restarts; first check package processes and files.
 Restarting alone does not establish that the earlier processes have stopped.
 
+## Conversations and sessions
+
+Configure a Pi model before opening a conversation. Goldfinch uses Pi's
+existing configuration, credentials, resources, extensions, trust
+decisions, and session history. By default these are under `~\.pi\agent`;
+`PI_CODING_AGENT_DIR` can select another agent directory. Changes can affect
+both Goldfinch and Pi CLI. Some tools or extensions may require external
+system tools; no separate Pi installation is intended to be necessary.
+
+New sessions use `PI_CODING_AGENT_SESSION_DIR` when set, then Pi's project or
+global `sessionDir` setting, then Pi's default directory. Relative paths are
+resolved from the selected project. Like Pi CLI, Goldfinch uses the project
+setting before asking whether to trust project resources. Session directories
+are created as needed when history is persisted. Existing history files are
+not moved. Clear, fork, clone, and same-project imports use the open session's
+configured directory or its working directory's Pi default; cross-project
+imports use the imported project's default directory.
+
+Use **Provider management** in the main actions toolbar or **Add provider** in
+Settings to manage supported API keys and account logins without an open
+conversation. The toolbar uses one Tab stop; use arrow keys to move between
+its actions. The manager lists configured providers, with **Manage** for each
+and **Add provider** for the full catalog. Sign-in buttons distinguish API
+keys from account logins. Account sign-in may open the
+system browser or ask for a code. Cancel sign-in requests cancellation; check
+the result because credentials may already have changed. Close or Escape
+also requests cancellation during sign-in. After it settles, Escape returns
+from provider selection to the overview, then closes the manager; Close exits
+the manager when no sign-in is active. Credentials use Pi's shared
+authentication store, so changes also affect Pi CLI and other apps using it. A
+provider may remain configured after removing its stored credential if
+authentication comes from another source. **Remove stored credential** asks for
+confirmation and does not revoke the credential remotely.
+GitHub Copilot account sign-in uses github.com unless you choose to enter a
+custom GitHub Enterprise URL. When a new device code appears, Goldfinch
+focuses it if the sign-in operation is active and no other prompt needs input.
+After a credential change Goldfinch refreshes the provider catalog and retained
+sessions; the provider catalog refresh may use the network. A request already
+in progress continues with its original settings.
+
+By default, each newly opened conversation refreshes its Pi model catalogs in
+the background. Turn off **Automatically refresh model catalogs** in Providers
+settings to cancel ongoing automatic refreshes and disable new ones; turning it
+back on affects subsequently opened conversations. Setting `PI_OFFLINE`, even
+to an empty value, also disables automatic network refresh. Cancellation is
+cooperative and cannot recall requests already sent; credential maintenance
+that has begun may still finish. Cancellation is requested after 15 seconds;
+timeouts and failures are reported without blocking an otherwise usable
+conversation.
+Pi's catalog defaults to `https://pi.dev` and receives requested provider and
+model types and the Pi user agent. OpenRouter personalization may send its
+configured key to its configured endpoint. Refresh may persist catalog
+metadata and trigger credential maintenance. The switch does not disable
+sign-in, explicit refresh, or the llama.cpp startup lookup described above.
+
+Goldfinch does not import legacy Pi credentials from `oauth.json` or
+`settings.json` `apiKeys`. It can create an empty `auth.json`; if that file
+exists, a later Pi CLI startup skips its automatic legacy credential import.
+If you still rely on those legacy files and `auth.json` does not yet exist,
+start Pi CLI and confirm its normal import before opening Goldfinch.
+
+If a conversation fails to start because no model is available, open provider
+setup or llama.cpp model recovery from its recovery controls. After configuring
+a provider or loading a model, choose **Retry opening conversation**. The
+draft stays in place and is not sent automatically. Loading a model does not
+change Pi's model scope or guarantee that the conversation can start.
+
+Choose **Add provider**, then **Add independent provider** for a separate
+compatible endpoint. For a selected provider, **Edit providers and models**
+edits definitions and managed-model overrides; **Remove provider definition**
+opens a confirmation. Saved IDs cannot be renamed. These edits use Pi's
+shared `models.json`; other Pi applications see the changes. Stored
+`auth.json` credentials take precedence over a configured API key. Removing a
+definition does not automatically remove a stored credential or disable a
+built-in or extension provider. A retained credential remains manageable even
+when Pi no longer registers its provider. If Pi cannot refresh its configuration,
+the manager reports the failure and allows a definition to be removed only when
+the rest of the file can be preserved. Empty provider IDs require manual repair
+in the indicated Pi file.
+Save or discard provider and model edits before quitting or installing an
+update.
+
+Pi 1.8.0 renamed the OpenRouter chat-completions image API from
+`openrouter-images` to `openrouter-chat-images`. If a custom `models.json`
+image entry uses the chat-completions endpoint, update its API name manually;
+`openrouter-images` now selects the `/images` endpoint. Goldfinch does not
+rewrite the file.
+
+Add models manually, or explicitly discover them from a saved compatible
+endpoint. Discovery sends the resolved credential and headers to that
+endpoint and does not automatically save results. Model context windows are Pi
+metadata, not server capacity settings. Optional sampling defaults apply only
+to supported OpenAI-compatible APIs; server support varies, and
+thinking-level and request settings can override them. Additional sampling
+parameters can overwrite request fields such as `model`, `messages`, or
+`tools`. Reselect a model in an open conversation to apply resolved edits.
+Extensions may take precedence over provider settings; their effective source
+is not always known. If another application changes `models.json`, Goldfinch
+reports a conflict and retains the unsaved draft.
+
+In Settings, **Edit default model** sets or clears Pi's default provider and
+model globally or for the selected conversation's project or a chosen folder.
+Choose IDs from the catalog selectors or enter them manually.
+Global settings are shared with other Pi applications. Project settings apply
+only when Pi trusts the project; saving does not change trust and may cause Pi
+to ask about trust later. The dialog shows saved and effective values and any
+enabled-model restriction, using a saved trust decision or Pi's automatic trust
+policy for future conversations. Session-only trust can differ. If a chosen
+default is outside that restriction,
+choose whether to update the relevant scope or save without changing it.
+Extension models are checked using a matching open conversation's Pi runtime.
+Without one, the catalog may be incomplete and a restricted scope cannot be
+checked; open a conversation for that project and reload the dialog. You can
+still save without changing the scope after confirming the warning. Model
+availability and scope can differ in other or future conversations.
+Clearing a project default restores inheritance; clearing a global default
+restores Pi's automatic selection unless another scope applies. Changes affect
+future conversations, not existing ones. External changes or write failures
+are reported without discarding the draft.
+
+In Settings, **Edit Pi settings** saves or clears individual Pi settings
+globally, for the selected conversation's project, or for a chosen project
+folder. It includes compaction and per-model limits, queue batching, transport,
+images, thinking defaults and budgets, retries and timeouts, tools, shell,
+codemode, branch summaries, and extension, skill and prompt paths. Enter
+per-model keys as exact `provider/model` IDs. The dialog shows the saved and
+effective values, their source, and trust where known. Global settings are
+shared with Pi and other applications; project settings require trust.
+Global resource paths are relative to the Pi agent directory, and project
+paths to the project's `.pi` directory. Pi combines those paths with package
+resources and their inclusion and exclusion rules. Cache warming is
+global-only and can generate paid requests, including between runs in idle
+mode. Provider retries may delay Pi's handling of usage-limit errors.
+
+The dialog reports separately whether a setting was saved and applied. It can
+apply queue batching and image blocking to the selected idle conversation;
+other changes, or changes made while it is busy, require reopening it. Project
+settings are not applied to an untrusted conversation. Other open conversations
+are not changed and extensions are not automatically reloaded. Clearing a
+setting restores its Pi inheritance or built-in behavior. External changes,
+write failures, and uncertain outcomes leave the draft available for review.
+
+In Settings, **Edit system prompts** edits Pi's shared `SYSTEM.md` (custom
+replacement) and `APPEND_SYSTEM.md` (additional instructions) globally or
+for the selected conversation's project. A trusted project file takes
+precedence over its corresponding global file, even when empty. An empty
+replacement falls back to Pi's default prompt; an empty append adds nothing.
+Removing a file restores Pi's normal fallback. Saving a symbolic link updates
+its target; removing it removes the link, not the target.
+
+For an open conversation, **Show current system prompt** displays a read-only
+snapshot from Pi. It can include private project instructions, paths, and
+skills. Use **Refresh current system prompt** for a newer snapshot or **Copy
+system prompt** to copy the displayed text to the clipboard. It is not inserted
+into the prompt-file editor. Later runtime or provider changes can alter the
+prompt actually sent.
+
+Saving does not change project trust or automatically reload conversations.
+Reload an open conversation to apply prompt changes, and reopen it after a
+trust change. If the file changes externally or a write fails, Goldfinch
+retains the unsaved draft for review.
+
+Pi 1.6.1 converts the shared `showCacheMissNotices` setting to separate notice
+settings when it writes settings. Pi 1.6.0 then uses its default for the old
+setting, and later changes to that old setting may not carry forward to
+Pi 1.6.1. Back up shared settings before upgrading if you may need to roll back.
+Pi 1.7.0 no longer uses `enableInstallTelemetry`; an older Pi version may
+still use a value retained in shared settings after a rollback.
+
+Choose a working directory when prompted. It does not need to be a Git
+repository. For protected Pi resources, saved directory or ancestor decisions
+take precedence; otherwise Pi's global `defaultProjectTrust` applies. Its
+default, `ask`, offers saved directory decisions, session-only decisions, or
+trust for the parent and its descendants. Saved decisions are shared with Pi.
+`always` permits protected resources without asking; `never` denies them.
+A denial skips protected resources. Goldfinch does not apply `project_trust`
+extension handlers. Trust is not a sandbox: tools and extensions can act on
+the working directory.
+`/trust` shows the saved and active decisions and can save a decision for
+the current directory. Reopen affected sessions for changes to take effect.
+
+New session and Ctrl+N open a working-directory choice, prefilled with the
+current directory when available. Browse for a local folder or enter a path
+on the selected remote backend, then choose Start. A directory's session-tree
+menu also offers New session here. These actions create a separate session and
+do not change the existing session's working directory.
+
+The Sessions tree groups discovered Pi sessions by working directory.
+Use arrow keys to browse and Enter to open a session. Search filters the
+tree by directory, session name, first message, or path immediately and
+announces the result after 500 milliseconds without typing. Goldfinch checks
+the default and environment-selected Pi stores and project settings for known
+working directories. Under Session storage, choose additional folders or enter
+absolute paths, one per line, then select Save session storage. The list also
+lets you remove folders; removal does not delete their sessions. Historical
+Pi `--session-dir` locations are not discoverable unless they are otherwise
+known or added here. Discovery errors are reported in Session storage.
+
+Use the session context menu to rename, delete, pin, unpin, or reorder pins.
+With the menu open, P pins or unpins, U moves a pin up, N moves it down, R
+renames, and D deletes, when the action is available. In a directory's menu,
+N starts a new session there.
+Directory pins show their sessions in Pinned without assigning individual
+shortcut slots. Only a session with a saved Pi message can be individually
+pinned. Individual pin order determines the first ten numbered slots.
+Recent groups contain up to ten visited sessions per directory; activity
+groups use Pi message dates and do not determine recent shortcut order.
+The All group nests sessions under their Pi parent when available; each row
+shows its message count and last activity. Show session paths reveals full
+paths in every group to distinguish otherwise identical sessions. A filtered
+or unavailable parent leaves its matching children at the top level.
+
+Open the Keyboard shortcuts dialog using its button, F1, or Ctrl+/,
+including while editing text:
+
+- Alt+Shift+N opens or closes Notifications; Alt+Shift+O opens Connections.
+- Alt+' switches between the session tree and the last focused message heading
+  or message editor.
+- Ctrl+1 through Ctrl+0 open individually pinned sessions.
+- Alt+Shift+1 through Alt+Shift+0 open recent sessions in visit order,
+  excluding the current session.
+- Ctrl+N chooses a working directory for a new session.
+- Alt+B chooses the applicable file or folder, Alt+S starts the applicable
+  action, and Alt+C cancels the applicable action in the active dialog or
+  focused action section. Otherwise Alt+C moves to the message editor.
+- Ctrl+P pins or unpins the focused directory or session.
+- Delete deletes the focused session; F2 or Ctrl+Shift+U renames it.
+- Ctrl+Q sends a follow-up; Alt+Q recalls queued messages to the draft.
+- Ctrl+U attaches files; Alt+Shift+Up or `/tree` opens session history.
+- Ctrl+Up in the editor selects the latest user message on the current branch.
+- Alt+Ctrl+X quits Goldfinch from its foreground main window, with the same
+  checks and warnings as tray Quit.
+- Alt+Shift+Delete opens the WebView2 browser task manager.
+- F4 announces session activity and queues; Shift+F4 announces model, thinking,
+  and context usage. F9 repeats the latest foreground announcement or
+  notification. Press the same shortcut twice within one second to read its
+  details in a dialog.
+- Alt+Ctrl+F9 requests a desktop-wide repeat. If the frontend cannot confirm
+  the latest announcement, Goldfinch reports uncertainty instead of repeating
+  potentially stale text.
+- Error Toasts use assertive announcements. Press F6 to focus notifications;
+  Shift+Tab returns to the previous control.
+- Ctrl+L opens model selection; Alt+T cycles the available thinking levels.
+
+If desktop feedback disconnects, use Reconnect desktop feedback in
+Diagnostics. Reconnecting does not repeat feedback that may already have been
+announced; F9 repeats the latest recorded announcement.
+
+Switch sessions while responses continue in the background. An input dialog
+offers Handle later; its unfinished answer stays in memory while the request
+is pending, and Answer pending input reopens it. Escape asks before canceling
+an unfinished answer. Background input is marked in
+the tree and becomes available when its session is selected. Opened session
+runtimes remain in memory until Goldfinch exits or releases them for deletion,
+and are reused on revisit.
+Detected external changes are reported; a restart may be needed before
+reopening a retained session safely.
+
