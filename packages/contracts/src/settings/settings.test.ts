@@ -1,0 +1,144 @@
+import { Value } from "@sinclair/typebox/value";
+import { describe, expect, it } from "vite-plus/test";
+import {
+  defaultSettings,
+  defaultLocalNetworkSettings,
+  resolveFeedbackSettings,
+  resolveReadingSettings,
+  settingsSchema,
+} from "./settings.js";
+
+describe("settings contract", () => {
+  it("accepts the first-use defaults and the debug preference", () => {
+    expect(Value.Check(settingsSchema, defaultSettings)).toBe(true);
+    expect(Value.Check(settingsSchema, { schemaVersion: 1, logging: { debug: true } })).toBe(true);
+    expect(
+      Value.Check(settingsSchema, {
+        schemaVersion: 1,
+        logging: { debug: false },
+        composer: { sendKey: "ctrl-enter" },
+      }),
+    ).toBe(true);
+    expect(
+      Value.Check(settingsSchema, {
+        ...defaultSettings,
+        composer: { sendKey: "enter", busySend: "followUp" },
+      }),
+    ).toBe(true);
+    expect(
+      Value.Check(settingsSchema, {
+        schemaVersion: 1,
+        logging: { debug: false },
+        sessionRoots: ["C:\\sessions"],
+      }),
+    ).toBe(true);
+    expect(
+      Value.Check(settingsSchema, {
+        schemaVersion: 1,
+        logging: { debug: false },
+        navigation: {
+          pinnedDirectories: ["C:\\project"],
+          pinnedSessions: [{ cwd: "C:\\project", sessionFile: "C:\\sessions\\one.jsonl" }],
+        },
+      }),
+    ).toBe(true);
+  });
+
+  it("uses accessibility defaults for absent preferences without overwriting saved values", () => {
+    expect(resolveReadingSettings()).toEqual({
+      previewMode: "words",
+      previewTime: "relative",
+      previewClockWithRelative: false,
+      previewClockExcludeRecent: false,
+      previewClockRecentHours: 1,
+      previewWordLimit: 50,
+      announceWordCount: true,
+      transcriptLoadSize: 50,
+      headingLevels: "nested",
+      doublePressIntervalMs: 500,
+    });
+    const saved = { periodicStatus: false, events: { queue: { speech: true } } };
+    const feedback = resolveFeedbackSettings(saved);
+    expect(feedback.periodicStatus).toBe(false);
+    expect(feedback.periodicIntervalSeconds).toBe(5);
+    expect(feedback.typingSound).toBe(true);
+    expect(feedback.inputCountdown).toBe(true);
+    expect(feedback.inputWarningSeconds).toEqual([60, 10]);
+    expect(feedback.generationSoundPauseMs).toBe(0);
+    const savedPause = { typingSound: false, generationSoundPauseMs: 20_000 };
+    expect(resolveFeedbackSettings(savedPause)).toMatchObject(savedPause);
+    expect(Value.Check(settingsSchema, { ...defaultSettings, feedback: savedPause })).toBe(true);
+    expect(feedback.soundTheme).toBe("finch");
+    expect(resolveFeedbackSettings({ soundTheme: "" }).soundTheme).toBe("");
+    expect(resolveFeedbackSettings({ soundTheme: "Ocean" }).soundTheme).toBe("Ocean");
+    expect(feedback.events.queue).toEqual({ speech: true, sound: false });
+    expect(feedback.events.tools).toEqual({ speech: true, sound: true });
+    expect(saved).toEqual({ periodicStatus: false, events: { queue: { speech: true } } });
+    expect(
+      Value.Check(settingsSchema, {
+        ...defaultSettings,
+        reading: { previewMode: "full", previewTime: "clock" },
+        feedback: saved,
+      }),
+    ).toBe(true);
+    expect(resolveReadingSettings({ previewTime: "clock" }).previewTime).toBe("clock");
+  });
+
+  it("accepts a valid Local network preference", () => {
+    expect(
+      Value.Check(settingsSchema, {
+        ...defaultSettings,
+        localNetwork: defaultLocalNetworkSettings,
+      }),
+    ).toBe(true);
+    expect(
+      Value.Check(settingsSchema, {
+        ...defaultSettings,
+        localNetwork: { enabled: true, port: 65535 },
+      }),
+    ).toBe(true);
+  });
+
+  it.each([
+    { schemaVersion: 2, logging: { debug: false } },
+    { schemaVersion: 1, logging: { debug: "false" } },
+    { schemaVersion: 1, logging: {} },
+    { schemaVersion: 1, logging: { debug: false, other: true } },
+    { schemaVersion: 1, logging: { debug: false }, other: true },
+    { schemaVersion: 1, logging: { debug: false }, composer: { sendKey: "shift-enter" } },
+    { ...defaultSettings, composer: { sendKey: "enter", busySend: "invalid" } },
+    { schemaVersion: 1, logging: { debug: false }, composer: { sendKey: "enter", extra: true } },
+    { schemaVersion: 1, logging: { debug: false }, sessionRoots: [""] },
+    { ...defaultSettings, reading: { transcriptLoadSize: 0 } },
+    { ...defaultSettings, reading: { previewWordLimit: 1.5 } },
+    { ...defaultSettings, reading: { previewTime: "unknown" } },
+    { ...defaultSettings, reading: { previewClockRecentHours: 0 } },
+    { ...defaultSettings, reading: { doublePressIntervalMs: 0 } },
+    { ...defaultSettings, reading: { unexpected: true } },
+    { ...defaultSettings, feedback: { periodicIntervalSeconds: -1 } },
+    { ...defaultSettings, localNetwork: { enabled: true, port: 0 } },
+    { ...defaultSettings, localNetwork: { enabled: true, port: 65536 } },
+    { ...defaultSettings, localNetwork: { enabled: true, port: 1.5 } },
+    { ...defaultSettings, localNetwork: { enabled: true, port: 4771, extra: true } },
+    { ...defaultSettings, feedback: { generationSoundPauseMs: -1 } },
+    { ...defaultSettings, feedback: { generationSoundPauseMs: 1.5 } },
+    { ...defaultSettings, feedback: { generationSoundPauseMs: 20_001 } },
+    { ...defaultSettings, feedback: { inputWarningSeconds: [10, 10] } },
+    { ...defaultSettings, feedback: { inputWarningSeconds: [0] } },
+    { ...defaultSettings, feedback: { events: { queue: { unexpected: true } } } },
+    { ...defaultSettings, feedback: { events: { unknown: { sound: true } } } },
+    { schemaVersion: 1, logging: { debug: false }, navigation: { pinnedDirectories: [] } },
+    {
+      schemaVersion: 1,
+      logging: { debug: false },
+      navigation: { pinnedDirectories: [], pinnedSessions: [{ cwd: "", sessionFile: "a" }] },
+    },
+    {
+      schemaVersion: 1,
+      logging: { debug: false },
+      navigation: { pinnedDirectories: [], pinnedSessions: [], unexpected: true },
+    },
+  ])("rejects unsupported settings %#", (settings) => {
+    expect(Value.Check(settingsSchema, settings)).toBe(false);
+  });
+});
