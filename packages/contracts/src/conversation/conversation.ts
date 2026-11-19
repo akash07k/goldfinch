@@ -1,4 +1,5 @@
-import { Type } from "@sinclair/typebox";
+import { Type, type Static } from "@sinclair/typebox";
+import { Value } from "@sinclair/typebox/value";
 import { attachmentSchema } from "./attachment.js";
 import { questionResponseSchema, questionSchema } from "./questions.js";
 
@@ -433,3 +434,150 @@ export const conversationEventSchema = Type.Union([
     { additionalProperties: false },
   ),
 ]);
+
+export type InputRequest = Static<typeof inputRequestSchema>;
+export type InputResponse = Static<typeof inputResponseSchema>;
+export type OpenConversation = Static<typeof openConversationSchema>;
+export type StopConversation = Static<typeof stopConversationSchema>;
+export type AcknowledgeRecall = Static<typeof acknowledgeRecallSchema>;
+export type EditorAction = Static<typeof editorActionSchema>;
+export type AcknowledgeEditorAction = Static<typeof acknowledgeEditorActionSchema>;
+export type PromptConversation = Static<typeof promptConversationSchema>;
+export type ModelSelection = Static<typeof modelSelectionSchema>;
+export type ThinkingSelection = Static<typeof thinkingSelectionSchema>;
+export type ConversationSelection = Static<typeof conversationSelectionSchema>;
+export type SessionVisit = Static<typeof sessionVisitSchema>;
+export type SessionVisits = Static<typeof sessionVisitsSchema>;
+export type SelectionResponse = Static<typeof selectionResponseSchema>;
+export type DraftUpdate = Static<typeof draftUpdateSchema>;
+export type OpenConversationResult = Static<typeof openConversationResultSchema>;
+export type ConversationEvent = Static<typeof conversationEventSchema>;
+export type ConversationState = Static<typeof conversationState>;
+
+export function validateInputRequest(value: unknown): InputRequest {
+  if (Value.Check(inputRequestSchema, value)) return value;
+  throw new Error("Invalid input request");
+}
+
+export function validateInputResponse(value: unknown): InputResponse {
+  if (Value.Check(inputResponseSchema, value)) return value;
+  throw new Error("Invalid input response");
+}
+
+export function validateOpenConversation(value: unknown): OpenConversation {
+  if (Value.Check(openConversationSchema, value)) return value;
+  throw new Error("Invalid conversation selection");
+}
+
+export function validateStopConversation(value: unknown): StopConversation {
+  if (Value.Check(stopConversationSchema, value)) return value;
+  throw new Error("Invalid Stop request");
+}
+
+export function validateAcknowledgeRecall(value: unknown): AcknowledgeRecall {
+  if (Value.Check(acknowledgeRecallSchema, value)) return value;
+  throw new Error("Invalid recall acknowledgement");
+}
+
+export function validateClaimRecall(value: unknown): Static<typeof claimRecallSchema> {
+  if (Value.Check(claimRecallSchema, value)) return value;
+  throw new Error("Invalid recall claim");
+}
+
+export function validateClaimRecallResult(value: unknown): Static<typeof claimRecallResultSchema> {
+  if (Value.Check(claimRecallResultSchema, value)) return value;
+  throw new Error("Invalid recall claim result");
+}
+
+export function validateEditorActionClaim(value: unknown): Static<typeof editorActionClaimSchema> {
+  if (Value.Check(editorActionClaimSchema, value)) return value;
+  throw new Error("Invalid editor action claim");
+}
+
+export function validateEditorActionClaimResult(
+  value: unknown,
+): Static<typeof editorActionClaimResultSchema> {
+  if (Value.Check(editorActionClaimResultSchema, value)) return value;
+  throw new Error("Invalid editor action claim result");
+}
+
+export function validateAcknowledgeEditorAction(value: unknown): AcknowledgeEditorAction {
+  if (Value.Check(acknowledgeEditorActionSchema, value)) return value;
+  throw new Error("Invalid editor action acknowledgement");
+}
+
+export function validatePromptConversation(value: unknown): PromptConversation {
+  if (
+    Value.Check(promptConversationSchema, value) &&
+    (value.text.trim() || value.attachments?.length)
+  )
+    return value;
+  throw new Error("Invalid prompt");
+}
+
+export function validateModelSelection(value: unknown): ModelSelection {
+  if (Value.Check(modelSelectionSchema, value)) return value;
+  throw new Error("Invalid model selection");
+}
+
+export function validateThinkingSelection(value: unknown): ThinkingSelection {
+  if (Value.Check(thinkingSelectionSchema, value)) return value;
+  throw new Error("Invalid thinking selection");
+}
+
+export function validateModelCatalog(value: unknown): Static<typeof modelCatalogSchema> {
+  if (Value.Check(modelCatalogSchema, value)) return value;
+  throw new Error("Invalid model catalog");
+}
+
+export function validateThinkingResult(value: unknown): Static<typeof thinkingResultSchema> {
+  if (Value.Check(thinkingResultSchema, value)) return value;
+  throw new Error("Invalid thinking result");
+}
+
+export function validateConversationSelection(value: unknown): ConversationSelection {
+  if (Value.Check(conversationSelectionSchema, value)) return value;
+  throw new Error("Invalid conversation selection");
+}
+
+export function validateSessionVisits(value: unknown): SessionVisits {
+  if (Value.Check(sessionVisitsSchema, value)) return value;
+  throw new Error("Invalid session visit history");
+}
+
+export function validateSelectionResponse(value: unknown): SelectionResponse {
+  if (Value.Check(selectionResponseSchema, value)) return value;
+  throw new Error("Invalid selection response");
+}
+
+export function validateDraftUpdate(value: unknown): DraftUpdate {
+  if (Value.Check(draftUpdateSchema, value)) return value;
+  throw new Error("Invalid draft update");
+}
+
+export function validateOpenConversationResult(value: unknown): OpenConversationResult {
+  if (Value.Check(openConversationResultSchema, value)) return value;
+  throw new Error("Invalid open conversation result");
+}
+
+export function validateConversationActionResult(value: unknown): { ok: true } {
+  if (Value.Check(conversationActionResultSchema, value)) return value;
+  throw new Error("Invalid conversation action result");
+}
+
+export function validateStopConversationResult(
+  value: unknown,
+): Static<typeof stopConversationResultSchema> {
+  if (Value.Check(stopConversationResultSchema, value)) return value;
+  throw new Error("Invalid conversation action result");
+}
+
+export function validateQueueRecallResult(value: unknown): Static<typeof queueRecallResultSchema> {
+  if (Value.Check(queueRecallResultSchema, value)) return value;
+  throw new Error("Invalid queue recall result");
+}
+
+export function validateConversationEvent(value: unknown): ConversationEvent {
+  if (Value.Check(conversationEventSchema, value)) return value;
+  throw new Error("Invalid conversation event");
+}
