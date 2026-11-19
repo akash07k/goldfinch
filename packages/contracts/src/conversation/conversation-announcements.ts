@@ -1,0 +1,235 @@
+import { Type, type Static } from "@sinclair/typebox";
+import type { ConversationEvent } from "./conversation.js";
+import { resolveFeedbackSettings, type FeedbackSettings } from "../settings/settings.js";
+
+type SeenSession = {
+  name?: string;
+  inputs: Set<string>;
+  diagnostics: number;
+  outcomeId?: string;
+  reconnecting: boolean;
+  observedSettlement: boolean;
+};
+
+export const classifiedConversationFeedbackSchema = Type.Object(
+  {
+    kind: Type.Union([
+      Type.Literal("input"),
+      Type.Literal("error"),
+      Type.Literal("completion"),
+      Type.Literal("stopped"),
+      Type.Literal("thinking"),
+      Type.Literal("tool-start"),
+      Type.Literal("tool-finish"),
+      Type.Literal("submission"),
+      Type.Literal("queue"),
+    ]),
+    sessionId: Type.String({ minLength: 1 }),
+    sessionLabel: Type.Optional(Type.String({ minLength: 1 })),
+    message: Type.String({ minLength: 1 }),
+    foregroundMessage: Type.Optional(Type.String({ minLength: 1 })),
+    completion: Type.Boolean(),
+    speech: Type.Boolean(),
+    sound: Type.Boolean(),
+    soundOrder: Type.Union([Type.Literal("sound-first"), Type.Literal("simultaneous")]),
+    soundTheme: Type.String(),
+  },
+  { additionalProperties: false },
+);
+export const classifiedProviderFeedbackSchema = Type.Object(
+  {
+    kind: Type.Union([Type.Literal("error"), Type.Literal("completion")]),
+    operationId: Type.String({ minLength: 1 }),
+    message: Type.String({ minLength: 1 }),
+    completion: Type.Boolean(),
+    speech: Type.Boolean(),
+    sound: Type.Boolean(),
+    soundOrder: Type.Union([Type.Literal("sound-first"), Type.Literal("simultaneous")]),
+    soundTheme: Type.String(),
+  },
+  { additionalProperties: false },
+);
+export const classifiedFeedbackSchema = Type.Union([
+  classifiedConversationFeedbackSchema,
+  classifiedProviderFeedbackSchema,
+]);
+export type ClassifiedConversationFeedback = Static<typeof classifiedConversationFeedbackSchema>;
+export type ClassifiedFeedback = Static<typeof classifiedFeedbackSchema>;
+export type ConversationFeedbackKind = ClassifiedConversationFeedback["kind"];
+
+export function createConversationAnnouncements(
+  announce: (message: string, completion?: boolean, foregroundMessage?: string) => void,
+  options?: {
+    onCompletion?: (message: string) => void;
+    onFeedback?: (event: ClassifiedConversationFeedback, sessionLabel: string) => void;
+    sessionLabel?: (sessionId: string, name: string | undefined) => string;
+  },
+) {
+  const seen = new Map<string, SeenSession>();
+  let currentSessions = new Set<string>();
+  let selectedSessionId: string | undefined;
+  let feedback = resolveFeedbackSettings();
+  function label(sessionId: string, item: SeenSession | undefined) {
+    return (
+      options?.sessionLabel?.(sessionId, item?.name) ||
+      item?.name?.trim() ||
+      (item ? "Untitled session" : "Unavailable session")
+    );
+  }
+  function emit(
+    kind: ConversationFeedbackKind,
+    sessionId: string,
+    message: string,
+    completion = false,
+    foregroundMessage?: string,
+  ) {
+    const preference =
+      feedback.events[
+        kind === "tool-start" || kind === "tool-finish"
+          ? "tools"
+          : kind === "stopped"
+            ? "completion"
+            : kind
+      ];
+    options?.onFeedback?.(
+      {
+        kind,
+        sessionId,
+        message,
+        ...(foregroundMessage && { foregroundMessage }),
+        completion,
+        ...preference,
+        soundOrder: feedback.soundOrder,
+        soundTheme: feedback.soundTheme,
+      },
+      label(sessionId, currentSessions.has(sessionId) ? seen.get(sessionId) : undefined),
+    );
+    if (completion) options?.onCompletion?.(message);
+    if (preference.speech) {
+      if (foregroundMessage) announce(message, completion, foregroundMessage);
+      else if (completion) announce(message, true);
+      else announce(message);
+    }
+  }
+  return {
+    setFeedback(this: void, settings?: FeedbackSettings) {
+      feedback = resolveFeedbackSettings(settings);
+    },
+    disconnect(this: void) {
+      selectedSessionId = undefined;
+      for (const item of seen.values()) {
+        item.reconnecting = true;
+        item.observedSettlement = false;
+      }
+    },
+    receive(this: void, event: ConversationEvent) {
+      if (event.type === "conversation-feedback") {
+        if (event.sessionId === selectedSessionId) {
+          if (event.kind === "submission")
+            emit("submission", event.sessionId, "Message submitted.");
+          else
+            emit(
+              "queue",
+              event.sessionId,
+              event.kind === "steering-queued" ? "Steering message queued." : "Follow-up queued.",
+            );
+        }
+        return;
+      }
+      if (event.type !== "conversation-state") {
+        if (event.type === "conversation-event") {
+          const item = seen.get(event.sessionId);
+          if (item && event.event.type === "agent_start") item.observedSettlement = false;
+          if (item && event.event.type === "agent_settled") item.observedSettlement = true;
+          const selected = event.sessionId === selectedSessionId;
+          const update =
+            "assistantMessageEvent" in event.event ? event.event.assistantMessageEvent : undefined;
+          if (
+            selected &&
+            event.event.type === "message_update" &&
+            typeof update === "object" &&
+            update !== null &&
+            "type" in update &&
+            update.type === "thinking_start"
+          ) {
+            emit("thinking", event.sessionId, "Thinking started.");
+          }
+          const name =
+            "toolName" in event.event &&
+            typeof event.event.toolName === "string" &&
+            event.event.toolName.trim()
+              ? ` ${event.event.toolName.trim()}`
+              : "";
+          if (event.event.type === "tool_execution_start" && selected) {
+            emit("tool-start", event.sessionId, `Tool${name} started.`);
+          }
+          if (event.event.type === "tool_execution_end" && "isError" in event.event) {
+            if (event.event.isError === true) {
+              emit(
+                "error",
+                event.sessionId,
+                `Session ${label(event.sessionId, currentSessions.has(event.sessionId) ? item : undefined)}: Tool${name} failed.`,
+              );
+            } else if (selected && event.event.isError === false) {
+              emit("tool-finish", event.sessionId, `Tool${name} finished.`);
+            }
+          }
+        }
+        return;
+      }
+      const selected = event.session?.sessionId;
+      selectedSessionId = selected;
+      const sessions = [...(event.session ? [event.session] : []), ...(event.background ?? [])];
+      currentSessions = new Set(sessions.map((session) => session.sessionId));
+      for (const session of sessions) {
+        const foreground = session.sessionId === selected;
+        let item = seen.get(session.sessionId);
+        if (!item) {
+          item = {
+            inputs: new Set(),
+            diagnostics: 0,
+            outcomeId: session.responseOutcome?.id,
+            reconnecting: false,
+            observedSettlement: false,
+          };
+          seen.set(session.sessionId, item);
+        }
+        item.name = session.name;
+        const prefix = `Session ${label(session.sessionId, item)}: `;
+        for (const input of session.inputs) {
+          if (!item.inputs.has(input.id)) {
+            item.inputs.add(input.id);
+            emit("input", session.sessionId, `${prefix}Input requested.`);
+          }
+        }
+        const seenDiagnostics = Math.min(item.diagnostics, session.diagnostics.length);
+        for (const diagnostic of session.diagnostics.slice(seenDiagnostics)) {
+          if (diagnostic.type === "error")
+            emit("error", session.sessionId, `${prefix}${diagnostic.message}`);
+        }
+        item.diagnostics = session.diagnostics.length;
+        if (session.idle) {
+          const outcome = session.responseOutcome;
+          if (outcome && outcome.id !== item.outcomeId) {
+            if (!item.reconnecting || item.observedSettlement || outcome.status === "failed") {
+              emit(
+                outcome.status === "failed"
+                  ? "error"
+                  : outcome.status === "stopped"
+                    ? "stopped"
+                    : "completion",
+                session.sessionId,
+                `${prefix}Response ${outcome.status}.`,
+                foreground,
+                outcome.status !== "failed" ? `Response ${outcome.status}.` : undefined,
+              );
+            }
+            item.outcomeId = outcome.id;
+          }
+          item.reconnecting = false;
+          item.observedSettlement = false;
+        }
+      }
+    },
+  };
+}
