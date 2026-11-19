@@ -540,3 +540,290 @@ and are reused on revisit.
 Detected external changes are reported; a restart may be needed before
 reopening a retained session safely.
 
+Deletion requires confirmation and defaults to the Recycle Bin. If Windows
+cannot recycle a file, it may ask separately for confirmation of permanent
+deletion; cancel preserves the file. Deletion stops the session's observed
+work and waits for extension shutdown handlers. Other frontends' local drafts
+are not deleted with the session and can be reviewed if the session becomes
+unavailable. If Windows cancels after the session stops, reopen it to
+continue; stopped work does not resume.
+
+If deletion succeeds but cleanup fails, use Retry cleanup in the deletion
+dialog; this does not delete the session again. After a delayed response,
+Check cleanup can reveal a later failure and offer a retry. If cleanup is
+interrupted, inspect the session before retrying. Use **Review saved local
+drafts** to find locally saved text for a missing session and copy it
+manually. Attachments are not restored after a restart.
+
+If extension shutdown remains pending, dismiss the dialog to keep the file
+without deleting it later. The session remains protected until shutdown
+settles; other sessions remain usable. A retry requires fresh confirmation.
+Independently started extension work may continue after deletion and can
+perform actions or recreate the file; recycling cannot undo those actions.
+Quit normally waits for a pending deletion decision and operation. After a
+pending shutdown is dismissed, Quit warns before attempting shutdown; if it
+does not finish, force quit requires separate confirmation.
+
+Type in Message and select Send, or press Enter. Shift+Enter inserts a newline.
+In Settings under Composer, use Send shortcut and Save composer to switch to
+Ctrl+Enter for sending. Choose whether normal Send and the configured send
+key steer or queue a follow-up while a response is active; the default is
+Steer. Explicit Steer and Follow-up actions remain available while busy.
+Ctrl+Q sends an explicit follow-up, and idle sends are normal. Additional sends
+are unavailable during startup or prompt preflight, and while input is pending.
+Messages sent during compaction are queued for delivery afterward. Pi extension commands
+may run immediately instead of being queued. Pending queues are shown in the
+conversation; once delivered, queued text appears as a user message followed
+by the response. Alt+Q recalls pending text without stopping; Stop or
+Shift+Escape also recalls queued text after cancellation settles, ahead of the
+current draft of the frontend that initiated Stop or Recall, even when another
+frontend sent the queued text. Other viewers see the shared queue change.
+Recall does not restore images, and an unresponsive submission can delay Stop
+recovery. Stopping compaction can start delivery of its queued messages.
+Code blocks and whole messages have separate copy actions. An extension can
+delay Stop indefinitely or perform independent actions Goldfinch cannot cancel.
+
+When Pi asks a question, use Answer question or Alt+/ to open it. Choose modal
+or inline presentation in Settings; modal is the default. Submit a batch directly
+or review its answers first. Confirm skipped questions before submitting, or
+cancel the question explicitly. For a single-choice question, select Other to
+send a custom answer instead of a listed choice. Multiple-choice questions can
+include a custom answer alongside selections; choice questions also allow a
+comment.
+Either frontend viewing the session can answer a pending question; only the
+first accepted answer takes effect. Pending questions and unfinished answers
+are not restored after quitting or a crash. Recorded answers remain in
+session history. Goldfinch warns before quitting with pending questions.
+
+Timed extension dialogs show the remaining time by default. In Settings under
+Speech and sound, turn the countdown off or change the warning times; the
+default warnings are 60 and 10 seconds, and an empty list disables warnings.
+Warnings already passed before a dialog is shown are not announced.
+
+Goldfinch registers its native `ask_user` tool through Pi's SDK, which gives it
+precedence over an extension tool with the same name. Uninstall a conflicting
+extension to avoid the collision.
+
+Composer commands `/settings`, `/hotkeys`, `/login`, `/logout` and `/debug`
+open the corresponding desktop settings, shortcut help, provider management or
+logging settings. `/new` opens the new-session dialog, `/resume` opens
+session search, and `/name` opens the current session's rename dialog; an
+optional name fills that dialog without saving it. These commands do not send
+a message or remove attachments.
+`/login` and `/logout` both open provider management, where the provider and action
+are selected. `/login <provider>` selects a matching provider by ID or name;
+choose a sign-in method in the dialog. `/quit` starts the normal quit flow,
+including its warnings.
+`/copy` copies the last assistant response text.
+`/session` shows message and usage statistics across the whole session file,
+including branches. It includes prompt-cache activity, cache-warming status,
+model and tool/summary usage, and estimated cache re-billing when applicable.
+Costs are estimates, not provider bills; unavailable pricing is identified.
+`/scoped-models` chooses the models available for session cycling and scoped
+search. Changes can apply only to this session or be saved to Pi's shared
+settings for future sessions; project settings can override the saved scope.
+`/changelog` displays the bundled Pi release notes, selectable by release.
+`/export` saves the current branch as HTML or Pi JSONL. Choose a format and
+destination, or supply an `.html` or `.jsonl` path after the command. Replacing
+an existing file requires confirmation. Canceled or failed exports keep the
+command and attachments.
+`/import` opens a Pi JSONL file after confirmation; supply a path or choose a
+file. Import clears the current composer text even on cancellation or failure,
+but keeps its attachments with the original session. An imported session keeps
+its Pi ID; an ID already open under a different file is reported as a conflict.
+Cross-project imports are copied into the imported project's Pi session
+directory, unlike Pi's current behavior; same-project imports use the current
+session directory.
+`/fork` creates a session before a chosen user message and restores its text
+to the initiating frontend's destination draft; historical attachments must
+be added again. `/clone` copies the current branch.
+Both wait for active and queued source work to settle. `/clear` starts an empty
+session with the current model and thinking level while the source and its work
+continue. These commands leave drafts, attachments and queues with their source.
+If you change sessions or edit the draft while creation is pending, the new
+session remains available in the background. A model restoration failure is
+reported rather than silently choosing a replacement. If a submission is still
+in an extension input hook, wait for preflight to settle before using `/clear`;
+an extension question may need an answer or dismissal first.
+
+`/hand-off` prepares an unsent, editable prompt in a new session. Choose the
+current agent or a fresh model as the writer, add optional instructions, and
+choose whether to keep the source model and thinking level or select the
+continuation separately. Place `--fresh` or `--live` and optionally `--same`
+before the instructions to preselect those choices. The two writer flags
+cannot be combined.
+
+Either writer sends conversation content to its model provider. A fresh writer
+uses at most the last 24,000 Unicode characters of current-context user and
+assistant text. It omits images, tool results, private reasoning and
+non-message summaries; older compacted content may therefore be missing.
+The current agent can use tools, and its writing turn and tool activity stay
+in the source, including on failure or cancellation. Handoff waits for active
+and queued source work. During live writing you can draft, but sending and
+queueing are paused until the writer settles. Cancellation is best-effort: a
+provider may still be invoked, and hook or tool side effects are not undone.
+
+The generated prompt belongs to the initiating frontend's destination draft.
+If you change sessions or edit the source draft while a handoff is pending,
+the new session stays in the background. If destination creation or draft
+saving fails, use **Review handoff prompt** to edit it or choose a different
+continuation and retry without another writer request. The unsaved prompt is
+retained only while that frontend remains open and can receive it. If the
+frontend disconnects before saving, recovery is not guaranteed; check the
+session before retrying rather than automatically repeating the writer.
+
+Goldfinch runs Pi's applicable before-fork and before-switch hooks but retains
+the source session. Unlike Pi's replacement flow, it does not send the source
+a shutdown event until that session actually closes. Extensions that require
+replacement-time shutdown may not work identically; disable or remove
+conflicting extensions yourself.
+`/reload` reloads Pi resources and extensions; retry it after the session
+finishes any current work. A failure may leave some changes applied. Pi resets a
+process-wide legacy provider registry during reload, which can affect
+extensions using it in other open sessions.
+Extension status text and working messages appear with session status. While
+working, F4 and periodic status feedback use the extension's working message.
+Text widgets appear above or below the composer for their owning session.
+Terminal styling is removed from this text. Terminal-component widgets are
+not supported and are reported as such. An extension title appears alongside
+the selected session name in the window title; it clears on extension reload.
+Extensions can replace or paste into the originating frontend's session draft
+when the origin is known. When no origin is identifiable, review and use
+**Claim editor update** before applying it to a frontend's draft. A known
+unavailable origin is not silently replaced by another frontend. Background
+paste uses the last known selection and reports an error if it is unavailable.
+If an editor update cannot be claimed, saved, or acknowledged, check the
+draft and use Retry editor update in its session. A saved background update in
+a never-sent session is included in draft recovery and Quit risk checks.
+If startup fails after an extension queues an editor update, open that failed
+session and resolve the update before retrying startup.
+Reading the editor through `getEditorText` is not supported. Resolve pending
+extension updates before quitting or deleting a session; writes during final
+shutdown are rejected.
+`/mcp` shows Pi's non-terminal MCP status; `/mcp login`, `/mcp logout`, and
+`/mcp reconnect` use Pi's supported server interactions.
+`/compact` accepts optional summary instructions. Stop can cancel it, and
+messages submitted while it runs follow the existing compaction queue.
+If it fails after the draft changes, the command is kept separately for review;
+resolve it before quitting or deleting the session.
+Use `! command` to run a shell command in the session directory and include its
+result in Pi's model context, or `!! command` to exclude it. Pi extensions can
+intercept these commands. Output and final status appear in the transcript.
+Shell commands cannot include attachments; remove them before running one.
+Stop cancels Pi's shell execution, but an extension's own pending work may not
+be cancelable. Failed or canceled commands remain in the draft; check their
+output and effects before retrying.
+
+The model picker and adjacent thinking control apply to the selected session,
+without changing Pi's global defaults. The picker starts with Pi's configured
+model scope, if present, and can show all configured models grouped by provider.
+Click a control or press Down Arrow in its input to open its options. An
+already-started request keeps its prepared settings; subsequent requests
+normally use the updated settings, subject to Pi routing and extensions.
+Context usage is shown when available. Each assistant response also has a
+Usage disclosure for its available request totals and breakdown. Background
+completion, input and errors are announced while Goldfinch is foregrounded
+without changing the selected session. Finished or stopped responses omit the
+session name when the selected session completes while Goldfinch is
+foregrounded; other-session and background outcomes include it.
+
+Settings saves and copy actions show brief notifications; copy failures stay
+visible beside the affected action. Failed response attempts remain in the
+transcript, and the final response outcome is reported when work settles.
+
+The **Notifications** button opens a non-modal panel with pending inputs and
+shared history. Open the relevant session to answer a pending input.
+Historical input notices are not actionable, and clearing history does not
+dismiss a pending input. Pending inputs are not restored after a backend
+restart.
+
+The backend persists the latest 200 meaningful notification entries in
+`notifications.json` under its data directory. Entries identify backend or
+frontend origin and a session when applicable. Clearing an entry or confirming
+Clear all affects shared history for every connected frontend. Clear all
+removes entries present when it takes effect; later entries are retained.
+Text is retained verbatim and may contain sensitive details; everyone who can
+reach the backend can read the history.
+Goldfinch avoids deliberately storing credentials, prompts, drafts, streamed
+responses, and MCP authorization URLs there.
+
+Frontend-origin notifications can wait in a bounded in-memory queue while
+disconnected. Closing the frontend before delivery loses that queue; overflow
+and delivery failures are reported. A lost acknowledgment leaves the save
+uncertain and is not automatically retried. Reopening history or reconnecting
+does not replay sounds or speech.
+
+If a send cannot be confirmed, review the conversation before retrying. While
+Goldfinch remains open, select I reviewed the conversation to acknowledge
+that review before deleting the session. This does not establish whether the
+message was sent; a later successful send or queue recall does not resolve it.
+
+Pi's persisted history remains on the backend in its session directory.
+Selections and unsent text drafts are stored on each frontend, including
+drafts for conversations that have not yet produced a persisted session.
+When automatic restoration is unavailable or a session is missing, use
+**Review saved local drafts** to inspect, copy, or delete saved text. Missing
+history or uncertain persistence is reported rather than silently replaced.
+
+Closing the window hides it to the tray. Before explicit Quit, Goldfinch checks
+that an open editor's latest draft was saved and asks for confirmation when it
+observes active work or pending input. If the draft cannot be confirmed saved,
+Goldfinch stays open. Quit also warns about connected frontends and when local
+never-sent drafts or queued messages could be at risk, and allows cancellation.
+Other devices' drafts cannot be inspected by the desktop. A crash or force
+quit can still lose unsaved drafts. For a large active-session inventory, the
+warning may show only some sessions and reports the total and omitted
+queued-message risks.
+Before normal exit, Goldfinch waits for Pi credential writes already started
+when settlement begins, including writes from a session released for
+deletion, and reports errors Pi exposes. Settlement does not prove that every
+write succeeded and does not include writes started later. Force quit can
+interrupt this wait and is not a clean shutdown.
+If the backend does not answer the Quit check or its cancellation remains
+pending, the warning offers either keeping Goldfinch open or force quitting.
+If failed backend cleanup does not finish, Quit also offers a separate force
+confirmation. Force quitting may lose unsaved data and active work. Pi can
+report idle during independently initiated extension preflight or deferred
+activity, so Stop or Quit may miss that work. A composer prompt deferred by an
+extension's `agent_settled` handler can likewise be missed by Stop or Quit,
+later reach a provider despite Stop or during shutdown, or be dropped after an earlier
+deferred action fails.
+
+The composer offers supported `/` commands, skills and prompt templates, and
+`@` file paths at the caret. Enter, Tab or Ctrl+Q accepts a highlighted
+suggestion; Escape dismisses it. The Send, Steer and Follow-up buttons use the
+text as typed. Unsupported and unknown commands are reported without sending
+them as ordinary messages. If a matching link cannot be inspected, Goldfinch
+reports it while retaining other usable path suggestions.
+
+Attach files with the picker or Ctrl+U, or paste supported files and images.
+Attachments are kept in memory and listed with their sizes when available.
+File messages use paths; images use Pi's image format. Unsent attachments
+cannot be restored after restart, and Quit warns before discarding them.
+Stop and Alt+Q recall queued text but do not restore queued images.
+When Pi's image blocking is enabled, Goldfinch rejects submissions with
+attached images and keeps the draft and attachments. Pi replaces images in
+tool results with a placeholder before sending them to the model.
+
+Open the history tree from the session menu, with `/tree`, or with
+Alt+Shift+Up. Selecting a history point uses Pi's navigation and extension
+hooks. Search and filters can narrow the tree; a filtered-out current position
+is shown separately. The initial filter follows Pi's `treeFilterMode`;
+changing it in the dialog does not change the saved preference. Reasoning
+initially follows Pi's `hideThinkingBlock` preference and can be opened or
+closed independently. Focus an entry and choose **Edit label** to add or change
+a label, or clear the field to remove it. Labels require a saved session.
+Optional branch summarization may send conversation content to the selected
+model provider and can be canceled.
+
+Ctrl+Up selects the latest user message on the current branch; Pi moves
+the active context to that message's parent and restores its stored text.
+Submitting creates a new branch, without deleting the original entries.
+Goldfinch confirms before replacing unsent text or attachments, retains recalled
+queue text, and does not restore historical attachments. Selecting the current
+leaf is a no-op. On restart Pi uses the last persisted branch, which may differ
+from the position shown before Quit or a crash.
+There is no automatic regenerate action: history cannot reliably reconstruct
+every original input and attachment. If you navigate and resend manually,
+reattach what is needed and expect tools to run again.
+
