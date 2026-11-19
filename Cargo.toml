@@ -1,0 +1,6 @@
+[workspace]
+members = ["apps/desktop/src-tauri", "tools/line-limit"]
+resolver = "3"
+
+[profile.dev]
+debug = "line-tables-only"
