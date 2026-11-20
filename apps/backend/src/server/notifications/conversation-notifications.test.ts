@@ -1,0 +1,53 @@
+import { expect, it } from "bun:test";
+import type { ConversationState, NotificationDraft } from "contracts";
+import { createConversationNotifications } from "./conversation-notifications";
+
+it("records backend inputs, outcomes, diagnostics, and notices once without client preferences", () => {
+  const entries: NotificationDraft[] = [];
+  const recorder = createConversationNotifications((entry) => entries.push(entry));
+  const session: NonNullable<ConversationState["session"]> = {
+    sessionId: "session",
+    cwd: "C:\\project",
+    status: "ready",
+    idle: false,
+    inputs: [],
+    diagnostics: [],
+    entries: [],
+    name: "Sensitive prompt-derived name",
+  };
+  recorder.receive({ type: "conversation-state", session });
+  const waiting: ConversationState = {
+    type: "conversation-state",
+    session: {
+      ...session,
+      inputs: [
+        { sessionId: "session", id: "input", method: "confirm", title: "Test", message: "?" },
+      ],
+      diagnostics: [{ type: "warning", message: "A warning" }],
+    },
+  };
+  recorder.receive(waiting);
+  recorder.receive(waiting);
+  const settled: ConversationState = {
+    type: "conversation-state",
+    session: {
+      ...session,
+      idle: true,
+      responseOutcome: { id: "outcome", status: "finished" },
+      diagnostics: [{ type: "warning", message: "A warning" }],
+    },
+  };
+  recorder.receive(settled);
+  recorder.receive(settled);
+  recorder.receive({
+    type: "conversation-notice",
+    sessionId: "session",
+    level: "info",
+    message: 'Sign in to MCP server "test" in your browser:\nhttps://example.test/secret',
+  });
+  expect(entries.map((entry) => entry.kind)).toEqual(["input", "warning", "completion", "info"]);
+  expect(entries[0]?.message).toBe("Session session: Input requested.");
+  expect(JSON.stringify(entries)).not.toContain("Sensitive prompt-derived name");
+  expect(JSON.stringify(entries)).not.toContain("https://example.test/secret");
+  expect(entries.at(-1)?.message).toContain("MCP sign-in is ready");
+});
