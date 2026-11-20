@@ -1,0 +1,214 @@
+import { stat } from "node:fs/promises";
+import { isAbsolute } from "node:path";
+import {
+  type AgentSession,
+  type AgentSessionRuntimeDiagnostic,
+  createAgentSessionFromServices,
+  createAgentSessionServices,
+  createCodemodeExtension,
+  createMcpExtension,
+  createToolSearchExtension,
+  getAgentDir,
+  initTheme,
+  type ModelRuntime,
+  resolveModelScopeWithDiagnostics,
+  type SessionManager,
+  type SessionStartEvent,
+  SettingsManager,
+} from "@earendil-works/pi-coding-agent";
+import { llamaExtension } from "../providers/builtin/llama";
+import type { createAskUserTool } from "../extensions/ask-user";
+import { resolveProjectTrust, type ProjectTrustAnswer } from "./trust";
+
+type Bindings = Parameters<AgentSession["bindExtensions"]>[0];
+type RequiredBindings = Bindings & { onError: NonNullable<Bindings["onError"]> };
+
+export async function startPiSession(options: {
+  sessionManager: SessionManager;
+  sessionStartEvent?: SessionStartEvent;
+  initialSelection?: {
+    provider: string;
+    modelId: string;
+    thinkingLevel: AgentSession["thinkingLevel"];
+  };
+  askProjectTrust: (
+    cwd: string,
+    parent: string | undefined,
+  ) => Promise<ProjectTrustAnswer | undefined>;
+  bindings: RequiredBindings | ((session: AgentSession) => RequiredBindings);
+  onCredentialWrites?: (settle: () => Promise<void>) => void;
+  onModelRuntime?: (runtime: ModelRuntime) => Promise<void>;
+  askUserTool?: ReturnType<typeof createAskUserTool>;
+}): Promise<{ session: AgentSession; diagnostics: AgentSessionRuntimeDiagnostic[] } | undefined> {
+  const cwd = options.sessionManager.getCwd();
+  if (!isAbsolute(cwd) || !(await stat(cwd)).isDirectory()) {
+    throw new Error(`Pi working directory is not an absolute directory: ${cwd}`);
+  }
+  const agentDir = getAgentDir();
+  const trusted = await resolveProjectTrust(cwd, agentDir, options.askProjectTrust);
+  if (trusted === undefined) return undefined;
+
+  const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: trusted });
+  initTheme(settingsManager.getTheme());
+  const services = await createAgentSessionServices({
+    cwd,
+    agentDir,
+    settingsManager,
+    resourceLoaderOptions: {
+      extensionFactories: [
+        { name: "codemode", factory: createCodemodeExtension(), replaceable: true, builtin: true },
+        {
+          name: "tool-search",
+          factory: createToolSearchExtension(),
+          replaceable: true,
+          builtin: true,
+        },
+        { name: "mcp", factory: createMcpExtension(), replaceable: true, builtin: true },
+        llamaExtension,
+      ],
+    },
+  });
+  const modelRuntime = services.modelRuntime;
+  options.onCredentialWrites?.(() => modelRuntime.settleCredentialWrites());
+  await options.onModelRuntime?.(modelRuntime);
+  const extensions = services.resourceLoader.getExtensions();
+  const diagnostics: AgentSessionRuntimeDiagnostic[] = [
+    ...services.diagnostics,
+    ...settingsManager.drainErrors().map(({ scope, path, error }) => ({
+      type: "error" as const,
+      message: `Cannot load ${scope} Pi settings${path ? ` (${path})` : ""}: ${error.message}`,
+    })),
+    ...extensions.errors.map(({ path, error }) => ({
+      type: "error" as const,
+      message: `Cannot load extension "${path}": ${error}`,
+    })),
+    ...(extensions.warnings ?? []).map(({ path, warning }) => ({
+      type: "warning" as const,
+      message: `Extension "${path}": ${warning}`,
+    })),
+    ...[
+      ...services.resourceLoader.getSkills().diagnostics,
+      ...services.resourceLoader.getPrompts().diagnostics,
+      ...services.resourceLoader.getThemes().diagnostics,
+    ].map(({ type, message }) => ({
+      type: type === "error" ? ("error" as const) : ("warning" as const),
+      message,
+    })),
+  ];
+  if (!trusted) {
+    diagnostics.push({
+      type: "warning",
+      message: "This Pi project is untrusted; protected project resources will not be loaded.",
+    });
+  }
+  const modelError = services.modelRuntime.getError();
+  if (modelError) diagnostics.push({ type: "error", message: modelError });
+  const errors = diagnostics.filter((entry) => entry.type === "error");
+  if (errors.length > 0) throw new Error(errors.map((entry) => entry.message).join("\n"));
+
+  const enabledModels = settingsManager.getEnabledModels();
+  const context = options.sessionManager.buildSessionContext();
+  let scope = enabledModels?.length
+    ? await resolveModelScopeWithDiagnostics(enabledModels, services.modelRuntime)
+    : { scopedModels: [], diagnostics: [] };
+  const configuredLlama =
+    !options.initialSelection &&
+    (context.messages.length
+      ? context.model?.provider === "llama.cpp" && context.model.modelId
+      : settingsManager.getDefaultProvider() === "llama.cpp" && settingsManager.getDefaultModel());
+  const missingEnabledLlama =
+    !options.initialSelection &&
+    !context.messages.length &&
+    scope.diagnostics.some(
+      (entry) => entry.code === "no-match" && entry.pattern.toLowerCase().startsWith("llama.cpp/"),
+    );
+  const missingConfiguredLlama =
+    configuredLlama &&
+    (context.messages.length || !enabledModels?.length || missingEnabledLlama) &&
+    !services.modelRuntime.getModel("llama.cpp", configuredLlama);
+  const missingRequestedLlama =
+    options.initialSelection?.provider === "llama.cpp" &&
+    !services.modelRuntime.getModel("llama.cpp", options.initialSelection.modelId);
+  if (
+    missingConfiguredLlama ||
+    missingRequestedLlama ||
+    (missingEnabledLlama && scope.scopedModels.length === 0)
+  ) {
+    const refresh = await services.modelRuntime.refresh({ providers: ["llama.cpp"], force: true });
+    const error = refresh.errors.get("llama.cpp");
+    if (error)
+      throw new Error(
+        "Cannot refresh the llama.cpp model catalog. Check the server and provider settings.",
+      );
+    if (refresh.aborted) throw new Error("The llama.cpp model catalog refresh was canceled.");
+    if (enabledModels?.length) {
+      scope = await resolveModelScopeWithDiagnostics(enabledModels, services.modelRuntime);
+    }
+  }
+  diagnostics.push(...scope.diagnostics);
+  const requested = options.initialSelection;
+  const requestedModel = requested
+    ? services.modelRuntime.getModel(requested.provider, requested.modelId)
+    : undefined;
+  if (requested && (!requestedModel || !(await modelRuntime.checkAuth(requested.provider))))
+    throw new Error(
+      `Cannot restore model ${requested.provider}/${requested.modelId}. Choose another model.`,
+    );
+  const selected = context.messages.length
+    ? undefined
+    : (scope.scopedModels.find(
+        ({ model }) =>
+          model.provider === settingsManager.getDefaultProvider() &&
+          model.id === settingsManager.getDefaultModel(),
+      ) ?? scope.scopedModels[0]);
+  const { session, modelFallbackMessage } = await createAgentSessionFromServices({
+    services,
+    sessionManager: options.sessionManager,
+    sessionStartEvent: options.sessionStartEvent,
+    model: requestedModel ?? selected?.model,
+    thinkingLevel: requested?.thinkingLevel ?? selected?.thinkingLevel,
+    scopedModels: scope.scopedModels,
+    customTools: options.askUserTool ? [options.askUserTool] : [],
+  });
+  try {
+    const modelAvailable =
+      session.model && services.modelRuntime.getModel(session.model.provider, session.model.id);
+    const expectedLlama = context.messages.length || !selected ? configuredLlama : undefined;
+    if (
+      expectedLlama &&
+      (session.model?.provider !== "llama.cpp" || session.model.id !== expectedLlama)
+    ) {
+      throw new Error(
+        `Cannot restore the configured llama.cpp model "${expectedLlama}". Check the router, credentials and Pi model catalog.`,
+      );
+    }
+    if (!modelAvailable) {
+      throw Object.assign(
+        new Error(
+          "No Pi model is available. Open provider setup or load a llama.cpp model, then retry opening the conversation.",
+        ),
+        { code: "NO_MODEL_AVAILABLE" },
+      );
+    }
+    if (modelFallbackMessage) diagnostics.push({ type: "warning", message: modelFallbackMessage });
+    const bindings =
+      typeof options.bindings === "function" ? options.bindings(session) : options.bindings;
+    await session.bindExtensions(bindings);
+    if (requested) {
+      if (
+        session.model?.provider !== requested.provider ||
+        session.model.id !== requested.modelId ||
+        session.thinkingLevel !== requested.thinkingLevel
+      )
+        throw new Error(
+          "Cannot restore the requested model and thinking level. Choose another model.",
+        );
+      options.sessionManager.appendModelChange(requested.provider, requested.modelId);
+      options.sessionManager.appendThinkingLevelChange(requested.thinkingLevel);
+    }
+    return { session, diagnostics };
+  } catch (error) {
+    session.dispose();
+    throw error;
+  }
+}
