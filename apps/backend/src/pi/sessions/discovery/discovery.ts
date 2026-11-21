@@ -1,0 +1,235 @@
+import { readdir, stat } from "node:fs/promises";
+import { isAbsolute, join, resolve } from "node:path";
+import {
+  parseSessionEntries,
+  SessionManager,
+  SettingsManager,
+  type SessionInfo,
+} from "@earendil-works/pi-coding-agent";
+import { isErrorCode } from "../../../storage/atomic-file";
+import { inspectSessionFile, pathKey } from "../manager";
+
+type DiscoveryError = {
+  path: string;
+  kind: "storage-root" | "invalid-session" | "working-directory";
+  message: string;
+};
+
+type DirectorySessions = {
+  cwd: string;
+  sessions: SessionInfo[];
+  today: SessionInfo[];
+  yesterday: SessionInfo[];
+  last7Days: SessionInfo[];
+  last15Days: SessionInfo[];
+  last30Days: SessionInfo[];
+};
+
+function localDay(value: Date): number {
+  return Date.UTC(value.getFullYear(), value.getMonth(), value.getDate()) / 86_400_000;
+}
+
+export async function discoverSessions(options: {
+  defaultRoot: string;
+  customRoots: string[];
+  agentDir?: string;
+  knownCwds?: string[];
+  environmentSessionDir?: string;
+  now: Date;
+}): Promise<{ directories: DirectorySessions[]; errors: DiscoveryError[]; roots: string[] }> {
+  const errors: DiscoveryError[] = [];
+  const directories: DirectorySessions[] = [];
+  const groups = new Map<string, DirectorySessions>();
+  const visitedDirectories = new Set<string>();
+  const visitedFiles = new Set<string>();
+  const roots = new Map<string, string>([[pathKey(options.defaultRoot), options.defaultRoot]]);
+
+  async function scan(directory: string) {
+    roots.set(pathKey(directory), directory);
+    if (visitedDirectories.has(pathKey(directory))) return;
+    visitedDirectories.add(pathKey(directory));
+    let names: string[];
+    try {
+      names = await readdir(directory);
+    } catch {
+      errors.push({
+        path: directory,
+        kind: "storage-root",
+        message: "Cannot read session storage.",
+      });
+      return;
+    }
+
+    const listed = new Map(
+      (await SessionManager.listAll(directory)).map((session) => [pathKey(session.path), session]),
+    );
+    for (const name of names.filter((entry) => entry.endsWith(".jsonl"))) {
+      const path = resolve(directory, name);
+      if (visitedFiles.has(pathKey(path))) continue;
+      visitedFiles.add(pathKey(path));
+      let header: ReturnType<typeof inspectSessionFile>;
+      try {
+        header = inspectSessionFile({ parseSessionEntries }, path);
+      } catch {
+        errors.push({ path, kind: "invalid-session", message: "Cannot read or validate session." });
+        continue;
+      }
+      let session = listed.get(pathKey(path));
+      if (!session || !Number.isFinite(session.modified.getTime())) {
+        errors.push({ path, kind: "invalid-session", message: "Cannot read session metadata." });
+        continue;
+      }
+      if (
+        session.parentSessionPath !== undefined &&
+        (typeof session.parentSessionPath !== "string" || !session.parentSessionPath)
+      ) {
+        errors.push({ path, kind: "invalid-session", message: "Invalid parent session path." });
+        session = { ...session, parentSessionPath: undefined };
+      }
+      let group = groups.get(pathKey(header.cwd));
+      if (!group) {
+        group = {
+          cwd: header.cwd,
+          sessions: [],
+          today: [],
+          yesterday: [],
+          last7Days: [],
+          last15Days: [],
+          last30Days: [],
+        };
+        groups.set(pathKey(header.cwd), group);
+        directories.push(group);
+        try {
+          if (!(await stat(header.cwd)).isDirectory()) throw new Error("Not a directory");
+        } catch {
+          errors.push({
+            path: header.cwd,
+            kind: "working-directory",
+            message: "Cannot access the session working directory.",
+          });
+        }
+      }
+      group.sessions.push(session);
+      const age = localDay(options.now) - localDay(session.modified);
+      if (age === 0) group.today.push(session);
+      else if (age === 1) group.yesterday.push(session);
+      else if (age >= 2 && age <= 6) group.last7Days.push(session);
+      else if (age >= 7 && age <= 14) group.last15Days.push(session);
+      else if (age >= 15 && age <= 29) group.last30Days.push(session);
+    }
+  }
+
+  try {
+    const entries = await readdir(options.defaultRoot, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isDirectory() || entry.isSymbolicLink()) {
+        await scan(join(options.defaultRoot, entry.name));
+      }
+    }
+  } catch (error) {
+    if (!isErrorCode(error, "ENOENT")) {
+      errors.push({
+        path: options.defaultRoot,
+        kind: "storage-root",
+        message: "Cannot read Pi session storage.",
+      });
+    }
+  }
+  for (const root of options.customRoots) {
+    if (isAbsolute(root)) await scan(root);
+    else
+      errors.push({
+        path: root,
+        kind: "storage-root",
+        message: "Session storage roots must be absolute.",
+      });
+  }
+
+  if (options.agentDir) {
+    const agentDir = options.agentDir;
+    roots.set(pathKey(agentDir), agentDir);
+    const global = SettingsManager.create(agentDir, agentDir, { projectTrusted: false });
+    const knownCwds: string[] = [];
+    const knownKeys = new Set<string>();
+    function addKnownCwd(cwd: string) {
+      if (!knownKeys.has(pathKey(cwd))) {
+        knownKeys.add(pathKey(cwd));
+        knownCwds.push(cwd);
+      }
+    }
+    function settingsErrors(manager: SettingsManager) {
+      for (const error of manager.drainErrors()) {
+        const path = error.path ?? agentDir;
+        if (
+          !errors.some(
+            (entry) => entry.kind === "storage-root" && pathKey(entry.path) === pathKey(path),
+          )
+        ) {
+          errors.push({ path, kind: "storage-root", message: "Cannot read Pi settings." });
+        }
+      }
+    }
+    function configuredDirectory(manager: SettingsManager, path: string): string | undefined {
+      try {
+        return manager.getSessionDir();
+      } catch {
+        errors.push({
+          path,
+          kind: "storage-root",
+          message: "Invalid Pi session directory setting.",
+        });
+        return undefined;
+      }
+    }
+    const globalDirectory = configuredDirectory(global, join(agentDir, "settings.json"));
+    settingsErrors(global);
+    const environmentDirectory = options.environmentSessionDir
+      ? configuredDirectory(
+          SettingsManager.inMemory({ sessionDir: options.environmentSessionDir }),
+          options.environmentSessionDir,
+        )
+      : undefined;
+    for (const cwd of options.knownCwds ?? []) addKnownCwd(cwd);
+    for (const group of directories) addKnownCwd(group.cwd);
+    for (const directory of [globalDirectory, environmentDirectory]) {
+      if (directory && isAbsolute(directory)) await scan(directory);
+    }
+    for (const group of directories) addKnownCwd(group.cwd);
+    for (const cwd of knownCwds) {
+      const projectSettings = join(cwd, ".pi");
+      roots.set(pathKey(projectSettings), projectSettings);
+      const settings = SettingsManager.create(cwd, agentDir);
+      const projectDirectory = configuredDirectory(settings, join(cwd, ".pi", "settings.json"));
+      settingsErrors(settings);
+      for (const directory of [globalDirectory, environmentDirectory, projectDirectory]) {
+        if (directory) await scan(isAbsolute(directory) ? directory : resolve(cwd, directory));
+      }
+      for (const group of directories) addKnownCwd(group.cwd);
+    }
+    if (knownCwds.length === 0) {
+      for (const directory of [globalDirectory, environmentDirectory]) {
+        if (directory && !isAbsolute(directory)) {
+          errors.push({
+            path: directory,
+            kind: "storage-root",
+            message: "A working directory is needed to resolve this Pi session directory.",
+          });
+        }
+      }
+    }
+  }
+  for (const group of directories) {
+    for (const sessions of [
+      group.sessions,
+      group.today,
+      group.yesterday,
+      group.last7Days,
+      group.last15Days,
+      group.last30Days,
+    ]) {
+      sessions.sort((first, second) => second.modified.getTime() - first.modified.getTime());
+    }
+  }
+  directories.sort((first, second) => first.cwd.localeCompare(second.cwd));
+  return { directories, errors, roots: [...roots.values()] };
+}
