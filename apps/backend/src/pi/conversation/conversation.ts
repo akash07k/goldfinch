@@ -11,9 +11,12 @@ import { createAskUserTool } from "../extensions/ask-user";
 import { createTranscript } from "./messaging/transcript";
 import {
   assertRetainedHistory,
+  hasConversationMessages,
+  retainedHistory,
   samePath,
 } from "../sessions/manager";
 import { createQueueRecalls } from "./messaging/queue/queue-recall";
+import { quitSessionName, sessionBusy, sessionQueued } from "./lifecycle/quit-session";
 import {
   CredentialSettlementError,
   createConversationRuntime,
@@ -22,12 +25,16 @@ import {
 import { releaseConversationRuntime, stopConversationRuntime } from "./lifecycle/conversation-stop";
 import { compactionQueue, flushCompactionQueue } from "./messaging/queue/compaction-queue";
 import { conversationSnapshot } from "./lifecycle/conversation-snapshot";
+import { conversationModels } from "./models/conversation-models";
+import { conversationHistory } from "./history/conversation-history";
 import { createSessionDeletion } from "./deletion/conversation-deletion";
 import { createCommandServices } from "./messaging/conversation-commands";
 import { createConversationPrompt } from "./messaging/conversation-prompt";
 import { createProviderRefresh } from "./refresh/conversation-provider-refresh";
 import { createEditorActions } from "../extensions/editor-actions";
 import { retainedSessions } from "./lifecycle/conversation-retained";
+import { conversationBranch } from "./branch/conversation-branch";
+import { conversationHandoff } from "./handoff/conversation-handoff";
 import { projectTrustPrompt } from "./lifecycle/conversation-project-trust";
 import type { startPiSession } from "../sessions/session";
 import type { BackendLogger } from "../../diagnostics/logging";
@@ -102,8 +109,59 @@ export function createConversation(
     (sessionId, kind) => send({ type: "conversation-feedback", sessionId, kind }),
     logger,
   );
+  const models = conversationModels(
+    () => current,
+    retained,
+    assertAdmission,
+    () => send(snapshot()),
+  );
+  const history = conversationHistory(
+    retained,
+    assertAdmission,
+    (event) => send(event ?? snapshot()),
+    recalls.hasPending,
+    stop,
+  );
+
   function assertAdmission() {
     if (closed || preparingQuit) throw new Error("The conversation is preparing to quit.");
+  }
+
+  function prepareQuit() {
+    assertAdmission();
+    preparingQuit = true;
+    editorQuitToken = randomUUID();
+    const sessions = [...retained.values()]
+      .filter(
+        (record) =>
+          sessionBusy(record) ||
+          record.modelChanges.size > 0 ||
+          record.operations.size > 0 ||
+          queued(record),
+      )
+      .map((record) => {
+        const name = quitSessionName(record.manager);
+        return {
+          sessionId: record.manager.getSessionId(),
+          cwd: record.manager.getCwd(),
+          ...(name ? { name } : {}),
+          ...(queued(record) ? { queued: true } : {}),
+        };
+      });
+    warnedQuestions = sessions.length > 0;
+    return sessions;
+  }
+
+  const queued = (record: Current) =>
+    sessionQueued(record, recalls.hasPending(record.manager.getSessionId()));
+
+  function cancelQuit() {
+    if (!preparingQuit || closed) throw new Error("No Quit confirmation is pending.");
+    preparingQuit = false;
+    finalizingQuit = false;
+    warnedQuestions = false;
+    editorQuitToken = undefined;
+    editorActions.cancelShutdown();
   }
 
   function snapshot(sessionId?: string) {
@@ -475,11 +533,68 @@ export function createConversation(
   }
 
   return {
+    ...models,
+    ...deletion,
+    ...history,
+    ...conversationHandoff(retained, assertAdmission, () => send(snapshot()), recalls.hasPending),
+    ...conversationBranch(
+      retained,
+      assertAdmission,
+      () => send(snapshot()),
+      recalls.hasPending,
+      open,
+    ),
+    ...commandServices,
+    refreshProviderModels: (provider?: string, signal?: AbortSignal) =>
+      providerRefresh.changed(provider, signal),
+    cancelAutomaticRefresh: () => providerRefresh.cancel(),
+    forgetDeleted(token: string) {
+      const record = deletion.forgetDeleted(token);
+      if (record && current === record) current = undefined;
+      send(snapshot());
+    },
     snapshot,
     open,
     prompt,
     respond,
     stop,
+    recallQueues(sessionId: string, owner: string | null = null) {
+      const file = retained.get(sessionId)?.manager.getSessionFile();
+      if (file) deletion.assertNotDeleting(file, sessionId);
+      return recalls.capture(sessionId, owner);
+    },
+    claimRecall: recalls.claim,
+    acknowledgeRecall: recalls.acknowledge,
+    claimEditorAction: editorActions.claim,
+    acknowledgeEditorAction: editorActions.acknowledge,
+    assertEditorUpdatesSettled: editorActions.assertSettled,
+    editorQuitToken() {
+      if (!preparingQuit || closed || !editorQuitToken)
+        throw new Error("No Quit confirmation is pending.");
+      return editorQuitToken;
+    },
+    finishEditorQuit(token: string) {
+      if (!preparingQuit || closed || !editorQuitToken || token !== editorQuitToken)
+        throw new Error("The Quit confirmation has changed.");
+      if (
+        !warnedQuestions &&
+        [...retained.values()].some((record) =>
+          record.inputs.pending().some((input) => input.method === "question"),
+        )
+      )
+        throw new Error("A question arrived while quitting. Cancel and try quitting again.");
+      editorActions.prepareShutdown();
+      finalizingQuit = true;
+    },
+    assertAdmission,
+    assertCanOpen,
+    ...retainedSession,
+    hasRetained: (sessionId: string) => retained.has(sessionId),
+    currentNeverSent: () => Boolean(current && !hasConversationMessages(current.manager)),
+    retainedHistory: () => retainedHistory(retained.values()),
+    retainedCwds: () => [...retained.values()].map((record) => record.manager.getCwd()),
+    prepareQuit,
+    cancelQuit,
     close,
   };
 }
