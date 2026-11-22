@@ -1,0 +1,100 @@
+import type { ConversationState } from "contracts";
+import { compactionQueue } from "../messaging/queue/compaction-queue";
+import type { ConversationRuntime } from "./conversation-runtime";
+import { conversationStatus } from "./conversation-status";
+import type { createEditorActions } from "../../extensions/editor-actions";
+import type { createQueueRecalls } from "../messaging/queue/queue-recall";
+import { quitSessionName, sessionBusy } from "./quit-session";
+
+export function conversationSnapshot(
+  current: ConversationRuntime | undefined,
+  retained: Map<string, ConversationRuntime>,
+  recalls: ReturnType<typeof createQueueRecalls>,
+  editorActions: ReturnType<typeof createEditorActions>,
+): ConversationState {
+  const editorState = (id: string) => {
+    const actions = editorActions.snapshot(id);
+    return actions.length ? { editorActions: actions } : {};
+  };
+  const background = [...retained.values()]
+    .filter((record) => record !== current)
+    .map((record) => ({
+      sessionId: record.manager.getSessionId(),
+      cwd: record.manager.getCwd(),
+      sessionFile: record.manager.getSessionFile(),
+      name: quitSessionName(record.manager),
+      status: record.status,
+      idle: Boolean(record.session?.isIdle && !sessionBusy(record)),
+      waiting: record.inputs.pending().length > 0,
+      responseOutcome: record.responseOutcome,
+      ...editorState(record.manager.getSessionId()),
+      inputs: record.inputs.pending(),
+      diagnostics: record.diagnostics,
+    }));
+  if (!current)
+    return {
+      type: "conversation-state",
+      session: null,
+      ...(background.length ? { background } : {}),
+    };
+  const {
+    manager,
+    inputs,
+    session,
+    transcript,
+    diagnostics,
+    status,
+    submissions,
+    responseOutcome,
+  } = current;
+  const history = transcript?.snapshot();
+  const pending = inputs.pending();
+  return {
+    type: "conversation-state",
+    ...(background.length ? { background } : {}),
+    session: {
+      sessionId: manager.getSessionId(),
+      cwd: manager.getCwd(),
+      sessionFile: manager.getSessionFile(),
+      name: quitSessionName(manager),
+      status,
+      ...conversationStatus(current),
+      idle: Boolean(session?.isIdle && submissions.size === 0 && pending.length === 0),
+      canSend: Boolean(
+        session &&
+        status === "ready" &&
+        !current.stopping &&
+        !current.navigating &&
+        !current.preflighting &&
+        (!session.isCompacting || current.compacting) &&
+        (session.isIdle || session.isStreaming || current.compacting) &&
+        pending.length === 0,
+      ),
+      recalls: recalls.snapshot(manager.getSessionId()),
+      responseOutcome,
+      extensionUI: current.extensionText.snapshot(),
+      ...editorState(manager.getSessionId()),
+      inputs: pending,
+      diagnostics,
+      ...(session
+        ? {
+            queues: {
+              steering: compactionQueue(current).getSteeringMessages(),
+              followUp: compactionQueue(current).getFollowUpMessages(),
+            },
+          }
+        : {}),
+      entries: [
+        ...(history?.entries ?? manager.getBranch().map((entry) => ({ id: entry.id, entry }))),
+        ...(current.pendingShellResults ?? []).map(({ id, command, result, ...options }) => ({
+          id,
+          entry: {
+            type: "message",
+            message: { role: "bashExecution", command, ...result, ...options },
+          },
+        })),
+      ],
+      streaming: history?.streaming,
+    },
+  };
+}
