@@ -126,6 +126,77 @@ impl DesktopRuntime {
         &self.feedback
     }
 
+    pub fn start(
+        self: &Arc<Self>,
+        app: AppHandle,
+        resolve: impl FnOnce() -> io::Result<StartupPaths> + Send + 'static,
+    ) -> io::Result<()> {
+        let mut shutdown = self
+            .shutdown
+            .lock()
+            .map_err(|_| io::Error::other("Shutdown control is unavailable"))?;
+        self.state
+            .lock()
+            .map_err(|_| io::Error::other("Startup state is unavailable"))?
+            .begin()?;
+        if let Err(error) = self.feedback.reset_session_names() {
+            let mut state = self
+                .state
+                .lock()
+                .map_err(|_| io::Error::other("Startup state is unavailable"))?;
+            state.fail(format!("Cannot reset session names: {error}"));
+            state.finish();
+            return Err(error);
+        }
+        let (sender, receiver) = mpsc::channel();
+        *shutdown = Some(sender);
+        drop(shutdown);
+        let runtime = Arc::clone(self);
+        if let Err(error) = thread::Builder::new()
+            .name("goldfinch-startup".into())
+            .spawn(move || {
+                let result = runtime.run_attempt(&app, resolve, receiver);
+                let result = match (result, runtime.feedback.reset_session_names()) {
+                    (Ok(()), reset) => reset,
+                    (Err(error), Ok(())) => Err(error),
+                    (Err(error), Err(reset)) => Err(io::Error::other(format!(
+                        "{error}; cannot reset session names: {reset}"
+                    ))),
+                };
+                if let Err(error) = result {
+                    if let Ok(mut state) = runtime.state.lock() {
+                        let phase = state.snapshot().phase;
+                        state.fail(error.to_string());
+                        state.finish();
+                        drop(state);
+                        if phase == StartupPhase::Ready {
+                            show_runtime_failure(&app, false);
+                        }
+                        if phase == StartupPhase::Stopping {
+                            desktop_startup::show_shutdown_failure(&app);
+                        }
+                    } else {
+                        eprintln!("Goldfinch startup failed: {error}");
+                    }
+                } else {
+                    if let Err(error) = runtime.finish_attempt(&app) {
+                        desktop_startup::show_shutdown_failure(&app);
+                        desktop_startup::report_failure(&error.to_string());
+                    }
+                }
+            })
+        {
+            let mut state = self
+                .state
+                .lock()
+                .map_err(|_| io::Error::other("Startup state is unavailable"))?;
+            state.fail(format!("Cannot start the startup worker: {error}"));
+            state.finish();
+            return Err(error);
+        }
+        Ok(())
+    }
+
     pub fn request_shutdown(&self) -> io::Result<()> {
         self.request_stop(RuntimeCommand::Shutdown, false, None)
     }
@@ -311,5 +382,175 @@ impl DesktopRuntime {
         Ok(())
     }
 
+    fn finish_attempt(&self, app: &AppHandle) -> io::Result<()> {
+        let update = {
+            let mut state = self
+                .state
+                .lock()
+                .map_err(|_| io::Error::other("Startup state is unavailable"))?;
+            if state.snapshot().phase != StartupPhase::Stopped {
+                *self
+                    .pending_update
+                    .lock()
+                    .map_err(|_| io::Error::other("Pending update state is unavailable"))? = None;
+                return Ok(());
+            }
+            if state.take_update_after_shutdown() {
+                self.pending_update
+                    .lock()
+                    .map_err(|_| "Pending update state is unavailable".to_owned())
+                    .and_then(|mut pending| {
+                        pending
+                            .take()
+                            .map(Some)
+                            .ok_or_else(|| "The pending update is unavailable".to_owned())
+                    })
+            } else {
+                Ok(None)
+            }
+        };
+        let result = update.and_then(|update| match update {
+            Some(update) => update.launch(),
+            None => Ok(()),
+        });
+        if let Err(error) = result {
+            let mut state = self
+                .state
+                .lock()
+                .map_err(|_| io::Error::other("Startup state is unavailable"))?;
+            state.fail(error.clone());
+            state.finish();
+            drop(state);
+            desktop_startup::show_bootstrap(app).map_err(|navigation| {
+                io::Error::other(format!("{error}; cannot show recovery: {navigation}"))
+            })?;
+            return Err(io::Error::other(error));
+        }
+        app.exit(0);
+        Ok(())
+    }
+
+    fn prepare(
+        &self,
+        app: &AppHandle,
+        resolve: impl FnOnce() -> io::Result<StartupPaths>,
+    ) -> io::Result<(StartupPaths, String, PathBuf, Arc<AtomicBool>, Payload)> {
+        let mut resources = self
+            .resources
+            .lock()
+            .map_err(|_| io::Error::other("Startup resources are unavailable"))?;
+        if resources.paths.is_none() {
+            let paths = resolve()?;
+            if !paths.package_root.is_absolute()
+                || !paths.resource_root.is_absolute()
+                || !paths.data_root.is_absolute()
+            {
+                return Err(io::Error::other("Startup paths must be absolute"));
+            }
+            self.state
+                .lock()
+                .map_err(|_| io::Error::other("Startup state is unavailable"))?
+                .paths(
+                    Some(text(&paths.data_root.join("logs"))?),
+                    Some(text(&paths.data_root.join("settings.toml"))?),
+                );
+            resources.paths = Some(paths);
+        }
+        let paths = resources.paths.as_ref().expect("resolved paths").clone();
+        if resources.run.is_none() {
+            resources.run = Some(create_log_run(&paths.data_root)?);
+        }
+        if resources.debug.is_none() {
+            let run = resources.run.as_ref().expect("created log run");
+            let (builder, debug) = native_log_builder(&run.directory, false);
+            app.plugin(builder.build()).map_err(|error| {
+                io::Error::other(format!("Cannot initialize native logging: {error}"))
+            })?;
+            resources.debug = Some(debug);
+        }
+        let run = resources.run.as_ref().expect("created log run");
+        let id = run.id.clone();
+        let directory = run.directory.clone();
+        let debug = Arc::clone(resources.debug.as_ref().expect("initialized logger"));
+        self.feedback.initialize_sounds(
+            &paths.data_root,
+            &paths
+                .resource_root
+                .join("app")
+                .join("backend")
+                .join("sounds"),
+        );
+        let payload = payload::inspect(&paths.package_root, &paths.resource_root)?;
+        payload::check_runtime_version(&payload.backend, &payload.bun_version, RUNTIME_TIMEOUT)?;
+        Ok((paths, id, directory, debug, payload))
+    }
+
+    fn run_attempt(
+        &self,
+        app: &AppHandle,
+        resolve: impl FnOnce() -> io::Result<StartupPaths>,
+        shutdown: Receiver<RuntimeCommand>,
+    ) -> io::Result<()> {
+        let (paths, run_id, run_directory, debug, payload) = self.prepare(app, resolve)?;
+        match shutdown.try_recv() {
+            Ok(RuntimeCommand::Shutdown | RuntimeCommand::ForceQuit) => {
+                self.state
+                    .lock()
+                    .map_err(|_| io::Error::other("Startup state is unavailable"))?
+                    .finish_shutdown();
+                return Ok(());
+            }
+            Ok(RuntimeCommand::CheckQuit(reply)) => {
+                let _ = reply.send(Err(io::Error::other("Backend is not ready to check Quit")));
+            }
+            Ok(RuntimeCommand::CancelQuit(reply)) => {
+                let _ = reply.send(Err(io::Error::other("Backend is not ready to cancel Quit")));
+            }
+            Ok(RuntimeCommand::BeginDeletion { reply, .. }) => {
+                let _ = reply.send(Err(io::Error::other("Backend is not ready for deletion")));
+            }
+            Ok(RuntimeCommand::FinishDeletion { reply, .. }) => {
+                let _ = reply.send(Err(io::Error::other("Backend is not ready for deletion")));
+            }
+            Ok(RuntimeCommand::AbandonDeletion { .. }) => {}
+            Err(TryRecvError::Empty | TryRecvError::Disconnected) => {}
+        }
+        let launch = BackendLaunch {
+            executable: payload.backend,
+            arguments: Vec::new(),
+            pi_resources: payload.pi_resources,
+            owner: self.owner.clone(),
+            pipe: format!(r"\\.\pipe\Goldfinch.{}.{}", std::process::id(), run_id),
+            data_root: text(&paths.data_root)?,
+            run_directory: text(&run_directory)?,
+            run_id,
+            sounds_directory: text(
+                &paths
+                    .resource_root
+                    .join("app")
+                    .join("backend")
+                    .join("sounds"),
+            )?,
+            frontend_directory: text(&paths.resource_root.join("app").join("frontend"))?,
+            app_version: payload.app_version,
+        };
+        let attempt = BackendAttempt::spawn(launch, STARTUP_TIMEOUT)?;
+        startup_supervisor::supervise(
+            attempt,
+            Arc::clone(&self.state),
+            debug,
+            shutdown,
+            SHUTDOWN_TIMEOUT,
+            |stopping| show_runtime_failure(app, stopping),
+            |feedback| {
+                let app = app.clone();
+                self.feedback.deliver(feedback, move || is_foreground(&app))
+            },
+            |session_id, name| self.feedback.update_session_name(session_id, name),
+        )
+    }
 }
 
+#[cfg(test)]
+#[path = "desktop_runtime_tests.rs"]
+mod tests;
