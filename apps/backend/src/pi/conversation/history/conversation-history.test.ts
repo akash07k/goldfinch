@@ -335,3 +335,224 @@ it("cancels a model-generated branch summary without changing the active leaf", 
   }
 });
 
+it("reopens the last persisted branch after a non-persisted tree navigation", async () => {
+  const { root, cwd, agentDir } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  const manager = SessionManager.create(cwd, join(root, "history-sessions"));
+  const first = manager.appendMessage({ role: "user", content: "First", timestamp: 1 });
+  const second = manager.appendMessage({ role: "user", content: "Second", timestamp: 2 });
+  const conversation = createConversation(
+    () => {},
+    () => {},
+  );
+  try {
+    expect(await conversation.open(manager)).toBe(true);
+    const persistedLeaf = manager.getLeafId();
+    const result = await conversation.navigateHistory({
+      sessionId: manager.getSessionId(),
+      targetId: first,
+      expectedLeafId: persistedLeaf,
+    });
+    expect(result).toMatchObject({ status: "navigated", leafId: null, editorText: "First" });
+    await conversation.close();
+    const reopened = SessionManager.open(manager.getSessionFile()!, undefined, cwd);
+    expect(reopened.getLeafId()).toBe(persistedLeaf);
+    expect(reopened.getEntry(first)).toBeDefined();
+    expect(reopened.getEntry(second)).toBeDefined();
+  } finally {
+    await conversation.close();
+  }
+});
+
+it("keeps a pending navigation on its session and blocks conflicting work", async () => {
+  const { cwd, agentDir, manager } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  const first = manager.appendMessage({ role: "user", content: "First", timestamp: 1 });
+  const leaf = manager.appendThinkingLevelChange("high");
+  let runtime: AgentSession | undefined;
+  const start = piSession.startPiSession;
+  const spy = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
+    const result = await start(options);
+    if (result && !runtime) runtime = result.session;
+    return result;
+  });
+  const conversation = createConversation(
+    () => {},
+    () => {},
+  );
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  try {
+    expect(await conversation.open(manager)).toBe(true);
+    const navigate = runtime!.navigateTree.bind(runtime);
+    spyOn(runtime!, "navigateTree").mockImplementation(async (target, options) => {
+      await gate;
+      return navigate(target, options);
+    });
+    const sessionId = manager.getSessionId();
+    const pending = conversation.navigateHistory({
+      sessionId,
+      targetId: first,
+      expectedLeafId: leaf,
+    });
+    expect(conversation.snapshot().session?.canSend).toBe(false);
+    expect(() => conversation.prompt(sessionId, "new work")).toThrow(/busy/i);
+    expect(() => conversation.selectThinking({ sessionId, level: "low" })).toThrow(/navigation/i);
+    const other = SessionManager.inMemory(cwd);
+    expect(await conversation.open(other)).toBe(true);
+    release();
+    expect(await pending).toMatchObject({ sessionId, status: "navigated", editorText: "First" });
+    expect(conversation.snapshot().session?.sessionId).toBe(other.getSessionId());
+    expect(await conversation.open(manager)).toBe(true);
+    expect(manager.getLeafId()).toBeNull();
+  } finally {
+    release();
+    try {
+      await conversation.close();
+    } finally {
+      spy.mockRestore();
+    }
+  }
+});
+
+it("waits for pending navigation before disposing a retained runtime", async () => {
+  const { cwd, agentDir, manager } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  const first = manager.appendMessage({ role: "user", content: "First", timestamp: 1 });
+  const leaf = manager.appendThinkingLevelChange("high");
+  let runtime: AgentSession | undefined;
+  const start = piSession.startPiSession;
+  const spy = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
+    const result = await start(options);
+    if (result) runtime = result.session;
+    return result;
+  });
+
+  const conversation = createConversation(
+    () => {},
+    () => {},
+  );
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  try {
+    expect(await conversation.open(manager)).toBe(true);
+    const navigate = runtime!.navigateTree.bind(runtime);
+    spyOn(runtime!, "navigateTree").mockImplementation(async (target, options) => {
+      await gate;
+      return navigate(target, options);
+    });
+    const pending = conversation.navigateHistory({
+      sessionId: manager.getSessionId(),
+      targetId: first,
+      expectedLeafId: leaf,
+    });
+    let closed = false;
+    const closing = conversation.close().then(() => (closed = true));
+    await Bun.sleep(10);
+    expect(closed).toBe(false);
+    release();
+    await pending;
+    await closing;
+    expect(closed).toBe(true);
+  } finally {
+    release();
+    try {
+      await conversation.close();
+    } finally {
+      spy.mockRestore();
+    }
+  }
+});
+
+it("does not navigate during streaming or while Stop recall is unsettled", async () => {
+  const { cwd, agentDir, manager } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  const first = manager.appendMessage({ role: "user", content: "First", timestamp: 1 });
+  const { fauxProvider, fauxAssistantMessage } = await loadFaux();
+  const provider = fauxProvider({ tokensPerSecond: 5, tokenSize: { min: 1, max: 1 } });
+  provider.setResponses([fauxAssistantMessage("Long enough to remain streaming")]);
+  const start = piSession.startPiSession;
+  const spy = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
+    const result = await start(options);
+    if (result) result.session.agent.streamFunction = provider.provider.streamSimple;
+    return result;
+  });
+  let markStreaming!: () => void;
+  const streaming = new Promise<void>((resolve) => (markStreaming = resolve));
+  const conversation = createConversation(
+    (event) => {
+      if (event.type === "conversation-event" && event.event.type === "message_update")
+        markStreaming();
+    },
+    () => {},
+  );
+  try {
+    expect(await conversation.open(manager)).toBe(true);
+    const sessionId = manager.getSessionId();
+    const running = conversation.prompt(sessionId, "Active");
+    await streaming;
+    await conversation.prompt(sessionId, "Queued", undefined, "followUp");
+    const leaf = manager.getLeafId()!;
+    expect(
+      await conversation.navigateHistory({ sessionId, targetId: leaf, expectedLeafId: leaf }),
+    ).toEqual({ sessionId, status: "current", leafId: leaf });
+    await rejects(
+      conversation.navigateHistory({ sessionId, targetId: first, expectedLeafId: leaf }),
+      /settle/i,
+    );
+    expect(() =>
+      conversation.labelHistory({
+        sessionId,
+        targetId: first,
+        expectedLeafId: leaf,
+        label: "busy",
+      }),
+    ).toThrow(/settle/i);
+    const app = conversationRoutes(conversation, () => {});
+    const stopHistory = (request: unknown) =>
+      app.request("/history/stop", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(request),
+      });
+    expect((await stopHistory({ sessionId, targetId: first, expectedLeafId: null })).status).toBe(
+      409,
+    );
+    expect(
+      (await stopHistory({ sessionId, targetId: "missing", expectedLeafId: leaf })).status,
+    ).toBe(409);
+    expect(
+      await (await stopHistory({ sessionId, targetId: leaf, expectedLeafId: leaf })).json(),
+    ).toEqual({ ok: true, stopped: false });
+    expect(conversation.snapshot().session?.activity).toBe("streaming");
+    const response = await stopHistory({ sessionId, targetId: first, expectedLeafId: leaf });
+    expect(response.status).toBe(200);
+    const stop = await response.json();
+    await running;
+    const receipt = conversation.snapshot().session?.recalls?.[0];
+    expect(stop).toEqual({ ok: true, stopped: true, recallId: receipt?.id });
+    expect(receipt?.followUp).toEqual(["Queued"]);
+    const stoppedLeaf = manager.getLeafId();
+    await rejects(
+      conversation.navigateHistory({ sessionId, targetId: first, expectedLeafId: stoppedLeaf }),
+      /recall/i,
+    );
+    expect(conversation.claimRecall(sessionId, receipt!.id, null, false, () => true)).toBe(
+      "claimed",
+    );
+    conversation.acknowledgeRecall(sessionId, receipt!.id);
+    expect(
+      await conversation.navigateHistory({
+        sessionId,
+        targetId: first,
+        expectedLeafId: stoppedLeaf,
+      }),
+    ).toMatchObject({ status: "navigated", editorText: "First" });
+  } finally {
+    try {
+      await conversation.close();
+    } finally {
+      spy.mockRestore();
+    }
+  }
+});
