@@ -346,3 +346,253 @@ it("does not run shutdown hooks if abort fails", async () => {
   }
 });
 
+it("reports both a release failure and a usage persistence failure", async () => {
+  const { root, cwd, agentDir } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  const manager = SessionManager.create(cwd, join(root, "sessions"));
+  const result = await startPiSession({
+    sessionManager: manager,
+    askProjectTrust: async () => true,
+    bindings: { onError: () => {} },
+  });
+  if (!result) throw new Error("Session was unexpectedly canceled");
+  manager.appendUsage("fixture", "fixture", "worker", {
+    input: 1,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 1,
+    cost: { input: 1, output: 0, cacheRead: 0, cacheWrite: 0, total: 1 },
+  });
+  const file = manager.getSessionFile()!;
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, "unrelated history");
+  const workFailure = new Error("Abort failed");
+  const abort = spyOn(result.session, "abort").mockRejectedValue(workFailure);
+  try {
+    const error = await releaseConversationRuntime(runtime(manager, result.session)).catch(
+      (failure: unknown) => failure,
+    );
+    expect(error).toBeInstanceOf(AggregateError);
+    expect((error as AggregateError).errors[0]).toBe(workFailure);
+    expect((error as AggregateError).errors[1]).toHaveProperty(
+      "message",
+      expect.stringMatching(/unexpected session file/),
+    );
+  } finally {
+    abort.mockRestore();
+  }
+});
+
+it("does not persist usage to a changed session file when release fails", async () => {
+  const { root, cwd, agentDir } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  const manager = SessionManager.create(cwd, join(root, "sessions"));
+  const result = await startPiSession({
+    sessionManager: manager,
+    askProjectTrust: async () => true,
+    bindings: { onError: () => {} },
+  });
+  if (!result) throw new Error("Session was unexpectedly canceled");
+  const record = runtime(manager, result.session);
+  const original = manager.getSessionFile()!;
+  const changed = join(root, "changed", "session.jsonl");
+  manager.appendUsage("fixture", "fixture", "worker", {
+    input: 1,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 1,
+    cost: { input: 1, output: 0, cacheRead: 0, cacheWrite: 0, total: 1 },
+  });
+  const workFailure = new Error("Abort failed");
+  const abort = spyOn(result.session, "abort").mockRejectedValue(workFailure);
+  const sessionFile = spyOn(manager, "getSessionFile").mockReturnValue(changed);
+  try {
+    const error = await releaseConversationRuntime(record).catch((failure: unknown) => failure);
+    expect(existsSync(changed)).toBe(false);
+    expect(error).toBeInstanceOf(AggregateError);
+    expect((error as AggregateError).errors[0]).toBe(workFailure);
+    expect((error as AggregateError).errors[1]).toHaveProperty(
+      "message",
+      expect.stringMatching(/session changed while it was open/i),
+    );
+    expect(existsSync(original)).toBe(false);
+  } finally {
+    abort.mockRestore();
+    sessionFile.mockRestore();
+  }
+});
+
+it("retains both a settled work failure and a shutdown hook failure", async () => {
+  const { cwd, agentDir, manager } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  const result = await startPiSession({
+    sessionManager: manager,
+    askProjectTrust: async () => true,
+    bindings: { onError: () => {} },
+  });
+  if (!result) throw new Error("Session was unexpectedly canceled");
+  const workFailure = new Error("Submission failed");
+  const hookFailure = new Error("Shutdown emit failed");
+  const emit = spyOn(result.session.extensionRunner, "emit").mockRejectedValue(hookFailure);
+  const record = runtime(manager, result.session);
+  const work = Promise.withResolvers<void>();
+  record.submissions.add(work.promise);
+  const release = releaseConversationRuntime(record);
+  work.reject(workFailure);
+  try {
+    const failure = await release.catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(AggregateError);
+    expect((failure as AggregateError).errors).toEqual([workFailure, hookFailure]);
+  } finally {
+    emit.mockRestore();
+  }
+});
+
+it("shares runtime release and waits for observed work before disposal", async () => {
+  const { cwd, agentDir, manager } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  const result = await startPiSession({
+    sessionManager: manager,
+    askProjectTrust: async () => true,
+    bindings: { onError: () => {} },
+  });
+  if (!result) throw new Error("Session was unexpectedly canceled");
+  const work = Promise.withResolvers<void>();
+  const flush = Promise.withResolvers<void>();
+  const record = runtime(manager, result.session);
+  record.submissions.add(work.promise);
+  record.compactionMessages.push({ text: "queued", mode: "steer" });
+  const dispose = spyOn(result.session, "dispose");
+  const recalls = createQueueRecalls(
+    () => {
+      throw new Error("Unexpected queue recall");
+    },
+    () => {},
+  );
+  const stop = stopConversationRuntime(
+    record,
+    recalls,
+    () => false,
+    () => false,
+    () => {},
+  );
+  const first = releaseConversationRuntime(record);
+  try {
+    flushCompactionQueue(
+      record,
+      false,
+      recalls,
+      () => false,
+      () => {},
+      () => {},
+      () => {},
+    );
+    expect(record.compactionFlush).toBeUndefined();
+    record.compactionFlush = flush.promise;
+    const second = releaseConversationRuntime(record);
+    expect(second).toBe(first);
+    expect(record.stopping).toBe(true);
+    const id = manager.getSessionId();
+    const commands = createCommandServices(
+      new Map([[id, record]]),
+      () => {},
+      () => {},
+      () => false,
+      () => {
+        throw new Error("Unexpected export");
+      },
+      () => {
+        throw new Error("Unexpected import");
+      },
+    );
+    const models = conversationModels(
+      () => record,
+      new Map([[id, record]]),
+      () => {},
+      () => {},
+    );
+    const history = conversationHistory(
+      new Map([[id, record]]),
+      () => {},
+      () => {},
+      () => false,
+      async () => undefined,
+    );
+    expect(() => commands.commands(id)).toThrow(/no longer selected or ready/i);
+    expect(() => models.cycleThinking(id)).toThrow(/no longer selected or ready/i);
+    expect(() => history.history(id)).toThrow(/no longer selected or ready/i);
+    await Promise.resolve();
+    expect(dispose).not.toHaveBeenCalled();
+    work.resolve();
+    await stop;
+    expect(record.stopping).toBe(true);
+    expect(dispose).not.toHaveBeenCalled();
+    expect(() =>
+      stopConversationRuntime(
+        record,
+        recalls,
+        () => false,
+        () => false,
+        () => {},
+      ),
+    ).toThrow(/closing/i);
+    flush.resolve();
+    expect(await first).toEqual([]);
+    expect(dispose).toHaveBeenCalledTimes(1);
+  } finally {
+    work.resolve();
+    flush.resolve();
+    try {
+      await first;
+    } finally {
+      dispose.mockRestore();
+    }
+  }
+});
+
+it("waits for a starting runtime before releasing its session", async () => {
+  const { cwd, agentDir, manager } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  const result = await startPiSession({
+    sessionManager: manager,
+    askProjectTrust: async () => true,
+    bindings: { onError: () => {} },
+  });
+  if (!result) throw new Error("Session was unexpectedly canceled");
+  const opening = Promise.withResolvers<boolean>();
+  const record = runtime(manager);
+  record.opening = opening.promise;
+  const dispose = spyOn(result.session, "dispose");
+  const release = releaseConversationRuntime(record);
+  try {
+    const finished = await Promise.race([
+      release.then(() => true),
+      Bun.sleep(50).then(() => false),
+    ]);
+    expect(finished).toBe(false);
+    expect(dispose).not.toHaveBeenCalled();
+    record.session = result.session;
+    opening.resolve(true);
+    expect(await release).toEqual([]);
+    expect(dispose).toHaveBeenCalledTimes(1);
+  } finally {
+    record.session = result.session;
+    opening.resolve(true);
+    await release;
+    if (!dispose.mock.calls.length) result.session.dispose();
+    dispose.mockRestore();
+  }
+});
+
+it("reports a startup failure instead of treating the runtime as released", async () => {
+  const { manager } = await fixture();
+  const opening = Promise.withResolvers<boolean>();
+  const record = runtime(manager);
+  record.opening = opening.promise;
+  const release = releaseConversationRuntime(record);
+  opening.reject(new Error("Fixture startup failed"));
+  record.opening = undefined;
+  await rejects(release, /Fixture startup failed/);
+});
