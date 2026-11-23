@@ -1,0 +1,75 @@
+import { fileURLToPath, URL } from "node:url";
+import { join } from "node:path";
+import { defineConfig } from "vite-plus";
+
+export default defineConfig({
+  resolve: { alias: { "@": fileURLToPath(new URL("./apps/web/src", import.meta.url)) } },
+  fmt: {},
+  test: {
+    setupFiles: ["./apps/web/src/test-support/network-guard.ts"],
+    server: { deps: { inline: ["@primer/react"] } },
+    include: [
+      "apps/web/**/*.{test,spec}.{js,jsx,ts,tsx}",
+      "packages/contracts/**/*.{test,spec}.{js,jsx,ts,tsx}",
+    ],
+  },
+  run: {
+    tasks: {
+      build: ["vp run contracts#build", "vp run web#build", "cargo build -p goldfinch"],
+      check: [
+        "vp check --continue-on-error --deny-warnings apps packages tools vite.config.ts package.json",
+        "cargo run --quiet -p goldfinch-line-limit",
+      ],
+      test: [
+        "vp test run",
+        "bun run --filter backend test",
+        `bun --no-install test "${join("tools", "portable", "stage.test.ts")}" "${join("tools", "portable", "compile.test.ts")}" "${join("tools", "portable", "workspace.test.ts")}" "${join("tools", "standalone", "stage.test.ts")}"`,
+      ],
+      "check:native": [
+        "cargo fmt --all --check",
+        "cargo check -p goldfinch",
+        "cargo clippy --workspace --all-targets -- -D warnings",
+        "cargo test -p goldfinch",
+        "cargo test -p goldfinch-line-limit",
+      ],
+      cleanup: {
+        command: "cargo clean --profile dev -p goldfinch",
+        cache: false,
+      },
+      "build:portable": {
+        command: 'bun --no-install "tools\\portable\\build.ts"',
+        cache: false,
+      },
+      "build:standalone": {
+        command: `bun --no-install "${join("tools", "standalone", "build.ts")}"`,
+        cache: false,
+      },
+      "build:velopack": {
+        command: 'bun --no-install "tools\\portable\\build.ts" --velopack',
+        cache: false,
+      },
+      "build:debug": {
+        command: 'bun --no-install "tools\\portable\\build.ts" --debug',
+        cache: false,
+      },
+    },
+  },
+  lint: {
+    plugins: ["react", "typescript", "oxc"],
+    rules: {
+      "react/rules-of-hooks": "error",
+      "react/only-export-components": ["warn", { allowConstantExport: true }],
+      "vite-plus/prefer-vite-plus-imports": "error",
+    },
+    options: {
+      typeAware: true,
+      typeCheck: true,
+    },
+    jsPlugins: [
+      {
+        name: "vite-plus",
+        specifier: "vite-plus/oxlint-plugin",
+      },
+    ],
+  },
+});

@@ -1,0 +1,60 @@
+import { afterAll, afterEach } from "vite-plus/test";
+
+const blockedRequests: string[] = [];
+
+function block(transport: string): never {
+  const message = `Unexpected ${transport} request in test; provide a fixture or mock.`;
+  blockedRequests.push(message);
+  throw new Error(message);
+}
+
+Object.defineProperties(globalThis, {
+  fetch: {
+    configurable: true,
+    writable: true,
+    value: (input: unknown, init?: RequestInit) => {
+      if ((!init?.method || init.method === "GET") && typeof input === "string") {
+        if (input === "/api/notifications") return Promise.resolve(Response.json({ entries: [] }));
+        if (input === "/api/notifications/pending") return Promise.resolve(Response.json([]));
+        if (input === "/api/notifications/status")
+          return Promise.resolve(Response.json({ writeFailures: 0 }));
+      }
+      return block("fetch");
+    },
+  },
+  EventSource: {
+    configurable: true,
+    writable: true,
+    value: class {
+      constructor() {
+        block("EventSource");
+      }
+    },
+  },
+  XMLHttpRequest: {
+    configurable: true,
+    writable: true,
+    value: class {
+      constructor() {
+        block("XMLHttpRequest");
+      }
+    },
+  },
+  WebSocket: {
+    configurable: true,
+    writable: true,
+    value: class {
+      constructor() {
+        block("WebSocket");
+      }
+    },
+  },
+});
+
+export function reportBlockedRequests() {
+  const requests = blockedRequests.splice(0);
+  if (requests.length) throw new Error(requests.join("\n"));
+}
+
+afterEach(reportBlockedRequests);
+afterAll(reportBlockedRequests);
