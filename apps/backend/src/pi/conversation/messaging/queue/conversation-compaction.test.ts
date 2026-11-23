@@ -328,3 +328,290 @@ it("surfaces failed delivery without replay and preserves uncertain text for rev
   }
 });
 
+it("preserves an interrupted compaction delivery when Stop catches preflight", async () => {
+  const f = await setup();
+  let releaseInput!: () => void;
+  const inputGate = new Promise<void>((resolve) => (releaseInput = resolve));
+  let markHeld!: () => void;
+  const held = new Promise<void>((resolve) => (markHeld = resolve));
+  f.control.input = async (text) => {
+    if (text === "interrupted delivery") {
+      markHeld();
+      await inputGate;
+    }
+  };
+  try {
+    const compact = f.runtime.compact();
+    void compact.catch(() => {});
+    await f.started;
+    await f.conversation.prompt(f.manager.getSessionId(), "interrupted delivery");
+    f.release();
+    await compact;
+    await held;
+    const stopping = f.conversation.stop(f.manager.getSessionId());
+    releaseInput();
+    await stopping;
+    await waitFor(() => Boolean(f.conversation.snapshot().session?.recalls?.length));
+    expect(f.conversation.snapshot().session?.recalls).toEqual([
+      expect.objectContaining({ steering: ["interrupted delivery"], uncertain: true }),
+    ]);
+    expect(f.provider.state.callCount).toBe(0);
+  } finally {
+    releaseInput();
+    await f.close();
+  }
+});
+
+it("delivers compaction messages into Pi's overflow retry", async () => {
+  const f = await setup(true);
+  try {
+    const { fauxAssistantMessage } = await loadFaux();
+    f.provider.setResponses([
+      fauxAssistantMessage("", { stopReason: "error", errorMessage: "too many tokens" }),
+      fauxAssistantMessage("retried"),
+      fauxAssistantMessage("follow-up"),
+    ]);
+    const running = f.conversation.prompt(f.manager.getSessionId(), "initial");
+    void running.catch(() => {});
+    await Promise.race([
+      f.started,
+      running.then(() => {
+        throw new Error("Run settled without automatic compaction");
+      }),
+    ]);
+    expect(f.conversation.snapshot().session?.canSend).toBe(true);
+    await f.conversation.prompt(f.manager.getSessionId(), "retry steering");
+    await f.conversation.prompt(f.manager.getSessionId(), "retry follow-up", undefined, "followUp");
+    f.release();
+    await running;
+    await waitFor(() => f.runtime.isIdle);
+    expect(f.compactionEvents).toContainEqual(
+      expect.objectContaining({ type: "compaction_end", willRetry: true }),
+    );
+    const messages = JSON.stringify(f.manager.getEntries());
+    expect(messages).toContain("retry steering");
+    expect(messages).toContain("retry follow-up");
+    expect(f.conversation.snapshot().session?.queues).toEqual({ steering: [], followUp: [] });
+    expect(f.errors).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});
+
+it("recalls a retry message admitted while Stop is settling", async () => {
+  const f = await setup(true);
+  let releaseInput!: () => void;
+  const inputGate = new Promise<void>((resolve) => (releaseInput = resolve));
+  let releaseAbort!: () => void;
+  const abortGate = new Promise<void>((resolve) => (releaseAbort = resolve));
+  let markHeld!: () => void;
+  const held = new Promise<void>((resolve) => (markHeld = resolve));
+  f.control.input = async (text) => {
+    if (text === "late retry message") {
+      markHeld();
+      await inputGate;
+    }
+  };
+  try {
+    const { fauxAssistantMessage } = await loadFaux();
+    f.provider.setResponses([
+      fauxAssistantMessage("", { stopReason: "error", errorMessage: "too many tokens" }),
+      fauxAssistantMessage("Long enough to remain streaming while Stop begins"),
+    ]);
+    const running = f.conversation.prompt(f.manager.getSessionId(), "initial");
+    void running.catch(() => {});
+    await f.started;
+    await f.conversation.prompt(f.manager.getSessionId(), "late retry message");
+    f.release();
+    await held;
+    await waitFor(() => f.provider.state.callCount === 2);
+    expect(f.runtime.isStreaming).toBe(true);
+    const abort = f.runtime.abort.bind(f.runtime);
+    const delayedAbort = spyOn(f.runtime, "abort").mockImplementation(async () => {
+      await abortGate;
+      await abort();
+    });
+    try {
+      const stopping = f.conversation.stop(f.manager.getSessionId());
+      releaseInput();
+      await waitFor(() => f.runtime.getSteeringMessages().includes("late retry message"));
+      releaseAbort();
+      await Promise.all([stopping, running]);
+      expect(f.conversation.snapshot().session?.recalls).toEqual([
+        expect.objectContaining({ steering: ["late retry message"], uncertain: false }),
+      ]);
+      expect(f.errors).toEqual([]);
+    } finally {
+      delayedAbort.mockRestore();
+    }
+  } finally {
+    releaseInput();
+    releaseAbort();
+    await f.close();
+  }
+});
+
+it("flushes a completed compaction with steering before follow-up", async () => {
+  const f = await setup();
+  try {
+    const compact = f.runtime.compact();
+    void compact.catch(() => {});
+    await f.started;
+    await f.conversation.prompt(f.manager.getSessionId(), "first queued");
+    await f.conversation.prompt(
+      f.manager.getSessionId(),
+      "follow-up queued",
+      undefined,
+      "followUp",
+    );
+    await f.conversation.prompt(f.manager.getSessionId(), "second steering");
+    f.release();
+    await compact;
+    await waitFor(() => {
+      const users = f.manager
+        .getEntries()
+        .filter((entry) => entry.type === "message" && entry.message.role === "user");
+      return users.length === 6 && f.runtime.isIdle;
+    });
+    const users = f.manager.getEntries().flatMap((entry) => {
+      if (entry.type !== "message" || entry.message.role !== "user") return [];
+      return [JSON.stringify(entry.message.content)];
+    });
+    expect(users.slice(3).map((text) => JSON.parse(text)[0].text)).toEqual([
+      "first queued",
+      "second steering",
+      "follow-up queued",
+    ]);
+    expect(f.conversation.snapshot().session?.queues).toEqual({ steering: [], followUp: [] });
+    expect(f.errors).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});
+
+it("flushes queued messages after Stop cancels compaction", async () => {
+  const f = await setup();
+  try {
+    const compact = f.conversation.compact(f.manager.getSessionId());
+    const canceled = compact.catch((error: unknown) => error);
+    await f.started;
+    await f.conversation.prompt(f.manager.getSessionId(), "after cancellation");
+    const stopping = f.conversation.stop(f.manager.getSessionId());
+    f.release();
+    await stopping;
+    expect(await canceled).toBeInstanceOf(Error);
+    await waitFor(() => f.provider.state.callCount > 0 && f.runtime.isIdle);
+    expect(
+      f.manager
+        .getEntries()
+        .some(
+          (entry) =>
+            entry.type === "message" &&
+            entry.message.role === "user" &&
+            JSON.stringify(entry.message.content).includes("after cancellation"),
+        ),
+    ).toBe(true);
+    expect(f.notices).toContain("Compaction canceled. Queued messages may start new work.");
+    expect(f.notices).toContain("Sending queued messages after compaction.");
+    expect(f.errors).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});
+
+it("does not flush pending messages after confirmed Quit", async () => {
+  const f = await setup();
+  try {
+    const compact = f.runtime.compact();
+    const canceled = compact.catch((error: unknown) => error);
+    await f.started;
+    await f.conversation.prompt(f.manager.getSessionId(), "do not dispatch");
+    expect(f.conversation.prepareQuit()).toEqual([
+      expect.objectContaining({ sessionId: f.manager.getSessionId(), queued: true }),
+    ]);
+    const closing = f.conversation.close();
+    f.release();
+    await closing;
+    expect(await canceled).toBeInstanceOf(Error);
+    expect(f.provider.state.callCount).toBe(0);
+  } finally {
+    await f.close();
+  }
+});
+
+it("keeps an already-started flush in flight during confirmed Quit", async () => {
+  const f = await setup();
+  let releaseInput!: () => void;
+  const inputGate = new Promise<void>((resolve) => (releaseInput = resolve));
+  let markHeld!: () => void;
+  const held = new Promise<void>((resolve) => (markHeld = resolve));
+  f.control.input = async (text) => {
+    if (text === "in-flight delivery") {
+      markHeld();
+      await inputGate;
+    }
+  };
+  try {
+    const compact = f.runtime.compact();
+    void compact.catch(() => {});
+    await f.started;
+    await f.conversation.prompt(f.manager.getSessionId(), "in-flight delivery");
+    f.release();
+    await compact;
+    await held;
+    expect(f.conversation.prepareQuit()).toEqual([
+      expect.objectContaining({ sessionId: f.manager.getSessionId() }),
+    ]);
+    let closed = false;
+    const closing = f.conversation.close().then(() => (closed = true));
+    await Bun.sleep(20);
+    expect(closed).toBe(false);
+    releaseInput();
+    await closing;
+    expect(f.provider.state.callCount).toBe(0);
+    await waitFor(() =>
+      f.errors.some((error) => /interrupted during preflight/.test(error.message)),
+    );
+  } finally {
+    releaseInput();
+    await f.close();
+  }
+});
+
+it("delivers a queued compaction message to its originating session after switching", async () => {
+  const f = await setup();
+  try {
+    const compact = f.runtime.compact();
+    void compact.catch(() => {});
+    await f.started;
+    await f.conversation.prompt(f.manager.getSessionId(), "original session only");
+    const other = SessionManager.inMemory(f.cwd);
+    expect(await f.conversation.open(other)).toBe(true);
+    f.release();
+    await compact;
+    await waitFor(() => f.provider.state.callCount > 0 && f.runtime.isIdle);
+    expect(JSON.stringify(f.manager.getEntries())).toContain("original session only");
+    expect(JSON.stringify(other.getEntries())).not.toContain("original session only");
+    expect(f.conversation.snapshot().session?.sessionId).toBe(other.getSessionId());
+  } finally {
+    await f.close();
+  }
+});
+
+it("continues compaction delivery while Quit confirmation is pending", async () => {
+  const f = await setup();
+  try {
+    const compact = f.runtime.compact();
+    void compact.catch(() => {});
+    await f.started;
+    await f.conversation.prompt(f.manager.getSessionId(), "pending confirmation");
+    f.conversation.prepareQuit();
+    f.release();
+    await compact;
+    await waitFor(() => f.provider.state.callCount > 0 && f.runtime.isIdle);
+    f.conversation.cancelQuit();
+    expect(f.errors).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});
