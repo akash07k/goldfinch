@@ -1,0 +1,4 @@
+{
+  "extends": "../portable/tsconfig.json",
+  "include": ["*.ts"]
+}
