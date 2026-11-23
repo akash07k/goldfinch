@@ -328,4 +328,273 @@ describe("Pi session startup", () => {
     }
   });
 
+  it.each([["anthropic"], ["llama.cpp"]] as const)(
+    "does not refresh an unselected llama.cpp model with default provider %s",
+    async (defaultProvider) => {
+      const { agentDir, manager } = await fixture();
+      await configureLlama(agentDir, false);
+      await writeFile(
+        join(agentDir, "settings.json"),
+        JSON.stringify({
+          defaultProvider,
+          defaultModel: defaultProvider === "anthropic" ? "claude-sonnet-4-6" : "local-model",
+          enabledModels:
+            defaultProvider === "anthropic"
+              ? ["anthropic/claude-sonnet-4-6", "llama.cpp/local-model"]
+              : ["anthropic/claude-sonnet-4-6"],
+        }),
+      );
+      delete process.env.PI_OFFLINE;
+      const fixtureFetch = Object.assign(
+        async () => {
+          throw new Error("Unexpected router request");
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      );
+      const fetch = spyOn(globalThis, "fetch").mockImplementation(fixtureFetch);
+      try {
+        const result = await startPiSession({
+          sessionManager: manager,
+          askProjectTrust: async () => true,
+          bindings,
+        });
+        if (!result) throw new Error("Session was unexpectedly canceled");
+        try {
+          expect(result.session.model?.provider).toBe("anthropic");
+          expect(fetch).not.toHaveBeenCalled();
+        } finally {
+          result.session.dispose();
+        }
+      } finally {
+        fetch.mockRestore();
+      }
+    },
+  );
+
+  it.each([true, false])(
+    "rejects an unavailable configured llama.cpp model instead of falling back (other credentials: %s)",
+    async (otherCredentials) => {
+      const { agentDir, manager } = await fixture(otherCredentials);
+      await writeFile(
+        join(agentDir, "settings.json"),
+        JSON.stringify({ defaultProvider: "llama.cpp", defaultModel: "local-model" }),
+      );
+      await rejects(
+        startPiSession({ sessionManager: manager, askProjectTrust: async () => true, bindings }),
+        /Cannot restore the configured llama\.cpp model "local-model"/,
+      );
+    },
+  );
+
+  it("rejects an unavailable restored llama.cpp model instead of falling back", async () => {
+    const { manager } = await fixture();
+    manager.appendModelChange("llama.cpp", "local-model");
+    manager.appendMessage({
+      role: "user",
+      content: [{ type: "text", text: "previous" }],
+      timestamp: 1,
+    });
+    await rejects(
+      startPiSession({ sessionManager: manager, askProjectTrust: async () => true, bindings }),
+      /Cannot restore the configured llama\.cpp model "local-model"/,
+    );
+  });
+
+  it("selects an enabled llama.cpp model from Pi's saved catalog", async () => {
+    const { agentDir, manager } = await fixture();
+    await configureLlama(agentDir);
+    await writeFile(
+      join(agentDir, "settings.json"),
+      JSON.stringify({ enabledModels: ["llama.cpp/local-model"] }),
+    );
+    const result = await startPiSession({
+      sessionManager: manager,
+      askProjectTrust: async () => true,
+      bindings,
+    });
+    if (!result) throw new Error("Session was unexpectedly canceled");
+    try {
+      expect(result.session.model?.provider).toBe("llama.cpp");
+      expect(result.session.model?.id).toBe("local-model");
+    } finally {
+      result.session.dispose();
+    }
+  });
+
+  it("accepts an independently configured llama.cpp provider", async () => {
+    const { agentDir, manager } = await fixture();
+    await writeFile(
+      join(agentDir, "models.json"),
+      JSON.stringify({
+        providers: {
+          "llama.cpp": {
+            baseUrl: "http://127.0.0.1:12345/v1",
+            api: "openai-completions",
+            apiKey: "fixture-key",
+            models: [{ id: "local-model", name: "Local model" }],
+          },
+        },
+      }),
+    );
+    await writeFile(
+      join(agentDir, "settings.json"),
+      JSON.stringify({ defaultProvider: "llama.cpp", defaultModel: "local-model" }),
+    );
+    const result = await startPiSession({
+      sessionManager: manager,
+      askProjectTrust: async () => true,
+      bindings,
+    });
+    if (!result) throw new Error("Session was unexpectedly canceled");
+    try {
+      expect(result.session.model?.provider).toBe("llama.cpp");
+      expect(result.session.model?.baseUrl).toBe("http://127.0.0.1:12345/v1");
+      expect(result.diagnostics.some((entry) => entry.message.includes("built-in llama.cpp"))).toBe(
+        false,
+      );
+    } finally {
+      result.session.dispose();
+    }
+  });
+
+  it("loads trusted project extensions and binds their startup event", async () => {
+    const { cwd, agentDir, marker, manager } = await fixture();
+    const errors: string[] = [];
+    const before = process.cwd();
+    const result = await startPiSession({
+      sessionManager: manager,
+      askProjectTrust: async () => true,
+      bindings: { onError: (error) => errors.push(error.error) },
+    });
+    expect(result).toBeDefined();
+    if (!result) throw new Error("Session was unexpectedly canceled");
+    try {
+      expect(result.session.model?.provider).toBe("anthropic");
+      expect(result.session.sessionManager.getCwd()).toBe(cwd);
+      expect(await readFile(marker, "utf8")).toBe("started");
+      expect(new ProjectTrustStore(agentDir).get(cwd)).toBe(true);
+      expect(process.cwd()).toBe(before);
+      expect(errors).toEqual([]);
+    } finally {
+      result.session.dispose();
+    }
+  });
+
+  it("reports denial and does not load project extensions", async () => {
+    const { cwd, agentDir, marker, manager } = await fixture();
+    const result = await startPiSession({
+      sessionManager: manager,
+      askProjectTrust: async () => false,
+      bindings,
+    });
+    if (!result) throw new Error("Session was unexpectedly canceled");
+    try {
+      expect(await Bun.file(marker).exists()).toBe(false);
+      expect(new ProjectTrustStore(agentDir).get(cwd)).toBe(false);
+      expect(result.diagnostics.some((entry) => entry.message.includes("untrusted"))).toBe(true);
+    } finally {
+      result.session.dispose();
+    }
+  });
+
+  it("stops startup without saving when trust is canceled", async () => {
+    const { cwd, agentDir, manager } = await fixture();
+    const result = await startPiSession({
+      sessionManager: manager,
+      askProjectTrust: async () => undefined,
+      bindings,
+    });
+    expect(result).toBeUndefined();
+    expect(new ProjectTrustStore(agentDir).get(cwd)).toBeNull();
+    let notify = () => {};
+    const waiting = new Promise<void>((resolve) => (notify = resolve));
+    const conversation = createConversation(
+      (event) => {
+        if (event.type === "conversation-state" && event.session?.inputs.length) notify();
+      },
+      () => {},
+    );
+    const opening = conversation.open(manager);
+    await waiting;
+    await conversation.close();
+    expect(await opening).toBe(false);
+    expect(new ProjectTrustStore(agentDir).get(cwd)).toBeNull();
+  });
+
+  it("bridges trust and extension input while a Pi session starts", async () => {
+    const { cwd, marker, manager } = await fixture();
+    await writeFile(
+      join(cwd, ".pi", "extensions", "fixture.js"),
+      `import { writeFileSync } from "node:fs";
+       export default (pi) => pi.on("session_start", async (_event, ctx) => {
+         const answer = await ctx.ui.input("Startup input");
+         writeFileSync(${JSON.stringify(marker)}, answer ?? "canceled");
+       });`,
+    );
+    const methods: string[] = [];
+    const errors: Error[] = [];
+    const conversation = createConversation(
+      (event) => {
+        if (event.type !== "conversation-state") return;
+        const request = event.session?.inputs[0];
+        if (!request) return;
+        methods.push(request.method);
+        conversation.respond({
+          sessionId: request.sessionId,
+          id: request.id,
+          value: request.method === "project-trust" ? true : "fixture answer",
+        });
+      },
+      (error) => errors.push(error),
+    );
+    try {
+      await conversation.open(manager);
+      expect(methods).toEqual(["project-trust", "input"]);
+      expect(await readFile(marker, "utf8")).toBe("fixture answer");
+      expect(conversation.snapshot().session?.status).toBe("ready");
+      expect(errors).toEqual([]);
+    } finally {
+      await conversation.close();
+    }
+  });
+
+  it("reports an extension that fails to load", async () => {
+    const { cwd, manager, marker } = await fixture();
+    await writeFile(
+      join(cwd, ".pi", "extensions", "broken.js"),
+      'throw new Error("fixture failure")',
+    );
+    await rejects(
+      startPiSession({
+        sessionManager: manager,
+        askProjectTrust: async () => true,
+        bindings,
+      }),
+      /fixture failure/,
+    );
+    expect(await Bun.file(marker).exists()).toBe(false);
+  });
+
+  it("reports invalid Pi model configuration instead of silently ignoring it", async () => {
+    const { agentDir, manager, marker } = await fixture();
+    await writeFile(join(agentDir, "models.json"), "{");
+    await rejects(
+      startPiSession({ sessionManager: manager, askProjectTrust: async () => true, bindings }),
+      /models\.json/i,
+    );
+    expect(await Bun.file(marker).exists()).toBe(false);
+  });
+
+  it("reports missing model credentials instead of starting a session", async () => {
+    const { manager, marker } = await fixture(false);
+    await rejects(
+      startPiSession({
+        sessionManager: manager,
+        askProjectTrust: async () => true,
+        bindings,
+      }),
+      /model/i,
+    );
+    expect(await Bun.file(marker).exists()).toBe(false);
+  });
 });
