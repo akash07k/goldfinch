@@ -330,3 +330,235 @@ it.each([false, true])(
   },
 );
 
+it("executes extension commands and expands hidden skills and prompt templates", async () => {
+  const { cwd, agentDir, manager } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  await mkdir(join(agentDir, "skills", "fixture"), { recursive: true });
+  await mkdir(join(agentDir, "prompts"), { recursive: true });
+  await writeFile(
+    join(agentDir, "skills", "fixture", "SKILL.md"),
+    "---\nname: fixture\ndescription: Fixture skill\n---\nSkill instructions",
+  );
+  await writeFile(join(agentDir, "prompts", "example.md"), "Template says $1");
+  await writeFile(join(agentDir, "settings.json"), JSON.stringify({ enableSkillCommands: false }));
+  await writeFile(
+    join(cwd, ".pi", "extensions", "fixture.js"),
+    `export default (pi) => {
+      pi.registerCommand("fixture", {
+        getArgumentCompletions: async (prefix) => {
+          if (prefix === "error") throw new Error("Suggestions failed");
+          if (prefix === "invalid") return undefined;
+          if (prefix === "none") return null;
+          return [{ value: prefix + "-value", label: "Fixture", description: "A suggestion" }];
+        },
+        handler: async (args) => { globalThis.__goldfinchCommand = args; }
+      });
+      pi.on("input", async (event) => event.text === "transform"
+        ? { action: "transform", text: "/skill:fixture" }
+        : { action: "continue" });
+    };`,
+  );
+  let runtime: AgentSession | undefined;
+  const original = piSession.startPiSession;
+  const start = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
+    const result = await original(options);
+    runtime = result?.session;
+    return result;
+  });
+  const conversation = createConversation(
+    () => {},
+    () => {},
+  );
+  try {
+    expect(await conversation.open(manager)).toBe(true);
+    if (!runtime?.model) throw new Error("Missing session model");
+    const modelProvider = runtime.modelRuntime.getProvider(runtime.model.provider);
+    if (!modelProvider?.streamSimple) throw new Error("Missing model provider");
+    const { fauxProvider, fauxAssistantMessage } = await loadFaux();
+    const provider = fauxProvider({ tokensPerSecond: 100, tokenSize: { min: 1, max: 1 } });
+    provider.setResponses([
+      fauxAssistantMessage("A streaming response long enough to execute a command."),
+      fauxAssistantMessage("First"),
+      fauxAssistantMessage("Second"),
+      fauxAssistantMessage("Third"),
+      fauxAssistantMessage("Fourth"),
+      fauxAssistantMessage("Unexpected"),
+    ]);
+    const stream = spyOn(modelProvider, "streamSimple").mockImplementation(
+      provider.provider.streamSimple,
+    );
+    try {
+      expect(runtime.settingsManager.getEnableSkillCommands()).toBe(false);
+      const routes = conversationRoutes(conversation, () => {});
+      const response = await routes.request("/commands", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ sessionId: manager.getSessionId() }),
+      });
+      expect(response.status).toBe(200);
+      const catalog = validateSessionCommands(await response.json());
+      expect(catalog.sessionId).toBe(manager.getSessionId());
+      expect(catalog.commands.some((item) => item.name === "skill:fixture")).toBe(false);
+      expect(catalog.commands).toContainEqual(
+        expect.objectContaining({ name: "tree", source: "builtin" }),
+      );
+      expect(catalog.commands).toContainEqual(
+        expect.objectContaining({ name: "model", source: "builtin" }),
+      );
+      expect(catalog.commands).toContainEqual(
+        expect.objectContaining({ name: "thinking", source: "builtin" }),
+      );
+      for (const name of [
+        "scoped-models",
+        "settings",
+        "hotkeys",
+        "login",
+        "logout",
+        "debug",
+        "new",
+        "resume",
+        "name",
+        "quit",
+        "copy",
+        "session",
+        "compact",
+        "reload",
+        "changelog",
+        "trust",
+        "export",
+        "import",
+        "fork",
+        "clone",
+        "clear",
+        "hand-off",
+      ]) {
+        expect(catalog.commands).toContainEqual(
+          expect.objectContaining({ name, source: "builtin" }),
+        );
+      }
+      expect(catalog.commands.some((item) => item.name === "share")).toBe(false);
+      expect(catalog.commands).toContainEqual(
+        expect.objectContaining({ name: "fixture", source: "extension" }),
+      );
+      expect(catalog.commands).toContainEqual(
+        expect.objectContaining({ name: "example", source: "prompt" }),
+      );
+      await writeFile(join(cwd, "completion.txt"), "file");
+      const pathResponse = await routes.request("/paths", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ sessionId: manager.getSessionId(), prefix: "comp" }),
+      });
+      expect(pathResponse.status).toBe(200);
+      expect(await pathResponse.json()).toEqual({
+        sessionId: manager.getSessionId(),
+        items: [{ path: "completion.txt", directory: false }],
+        warnings: [],
+      });
+      const failedPaths = await routes.request("/paths", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ sessionId: manager.getSessionId(), prefix: "missing/file" }),
+      });
+      expect(failedPaths.status).toBe(409);
+      const argumentsResponse = await routes.request("/commands/arguments", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          sessionId: manager.getSessionId(),
+          command: "fixture",
+          prefix: "abc",
+        }),
+      });
+      expect(argumentsResponse.status).toBe(200);
+      expect(await argumentsResponse.json()).toEqual({
+        sessionId: manager.getSessionId(),
+        items: [{ value: "abc-value", label: "Fixture", description: "A suggestion" }],
+      });
+      const failedArguments = await routes.request("/commands/arguments", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          sessionId: manager.getSessionId(),
+          command: "fixture",
+          prefix: "error",
+        }),
+      });
+      expect(failedArguments.status).toBe(409);
+      expect(await failedArguments.text()).toContain("Suggestions failed");
+      await rejects(
+        conversation.commandArguments({
+          sessionId: manager.getSessionId(),
+          command: "fixture",
+          prefix: "invalid",
+        }),
+        /invalid argument suggestions/i,
+      );
+      expect(
+        await conversation.commandArguments({
+          sessionId: manager.getSessionId(),
+          command: "fixture",
+          prefix: "none",
+        }),
+      ).toEqual({ sessionId: manager.getSessionId(), items: [] });
+      await rejects(
+        conversation.commandArguments({
+          sessionId: "other-session",
+          command: "fixture",
+          prefix: "",
+        }),
+        /no longer selected/i,
+      );
+      runtime.settingsManager.setEnableSkillCommands(true);
+      expect(conversation.commands(manager.getSessionId()).commands).toContainEqual(
+        expect.objectContaining({ name: "skill:fixture", source: "skill" }),
+      );
+      expect(() => conversation.commands("other-session")).toThrow(/no longer selected/i);
+      runtime.settingsManager.setEnableSkillCommands(false);
+      await conversation.prompt(manager.getSessionId(), " /fixture argument ");
+      expect(Reflect.get(globalThis, "__goldfinchCommand")).toBe("argument");
+      const running = conversation.prompt(manager.getSessionId(), "start response");
+      const deadline = Date.now() + 5000;
+      while (!runtime.isStreaming) {
+        if (Date.now() > deadline) throw new Error("Streaming did not start");
+        await Bun.sleep(5);
+      }
+      await rejects(conversation.compact(manager.getSessionId()), /settle before compacting/i);
+      await rejects(conversation.reload(manager.getSessionId()), /activity to finish/i);
+      expect(runtime.isStreaming).toBe(true);
+      await conversation.prompt(manager.getSessionId(), "/fixture while-streaming");
+      expect(Reflect.get(globalThis, "__goldfinchCommand")).toBe("while-streaming");
+      await running;
+      await conversation.prompt(manager.getSessionId(), "/skill:fixture details");
+      await conversation.prompt(manager.getSessionId(), "/example answer");
+      await conversation.prompt(manager.getSessionId(), "/example\nline");
+      await conversation.prompt(manager.getSessionId(), "/example\tword");
+      const userMessages = manager
+        .getEntries()
+        .filter((entry) => entry.type === "message" && entry.message.role === "user");
+      expect(JSON.stringify(userMessages)).toContain("Skill instructions");
+      expect(JSON.stringify(userMessages)).toContain("Template says answer");
+      expect(JSON.stringify(userMessages)).toContain("Template says line");
+      expect(JSON.stringify(userMessages)).toContain("Template says word");
+      expect(provider.state.callCount).toBe(5);
+      await unlink(join(agentDir, "skills", "fixture", "SKILL.md"));
+      let accepted = false;
+      await rejects(
+        conversation.prompt(manager.getSessionId(), "/skill:fixture", () => (accepted = true)),
+        /skill/i,
+      );
+      expect(accepted).toBe(false);
+      expect(provider.state.callCount).toBe(5);
+      await rejects(conversation.prompt(manager.getSessionId(), "transform"), /skill/i);
+      expect(provider.state.callCount).toBe(5);
+      await conversation.prompt(manager.getSessionId(), "ordinary message");
+      expect(provider.state.callCount).toBe(6);
+    } finally {
+      stream.mockRestore();
+    }
+  } finally {
+    await conversation.close();
+    start.mockRestore();
+    Reflect.deleteProperty(globalThis, "__goldfinchCommand");
+  }
+});
