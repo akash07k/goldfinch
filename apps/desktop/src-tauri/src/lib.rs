@@ -14,6 +14,9 @@ pub mod native_logging;
 #[path = "lifecycle/ownership/session_owner.rs"]
 pub mod session_owner;
 #[cfg(windows)]
+#[path = "feedback/sounds/sound_themes.rs"]
+pub mod sound_themes;
+#[cfg(windows)]
 #[path = "feedback/sounds/sound_wave.rs"]
 pub mod sound_wave;
 #[cfg(windows)]
