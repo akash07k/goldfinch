@@ -365,6 +365,214 @@ pub fn retry(app: AppHandle, bootstrap: State<'_, Bootstrap>) -> Result<(), Stri
     bootstrap.start(app).map_err(|error| error.to_string())
 }
 
+#[tauri::command]
+pub fn bootstrap_quit(
+    app: AppHandle,
+    bootstrap: State<'_, Bootstrap>,
+    window: tauri::WebviewWindow,
+) -> Result<(), String> {
+    authorize_bootstrap(&window)?;
+    request_quit(app, bootstrap)
+}
+
+pub fn request_quit(app: AppHandle, bootstrap: State<'_, Bootstrap>) -> Result<(), String> {
+    request_quit_with_update(app, bootstrap, None)
+}
+
+pub(crate) fn request_update_install(
+    app: AppHandle,
+    bootstrap: State<'_, Bootstrap>,
+) -> Result<(), String> {
+    let update = bootstrap.updates.prepare_install()?;
+    request_quit_with_update(app, bootstrap, Some(update))
+}
+
+fn request_quit_with_update(
+    app: AppHandle,
+    bootstrap: State<'_, Bootstrap>,
+    update: Option<PreparedUpdate>,
+) -> Result<(), String> {
+    let remote = bootstrap.remote_endpoint()?.is_some();
+    if remote && update.is_some() {
+        return Err("Installing updates is unavailable while using a remote backend.".into());
+    }
+    let Some(quit) = bootstrap
+        .deletion_gate
+        .begin_quit()
+        .map_err(|error| error.to_string())?
+    else {
+        return if update.is_some() {
+            Err("Quit is already in progress. Try installing the update again.".into())
+        } else {
+            Ok(())
+        };
+    };
+    if bootstrap
+        .deletion_active()
+        .map_err(|error| error.to_string())?
+    {
+        crate::desktop_startup::show_main(&app).map_err(|error| error.to_string())?;
+    }
+    let runtime = Arc::clone(&bootstrap.runtime);
+    let draft_quit = Arc::clone(&bootstrap.draft_quit);
+    let initialized = bootstrap.initialized.load(Ordering::SeqCst);
+    let frontend_opened = bootstrap.frontend_opened.load(Ordering::SeqCst);
+    let worker_app = app.clone();
+    thread::Builder::new()
+        .name("goldfinch-quit".into())
+        .spawn(move || {
+            let result = if remote {
+                let result = quit.wait_for_deletion().and_then(|()| {
+                    let local_started = worker_app
+                        .state::<Bootstrap>()
+                        .local_started
+                        .load(Ordering::SeqCst);
+                    crate::quit::quit_remote_selected(
+                        &worker_app,
+                        &runtime,
+                        &draft_quit,
+                        local_started,
+                    )
+                });
+                drop(quit);
+                result
+            } else {
+                quit_after_deletion(
+                    &worker_app,
+                    &runtime,
+                    &draft_quit,
+                    initialized,
+                    frontend_opened,
+                    quit,
+                    update,
+                )
+            };
+            if let Err(error) = result {
+                crate::desktop_startup::show_shutdown_failure(&worker_app);
+                crate::desktop_startup::report_failure(&error.to_string());
+            }
+        })
+        .map_err(|error| format!("Cannot start the Quit check: {error}"))?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn bootstrap_force_quit(
+    app: AppHandle,
+    bootstrap: State<'_, Bootstrap>,
+    window: tauri::WebviewWindow,
+) -> Result<(), String> {
+    authorize_bootstrap(&window)?;
+    let Some(quit) = bootstrap
+        .deletion_gate
+        .begin_quit()
+        .map_err(|error| error.to_string())?
+    else {
+        return Ok(());
+    };
+    if bootstrap.snapshot()?.phase != StartupPhase::ShutdownError {
+        return Err("The backend is not in failed shutdown.".into());
+    }
+    let runtime = Arc::clone(&bootstrap.runtime);
+    let frontend_opened = bootstrap.frontend_opened.load(Ordering::SeqCst);
+    thread::Builder::new()
+        .name("goldfinch-force-quit".into())
+        .spawn(move || {
+            let _quit = quit;
+            let result = crate::desktop_startup::confirm_stalled_shutdown_force(&app).and_then(
+                |confirmed| {
+                    if confirmed
+                        && (!frontend_opened
+                            || crate::desktop_startup::confirm_unchecked_local_drafts_quit(&app)?)
+                    {
+                        runtime.force_failed_shutdown()?;
+                    }
+                    Ok(())
+                },
+            );
+            if let Err(error) = result {
+                crate::desktop_startup::report_failure(&error.to_string());
+            }
+        })
+        .map_err(|error| format!("Cannot start the force-Quit confirmation: {error}"))?;
+    Ok(())
+}
+
+fn quit_after_deletion(
+    app: &AppHandle,
+    runtime: &DesktopRuntime,
+    draft_quit: &DraftQuit,
+    initialized: bool,
+    frontend_opened: bool,
+    quit: QuitGuard,
+    update: Option<PreparedUpdate>,
+) -> io::Result<()> {
+    quit.wait_for_deletion()?;
+    let snapshot = runtime.snapshot()?;
+    if update.is_some() && (!initialized || snapshot.phase != StartupPhase::Ready) {
+        return Err(io::Error::other(
+            "The backend is not ready to install an update. Restart it and try again.",
+        ));
+    }
+    if !initialized
+        || snapshot.phase == StartupPhase::Stopped
+        || (snapshot.phase == StartupPhase::Error && snapshot.retry_allowed)
+    {
+        if frontend_opened && !crate::desktop_startup::confirm_unchecked_local_drafts_quit(app)? {
+            return Ok(());
+        }
+        app.exit(0);
+        return Ok(());
+    }
+    if snapshot.phase == StartupPhase::Error {
+        if crate::desktop_startup::confirm_stalled_shutdown_force(app)?
+            && (!frontend_opened
+                || crate::desktop_startup::confirm_unchecked_local_drafts_quit(app)?)
+        {
+            runtime.force_failed_shutdown()?;
+        }
+        return Ok(());
+    }
+    if snapshot.phase == StartupPhase::Stopping {
+        return Ok(());
+    }
+    if snapshot.phase == StartupPhase::Ready {
+        let endpoint = snapshot
+            .endpoint
+            .ok_or_else(|| io::Error::other("The Local backend endpoint is unavailable."))?;
+        return crate::quit::quit_ready(app, runtime, draft_quit, update, Some(&endpoint));
+    }
+    if frontend_opened && !crate::desktop_startup::confirm_unchecked_local_drafts_quit(app)? {
+        return Ok(());
+    }
+    runtime.request_shutdown()?;
+    crate::desktop_startup::show_bootstrap(app).map_err(|error| io::Error::other(error.to_string()))
+}
+
+#[tauri::command]
+pub fn bootstrap_draft_quit_reply(
+    window: tauri::WebviewWindow,
+    bootstrap: State<'_, Bootstrap>,
+    request_id: String,
+    error: Option<String>,
+    attachments: Option<Vec<AttachmentDraft>>,
+) -> Result<(), String> {
+    authorize_bootstrap(&window)?;
+    bootstrap.draft_quit_reply(&request_id, error, attachments.unwrap_or_default(), None)
+}
+
+#[tauri::command]
+pub fn bootstrap_cancel_quit(
+    bootstrap: State<'_, Bootstrap>,
+    window: tauri::WebviewWindow,
+) -> Result<(), String> {
+    authorize_bootstrap(&window)?;
+    bootstrap
+        .runtime
+        .cancel_shutdown()
+        .map_err(|error| error.to_string())
+}
+
 pub(crate) fn open_path(path: Option<String>, label: &str) -> Result<(), String> {
     let path = path.ok_or_else(|| format!("{label} path is not available yet."))?;
     let wide: Vec<u16> = Path::new(&path)
@@ -416,3 +624,6 @@ pub fn bootstrap_open_settings(
     open_path(snapshot.settings_path, "settings file")
 }
 
+#[cfg(test)]
+#[path = "bootstrap_tests.rs"]
+mod tests;
