@@ -6,6 +6,8 @@ pub mod attachment_file;
 pub mod clipboard;
 #[path = "lifecycle/connection.rs"]
 pub mod connection;
+#[path = "backend/control/control_frame.rs"]
+pub mod control_frame;
 #[path = "diagnostics/log_runs.rs"]
 pub mod log_runs;
 #[path = "diagnostics/native_logging.rs"]
