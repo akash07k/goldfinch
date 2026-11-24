@@ -64,5 +64,8 @@ pub mod typing_worker;
 #[path = "updates/update_instances.rs"]
 pub mod update_instances;
 #[cfg(windows)]
+#[path = "updates/updates.rs"]
+pub mod updates;
+#[cfg(windows)]
 #[path = "lifecycle/ownership/window_owner.rs"]
 pub mod window_owner;
