@@ -1,0 +1,243 @@
+use std::{
+    io,
+    sync::{Arc, Mutex},
+};
+
+use super::{FeedbackDelivery, SoundCue, TypingWorker};
+use crate::startup_state::StartupState;
+use crate::typing_wave::MAX_PAUSE_MS;
+use crate::typing_worker::TypingNotice;
+
+fn report_typing_notice(state: &Mutex<StartupState>, notice: TypingNotice) {
+    match state.lock() {
+        Ok(mut state) => match notice {
+            TypingNotice::Failed(message) => {
+                log::warn!("Generation sound failed");
+                state.warn(message);
+            }
+            TypingNotice::Resolved(message) => state.clear_warning(&message),
+        },
+        Err(error) => log::error!("Cannot report generation sound status: {error}"),
+    }
+}
+
+impl FeedbackDelivery {
+    pub fn typing(
+        &self,
+        connection: u64,
+        sequence: u64,
+        theme: Option<&str>,
+        pause_ms: u32,
+        foreground: impl FnOnce() -> io::Result<bool>,
+    ) -> Result<(), String> {
+        if sequence == 0 {
+            return Err("Invalid generation sound sequence.".into());
+        }
+        if pause_ms > MAX_PAUSE_MS {
+            return Err("Generation sound pause must be at most 20000 milliseconds.".into());
+        }
+        let mut state = self.lock().map_err(|error| error.to_string())?;
+        if state.channel.as_ref().map(|(id, _)| *id) != Some(connection) {
+            return Err("Feedback connection is no longer active.".into());
+        }
+        if sequence <= state.typing_sequence {
+            return Ok(());
+        }
+        state.typing_sequence = sequence;
+        state.typing_theme = theme.map(|name| (name.to_owned(), pause_ms));
+        self.update_typing(state.typing_theme.as_ref(), foreground)
+    }
+
+    pub fn focus_gained(
+        &self,
+        foreground: impl FnOnce() -> io::Result<bool>,
+    ) -> Result<(), String> {
+        let state = self.lock().map_err(|error| error.to_string())?;
+        self.update_typing(state.typing_theme.as_ref(), foreground)
+    }
+
+    fn update_typing(
+        &self,
+        intent: Option<&(String, u32)>,
+        foreground: impl FnOnce() -> io::Result<bool>,
+    ) -> Result<(), String> {
+        let Some((theme, pause_ms)) = intent else {
+            return self.stop_typing().map_err(|error| error.to_string());
+        };
+        match foreground() {
+            Ok(true) => {}
+            Ok(false) => return self.stop_typing().map_err(|error| error.to_string()),
+            Err(error) => {
+                self.stop_typing().map_err(|stop| stop.to_string())?;
+                return Err(format!("Cannot determine foreground window: {error}"));
+            }
+        }
+        let selected = self
+            .themes
+            .get()
+            .ok_or_else(|| "Sound themes have not been initialized.".to_string())
+            .and_then(|themes| themes.as_ref().map_err(Clone::clone))
+            .and_then(|themes| themes.select(theme, SoundCue::Typing));
+        let selection = match selected {
+            Ok(selection) => selection,
+            Err(error) => {
+                self.stop_typing().map_err(|error| error.to_string())?;
+                return Err(format!("Cannot play generation sound: {error}"));
+            }
+        };
+        if let Some(warning) = selection.warning {
+            self.report("sound-theme-fallback", warning);
+        }
+        let mut worker = self
+            .typing
+            .lock()
+            .map_err(|_| "Generation sound worker is unavailable.".to_string())?;
+        if worker.is_none() {
+            let state = Arc::clone(&self.state);
+            *worker = Some(
+                TypingWorker::start(move |notice| report_typing_notice(&state, notice))
+                    .map_err(|error| error.to_string())?,
+            );
+        }
+        worker
+            .as_ref()
+            .expect("typing worker started")
+            .set(Some(selection.wave), *pause_ms)
+            .map_err(|error| error.to_string())
+    }
+
+    pub(super) fn stop_typing(&self) -> io::Result<()> {
+        let worker = self
+            .typing
+            .lock()
+            .map_err(|_| io::Error::other("Generation sound worker is unavailable"))?;
+        if let Some(worker) = worker.as_ref() {
+            worker.set(None, 0)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Mutex, mpsc};
+
+    use tauri::ipc::Channel;
+
+    use super::*;
+    use crate::{sound_themes::SoundThemes, startup_state::StartupState};
+
+    #[test]
+    fn clears_only_a_resolved_generation_sound_warning() {
+        let state = Mutex::new(StartupState::default());
+        {
+            let mut current = state.lock().unwrap();
+            current.begin().unwrap();
+            current.ready("http://127.0.0.1:1234".into()).unwrap();
+            current.warn("Another warning".into());
+        }
+        report_typing_notice(&state, TypingNotice::Failed("Cannot stop".into()));
+        assert_eq!(
+            state.lock().unwrap().snapshot().warnings,
+            vec!["Another warning", "Cannot stop"]
+        );
+        assert!(
+            state
+                .lock()
+                .unwrap()
+                .snapshot()
+                .message
+                .unwrap()
+                .contains("Cannot stop")
+        );
+        report_typing_notice(&state, TypingNotice::Resolved("Cannot stop".into()));
+        assert_eq!(
+            state.lock().unwrap().snapshot().message.as_deref(),
+            Some("Another warning")
+        );
+        assert_eq!(
+            state.lock().unwrap().snapshot().warnings,
+            vec!["Another warning"]
+        );
+    }
+
+    #[test]
+    fn restores_current_intent_after_native_focus_changes() {
+        let delivery = FeedbackDelivery::new(Arc::new(Mutex::new(StartupState::default())));
+        assert!(delivery.themes.set(Ok(SoundThemes::default())).is_ok());
+        let (sent, received) = mpsc::channel();
+        let started = sent.clone();
+        let stopped = sent.clone();
+        *delivery.typing.lock().unwrap() = Some(
+            TypingWorker::start_with(
+                move |_, pause| {
+                    started.send(format!("start {pause}")).unwrap();
+                    Ok(())
+                },
+                move |_| {
+                    stopped.send("stop".into()).unwrap();
+                    Ok(())
+                },
+                move |error| panic!("{error:?}"),
+            )
+            .unwrap(),
+        );
+        let connection: u64 = delivery
+            .connect(Channel::new(|_| Ok(())))
+            .unwrap()
+            .parse()
+            .unwrap();
+        delivery
+            .typing(connection, 1, Some(""), 300, || Ok(true))
+            .unwrap();
+        assert_eq!(received.recv().unwrap(), "start 300");
+        assert!(
+            delivery
+                .typing(connection, 2, Some(""), MAX_PAUSE_MS + 1, || Ok(true))
+                .is_err()
+        );
+        delivery
+            .typing(connection, 2, Some(""), 400, || Ok(true))
+            .unwrap();
+        assert_eq!(received.recv().unwrap(), "stop");
+        assert_eq!(received.recv().unwrap(), "start 400");
+        delivery.focus_lost().unwrap();
+        assert_eq!(received.recv().unwrap(), "stop");
+        delivery.focus_gained(|| Ok(true)).unwrap();
+        assert_eq!(received.recv().unwrap(), "start 400");
+        delivery.focus_lost().unwrap();
+        assert_eq!(received.recv().unwrap(), "stop");
+        delivery
+            .typing(connection, 3, None, 0, || Ok(false))
+            .unwrap();
+        delivery
+            .typing(connection, 2, Some(""), 0, || Ok(true))
+            .unwrap();
+        delivery.focus_gained(|| Ok(true)).unwrap();
+        delivery
+            .typing(connection, 4, Some(""), 500, || Ok(false))
+            .unwrap();
+        delivery.focus_gained(|| Ok(false)).unwrap();
+        delivery.focus_gained(|| Ok(true)).unwrap();
+        assert_eq!(received.recv().unwrap(), "start 500");
+        delivery.focus_lost().unwrap();
+        assert_eq!(received.recv().unwrap(), "stop");
+        let next: u64 = delivery
+            .connect(Channel::new(|_| Ok(())))
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(
+            delivery
+                .typing(connection, 5, Some(""), 0, || Ok(true))
+                .is_err()
+        );
+        delivery.focus_gained(|| Ok(true)).unwrap();
+        delivery.typing(next, 1, Some(""), 0, || Ok(true)).unwrap();
+        assert_eq!(received.recv().unwrap(), "start 0");
+        delivery.disconnect(next).unwrap();
+        assert_eq!(received.recv().unwrap(), "stop");
+        delivery.focus_gained(|| Ok(true)).unwrap();
+        assert!(received.try_recv().is_err());
+    }
+}
