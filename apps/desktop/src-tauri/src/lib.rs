@@ -36,6 +36,9 @@ pub mod output_drain;
 #[path = "resources/payload.rs"]
 pub mod payload;
 #[cfg(windows)]
+#[path = "files/recycle.rs"]
+pub mod recycle;
+#[cfg(windows)]
 #[path = "lifecycle/ownership/session_owner.rs"]
 pub mod session_owner;
 #[cfg(windows)]
