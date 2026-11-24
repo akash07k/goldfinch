@@ -27,6 +27,9 @@ pub mod data_root;
 pub mod feedback_coordinator;
 #[path = "feedback/feedback_sequence.rs"]
 pub mod feedback_sequence;
+#[cfg(windows)]
+#[path = "feedback/global_repeat.rs"]
+pub mod global_repeat;
 #[path = "diagnostics/log_runs.rs"]
 pub mod log_runs;
 #[path = "diagnostics/native_logging.rs"]

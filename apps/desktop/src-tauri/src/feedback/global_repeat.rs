@@ -1,0 +1,313 @@
+use std::{
+    io,
+    sync::{
+        Arc, Mutex,
+        mpsc::{self, Receiver, Sender},
+    },
+    thread,
+    time::Duration,
+};
+
+use tauri::{AppHandle, Manager};
+use windows_sys::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    UI::{
+        Input::KeyboardAndMouse::{
+            MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_F9,
+        },
+        Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
+        WindowsAndMessaging::{IsWindow, WM_HOTKEY, WM_NCDESTROY},
+    },
+};
+
+const REPEAT_ID: i32 = 0x4746;
+const REPEAT_TIMEOUT: Duration = Duration::from_secs(3);
+type Repeat = Arc<dyn Fn() + Send + Sync>;
+
+#[derive(Default)]
+pub struct RepeatSync {
+    state: Mutex<RepeatState>,
+}
+
+#[derive(Default)]
+struct RepeatState {
+    next: u64,
+    pending: Option<(u64, Sender<()>)>,
+}
+
+struct RepeatRequest {
+    id: u64,
+    reply: Receiver<()>,
+}
+
+impl RepeatSync {
+    fn begin(&self) -> io::Result<Option<RepeatRequest>> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| io::Error::other("Repeat coordination is unavailable"))?;
+        if state.pending.is_some() {
+            return Ok(None);
+        }
+        state.next = state
+            .next
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("Repeat request sequence exhausted"))?;
+        let id = state.next;
+        let (sender, reply) = mpsc::channel();
+        state.pending = Some((id, sender));
+        Ok(Some(RepeatRequest { id, reply }))
+    }
+
+    fn cancel(&self, id: u64) -> io::Result<bool> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| io::Error::other("Repeat coordination is unavailable"))?;
+        if state
+            .pending
+            .as_ref()
+            .is_some_and(|(current, _)| *current == id)
+        {
+            state.pending.take();
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    pub fn respond(&self, id: u64, deliver: impl FnOnce() -> io::Result<bool>) -> io::Result<bool> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| io::Error::other("Repeat coordination is unavailable"))?;
+        if !state
+            .pending
+            .as_ref()
+            .is_some_and(|(current, _)| *current == id)
+        {
+            return Err(io::Error::other("The repeat request is no longer active"));
+        }
+        if !deliver()? {
+            return Ok(false);
+        }
+        let (_, sender) = state.pending.take().expect("checked above");
+        sender
+            .send(())
+            .map_err(|_| io::Error::other("The repeat request was interrupted"))?;
+        Ok(true)
+    }
+}
+
+pub fn request(
+    app: &AppHandle,
+    sync: Arc<RepeatSync>,
+    feedback: Arc<crate::feedback_delivery::FeedbackDelivery>,
+) -> io::Result<()> {
+    let request = match sync.begin() {
+        Ok(request) => request,
+        Err(error) => {
+            feedback.repeat_unavailable()?;
+            return Err(error);
+        }
+    };
+    let Some(request) = request else {
+        return Ok(());
+    };
+    let app = app.clone();
+    let cancel_sync = Arc::clone(&sync);
+    let cancel_feedback = Arc::clone(&feedback);
+    let id = request.id;
+    if let Err(error) = thread::Builder::new()
+        .name("announcement-repeat".into())
+        .spawn(move || {
+            let dispatched = app
+                .get_webview_window("main")
+                .ok_or_else(|| io::Error::other("The main window is unavailable"))
+                .and_then(|window| {
+                    window
+                        .eval(format!(
+                            "window.dispatchEvent(new CustomEvent('goldfinch:repeat-history', {{detail:\"{}\"}}));",
+                            request.id
+                        ))
+                        .map_err(|error| {
+                            io::Error::other(format!("Cannot contact the frontend: {error}"))
+                        })
+                });
+            if let Err(error) = &dispatched {
+                feedback.report("announcement-repeat", error.to_string());
+            }
+            if dispatched.is_err() || request.reply.recv_timeout(REPEAT_TIMEOUT).is_err() {
+                match sync.cancel(request.id) {
+                    Ok(true) => {
+                        if let Err(error) = feedback.repeat_unavailable() {
+                            feedback.report(
+                                "announcement-repeat",
+                                format!("Cannot report repeat uncertainty: {error}"),
+                            );
+                        }
+                    }
+                    Ok(false) => {}
+                    Err(error) => feedback.report(
+                        "announcement-repeat",
+                        format!("Cannot finish repeat request: {error}"),
+                    ),
+                }
+            }
+        })
+    {
+        if cancel_sync.cancel(id)? {
+            cancel_feedback.repeat_unavailable()?;
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
+pub fn register(window: isize, repeat: impl Fn() + Send + Sync + 'static) -> io::Result<()> {
+    let window = window as HWND;
+    if window.is_null() || unsafe { IsWindow(window) } == 0 {
+        return Err(io::Error::other("The main window is unavailable"));
+    }
+    if unsafe {
+        RegisterHotKey(
+            window,
+            REPEAT_ID,
+            MOD_ALT | MOD_CONTROL | MOD_NOREPEAT,
+            VK_F9 as u32,
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    let repeat: Box<Repeat> = Box::new(Arc::new(repeat));
+    let data = Box::into_raw(repeat) as usize;
+    if unsafe { SetWindowSubclass(window, Some(handle), data, data) } == 0 {
+        unsafe { drop(Box::from_raw(data as *mut Repeat)) };
+        if unsafe { UnregisterHotKey(window, REPEAT_ID) } == 0 {
+            return Err(io::Error::other(format!(
+                "Cannot install the repeat shortcut handler or unregister it: {}",
+                io::Error::last_os_error()
+            )));
+        }
+        return Err(io::Error::other(
+            "Cannot install the repeat shortcut handler",
+        ));
+    }
+    Ok(())
+}
+
+unsafe extern "system" fn handle(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    id: usize,
+    data: usize,
+) -> LRESULT {
+    if message == WM_HOTKEY && wparam == REPEAT_ID as usize {
+        let repeat = Arc::clone(unsafe { &*(data as *const Repeat) });
+        repeat();
+        return 0;
+    }
+    if message == WM_NCDESTROY {
+        if unsafe { UnregisterHotKey(window, REPEAT_ID) } == 0 {
+            log::error!(
+                "Cannot unregister the repeat shortcut: {}",
+                io::Error::last_os_error()
+            );
+        }
+        if unsafe { RemoveWindowSubclass(window, Some(handle), id) } != 0 {
+            unsafe { drop(Box::from_raw(data as *mut Repeat)) };
+        } else {
+            log::error!("Cannot remove the repeat shortcut handler");
+        }
+    }
+    unsafe { DefSubclassProc(window, message, wparam, lparam) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        ptr,
+        sync::atomic::{AtomicUsize, Ordering},
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, SendMessageW,
+    };
+
+    #[test]
+    fn pending_repeat_retries_changed_history_and_completes_only_once() {
+        let sync = RepeatSync::default();
+        let request = sync.begin().unwrap().unwrap();
+        assert!(sync.begin().unwrap().is_none());
+        assert!(!sync.respond(request.id, || Ok(false)).unwrap());
+        assert!(request.reply.try_recv().is_err());
+        assert!(sync.respond(request.id, || Ok(true)).unwrap());
+        assert_eq!(request.reply.recv_timeout(Duration::ZERO).unwrap(), ());
+        assert!(!sync.cancel(request.id).unwrap());
+        assert!(
+            sync.respond(request.id, || panic!("duplicate repeat"))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn expired_reply_cannot_complete_a_new_request() {
+        let sync = RepeatSync::default();
+        let old = sync.begin().unwrap().unwrap();
+        assert!(sync.cancel(old.id).unwrap());
+        let current = sync.begin().unwrap().unwrap();
+        assert!(sync.respond(old.id, || panic!("stale repeat")).is_err());
+        assert!(sync.respond(current.id, || Ok(true)).unwrap());
+        assert_eq!(current.reply.recv_timeout(Duration::ZERO).unwrap(), ());
+    }
+
+    #[test]
+    fn shortcut_messages_dispatch_only_for_repeat() {
+        let class: Vec<u16> = "STATIC".encode_utf16().chain([0]).collect();
+        let window = unsafe {
+            CreateWindowExW(
+                0,
+                class.as_ptr(),
+                class.as_ptr(),
+                0,
+                0,
+                0,
+                1,
+                1,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null(),
+            )
+        };
+        assert!(!window.is_null());
+        let count = Arc::new(AtomicUsize::new(0));
+        let repeat_count = Arc::clone(&count);
+        let repeat: Box<Repeat> = Box::new(Arc::new(move || {
+            repeat_count.fetch_add(1, Ordering::SeqCst);
+        }));
+        let data = Box::into_raw(repeat) as usize;
+        assert_ne!(
+            unsafe { SetWindowSubclass(window, Some(handle), data, data) },
+            0
+        );
+        unsafe {
+            SendMessageW(window, WM_HOTKEY, (REPEAT_ID + 1) as usize, 0);
+            SendMessageW(window, WM_HOTKEY, REPEAT_ID as usize, 0);
+        }
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+        assert_ne!(
+            unsafe { RemoveWindowSubclass(window, Some(handle), data) },
+            0
+        );
+        unsafe { drop(Box::from_raw(data as *mut Repeat)) };
+        assert_ne!(unsafe { DestroyWindow(window) }, 0);
+    }
+
+    #[test]
+    fn rejects_a_missing_window_without_registering_a_thread_hotkey() {
+        assert!(register(0, || {}).is_err());
+    }
+}
