@@ -14,6 +14,8 @@ pub mod data_root;
 pub mod log_runs;
 #[path = "diagnostics/native_logging.rs"]
 pub mod native_logging;
+#[path = "resources/payload.rs"]
+pub mod payload;
 #[cfg(windows)]
 #[path = "lifecycle/ownership/session_owner.rs"]
 pub mod session_owner;

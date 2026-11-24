@@ -1,0 +1,186 @@
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use app_lib::payload::{check_runtime_version, inspect};
+
+struct Fixture(PathBuf);
+
+impl Fixture {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "goldfinch-payload-test-{}-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&root).unwrap();
+        fs::create_dir_all(root.join("app").join("backend")).unwrap();
+        fs::create_dir_all(root.join("pi").join("theme")).unwrap();
+        fs::create_dir_all(root.join("photon")).unwrap();
+        for path in [
+            "backend.exe",
+            "pi\\llama-provider.js",
+            "photon\\photon_rs_bg.wasm",
+            "pi\\package.json",
+            "pi\\theme\\dark.json",
+            "pi\\theme\\light.json",
+        ] {
+            fs::write(root.join(path), b"fixture").unwrap();
+        }
+        let fixture = Self(root);
+        fixture.manifest(
+            r#"{"formatVersion":1,"nativeApiVersion":1,"appVersion":"0.1.0","bunVersion":"1.4.5"}"#,
+        );
+        fixture
+    }
+
+    fn manifest(&self, contents: &str) {
+        fs::write(self.0.join("app").join("manifest.json"), contents).unwrap();
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+#[test]
+fn creates_distinct_fixtures_concurrently() {
+    let barrier = std::sync::Barrier::new(32);
+    let fixtures = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..32)
+            .map(|_| {
+                scope.spawn(|| {
+                    barrier.wait();
+                    Fixture::new()
+                })
+            })
+            .collect();
+        threads
+            .into_iter()
+            .map(|thread| thread.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    let paths: std::collections::HashSet<_> =
+        fixtures.iter().map(|fixture| fixture.path()).collect();
+    assert_eq!(paths.len(), fixtures.len());
+}
+
+#[test]
+fn inspects_the_packaged_paths_and_manifest() {
+    let fixture = Fixture::new();
+    let payload = inspect(fixture.path(), fixture.path()).unwrap();
+    assert_eq!(payload.backend, fixture.path().join("backend.exe"));
+    assert_eq!(payload.pi_resources, fixture.path().join("pi"));
+    assert_eq!(payload.app_version, "0.1.0");
+    assert_eq!(payload.bun_version, "1.4.5");
+}
+
+#[test]
+fn resolves_resources_separately_from_the_sidecar() {
+    let fixture = Fixture::new();
+    let resources = fixture.path().join("resources");
+    fs::create_dir(&resources).unwrap();
+    for name in ["app", "pi"] {
+        fs::rename(fixture.path().join(name), resources.join(name)).unwrap();
+    }
+    let payload = inspect(fixture.path(), &resources).unwrap();
+    assert_eq!(payload.backend, fixture.path().join("backend.exe"));
+    assert_eq!(payload.pi_resources, resources.join("pi"));
+}
+
+#[test]
+fn rejects_incompatible_or_invalid_manifests() {
+    let fixture = Fixture::new();
+    for contents in [
+        r#"{"formatVersion":2,"nativeApiVersion":1,"appVersion":"0.1.0","bunVersion":"1.4.5"}"#,
+        r#"{"formatVersion":1,"nativeApiVersion":2,"appVersion":"0.1.0","bunVersion":"1.4.5"}"#,
+        r#"{"formatVersion":1,"nativeApiVersion":1,"appVersion":"","bunVersion":"1.4.5"}"#,
+        r#"{"formatVersion":1,"nativeApiVersion":1,"appVersion":"0.1.0","bunVersion":""}"#,
+        r#"{"formatVersion":1}"#,
+        "invalid JSON",
+    ] {
+        fixture.manifest(contents);
+        let error = inspect(fixture.path(), fixture.path())
+            .err()
+            .expect("manifest must fail");
+        assert!(error.to_string().contains("manifest"), "{error}");
+    }
+}
+
+#[test]
+fn rejects_missing_or_non_file_required_assets() {
+    let fixture = Fixture::new();
+    for relative in [
+        PathBuf::from("backend.exe"),
+        PathBuf::from("pi").join("llama-provider.js"),
+        PathBuf::from("photon").join("photon_rs_bg.wasm"),
+        PathBuf::from("pi").join("package.json"),
+        PathBuf::from("pi").join("theme").join("dark.json"),
+        PathBuf::from("pi").join("theme").join("light.json"),
+    ] {
+        let path = fixture.path().join(&relative);
+        fs::remove_file(&path).unwrap();
+        let error = inspect(fixture.path(), fixture.path())
+            .err()
+            .expect("missing asset must fail");
+        assert!(
+            error.to_string().contains(&path.display().to_string()),
+            "{error}"
+        );
+        fs::create_dir(&path).unwrap();
+        assert!(inspect(fixture.path(), fixture.path()).is_err());
+        fs::remove_dir(&path).unwrap();
+        fs::write(&path, "fixture").unwrap();
+    }
+}
+
+#[test]
+fn verifies_the_actual_bun_executable_version() {
+    let result = std::process::Command::new("bun")
+        .args(["-p", "process.execPath"])
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    let executable = PathBuf::from(String::from_utf8(result.stdout).unwrap().trim());
+    let version = std::process::Command::new(&executable)
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert!(version.status.success());
+    let version = String::from_utf8(version.stdout).unwrap();
+    check_runtime_version(
+        &executable,
+        version.trim(),
+        std::time::Duration::from_secs(5),
+    )
+    .unwrap();
+    let error =
+        check_runtime_version(&executable, "0.0.0", std::time::Duration::from_secs(5)).unwrap_err();
+    assert!(error.to_string().contains("0.0.0"));
+    assert!(check_runtime_version(&executable, version.trim(), std::time::Duration::ZERO).is_err());
+}
+
+#[cfg(windows)]
+#[test]
+fn stops_a_version_check_that_exceeds_its_execution_budget() {
+    let fixture = Fixture::new();
+    let executable = fixture.path().join("slow-version.cmd");
+    fs::write(&executable, "@echo off\r\n:loop\r\ngoto loop\r\n").unwrap();
+    let error = check_runtime_version(&executable, "1.0", std::time::Duration::from_millis(200))
+        .unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+}
