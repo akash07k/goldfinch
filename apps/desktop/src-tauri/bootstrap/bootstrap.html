@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Goldfinch</title>
+    <link rel="stylesheet" href="startup.css" />
+    <script type="module" src="startup.js"></script>
+  </head>
+  <body>
+    <main id="startup">
+      <h1 id="heading" tabindex="-1">Starting Goldfinch</h1>
+      <p id="details">Starting Goldfinch.</p>
+      <div id="actions" hidden>
+        <button id="retry" type="button" disabled>Retry or restart backend</button>
+        <button id="retry-quit" type="button" hidden>Retry Quit</button>
+        <button id="force-quit" type="button" hidden>Force quit</button>
+        <button id="cancel-quit" type="button" hidden>Cancel Quit</button>
+        <button id="logs" type="button" disabled>Open logs</button>
+        <button id="settings" type="button" disabled>Open settings file</button>
+      </div>
+      <button id="quit" type="button">Quit</button>
+      <div id="startup-toast" class="toast" hidden>
+        <p id="toast-message" role="alert"></p>
+        <button id="dismiss-toast" type="button">Dismiss</button>
+      </div>
+    </main>
+  </body>
+</html>
