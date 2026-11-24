@@ -27,6 +27,9 @@ pub mod sound_worker;
 #[cfg(windows)]
 #[path = "feedback/speech_worker.rs"]
 pub mod speech_worker;
+#[cfg(windows)]
+#[path = "lifecycle/ownership/startup_owner.rs"]
+pub mod startup_owner;
 #[path = "lifecycle/startup_state.rs"]
 pub mod startup_state;
 #[cfg(windows)]
