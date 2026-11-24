@@ -8,3 +8,9 @@ pub mod clipboard;
 pub mod log_runs;
 #[path = "diagnostics/native_logging.rs"]
 pub mod native_logging;
+#[cfg(windows)]
+#[path = "lifecycle/ownership/session_owner.rs"]
+pub mod session_owner;
+#[cfg(windows)]
+#[path = "lifecycle/ownership/window_owner.rs"]
+pub mod window_owner;
