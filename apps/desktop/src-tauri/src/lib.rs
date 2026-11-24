@@ -26,5 +26,8 @@ pub mod sound_worker;
 #[path = "feedback/sounds/typing_wave.rs"]
 pub mod typing_wave;
 #[cfg(windows)]
+#[path = "feedback/sounds/typing_worker.rs"]
+pub mod typing_worker;
+#[cfg(windows)]
 #[path = "lifecycle/ownership/window_owner.rs"]
 pub mod window_owner;
