@@ -26,6 +26,159 @@ use crate::{
 const OWNERSHIP_WAIT: Duration = Duration::from_secs(10);
 const SHOW_WAIT: Duration = Duration::from_secs(2);
 
+pub fn run() -> Result<(), Box<dyn Error>> {
+    let _owner = match startup_owner::acquire(OWNER_NAME, WINDOW_MARKER, OWNERSHIP_WAIT)? {
+        StartupOwner::Owner(owner) => owner,
+        StartupOwner::Existing(window) => {
+            window_owner::show_and_focus(window, SHOW_WAIT)?;
+            return Ok(());
+        }
+    };
+
+    let mut context = tauri::generate_context!();
+    let config = context
+        .config_mut()
+        .app
+        .windows
+        .iter_mut()
+        .find(|window| window.label == "main")
+        .ok_or_else(|| io::Error::other("The main window is not configured"))?;
+    let main_window = config.clone();
+    config.create = false;
+
+    tauri::Builder::default()
+        .manage(Bootstrap::new(OWNER_NAME.into()))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(frontend::plugin())
+        .invoke_handler(tauri::generate_handler![
+            bootstrap::bootstrap_initialize,
+            bootstrap::bootstrap_snapshot,
+            bootstrap::bootstrap_open_frontend,
+            bootstrap::bootstrap_retry,
+            bootstrap::bootstrap_quit,
+            bootstrap::bootstrap_force_quit,
+            bootstrap::bootstrap_draft_quit_reply,
+            bootstrap::bootstrap_cancel_quit,
+            bootstrap::bootstrap_open_logs,
+            bootstrap::bootstrap_open_settings,
+        ])
+        .on_window_event(close_to_tray)
+        .setup(move |app| {
+            if let Err(error) = create_owner_window(app, &main_window, WINDOW_MARKER)
+                .and_then(|()| create_tray(app))
+            {
+                report_failure(&error.to_string());
+                app.handle().exit(1);
+            }
+            Ok(())
+        })
+        .run(context)?;
+    Ok(())
+}
+
+pub fn close_to_tray(window: &tauri::Window, event: &WindowEvent) {
+    if window.label() == "main"
+        && matches!(event, WindowEvent::Focused(true))
+        && let Some(bootstrap) = window.try_state::<Bootstrap>()
+        && let Err(error) = bootstrap.feedback().focus_gained(|| {
+            let hwnd = window
+                .hwnd()
+                .map_err(|error| io::Error::other(error.to_string()))?;
+            Ok(window_owner::is_foreground(hwnd.0 as isize))
+        })
+    {
+        report_failure(&format!("Cannot resume generation sound: {error}"));
+    }
+    if window.label() == "main"
+        && matches!(event, WindowEvent::Focused(false))
+        && let Some(bootstrap) = window.try_state::<Bootstrap>()
+        && let Err(error) = bootstrap.feedback().focus_lost()
+    {
+        report_failure(&format!("Cannot transfer foreground feedback: {error}"));
+    }
+    if window.label() == "main"
+        && let WindowEvent::CloseRequested { api, .. } = event
+    {
+        api.prevent_close();
+        if let Some(bootstrap) = window.try_state::<Bootstrap>() {
+            match bootstrap.deletion_active() {
+                Ok(true) => {
+                    if let Err(error) = show_main(window.app_handle()) {
+                        report_failure(&format!("Cannot show the deletion warning: {error}"));
+                    }
+                    return;
+                }
+                Err(error) => {
+                    report_failure(&error.to_string());
+                    return;
+                }
+                Ok(false) => {}
+            }
+        }
+        if let Err(error) = window.hide() {
+            report_failure(&format!("Cannot hide the window: {error}"));
+        } else if let Some(bootstrap) = window.try_state::<Bootstrap>()
+            && let Err(error) = bootstrap.feedback().focus_lost()
+        {
+            report_failure(&format!("Cannot transfer foreground feedback: {error}"));
+        }
+    }
+}
+
+pub fn create_tray(app: &tauri::App) -> Result<(), Box<dyn Error>> {
+    let show = MenuItem::with_id(app, "show", "Show Goldfinch", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Goldfinch", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &quit])?;
+    let icon = app
+        .default_window_icon()
+        .cloned()
+        .ok_or_else(|| io::Error::other("The application tray icon is missing"))?;
+    TrayIconBuilder::new()
+        .icon(icon)
+        .tooltip("Goldfinch")
+        .menu(&menu)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "show" => {
+                if let Err(error) = show_main(app) {
+                    report_failure(&error.to_string());
+                }
+            }
+            "quit" => request_quit(app),
+            _ => {}
+        })
+        .build(app)?;
+    Ok(())
+}
+
+fn request_quit(app: &AppHandle) {
+    if let Err(error) = bootstrap::request_quit(app.clone(), app.state()) {
+        show_shutdown_failure(app);
+        report_failure(&error);
+    }
+}
+
+pub fn show_main(app: &AppHandle) -> Result<(), Box<dyn Error>> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| io::Error::other("The main window is unavailable"))?;
+    window.show()?;
+    window.unminimize()?;
+    if let Some(bootstrap) = app.try_state::<Bootstrap>()
+        && bootstrap.deletion_active()?
+    {
+        let owner = window.hwnd()?.0 as _;
+        let popup = unsafe { GetLastActivePopup(owner) };
+        if popup != owner && unsafe { IsWindowVisible(popup) } != 0 {
+            if unsafe { SetForegroundWindow(popup) } == 0 {
+                return Err(io::Error::other("Cannot focus the deletion warning").into());
+            }
+            return Ok(());
+        }
+    }
+    window.set_focus()?;
+    Ok(())
+}
+
 pub fn active_quit_message(
     sessions: &[QuitSession],
     omitted: Option<&crate::control_message::QuitOmitted>,
@@ -214,10 +367,91 @@ pub fn show_bootstrap(app: &AppHandle) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+pub fn allow_navigation(app: &AppHandle, url: &tauri::Url) -> bool {
+    let origin = url.origin().ascii_serialization();
+    if origin == "http://tauri.localhost" {
+        return true;
+    }
+    match app.state::<Bootstrap>().snapshot() {
+        Ok(snapshot) => {
+            snapshot.phase == StartupPhase::Ready && snapshot.endpoint.as_deref() == Some(&origin)
+        }
+        Err(error) => {
+            eprintln!("Cannot authorize frontend navigation: {error}");
+            false
+        }
+    }
+}
+
 pub fn show_shutdown_failure(app: &AppHandle) {
     if let Err(error) = show_main(app) {
         report_failure(&format!("Cannot show the shutdown failure: {error}"));
     }
+}
+
+pub fn create_owner_window(
+    app: &tauri::App,
+    config: &WindowConfig,
+    marker: &str,
+) -> Result<(), Box<dyn Error>> {
+    let handle = app.handle().clone();
+    let window = WebviewWindowBuilder::from_config(app, config)?
+        .on_navigation(move |url| {
+            if !allow_navigation(&handle, url) {
+                return false;
+            }
+            let Some(bootstrap) = handle.try_state::<Bootstrap>() else {
+                return true;
+            };
+            if let Err(error) = bootstrap.deletion_navigation_started() {
+                log::error!("Cannot coordinate navigation: {error}");
+                return false;
+            }
+            if let Err(error) = bootstrap.feedback().disconnect_current() {
+                log::error!("Cannot disconnect foreground feedback: {error}");
+                if let Err(release) = bootstrap.deletion_navigation_finished() {
+                    log::error!("Cannot release navigation coordination: {release}");
+                }
+                return false;
+            }
+            if let Err(error) = bootstrap.feedback().reset_sequence_document() {
+                log::error!("Cannot reset foreground history sequence: {error}");
+                if let Err(release) = bootstrap.deletion_navigation_finished() {
+                    log::error!("Cannot release navigation coordination: {release}");
+                }
+                return false;
+            }
+            frontend::reset_feedback_sequence();
+            true
+        })
+        .on_page_load(|window, payload| {
+            if payload.event() == PageLoadEvent::Finished
+                && let Some(bootstrap) = window.try_state::<Bootstrap>()
+                && let Err(error) = bootstrap.deletion_navigation_finished()
+            {
+                log::error!("Cannot finish navigation coordination: {error}");
+            }
+        })
+        .on_document_title_changed(|window, title| {
+            if let Err(error) = window.set_title(&title) {
+                log::error!("Cannot update the window title: {error}");
+            }
+        })
+        .build()?;
+    let hwnd = window.hwnd()?.0 as isize;
+    let show_handle = app.handle().clone();
+    let quit_handle = app.handle().clone();
+    window_owner::mark_until_destroyed(
+        hwnd,
+        marker,
+        move || {
+            if let Err(error) = show_main(&show_handle) {
+                report_failure(&error.to_string());
+            }
+        },
+        move || request_quit(&quit_handle),
+    )?;
+    Ok(())
 }
 
 pub fn report_failure(detail: &str) {
