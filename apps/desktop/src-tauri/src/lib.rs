@@ -47,6 +47,8 @@ pub mod sound_worker;
 #[cfg(windows)]
 #[path = "feedback/speech_worker.rs"]
 pub mod speech_worker;
+#[path = "backend/control/startup_handshake.rs"]
+pub mod startup_handshake;
 #[cfg(windows)]
 #[path = "lifecycle/ownership/startup_owner.rs"]
 pub mod startup_owner;
