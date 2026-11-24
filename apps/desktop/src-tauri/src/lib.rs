@@ -23,6 +23,9 @@ pub mod sound_wave;
 #[path = "feedback/sounds/sound_worker.rs"]
 pub mod sound_worker;
 #[cfg(windows)]
+#[path = "feedback/speech_worker.rs"]
+pub mod speech_worker;
+#[cfg(windows)]
 #[path = "feedback/sounds/typing_wave.rs"]
 pub mod typing_wave;
 #[cfg(windows)]
