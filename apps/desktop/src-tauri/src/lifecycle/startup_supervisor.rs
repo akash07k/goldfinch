@@ -64,6 +64,194 @@ pub fn supervise(
     let mut request_id = 0;
     let mut last_phase = StartupPhase::Starting;
     loop {
+        if attempt.can_force_quit() || attempt.shutdown_requested() {
+            match shutdown.try_recv() {
+                Ok(RuntimeCommand::Shutdown) => {
+                    let stopping = lock(&state)?.snapshot().phase == StartupPhase::Stopping;
+                    if stopping
+                        && !attempt.shutdown_requested()
+                        && let Err(error) = attempt.request_shutdown()
+                    {
+                        fail(
+                            &state,
+                            format!("Cannot request backend shutdown: {error}"),
+                            &notify_failure,
+                        )?;
+                        attempt.stop_after_error();
+                    }
+                }
+                Ok(RuntimeCommand::ForceQuit) => {
+                    let stopping = lock(&state)?.snapshot().phase == StartupPhase::Stopping;
+                    if stopping && let Err(error) = attempt.force_quit() {
+                        fail(
+                            &state,
+                            format!("Cannot force quit the backend: {error}"),
+                            &notify_failure,
+                        )?;
+                    }
+                }
+                Ok(RuntimeCommand::CheckQuit(reply)) => {
+                    if pending_deletion.is_some() {
+                        let _ = reply.send(Err(io::Error::other("Session deletion is pending")));
+                    } else if pending_quit.is_some() {
+                        let _ = reply.send(Err(io::Error::new(
+                            io::ErrorKind::TimedOut,
+                            "A previous Quit check or cancellation is still pending",
+                        )));
+                    } else if let Err(error) = attempt.prepare_quit() {
+                        let _ = reply.send(Err(error));
+                    } else {
+                        pending_quit = Some(PendingQuit::Checking {
+                            reply,
+                            cancel: None,
+                        });
+                    }
+                }
+                Ok(RuntimeCommand::CancelQuit(reply)) => match &mut pending_quit {
+                    Some(PendingQuit::Checking { cancel, .. }) if cancel.is_none() => {
+                        *cancel = Some(reply);
+                    }
+                    Some(PendingQuit::Canceling(cancel)) if cancel.is_none() => {
+                        *cancel = Some(reply);
+                    }
+                    Some(PendingQuit::Prepared) => {
+                        if let Err(error) = attempt.cancel_quit() {
+                            let _ = reply.send(Err(error));
+                        } else {
+                            pending_quit = Some(PendingQuit::Canceling(Some(reply)));
+                        }
+                    }
+                    Some(_) => {
+                        let _ = reply.send(Err(io::Error::other("Quit cancellation is pending")));
+                    }
+                    None => {
+                        let _ = reply.send(Ok(()));
+                    }
+                },
+                Ok(RuntimeCommand::BeginDeletion {
+                    id,
+                    cwd,
+                    session_file,
+                    session_id,
+                    token,
+                    reply,
+                }) => {
+                    if pending_deletion.is_some() || pending_quit.is_some() {
+                        let _ = reply.send(Err(io::Error::other(
+                            "Session deletion or Quit is already pending",
+                        )));
+                    } else {
+                        match attempt.begin_session_deletion(
+                            &id,
+                            &cwd,
+                            &session_file,
+                            &session_id,
+                            token.as_deref(),
+                        ) {
+                            Ok(()) => {
+                                pending_deletion = Some(PendingDeletion::Beginning {
+                                    id,
+                                    reply: Some(reply),
+                                })
+                            }
+                            Err(error) => {
+                                let _ = reply.send(Err(error));
+                            }
+                        }
+                    }
+                }
+                Ok(RuntimeCommand::AbandonDeletion { id, confirmed }) => {
+                    match pending_deletion.take() {
+                        Some(PendingDeletion::Beginning { id: active, reply }) if id == active => {
+                            drop(reply);
+                            pending_deletion = Some(PendingDeletion::Beginning { id, reply: None });
+                        }
+                        Some(PendingDeletion::Active {
+                            id: active,
+                            token,
+                            cleanup_failed,
+                        }) if id == active => {
+                            if confirmed && cleanup_failed {
+                                continue;
+                            }
+                            let finish_id = next_request_id(&mut request_id);
+                            if let Err(error) =
+                                attempt.finish_session_deletion(&finish_id, &token, confirmed)
+                            {
+                                fail(
+                                    &state,
+                                    format!("Cannot release abandoned deletion: {error}"),
+                                    &notify_failure,
+                                )?;
+                                attempt.stop_after_error();
+                            } else {
+                                pending_deletion = Some(PendingDeletion::Finishing {
+                                    id: finish_id,
+                                    operation_id: id,
+                                    token,
+                                    confirmed,
+                                    reply: None,
+                                });
+                            }
+                        }
+                        Some(PendingDeletion::Finishing {
+                            id: finish_id,
+                            operation_id,
+                            token,
+                            confirmed: was_confirmed,
+                            reply,
+                        }) if id == operation_id => {
+                            drop(reply);
+                            pending_deletion = Some(PendingDeletion::Finishing {
+                                id: finish_id,
+                                operation_id,
+                                token,
+                                confirmed: was_confirmed || confirmed,
+                                reply: None,
+                            });
+                        }
+                        other => pending_deletion = other,
+                    }
+                }
+                Ok(RuntimeCommand::FinishDeletion {
+                    token,
+                    deleted,
+                    reply,
+                }) => match pending_deletion.take() {
+                    Some(PendingDeletion::Active {
+                        id: operation_id,
+                        token: active,
+                        cleanup_failed,
+                    }) if active == token => {
+                        let id = next_request_id(&mut request_id);
+                        match attempt.finish_session_deletion(&id, &token, deleted) {
+                            Ok(()) => {
+                                pending_deletion = Some(PendingDeletion::Finishing {
+                                    id,
+                                    operation_id,
+                                    token,
+                                    confirmed: deleted,
+                                    reply: Some(reply),
+                                })
+                            }
+                            Err(error) => {
+                                pending_deletion = Some(PendingDeletion::Active {
+                                    id: operation_id,
+                                    token,
+                                    cleanup_failed,
+                                });
+                                let _ = reply.send(Err(error));
+                            }
+                        }
+                    }
+                    other => {
+                        pending_deletion = other;
+                        let _ = reply.send(Err(io::Error::other("Invalid session deletion")));
+                    }
+                },
+                Err(TryRecvError::Empty | TryRecvError::Disconnected) => {}
+            }
+        }
         let phase = lock(&state)?.snapshot().phase;
         if !matches!(phase, StartupPhase::Error | StartupPhase::Stopped) {
             last_phase = phase;
@@ -382,5 +570,24 @@ pub fn supervise(
             notify_failure(true);
         }
         thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failure_during_shutdown_remains_actionable() {
+        let mut state = StartupState::default();
+        state.begin().unwrap();
+        state.stopping().unwrap();
+        assert!(set_failure(&mut state, "Control failed".into()));
+        let snapshot = state.snapshot();
+        assert_eq!(snapshot.phase, StartupPhase::ShutdownError);
+        assert!(snapshot.message.unwrap().contains("Control failed"));
+        assert!(!snapshot.retry_allowed);
+        assert!(!set_failure(&mut state, "Still failing".into()));
+        assert_eq!(state.snapshot().phase, StartupPhase::ShutdownError);
     }
 }
