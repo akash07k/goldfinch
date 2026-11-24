@@ -1,6 +1,8 @@
 #[cfg(windows)]
 #[path = "files/attachment_file.rs"]
 pub mod attachment_file;
+#[path = "backend/backend_child.rs"]
+pub mod backend_child;
 #[cfg(windows)]
 #[path = "files/clipboard.rs"]
 pub mod clipboard;
@@ -26,6 +28,8 @@ pub mod feedback_sequence;
 pub mod log_runs;
 #[path = "diagnostics/native_logging.rs"]
 pub mod native_logging;
+#[path = "backend/output_drain.rs"]
+pub mod output_drain;
 #[path = "resources/payload.rs"]
 pub mod payload;
 #[cfg(windows)]
