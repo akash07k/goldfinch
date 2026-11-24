@@ -1,6 +1,9 @@
 #[cfg(windows)]
 #[path = "files/attachment_file.rs"]
 pub mod attachment_file;
+#[cfg(windows)]
+#[path = "backend/backend_attempt.rs"]
+pub mod backend_attempt;
 #[path = "backend/backend_child.rs"]
 pub mod backend_child;
 #[cfg(windows)]
