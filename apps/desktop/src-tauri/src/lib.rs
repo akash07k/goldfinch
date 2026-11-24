@@ -8,8 +8,14 @@ pub mod clipboard;
 pub mod connection;
 #[path = "backend/control/control_frame.rs"]
 pub mod control_frame;
+#[path = "backend/control/control_message.rs"]
+pub mod control_message;
 #[path = "resources/data_root.rs"]
 pub mod data_root;
+#[path = "feedback/feedback_coordinator.rs"]
+pub mod feedback_coordinator;
+#[path = "feedback/feedback_sequence.rs"]
+pub mod feedback_sequence;
 #[path = "diagnostics/log_runs.rs"]
 pub mod log_runs;
 #[path = "diagnostics/native_logging.rs"]
