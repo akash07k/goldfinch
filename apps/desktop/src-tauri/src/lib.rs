@@ -27,6 +27,8 @@ pub mod sound_worker;
 #[cfg(windows)]
 #[path = "feedback/speech_worker.rs"]
 pub mod speech_worker;
+#[path = "lifecycle/startup_state.rs"]
+pub mod startup_state;
 #[cfg(windows)]
 #[path = "feedback/sounds/typing_wave.rs"]
 pub mod typing_wave;
