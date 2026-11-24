@@ -10,6 +10,12 @@ pub mod connection;
 pub mod control_frame;
 #[path = "backend/control/control_message.rs"]
 pub mod control_message;
+#[cfg(windows)]
+#[path = "backend/control/control_pipe.rs"]
+pub mod control_pipe;
+#[cfg(windows)]
+#[path = "backend/control/control_reader.rs"]
+pub mod control_reader;
 #[path = "resources/data_root.rs"]
 pub mod data_root;
 #[path = "feedback/feedback_coordinator.rs"]
