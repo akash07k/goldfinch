@@ -1,0 +1,476 @@
+import { afterEach, expect, it, spyOn } from "bun:test";
+import { once } from "node:events";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createConnection } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { defaultSettings, type DebugActionResult } from "contracts";
+import { type AgentSession, ProjectTrustStore } from "@earendil-works/pi-coding-agent";
+import * as piSession from "../pi/sessions/session";
+import { allowFixtureOrigin, cleanupFixtures, fixture, loadFaux } from "../pi/test-fixture";
+import { startFoundationListener } from "./listener";
+
+const fixtures: string[] = [];
+const unused = async () => {
+  throw new Error("Unexpected settings action");
+};
+
+function listen(
+  root: string,
+  frontend: string,
+  updateDebug: (debug: boolean) => Promise<DebugActionResult> = unused,
+  browserOrigins: string[] = [],
+  reportError: (error: Error) => void = (error) => {
+    throw error;
+  },
+) {
+  return startFoundationListener(
+    join(root, "sounds"),
+    () => ({ type: "foundation-state", appVersion: "1", settings: defaultSettings }),
+    reportError,
+    updateDebug,
+    join(root, "data"),
+    unused,
+    unused,
+    unused,
+    unused,
+    undefined,
+    undefined,
+    undefined,
+    { hostname: "127.0.0.1", port: 0, frontend, browserOrigins },
+  );
+}
+
+afterEach(async () => {
+  await cleanupFixtures();
+  for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
+});
+
+it("allows only configured browser origins over HTTP", async () => {
+  await fixture(false);
+  const root = await mkdtemp(join(tmpdir(), "goldfinch-browser-origin-"));
+  fixtures.push(root);
+  const frontend = join(root, "frontend");
+  await mkdir(frontend);
+  await writeFile(join(frontend, "index.html"), "frontend");
+  const origin = "https://frontend.example";
+  const listener = await listen(root, frontend, unused, [origin]);
+  try {
+    allowFixtureOrigin(listener.endpoint);
+    const url = `${listener.endpoint}/api/controller`;
+    const preflight = await fetch(url, { method: "OPTIONS", headers: { origin } });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-origin")).toBe(origin);
+    const claim = await fetch(url, { method: "POST", headers: { origin } });
+    expect(claim.status).toBe(200);
+    expect(claim.headers.get("access-control-allow-credentials")).toBe("true");
+    const { id } = (await claim.json()) as { id: string };
+    const events = await fetch(`${listener.endpoint}/api/events?controller=${id}`, {
+      headers: { origin },
+    });
+    expect(events.status).toBe(200);
+    expect(events.headers.get("access-control-allow-origin")).toBe(origin);
+    const reader = events.body!.getReader();
+    const first = await reader.read();
+    expect(new TextDecoder().decode(first.value)).toContain(
+      `"pathStyle":"${process.platform === "win32" ? "windows" : "posix"}"`,
+    );
+    await reader.cancel();
+    expect(
+      (await fetch(url, { method: "POST", headers: { origin: "https://other.example" } })).status,
+    ).toBe(403);
+  } finally {
+    await listener.close();
+  }
+});
+
+it("accepts uploads only from the active controller and cleans an unsent file", async () => {
+  await fixture(false);
+  const root = await mkdtemp(join(tmpdir(), "goldfinch-remote-upload-"));
+  fixtures.push(root);
+  const frontend = join(root, "frontend");
+  await mkdir(frontend);
+  await writeFile(join(frontend, "index.html"), "frontend");
+  const listener = await listen(root, frontend);
+  try {
+    allowFixtureOrigin(listener.endpoint);
+    const request = (path: string, init?: RequestInit) =>
+      fetch(`${listener.endpoint}${path}`, init);
+    const claim = await request("/api/controller", { method: "POST" });
+    const { id } = (await claim.json()) as { id: string };
+    const uploadId = "a0000000-0000-4000-8000-000000000001";
+    const path = `/api/uploads?id=${uploadId}&name=notes.txt`;
+    expect((await request(path, { method: "POST", body: "wrong controller" })).status).toBe(409);
+    const uploaded = await request(path, {
+      method: "POST",
+      headers: { "content-type": "application/octet-stream", "x-goldfinch-controller": id },
+      body: "fixture data",
+    });
+    expect(uploaded.status).toBe(200);
+    const result = (await uploaded.json()) as { path: string };
+    expect(await readFile(result.path, "utf8")).toBe("fixture data");
+    const discarded = await request("/api/uploads/discard", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goldfinch-controller": id },
+      body: JSON.stringify({ id: uploadId, name: "notes.txt" }),
+    });
+    expect(discarded.status).toBe(200);
+    expect(await Bun.file(result.path).exists()).toBe(false);
+  } finally {
+    await listener.close();
+  }
+});
+
+it("removes a partial upload after the client disconnects mid-stream", async () => {
+  await fixture(false);
+  const root = await mkdtemp(join(tmpdir(), "goldfinch-interrupted-upload-"));
+  fixtures.push(root);
+  const frontend = join(root, "frontend");
+  await mkdir(frontend);
+  await writeFile(join(frontend, "index.html"), "frontend");
+  const errors: Error[] = [];
+  const listener = await listen(root, frontend, unused, [], (error) => errors.push(error));
+  let socket: ReturnType<typeof createConnection> | undefined;
+  try {
+    allowFixtureOrigin(listener.endpoint);
+    const claim = await fetch(`${listener.endpoint}/api/controller`, { method: "POST" });
+    const { id } = (await claim.json()) as { id: string };
+    const uploadId = "a0000000-0000-4000-8000-000000000004";
+    const address = new URL(listener.endpoint);
+    socket = createConnection({ host: "127.0.0.1", port: Number(address.port) });
+    await once(socket, "connect");
+    socket.write(
+      `POST /api/uploads?id=${uploadId}&name=interrupted.txt HTTP/1.1\r\nHost: ${address.host}\r\nx-goldfinch-controller: ${id}\r\nContent-Type: application/octet-stream\r\nContent-Length: 100000\r\n\r\npartial`,
+    );
+    const partial = join(root, "data", "uploads", uploadId, ".partial");
+    const deadline = Date.now() + 5000;
+    while (!(await Bun.file(partial).exists())) {
+      if (Date.now() >= deadline) throw new Error("The upload did not begin streaming");
+      await Bun.sleep(10);
+    }
+    socket.destroy();
+    while ((await Bun.file(partial).exists()) || errors.length === 0) {
+      if (Date.now() >= deadline) throw new Error("The interrupted upload was not cleaned");
+      await Bun.sleep(10);
+    }
+    expect(await Bun.file(partial).exists()).toBe(false);
+  } finally {
+    socket?.destroy();
+    await listener.close();
+  }
+}, 10_000);
+
+it("serves the browser bundle only in standalone mode without exposing adjacent files", async () => {
+  await fixture(false);
+  const root = await mkdtemp(join(tmpdir(), "goldfinch-remote-listener-"));
+  fixtures.push(root);
+  const frontend = join(root, "frontend");
+  await mkdir(join(frontend, "api"), { recursive: true });
+  await mkdir(join(frontend, "assets"));
+  await writeFile(join(frontend, "index.html"), "<h1>Remote Goldfinch</h1>");
+  await writeFile(join(frontend, "assets", "app.js"), "console.log('frontend');");
+  await writeFile(join(frontend, "api", "unknown"), "not an API response");
+  await writeFile(join(root, "secret.txt"), "not frontend");
+  const listener = await listen(root, frontend);
+  try {
+    allowFixtureOrigin(listener.endpoint);
+    expect(await (await fetch(listener.endpoint)).text()).toContain("Remote Goldfinch");
+    const asset = await fetch(`${listener.endpoint}/assets/app.js`);
+    expect(await asset.text()).toContain("frontend");
+    expect((await fetch(`${listener.endpoint}/api/unknown`)).status).toBe(409);
+    const claim = await fetch(`${listener.endpoint}/api/controller`, { method: "POST" });
+    const { id } = (await claim.json()) as { id: string };
+    expect(
+      (
+        await fetch(`${listener.endpoint}/api/unknown`, {
+          headers: { "x-goldfinch-controller": id },
+        })
+      ).status,
+    ).toBe(404);
+    expect((await fetch(`${listener.endpoint}/secret.txt`)).status).toBe(404);
+  } finally {
+    await listener.close();
+  }
+});
+
+it("serves another client while a released client's admitted action settles", async () => {
+  await fixture(false);
+  const root = await mkdtemp(join(tmpdir(), "goldfinch-remote-controller-"));
+  fixtures.push(root);
+  const frontend = join(root, "frontend");
+  await mkdir(frontend);
+  await writeFile(join(frontend, "index.html"), "frontend");
+  const entered = Promise.withResolvers<void>();
+  const settle = Promise.withResolvers<void>();
+  const listener = await listen(root, frontend, async (debug) => {
+    entered.resolve();
+    await settle.promise;
+    return { settings: { ...defaultSettings, logging: { debug } }, nativeLogLevel: "unavailable" };
+  });
+
+  try {
+    allowFixtureOrigin(listener.endpoint);
+    const request = (path: string, init?: RequestInit) =>
+      fetch(`${listener.endpoint}${path}`, init);
+    const claim = () => request("/api/controller", { method: "POST" });
+    const first = await claim();
+    const { id } = (await first.json()) as { id: string };
+    const headers = { origin: listener.endpoint, "x-goldfinch-controller": id };
+    const pending = request("/api/settings/debug", {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({ debug: true }),
+    });
+    await entered.promise;
+    const second = await claim();
+    expect(second.status).toBe(200);
+    const { id: secondId } = (await second.json()) as { id: string };
+    expect(secondId).not.toBe(id);
+    expect((await request("/api/controller/release", { method: "POST", headers })).status).toBe(
+      200,
+    );
+    expect((await request("/api/events?controller=" + id)).status).toBe(409);
+    expect(
+      (
+        await request("/api/controller/heartbeat", {
+          method: "POST",
+          headers: { "x-goldfinch-controller": secondId },
+        })
+      ).status,
+    ).toBe(200);
+    settle.resolve();
+    expect((await pending).status).toBe(200);
+    expect(
+      (
+        await request("/api/controller/heartbeat", {
+          method: "POST",
+          headers: { "x-goldfinch-controller": secondId },
+        })
+      ).status,
+    ).toBe(200);
+  } finally {
+    settle.resolve();
+    await listener.close();
+  }
+});
+
+it("keeps a Pi response running across controller release and reconnect", async () => {
+  const { root, cwd, agentDir } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  const frontend = join(root, "frontend");
+  await mkdir(frontend);
+  await mkdir(join(root, "data"));
+  await writeFile(join(frontend, "index.html"), "frontend");
+  const { fauxProvider, fauxAssistantMessage } = await loadFaux();
+  const provider = fauxProvider({ tokensPerSecond: 60, tokenSize: { min: 1, max: 1 } });
+  const response = "A fake provider response continues after the first controller leaves.";
+  const followUp = "The queued response also completes.";
+  provider.setResponses([fauxAssistantMessage(response.repeat(3)), fauxAssistantMessage(followUp)]);
+  const start = piSession.startPiSession;
+  let runtime: AgentSession | undefined;
+  const spy = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
+    const result = await start(options);
+    if (result) {
+      runtime = result.session;
+      runtime.agent.streamFunction = provider.provider.streamSimple;
+    }
+    return result;
+  });
+  const listener = await listen(root, frontend);
+  let reader:
+    | {
+        read(): Promise<{ done: boolean; value?: Uint8Array }>;
+        cancel(): Promise<void>;
+      }
+    | undefined;
+  try {
+    allowFixtureOrigin(listener.endpoint);
+    const request = (path: string, init?: RequestInit) =>
+      fetch(`${listener.endpoint}${path}`, init);
+    const claim = async () =>
+      ((await (await request("/api/controller", { method: "POST" })).json()) as { id: string }).id;
+    const first = await claim();
+    const action = (id: string, path: string, body: unknown) =>
+      request(`/api/conversation/${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-goldfinch-controller": id },
+        body: JSON.stringify(body),
+      });
+    const opened = await action(first, "open", { cwd });
+    if (opened.status !== 202)
+      throw new Error(`Cannot open fixture session (${opened.status}): ${await opened.text()}`);
+    const { sessionId } = (await opened.json()) as { sessionId: string };
+    const uploaded = await request(
+      "/api/uploads?id=a0000000-0000-4000-8000-000000000003&name=sent.txt",
+      {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream", "x-goldfinch-controller": first },
+        body: "sent attachment",
+      },
+    );
+    expect(uploaded.status).toBe(200);
+    const { path } = (await uploaded.json()) as { path: string };
+    const deadline = Date.now() + 10_000;
+    while (!runtime) {
+      if (Date.now() >= deadline) throw new Error("Pi session did not start");
+      await Bun.sleep(10);
+    }
+    const promptBody = {
+      sessionId,
+      text: "Continue running",
+      attachments: [{ type: "file", path }],
+    };
+    let prompt = await action(first, "prompt", promptBody);
+    while (prompt.status === 409 && Date.now() < deadline) {
+      await Bun.sleep(10);
+      prompt = await action(first, "prompt", promptBody);
+    }
+    expect(prompt.status).toBe(202);
+    while (!runtime.isStreaming) {
+      if (Date.now() >= deadline) throw new Error("Pi response did not start");
+      await Bun.sleep(10);
+    }
+    expect(
+      (
+        await action(first, "prompt", {
+          sessionId,
+          text: "Queued with attachment",
+          mode: "followUp",
+          attachments: [{ type: "file", path }],
+        })
+      ).status,
+    ).toBe(202);
+    expect(
+      (
+        await request("/api/controller/release", {
+          method: "POST",
+          headers: { "x-goldfinch-controller": first },
+        })
+      ).status,
+    ).toBe(200);
+    expect((await action(first, "prompt", { sessionId, text: "stale" })).status).toBe(409);
+    const second = await claim();
+    expect(second).not.toBe(first);
+    const events = await request(`/api/events?controller=${second}&session=${sessionId}`, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    expect(events.status).toBe(200);
+    const activeReader = events.body!.getReader();
+    reader = activeReader;
+    const decoder = new TextDecoder();
+    let received = "";
+    while (!received.includes(followUp)) {
+      const next = await activeReader.read();
+      if (next.done) throw new Error("Reconnected event stream ended before the response");
+      received += decoder.decode(next.value, { stream: true });
+    }
+    expect(received).toContain("Continue running");
+    expect(received).toContain("Queued with attachment");
+    expect(received).not.toContain('"stale"');
+    expect(provider.state.callCount).toBe(2);
+    expect(await readFile(path, "utf8")).toBe("sent attachment");
+  } finally {
+    await reader?.cancel();
+    try {
+      await listener.close();
+    } finally {
+      spy.mockRestore();
+    }
+  }
+}, 20_000);
+
+it("sends heartbeats on a remote event stream", async () => {
+  await fixture(false);
+  const root = await mkdtemp(join(tmpdir(), "goldfinch-remote-heartbeat-"));
+  fixtures.push(root);
+  const frontend = join(root, "frontend");
+  await mkdir(frontend);
+  await writeFile(join(frontend, "index.html"), "frontend");
+  const listener = await listen(root, frontend);
+  let reader:
+    | {
+        read(): Promise<{ done: boolean; value?: Uint8Array }>;
+        cancel(): Promise<void>;
+      }
+    | undefined;
+  try {
+    allowFixtureOrigin(listener.endpoint);
+    const claim = await fetch(`${listener.endpoint}/api/controller`, { method: "POST" });
+    const { id } = (await claim.json()) as { id: string };
+    const response = await fetch(`${listener.endpoint}/api/events?controller=${id}`, {
+      signal: AbortSignal.timeout(15_000),
+    });
+    const activeReader = response.body!.getReader();
+    reader = activeReader;
+    const decoder = new TextDecoder();
+    let events = "";
+    while (!events.includes("event: heartbeat\n")) {
+      const read = await activeReader.read();
+      if (read.done) throw new Error("Remote event stream ended before its heartbeat");
+      events += decoder.decode(read.value, { stream: true });
+    }
+    expect(events).toContain("event: heartbeat\ndata: {}\n\n");
+  } finally {
+    await reader?.cancel();
+    await listener.close();
+  }
+}, 20_000);
+
+it("stops a released controller from receiving later state events", async () => {
+  await fixture(false);
+  const root = await mkdtemp(join(tmpdir(), "goldfinch-stale-stream-"));
+  fixtures.push(root);
+  const frontend = join(root, "frontend");
+  await mkdir(frontend);
+  await writeFile(join(frontend, "index.html"), "frontend");
+  const listener = await listen(root, frontend, async (debug) => ({
+    settings: { ...defaultSettings, logging: { debug } },
+    nativeLogLevel: "unavailable",
+  }));
+  let reader:
+    | {
+        read(): Promise<{ done: boolean; value?: Uint8Array }>;
+        cancel(): Promise<void>;
+      }
+    | undefined;
+  try {
+    allowFixtureOrigin(listener.endpoint);
+    const request = (path: string, init?: RequestInit) =>
+      fetch(`${listener.endpoint}${path}`, init);
+    const claim = () => request("/api/controller", { method: "POST" });
+    const first = (await (await claim()).json()) as { id: string };
+    const response = await request(`/api/events?controller=${first.id}`, {
+      signal: AbortSignal.timeout(5_000),
+    });
+    const activeReader = response.body!.getReader();
+    reader = activeReader;
+    const decoder = new TextDecoder();
+    let initial = "";
+    while (!initial.includes("event: conversation-state\n")) {
+      const read = await activeReader.read();
+      if (read.done) throw new Error("Initial event stream ended");
+      initial += decoder.decode(read.value, { stream: true });
+    }
+    const firstHeaders = { "x-goldfinch-controller": first.id };
+    expect(
+      (await request("/api/controller/release", { method: "POST", headers: firstHeaders })).status,
+    ).toBe(200);
+    const second = (await (await claim()).json()) as { id: string };
+    const saved = await request("/api/settings/debug", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goldfinch-controller": second.id },
+      body: JSON.stringify({ debug: true }),
+    });
+    expect(saved.status).toBe(200);
+    let remaining = "";
+    while (true) {
+      const read = await activeReader.read();
+      if (read.done) break;
+      remaining += decoder.decode(read.value, { stream: true });
+    }
+    expect(remaining).not.toContain("event: foundation-state\n");
+  } finally {
+    await reader?.cancel();
+    await listener.close();
+  }
+});
