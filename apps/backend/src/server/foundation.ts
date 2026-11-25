@@ -443,6 +443,97 @@ export function createFoundationHandler(
     ),
   );
 
+  app.post("/api/conversation/open", async (context) => {
+    let selection: ReturnType<typeof validateOpenConversation>;
+    try {
+      selection = validateOpenConversation(await context.req.json());
+    } catch {
+      return context.json(
+        { error: { code: "invalid-request", message: "Invalid conversation selection" } },
+        400,
+      );
+    }
+    const { cwd, sessionFile: requestedFile } = selection;
+    if (!isAbsolute(cwd) || (requestedFile && !isAbsolute(requestedFile))) {
+      return context.json(
+        { error: { code: "invalid-request", message: "Conversation paths must be absolute" } },
+        400,
+      );
+    }
+    const controller = context.req.header("x-goldfinch-controller");
+    while (preparing) {
+      if (preparingController === controller)
+        return context.json(
+          { error: { code: "conversation-open", message: "A conversation is already opening" } },
+          409,
+        );
+      await preparing;
+      if (controller && canDeliverRemoteEvents && !canDeliverRemoteEvents(controller))
+        return context.json(
+          {
+            error: {
+              code: "controller-expired",
+              message: "The backend connection is no longer active.",
+            },
+          },
+          409,
+        );
+      if (closed)
+        return context.json(
+          { error: { code: "shutting-down", message: "Server is shutting down" } },
+          503,
+        );
+    }
+    let finishPreparation: () => void = () => {};
+    preparing = new Promise<void>((resolve) => {
+      finishPreparation = resolve;
+    });
+    preparingController = controller;
+    const reportOpenFailure = (error: unknown) =>
+      reportError(error instanceof Error ? error : new Error(String(error)), "conversation");
+    try {
+      const sdk = await import("@earendil-works/pi-coding-agent");
+      if (closed) {
+        return context.json(
+          { error: { code: "shutting-down", message: "Server is shutting down" } },
+          503,
+        );
+      }
+      try {
+        conversation.assertAdmission();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Cannot open the conversation";
+        return context.json({ error: { code: "conversation-admission-closed", message } }, 409);
+      }
+      const retained = requestedFile ? conversation.retainedManager(cwd, requestedFile) : undefined;
+      const manager =
+        retained ?? createSessionManager(sdk, cwd, requestedFile, configuredSessionDirectory(cwd));
+      conversation.assertCanOpen(manager);
+      withEditorOrigin(controller ?? null, (finishOrigin) => {
+        try {
+          void conversation.open(manager).then(finishOrigin, (error: unknown) => {
+            finishOrigin();
+            reportOpenFailure(error);
+          });
+        } catch (error) {
+          finishOrigin();
+          throw error;
+        }
+      });
+      views.select(controller, manager.getSessionId());
+      void discovery.refresh();
+      await recordVisit(manager.getCwd(), manager.getSessionFile()!);
+      return context.json({ sessionId: manager.getSessionId() }, 202);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Cannot open the conversation";
+      return context.json({ error: { code: "conversation-open-failed", message } }, 422);
+    } finally {
+      preparing = undefined;
+      preparingController = undefined;
+      finishPreparation();
+    }
+  });
+
   const localApp = new Hono();
   localApp.use("/api/*", apiOrigin(getAllowedOrigin));
   localApp.route("/", app);
