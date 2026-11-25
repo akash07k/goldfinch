@@ -1,0 +1,66 @@
+import { expect, it } from "bun:test";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { reset } from "@logtape/logtape";
+import { validateDebugActionResult } from "contracts";
+import { allowFixtureOrigin, cleanupFixtures, fixture } from "../pi/test-fixture";
+import { startBackendRuntime } from "./startup";
+
+it("starts a configured remote listener with the shared runtime", async () => {
+  await fixture(false);
+  const root = await mkdtemp(join(tmpdir(), "goldfinch-remote-startup-"));
+  try {
+    const frontend = join(root, "frontend");
+    const runDirectory = join(root, "logs");
+    await mkdir(frontend);
+    await mkdir(runDirectory);
+    await writeFile(join(frontend, "index.html"), "<h1>Remote Goldfinch</h1>");
+    const runtime = await startBackendRuntime(
+      {
+        type: "start",
+        dataRoot: join(root, "data"),
+        runDirectory,
+        runId: "test-run",
+        soundsDirectory: join(root, "sounds"),
+        appVersion: "0.1.0",
+      },
+      new AbortController().signal,
+      (error) => {
+        throw error;
+      },
+      undefined,
+      undefined,
+      { hostname: "127.0.0.1", port: 0, frontend },
+    );
+    try {
+      allowFixtureOrigin(runtime.endpoint);
+      expect(await (await fetch(runtime.endpoint)).text()).toContain("Remote Goldfinch");
+      const claim = await fetch(`${runtime.endpoint}/api/controller`, { method: "POST" });
+      const { id } = (await claim.json()) as { id: string };
+      const response = await fetch(`${runtime.endpoint}/api/events?controller=${id}`);
+      const reader = response.body!.getReader();
+      expect(new TextDecoder().decode((await reader.read()).value)).toContain(
+        '"appVersion":"0.1.0"',
+      );
+      await reader.cancel();
+      const saved = await fetch(`${runtime.endpoint}/api/settings/debug`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-goldfinch-controller": id,
+          origin: runtime.endpoint,
+        },
+        body: JSON.stringify({ debug: true }),
+      });
+      expect(saved.status).toBe(200);
+      expect(validateDebugActionResult(await saved.json()).nativeLogLevel).toBe("unavailable");
+    } finally {
+      await runtime.close();
+    }
+  } finally {
+    await cleanupFixtures();
+    await reset();
+    await rm(root, { recursive: true, force: true });
+  }
+});
