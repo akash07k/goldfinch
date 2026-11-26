@@ -421,3 +421,180 @@ fn late_quit_reply_is_canceled_before_another_quit_can_proceed() {
     assert_eq!(cancellation_error.kind(), std::io::ErrorKind::TimedOut);
 }
 
+#[test]
+fn supervisor_preserves_invalid_settings_failure() {
+    if run_isolated("supervisor_preserves_invalid_settings_failure") {
+        return;
+    }
+    let (root, _owner, launch) = fixture();
+    let settings = root.join("data").join("settings.toml");
+    fs::create_dir(root.join("data")).unwrap();
+    let invalid = "schemaVersion = 1\n[logging]\ndebug = \"bad\"\n";
+    fs::write(&settings, invalid).unwrap();
+    let attempt = BackendAttempt::spawn(launch, Duration::from_secs(10)).unwrap();
+    let state = Arc::new(Mutex::new(StartupState::default()));
+    state.lock().unwrap().begin().unwrap();
+    let (_shutdown, receiver) = mpsc::channel();
+    supervise(
+        attempt,
+        Arc::clone(&state),
+        Arc::new(AtomicBool::new(false)),
+        receiver,
+        Duration::from_secs(5),
+        |_| {},
+        |_| Ok(()),
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    let snapshot = state.lock().unwrap().snapshot();
+    assert_eq!(snapshot.phase, StartupPhase::Error);
+    assert!(
+        snapshot
+            .message
+            .unwrap()
+            .contains(settings.to_str().unwrap())
+    );
+    assert!(snapshot.retry_allowed);
+    assert_eq!(fs::read_to_string(settings).unwrap(), invalid);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn queued_shutdown_does_not_replace_a_reported_startup_failure() {
+    if run_isolated("queued_shutdown_does_not_replace_a_reported_startup_failure") {
+        return;
+    }
+    let (root, _owner, launch) = fixture();
+    let settings = root.join("data").join("settings.toml");
+    fs::create_dir(root.join("data")).unwrap();
+    fs::write(&settings, "schemaVersion = 1\n[logging]\ndebug = \"bad\"\n").unwrap();
+    let mut attempt = BackendAttempt::spawn(launch, Duration::from_secs(10)).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        assert!(
+            Instant::now() < deadline,
+            "Backend failure was not reported"
+        );
+        match attempt.poll().unwrap() {
+            Some(BackendEvent::Failure(BackendControl::StartupFailure { .. })) => break,
+            None => thread::sleep(Duration::from_millis(10)),
+            _ => panic!("Unexpected backend event"),
+        }
+    }
+    let state = Arc::new(Mutex::new(StartupState::default()));
+    {
+        let mut state = state.lock().unwrap();
+        state.begin().unwrap();
+        state.fail("Invalid settings".into());
+    }
+    let (shutdown, receiver) = mpsc::channel();
+    shutdown.send(RuntimeCommand::Shutdown).unwrap();
+    supervise(
+        attempt,
+        Arc::clone(&state),
+        Arc::new(AtomicBool::new(false)),
+        receiver,
+        Duration::from_secs(5),
+        |_| {},
+        |_| Ok(()),
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    let snapshot = state.lock().unwrap().snapshot();
+    assert_eq!(snapshot.message.as_deref(), Some("Invalid settings"));
+    assert!(snapshot.retry_allowed);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn supervisor_reports_early_stderr_and_timeout() {
+    for (script, timeout, expected) in [
+        (
+            "import 'goldfinch-missing-startup-fixture';",
+            Duration::from_secs(10),
+            "goldfinch-missing-startup-fixture",
+        ),
+        (
+            "await Bun.sleep(60000);",
+            Duration::from_millis(100),
+            "timed out",
+        ),
+    ] {
+        let (root, _owner, mut launch) = fixture();
+        let backend = root.join("fixture.ts");
+        fs::write(&backend, script).unwrap();
+        launch.arguments[1] = backend.into_os_string();
+        let attempt = BackendAttempt::spawn(launch, timeout).unwrap();
+        let state = Arc::new(Mutex::new(StartupState::default()));
+        state.lock().unwrap().begin().unwrap();
+        let (_shutdown, receiver) = mpsc::channel();
+        supervise(
+            attempt,
+            Arc::clone(&state),
+            Arc::new(AtomicBool::new(false)),
+            receiver,
+            Duration::from_secs(5),
+            |_| {},
+            |_| Ok(()),
+            |_, _| Ok(()),
+        )
+        .unwrap();
+        let snapshot = state.lock().unwrap().snapshot();
+        assert_eq!(snapshot.phase, StartupPhase::Error);
+        assert!(snapshot.message.unwrap().contains(expected));
+        assert!(snapshot.retry_allowed);
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn failed_attempt_waits_for_explicit_force_after_startup_deadline() {
+    let (root, _owner, mut launch) = fixture();
+    let backend = root.join("fixture.ts");
+    fs::write(&backend, "await Bun.sleep(2000);").unwrap();
+    launch.arguments[1] = backend.into_os_string();
+    let mut attempt = BackendAttempt::spawn(launch, Duration::from_millis(300)).unwrap();
+    attempt.stop_after_error();
+    let state = Arc::new(Mutex::new(StartupState::default()));
+    {
+        let mut state = state.lock().unwrap();
+        state.begin().unwrap();
+        state.fail("Control failed".into());
+        assert!(!state.snapshot().retry_allowed);
+        assert!(state.begin().is_err());
+    }
+    let (shutdown, receiver) = mpsc::channel();
+    shutdown.send(RuntimeCommand::Shutdown).unwrap();
+    let (done, finished) = mpsc::channel();
+    let worker_state = Arc::clone(&state);
+    thread::spawn(move || {
+        let result = supervise(
+            attempt,
+            worker_state,
+            Arc::new(AtomicBool::new(false)),
+            receiver,
+            Duration::from_secs(5),
+            |_| {},
+            |_| Ok(()),
+            |_, _| Ok(()),
+        );
+        done.send(result).unwrap();
+    });
+    assert!(matches!(
+        finished.recv_timeout(Duration::from_millis(700)),
+        Err(mpsc::RecvTimeoutError::Timeout)
+    ));
+    let waiting = state.lock().unwrap().snapshot();
+    assert_eq!(waiting.phase, StartupPhase::Error);
+    assert_eq!(waiting.message.as_deref(), Some("Control failed"));
+    assert!(!waiting.retry_allowed);
+    state.lock().unwrap().force_stopping().unwrap();
+    shutdown.send(RuntimeCommand::ForceQuit).unwrap();
+    finished
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap()
+        .unwrap();
+    let snapshot = state.lock().unwrap().snapshot();
+    assert_eq!(snapshot.phase, StartupPhase::Stopped);
+    fs::remove_dir_all(root).unwrap();
+}
