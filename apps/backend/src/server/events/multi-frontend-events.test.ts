@@ -236,3 +236,358 @@ it("keeps each frontend's conversation snapshots on its own selection", async ()
   }
 }, 10_000);
 
+it("keeps real remote connections independent across a release and reconnect", async () => {
+  const { root, cwd, agentDir } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  const manager = SessionManager.create(cwd, join(root, "sessions"));
+  manager.appendMessage({ role: "user", content: "Existing history", timestamp: 1 });
+  const otherManager = SessionManager.create(cwd, join(root, "sessions"));
+  otherManager.appendMessage({ role: "user", content: "Other history", timestamp: 2 });
+  const { fauxProvider, fauxAssistantMessage } = await loadFaux();
+  const firstProvider = fauxProvider({ tokensPerSecond: 100, tokenSize: { min: 1, max: 1 } });
+  const secondProvider = fauxProvider({ tokensPerSecond: 100, tokenSize: { min: 1, max: 1 } });
+  const firstReply = "First response. ".repeat(10);
+  const secondReply = "Second response. ".repeat(10);
+  const sharedReply = "Both frontends see this response.";
+  firstProvider.setResponses([fauxAssistantMessage(firstReply), fauxAssistantMessage(sharedReply)]);
+  secondProvider.setResponses([fauxAssistantMessage(secondReply)]);
+  const runtimes = new Map<string, AgentSession>();
+  const startSession = piSession.startPiSession;
+  const start = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
+    const result = await startSession(options);
+    if (result) {
+      const id = options.sessionManager.getSessionId();
+      runtimes.set(id, result.session);
+      result.session.agent.streamFunction =
+        id === manager.getSessionId()
+          ? firstProvider.provider.streamSimple
+          : secondProvider.provider.streamSimple;
+    }
+    return result;
+  });
+  const errors: Error[] = [];
+  const unused = async () => {
+    throw new Error("Unexpected settings action");
+  };
+  const controller = createController((id) => handler.forgetRemoteView(id));
+  const handler = createFoundationHandler(
+    () => ({ type: "foundation-state", appVersion: "0.1.0", settings: defaultSettings }),
+    () => ({ remote: true }),
+    (error) => errors.push(error),
+    unused,
+    root,
+    unused,
+    unused,
+    unused,
+    unused,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    (id) => controller.owns(id, performance.now()),
+  );
+  const app = createRemoteApi(handler.app, controller);
+  async function acquire() {
+    const response = await app.request("/api/controller", { method: "POST" });
+    expect(response.status).toBe(200);
+    return ((await response.json()) as { id: string }).id;
+  }
+  try {
+    const first = await acquire();
+    const reader = (await app.request(`/api/events?controller=${first}`)).body!.getReader();
+    const headers = { "content-type": "application/json", "x-goldfinch-controller": first };
+    expect(
+      (
+        await app.request("/api/conversation/open", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ cwd, sessionFile: manager.getSessionFile() }),
+        })
+      ).status,
+    ).toBe(202);
+    await untilReady(reader, manager.getSessionId(), manager.getSessionId());
+    const second = await acquire();
+    const secondReader = (await app.request(`/api/events?controller=${second}`)).body!.getReader();
+    const secondHeaders = { "content-type": "application/json", "x-goldfinch-controller": second };
+    expect(
+      (
+        await app.request("/api/conversation/open", {
+          method: "POST",
+          headers: secondHeaders,
+          body: JSON.stringify({ cwd, sessionFile: otherManager.getSessionFile() }),
+        })
+      ).status,
+    ).toBe(202);
+    await untilReady(
+      secondReader,
+      otherManager.getSessionId(),
+      otherManager.getSessionId(),
+      manager.getSessionId(),
+    );
+    const firstSelection = await app.request("/api/conversation/selection", { headers });
+    const secondSelection = await app.request("/api/conversation/selection", {
+      headers: secondHeaders,
+    });
+    expect(await firstSelection.json()).toMatchObject({
+      selection: { cwd, sessionFile: manager.getSessionFile(), draft: "" },
+    });
+    expect(await secondSelection.json()).toMatchObject({
+      selection: { cwd, sessionFile: otherManager.getSessionFile() },
+    });
+    const target = {
+      scope: "project",
+      project: { kind: "selected", sessionId: manager.getSessionId() },
+    };
+    const loadSettings = { action: "load", target, field: "images.blockImages" };
+    const loaded = await app.request("/api/settings/pi-settings", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(loadSettings),
+    });
+    expect(loaded.status).toBe(200);
+    const settings = validatePiSettingsState(await loaded.json());
+    const savedSettings = await app.request("/api/settings/pi-settings", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        ...loadSettings,
+        action: "save",
+        revisions: settings.revisions,
+        projectTrust: settings.projectTrust,
+        value: true,
+      }),
+    });
+    expect(await savedSettings.json()).toMatchObject({ status: "saved", application: "applied" });
+    expect(runtimes.get(manager.getSessionId())?.settingsManager.getBlockImages()).toBe(true);
+    expect(
+      (
+        await app.request("/api/settings/pi-settings", {
+          method: "POST",
+          headers: secondHeaders,
+          body: JSON.stringify(loadSettings),
+        })
+      ).status,
+    ).toBe(409);
+    const send = (target: string, sessionId: string) =>
+      app.request("/api/conversation/prompt", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-goldfinch-controller": target },
+        body: JSON.stringify({ sessionId, text: `Prompt for ${sessionId}` }),
+      });
+    const responses = await Promise.all([
+      send(first, manager.getSessionId()),
+      send(second, otherManager.getSessionId()),
+    ]);
+    expect(responses.map((response) => response.status)).toEqual([202, 202]);
+    const streams = Promise.all([
+      throughSettlement(reader, manager.getSessionId()),
+      throughSettlement(secondReader, otherManager.getSessionId()),
+    ]);
+    const deadline = Date.now() + 10_000;
+    while (
+      !runtimes.get(manager.getSessionId())?.isStreaming ||
+      !runtimes.get(otherManager.getSessionId())?.isStreaming
+    ) {
+      if (Date.now() >= deadline) throw new Error("Both conversations did not stream concurrently");
+      await Bun.sleep(5);
+    }
+    const [firstEvents, secondEvents] = await streams;
+    expect(JSON.stringify(firstEvents)).toContain(firstReply);
+    expect(JSON.stringify(firstEvents)).not.toContain(secondReply);
+    expect(JSON.stringify(secondEvents)).toContain(secondReply);
+    expect(JSON.stringify(secondEvents)).not.toContain(firstReply);
+    expect(firstProvider.state.callCount).toBe(1);
+    expect(secondProvider.state.callCount).toBe(1);
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(
+      (
+        await app.request("/api/conversation/thinking", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ sessionId: manager.getSessionId(), level: "high" }),
+        })
+      ).status,
+    ).toBe(200);
+    while (true) {
+      const event = await next(reader);
+      if (event.name !== "conversation-state") continue;
+      const state = validateConversationEvent(JSON.parse(event.data));
+      if (state.type !== "conversation-state" || !state.session)
+        throw new Error("Missing first client's selected session");
+      expect(state.session.sessionId).toBe(manager.getSessionId());
+      if (state.session.thinkingLevel === "high") break;
+    }
+
+    expect(
+      (
+        await app.request("/api/conversation/open", {
+          method: "POST",
+          headers: secondHeaders,
+          body: JSON.stringify({ cwd, sessionFile: manager.getSessionFile() }),
+        })
+      ).status,
+    ).toBe(202);
+    await untilReady(
+      secondReader,
+      manager.getSessionId(),
+      manager.getSessionId(),
+      otherManager.getSessionId(),
+    );
+    expect((await send(second, manager.getSessionId())).status).toBe(202);
+    const [sharedFirst, sharedSecond] = await Promise.all([
+      throughSettlement(reader, manager.getSessionId()),
+      throughSettlement(secondReader, manager.getSessionId()),
+    ]);
+    expect(JSON.stringify(sharedFirst)).toContain(sharedReply);
+    expect(JSON.stringify(sharedSecond)).toContain(sharedReply);
+    expect(firstProvider.state.callCount).toBe(2);
+    expect(start).toHaveBeenCalledTimes(2);
+
+    expect((await app.request("/api/controller/release", { method: "POST", headers })).status).toBe(
+      200,
+    );
+    expect((await app.request(`/api/events?controller=${first}`)).status).toBe(409);
+    await reader.cancel();
+    expect(
+      (await app.request("/api/controller/heartbeat", { method: "POST", headers: secondHeaders }))
+        .status,
+    ).toBe(200);
+    const reconnected = await acquire();
+    const resumed = (
+      await app.request(`/api/events?controller=${reconnected}&session=${manager.getSessionId()}`)
+    ).body!.getReader();
+    await untilReady(resumed, manager.getSessionId(), manager.getSessionId());
+    const missingClient = await acquire();
+    const missing = (
+      await app.request(`/api/events?controller=${missingClient}&session=missing`)
+    ).body!.getReader();
+    const missingSelection = await app.request("/api/conversation/selection", {
+      headers: { "x-goldfinch-controller": missingClient },
+    });
+    expect(await missingSelection.json()).toEqual({ selection: null });
+    await missing.cancel();
+    expect(errors).toEqual([]);
+    await resumed.cancel();
+    await secondReader.cancel();
+  } finally {
+    try {
+      await handler.close();
+    } finally {
+      start.mockRestore();
+    }
+  }
+}, 20_000);
+
+it("preserves a failed startup selection and its reconnect snapshot", async () => {
+  const { root, cwd, agentDir } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  const manager = SessionManager.create(cwd, join(root, "sessions"));
+  manager.appendMessage({ role: "user", content: "Existing history", timestamp: 1 });
+  const other = SessionManager.create(cwd, join(root, "sessions"));
+  other.appendMessage({ role: "user", content: "Other history", timestamp: 2 });
+  const start = spyOn(piSession, "startPiSession").mockRejectedValueOnce(
+    new Error("Fixture startup failed"),
+  );
+  const unused = async () => {
+    throw new Error("Unexpected settings action");
+  };
+  const handler = createFoundationHandler(
+    () => ({ type: "foundation-state", appVersion: "0.1.0", settings: defaultSettings }),
+    () => ({ remote: true }),
+    () => {},
+    unused,
+    root,
+    unused,
+    unused,
+    unused,
+    unused,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    () => true,
+  );
+  try {
+    const reader = (
+      await handler.app.request("http://127.0.0.1:1234/api/events?controller=first")
+    ).body!.getReader();
+    expect(
+      (
+        await handler.app.request("http://127.0.0.1:1234/api/conversation/open", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-goldfinch-controller": "first" },
+          body: JSON.stringify({ cwd, sessionFile: manager.getSessionFile() }),
+        })
+      ).status,
+    ).toBe(202);
+    while (true) {
+      const event = await next(reader);
+      if (event.name !== "conversation-state") continue;
+      const state = validateConversationEvent(JSON.parse(event.data));
+      if (state.type === "conversation-state" && state.session?.status === "failed") break;
+    }
+    const selection = await handler.app.request(
+      "http://127.0.0.1:1234/api/conversation/selection",
+      { headers: { "x-goldfinch-controller": "first" } },
+    );
+    expect(await selection.json()).toMatchObject({
+      selection: { cwd, sessionFile: manager.getSessionFile() },
+    });
+    const resumed = (
+      await handler.app.request(
+        `http://127.0.0.1:1234/api/events?controller=second&session=${manager.getSessionId()}`,
+      )
+    ).body!.getReader();
+    await next(resumed);
+    const state = validateConversationEvent(JSON.parse((await next(resumed)).data));
+    expect(state).toMatchObject({
+      session: { sessionId: manager.getSessionId(), status: "failed" },
+    });
+    expect(
+      (
+        await handler.app.request("http://127.0.0.1:1234/api/conversation/open", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-goldfinch-controller": "second" },
+          body: JSON.stringify({ cwd, sessionFile: other.getSessionFile() }),
+        })
+      ).status,
+    ).toBe(202);
+    await untilReady(resumed, other.getSessionId(), other.getSessionId(), manager.getSessionId());
+    const firstView = await handler.app.request(
+      "http://127.0.0.1:1234/api/conversation/selection",
+      { headers: { "x-goldfinch-controller": "first" } },
+    );
+    expect(await firstView.json()).toMatchObject({
+      selection: { cwd, sessionFile: manager.getSessionFile() },
+    });
+    expect(handler.conversation.snapshot(manager.getSessionId()).session).toMatchObject({
+      sessionId: manager.getSessionId(),
+      status: "failed",
+    });
+    expect(
+      (
+        await handler.app.request("http://127.0.0.1:1234/api/conversation/open", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-goldfinch-controller": "first" },
+          body: JSON.stringify({ cwd, sessionFile: manager.getSessionFile() }),
+        })
+      ).status,
+    ).toBe(202);
+    await untilReady(reader, manager.getSessionId(), manager.getSessionId());
+    const secondView = await handler.app.request(
+      "http://127.0.0.1:1234/api/conversation/selection",
+      { headers: { "x-goldfinch-controller": "second" } },
+    );
+    expect(await secondView.json()).toMatchObject({
+      selection: { cwd, sessionFile: other.getSessionFile() },
+    });
+    await resumed.cancel();
+    await reader.cancel();
+  } finally {
+    try {
+      await handler.close();
+    } finally {
+      start.mockRestore();
+    }
+  }
+}, 10_000);
