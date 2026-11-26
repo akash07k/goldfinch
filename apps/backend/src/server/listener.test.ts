@@ -332,4 +332,260 @@ describe("foundation listener", () => {
     },
   );
 
+  it("reports a genuine settings failure while shutdown is pending", async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const listener = await startFoundationListener(
+      await frontendFixture(),
+      () => ({ type: "foundation-state", appVersion: "0.1.0", settings: defaultSettings }),
+      (error) => {
+        throw error;
+      },
+      async () => {
+        entered.resolve();
+        await release.promise;
+        throw new Error("Cannot save preference");
+      },
+    );
+    allowFixtureOrigin(listener.endpoint);
+    let closing: Promise<void> | undefined;
+    try {
+      const response = fetch(`${listener.endpoint}/api/settings/debug`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ debug: true }),
+      });
+      await entered.promise;
+      closing = listener.close();
+      release.resolve();
+      const result = await response;
+      expect(result.status).toBe(500);
+      expect(await result.json()).toEqual({
+        error: { code: "settings-save-failed", message: "Cannot save preference" },
+      });
+      await closing;
+    } finally {
+      release.resolve();
+      await (closing ?? listener.close());
+    }
+  });
+
+  it.each(["connected", "disconnected"])(
+    "finishes permanent deletion cleanup before closing when its client is %s",
+    async (client) => {
+      const { root, cwd } = await fixture();
+      const manager = SessionManager.create(cwd, join(root, "sessions"));
+      manager.appendMessage({ role: "user", content: "history", timestamp: Date.now() });
+      const sessionFile = manager.getSessionFile()!;
+      const identity = { cwd, sessionFile, sessionId: manager.getSessionId() };
+      let settings: Settings = {
+        ...defaultSettings,
+        navigation: { pinnedDirectories: [], pinnedSessions: [{ cwd, sessionFile }] },
+      };
+      let release = () => {};
+      let entered = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const started = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      const errors: Error[] = [];
+      const listener = await startListener(
+        join(tmpdir(), "goldfinch-unused-sounds"),
+        () => ({ type: "foundation-state", appVersion: "0.1.0", settings }),
+        (error) => errors.push(error),
+        unusedUpdate,
+        root,
+        unusedUpdate,
+        unusedUpdate,
+        async (navigation) => {
+          entered();
+          await gate;
+          settings = { ...settings, navigation };
+          return settings;
+        },
+        unusedUpdate,
+      );
+      let closing: Promise<void> | undefined;
+      const controller = new AbortController();
+      try {
+        allowFixtureOrigin(listener.endpoint);
+        const events = await fetch(`${listener.endpoint}/api/events`);
+        const reader = events.body!.getReader();
+        const nextEvent = eventReader(reader);
+        await nextEvent();
+        await nextEvent();
+        const post = (body: object, signal?: AbortSignal) =>
+          fetch(`${listener.endpoint}/api/conversation/deletion`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+            signal,
+          });
+        const prepared = await post({ action: "prepare", ...identity });
+        expect(prepared.status).toBe(202);
+        const { token } = (await prepared.json()) as { token: string };
+        const deletion = post(
+          { action: "delete-permanently", ...identity, token },
+          controller.signal,
+        );
+        void deletion.catch(() => {});
+        await started;
+        expect(await nextEvent()).toContain("conversation-state");
+        if (client === "disconnected") {
+          controller.abort();
+          await rejects(deletion, { name: "AbortError" });
+        }
+        let quitSettled = false;
+        const quit = listener.prepareQuit().then((result) => {
+          quitSettled = true;
+          return result;
+        });
+        let streamEnded = false;
+        const event = nextEvent().then(
+          (value) => ({ value }),
+          (error: unknown) => {
+            streamEnded = true;
+            return { error };
+          },
+        );
+        closing = listener.close();
+        await Bun.sleep(100);
+        expect(streamEnded).toBe(false);
+        expect(quitSettled).toBe(false);
+        expect((await post({ action: "status", token })).status).toBe(503);
+        release();
+        expect((await quit).drafts.status).toBe("ready");
+        const result = await event;
+        expect("value" in result && result.value).toContain('"pinnedSessions":[]');
+        if (client === "connected") expect((await deletion).status).toBe(200);
+        await closing;
+        expect(await Bun.file(sessionFile).exists()).toBe(false);
+        expect(errors).toEqual([]);
+      } finally {
+        release();
+        controller.abort();
+        await (closing ?? listener.close());
+      }
+    },
+  );
+
+  it("cancels a startup trust request through the real HTTP and SSE listener", async () => {
+    const { cwd, agentDir } = await fixture();
+    const errors: Error[] = [];
+    const listener = await startFoundationListener(
+      await frontendFixture(),
+      () => ({ type: "foundation-state", appVersion: "0.1.0", settings: defaultSettings }),
+      (error) => errors.push(error),
+      unusedUpdate,
+    );
+    try {
+      allowFixtureOrigin(listener.endpoint);
+      const response = await fetch(`${listener.endpoint}/api/events`);
+      const reader = response.body!.getReader();
+      const nextEvent = eventReader(reader);
+      await nextEvent();
+      await nextEvent();
+      const post = (path: string, value: unknown) =>
+        fetch(`${listener.endpoint}/api/conversation/${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(value),
+        });
+      expect((await post("open", { cwd })).status).toBe(202);
+      let waiting: NonNullable<ConversationState["session"]> | undefined;
+      while (!waiting) {
+        const event = await nextEvent();
+        if (event.startsWith("event: notification-")) continue;
+        const data = event.split("\n").find((line) => line.startsWith("data: "));
+        if (!data) throw new Error("Missing SSE data");
+        const parsed = validateConversationEvent(JSON.parse(data.slice(6)));
+        if (parsed.type === "conversation-state" && parsed.session?.inputs.length) {
+          waiting = parsed.session;
+        }
+      }
+      const request = waiting.inputs[0]!;
+      expect(request.method).toBe("project-trust");
+      expect(
+        (await post("input", { sessionId: request.sessionId, id: request.id, value: null })).status,
+      ).toBe(200);
+      let event: string;
+      do {
+        event = await nextEvent();
+      } while (!event.includes('"session":null'));
+      expect(new ProjectTrustStore(agentDir).get(cwd)).toBeNull();
+      expect(errors).toEqual([]);
+      await reader.cancel();
+    } finally {
+      await listener.close();
+    }
+  });
+
+  it("keeps a quiet subscription beyond Bun's default idle timeout and closes with it connected", async () => {
+    let state: FoundationStateEvent = {
+      type: "foundation-state",
+      appVersion: "0.1.0",
+      settings: structuredClone(defaultSettings),
+    };
+    const errors: Error[] = [];
+    const listener = await startFoundationListener(
+      await frontendFixture(),
+      () => state,
+      (error) => errors.push(error),
+      async (debug) => {
+        state = { ...state, settings: { ...state.settings, logging: { debug } } };
+        return { settings: state.settings, nativeLogLevel: "sent" };
+      },
+    );
+    try {
+      expect(listener.endpoint).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+      expect((await fetch(listener.endpoint)).status).toBe(404);
+      expect((await fetch(`${listener.endpoint}/index.html`)).status).toBe(404);
+      expect((await fetch(`${listener.endpoint}/api/unknown`)).status).toBe(404);
+      expect((await fetch(`${listener.endpoint}/secret.txt`)).status).toBe(404);
+      const response = await fetch(`${listener.endpoint}/api/events`);
+      const reader = response.body!.getReader();
+      const nextEvent = eventReader(reader);
+      expect(await nextEvent()).toContain('"debug":false');
+      expect(await nextEvent()).toContain('"session":null');
+      await Bun.sleep(12_000);
+      const update = await fetch(`${listener.endpoint}/api/settings/debug`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ debug: true }),
+      });
+      expect(update.status).toBe(200);
+      expect(await nextEvent()).toContain('"debug":true');
+      await listener.close();
+      expect((await reader.read()).done).toBe(true);
+      await rejects(fetch(`${listener.endpoint}/api/events`));
+      expect(errors).toEqual([]);
+    } finally {
+      await listener.close();
+    }
+  }, 20_000);
+
+  it("rejects a spoofed host and origin over the real listener", async () => {
+    const listener = await startFoundationListener(
+      await frontendFixture(),
+      () => ({ type: "foundation-state", appVersion: "0.1.0", settings: defaultSettings }),
+      (error) => {
+        throw error;
+      },
+      unusedUpdate,
+    );
+    try {
+      const port = new URL(listener.endpoint).port;
+      const response = await fetch(`${listener.endpoint}/api/events`, {
+        headers: {
+          host: `attacker.example:${port}`,
+          origin: `http://attacker.example:${port}`,
+        },
+      });
+      expect(response.status).toBe(403);
+    } finally {
+      await listener.close();
+    }
+  });
 });
