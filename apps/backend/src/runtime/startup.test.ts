@@ -374,4 +374,245 @@ describe("backend startup", () => {
     expect(log).not.toContain("private-draft");
   });
 
+  it("persists the composer preference while preserving existing and externally edited settings", async () => {
+    const start = await fixture();
+    const runtime = await startBackendRuntime(
+      start,
+      new AbortController().signal,
+      () => {},
+      setNativeDebug,
+    );
+    try {
+      const post = (body: unknown, origin = runtime.endpoint) =>
+        fetch(`${runtime.endpoint}/api/settings/composer`, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin },
+          body: JSON.stringify(body),
+        });
+      expect((await post({ sendKey: "ctrl-enter" }, "http://attacker.example")).status).toBe(403);
+      expect((await post({ sendKey: "shift-enter" })).status).toBe(400);
+      expect((await post({ sendKey: "enter", extra: true })).status).toBe(400);
+      const saved = await post({ sendKey: "ctrl-enter" });
+      expect(saved.status).toBe(200);
+      expect(await saved.json()).toEqual({
+        schemaVersion: 1,
+        logging: { debug: false },
+        composer: { sendKey: "ctrl-enter" },
+      });
+      const path = join(start.dataRoot, "settings.toml");
+      expect(Bun.TOML.parse(await readFile(path, "utf8"))).toEqual({
+        schemaVersion: 1,
+        logging: { debug: false },
+        composer: { sendKey: "ctrl-enter" },
+      });
+      const debug = await fetch(`${runtime.endpoint}/api/settings/debug`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: runtime.endpoint },
+        body: JSON.stringify({ debug: true }),
+      });
+      expect(debug.status).toBe(200);
+      expect(await debug.json()).toEqual({
+        settings: {
+          schemaVersion: 1,
+          logging: { debug: true },
+          composer: { sendKey: "ctrl-enter" },
+        },
+        nativeLogLevel: "sent",
+      });
+      const stream = await fetch(`${runtime.endpoint}/api/events`);
+      const reader = stream.body!.getReader();
+      expect(new TextDecoder().decode((await reader.read()).value)).toContain(
+        '"sendKey":"ctrl-enter"',
+      );
+      await reader.cancel();
+      expect((await post({ sendKey: "ctrl-enter", busySend: "invalid" })).status).toBe(400);
+      const busyDefault = await post({ sendKey: "ctrl-enter", busySend: "followUp" });
+      expect(busyDefault.status).toBe(200);
+      expect(await busyDefault.json()).toMatchObject({
+        composer: { sendKey: "ctrl-enter", busySend: "followUp" },
+      });
+      const sendKeyOnly = await post({ sendKey: "enter" });
+      expect(sendKeyOnly.status).toBe(200);
+      expect(await sendKeyOnly.json()).toMatchObject({
+        composer: { sendKey: "enter", busySend: "followUp" },
+      });
+      expect(Bun.TOML.parse(await readFile(path, "utf8"))).toMatchObject({
+        composer: { sendKey: "enter", busySend: "followUp" },
+      });
+      expect((await post({ sendKey: "enter", questionPresentation: "other" })).status).toBe(400);
+      const inline = await post({ sendKey: "enter", questionPresentation: "inline" });
+      expect(inline.status).toBe(200);
+      expect(await inline.json()).toMatchObject({
+        composer: { sendKey: "enter", busySend: "followUp", questionPresentation: "inline" },
+      });
+      expect((await post({ sendKey: "ctrl-enter" })).status).toBe(200);
+      expect(Bun.TOML.parse(await readFile(path, "utf8"))).toMatchObject({
+        composer: { sendKey: "ctrl-enter", busySend: "followUp", questionPresentation: "inline" },
+      });
+      const external = (await readFile(path, "utf8")) + "\n# external edit\n";
+      await writeFile(path, external);
+      const conflict = await post({ sendKey: "enter" });
+      expect(conflict.status).toBe(500);
+      expect(await conflict.json()).toEqual({
+        error: {
+          code: "settings-save-failed",
+          message: expect.stringContaining("changed outside Goldfinch"),
+        },
+      });
+      expect(await readFile(path, "utf8")).toBe(external);
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  it("persists distinct absolute session roots without losing other settings", async () => {
+    const start = await fixture();
+    const runtime = await startBackendRuntime(
+      start,
+      new AbortController().signal,
+      () => {},
+      setNativeDebug,
+    );
+    try {
+      const post = (roots: unknown) =>
+        fetch(`${runtime.endpoint}/api/settings/session-roots`, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: runtime.endpoint },
+          body: JSON.stringify({ roots }),
+        });
+      const first = join(start.dataRoot, "sessions-a");
+      const second = join(start.dataRoot, "sessions-b");
+      expect((await post(["relative"])).status).toBe(400);
+      expect((await post([first, first])).status).toBe(400);
+      const saved = await post([first, second]);
+      expect(saved.status).toBe(200);
+      expect(await saved.json()).toMatchObject({ sessionRoots: [first, second] });
+      const debug = await fetch(`${runtime.endpoint}/api/settings/debug`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: runtime.endpoint },
+        body: JSON.stringify({ debug: true }),
+      });
+      expect(debug.status).toBe(200);
+      const settings = Bun.TOML.parse(
+        await readFile(join(start.dataRoot, "settings.toml"), "utf8"),
+      );
+      expect(settings).toMatchObject({ logging: { debug: true }, sessionRoots: [first, second] });
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  it("preserves a newer shortcut while an earlier debug response waits for native logging", async () => {
+    const start = await fixture();
+    let entered!: () => void;
+    let release!: () => void;
+    const waiting = new Promise<void>((resolve) => (entered = resolve));
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const runtime = await startBackendRuntime(
+      start,
+      new AbortController().signal,
+      () => {},
+      async () => {
+        entered();
+        await gate;
+      },
+    );
+    const post = (path: string, value: unknown) =>
+      fetch(`${runtime.endpoint}/api/settings/${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: runtime.endpoint },
+        body: JSON.stringify(value),
+      });
+    const debug = post("debug", { debug: true });
+    try {
+      await Promise.race([
+        waiting,
+        Bun.sleep(2000).then(() => {
+          throw new Error("Debug save did not reach native logging");
+        }),
+      ]);
+      const shortcut = await post("composer", { sendKey: "ctrl-enter" });
+      expect(shortcut.status).toBe(200);
+      expect(await shortcut.json()).toEqual({
+        schemaVersion: 1,
+        logging: { debug: true },
+        composer: { sendKey: "ctrl-enter" },
+      });
+      expect(Bun.TOML.parse(await readFile(join(start.dataRoot, "settings.toml"), "utf8"))).toEqual(
+        {
+          schemaVersion: 1,
+          logging: { debug: true },
+          composer: { sendKey: "ctrl-enter" },
+        },
+      );
+      release();
+      const response = await debug;
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        settings: { schemaVersion: 1, logging: { debug: true } },
+        nativeLogLevel: "sent",
+      });
+      const reader = (await fetch(`${runtime.endpoint}/api/events`)).body!.getReader();
+      expect(new TextDecoder().decode((await reader.read()).value)).toContain(
+        '"sendKey":"ctrl-enter"',
+      );
+      await reader.cancel();
+    } finally {
+      release();
+      try {
+        await debug;
+      } finally {
+        await runtime.close();
+      }
+    }
+  });
+
+  it("starts without frontend files", async () => {
+    await piFixture();
+    const start = await fixture();
+    const runtime = await startBackendRuntime(
+      start,
+      new AbortController().signal,
+      () => {},
+      setNativeDebug,
+    );
+    await runtime.close();
+  });
+
+  it("reports logging initialization failure", async () => {
+    const start = await fixture();
+    start.runDirectory = join(start.dataRoot, "missing");
+    await rejects(
+      startBackendRuntime(start, new AbortController().signal, () => {}, setNativeDebug),
+      (error: unknown) =>
+        error instanceof BackendStartupError &&
+        error.kind === "logging" &&
+        error.path === start.runDirectory,
+    );
+  });
+
+  it("does not initialize data after an early stop or with relative paths", async () => {
+    const start = await fixture();
+    const stopped = new AbortController();
+    stopped.abort(new Error("Parent disconnected"));
+    await rejects(
+      startBackendRuntime(start, stopped.signal, () => {}, setNativeDebug),
+      /Parent disconnected/,
+    );
+    await rejects(readFile(join(start.dataRoot, "settings.toml")));
+    start.dataRoot = "relative";
+    await rejects(
+      startBackendRuntime(start, new AbortController().signal, () => {}, setNativeDebug),
+      (error: unknown) => error instanceof BackendStartupError && error.kind === "control",
+    );
+  });
+
+  it("stops a startup interrupted while settings are loading", async () => {
+    const start = await fixture();
+    const stopped = new AbortController();
+    const starting = startBackendRuntime(start, stopped.signal, () => {}, setNativeDebug);
+    stopped.abort(new Error("Parent disconnected"));
+    await rejects(starting, /Parent disconnected/);
+    await rejects(readFile(join(start.runDirectory, "backend.log")));
+  });
 });
