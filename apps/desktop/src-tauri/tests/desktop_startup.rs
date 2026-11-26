@@ -241,3 +241,350 @@ fn finish_owner_test() {
     );
 }
 
+#[test]
+fn closing_to_tray_keeps_one_backend_until_native_quit() {
+    const ROOT: &str = "GOLDFINCH_TRAY_TEST_ROOT";
+    const QUIT_MARKER: &str = "GOLDFINCH_TRAY_QUIT_MARKER";
+    if let Some(marker) = std::env::var_os(QUIT_MARKER) {
+        let marker = marker.into_string().unwrap();
+        let window = window_owner::find(&marker).unwrap().unwrap();
+        let name: Vec<u16> = "Goldfinch.Desktop.Quit".encode_utf16().chain([0]).collect();
+        let message = unsafe { RegisterWindowMessageW(name.as_ptr()) };
+        assert_ne!(message, 0);
+        assert_ne!(unsafe { PostMessageW(window as _, message, 0, 0) }, 0);
+        return;
+    }
+    if let Some(root) = std::env::var_os(ROOT) {
+        let root = PathBuf::from(root);
+        let owner_name = format!("Local\\goldfinch-tray-test-{}", std::process::id());
+        let marker = format!("Goldfinch.TrayTest.{}", std::process::id());
+        let _owner = try_acquire(&owner_name).unwrap().unwrap();
+        let mut context = tauri::generate_context!();
+        embedded_fixture::use_frontend(&mut context, &root.join("package"));
+        context.set_default_window_icon(Some(tauri::image::Image::new_owned(
+            vec![255; 32 * 32 * 4],
+            32,
+            32,
+        )));
+        context.config_mut().app.app_directories_override =
+            Some(AppDirectoriesOverride::Root(root.join("tauri")));
+        let config = &mut context.config_mut().app.windows[0];
+        config.visible = false;
+        config.focus = false;
+        config.create = false;
+        config.data_directory = Some(root.join("webview"));
+        let config = config.clone();
+        tauri::Builder::default()
+            .any_thread()
+            .manage(Bootstrap::new(owner_name.clone()))
+            .plugin(frontend::plugin())
+            .invoke_handler(tauri::generate_handler![
+                bootstrap::bootstrap_initialize,
+                bootstrap::bootstrap_snapshot,
+                bootstrap::bootstrap_open_frontend,
+                bootstrap::bootstrap_retry,
+                bootstrap::bootstrap_quit,
+                bootstrap::bootstrap_draft_quit_reply,
+                bootstrap::bootstrap_cancel_quit,
+                bootstrap::bootstrap_open_logs,
+                bootstrap::bootstrap_open_settings,
+                observe_shutdown,
+                observe_draft,
+            ])
+            .on_window_event(close_to_tray)
+            .setup(move |app| {
+                create_owner_window(app, &config, &marker)?;
+                create_tray(app)?;
+                let handle = app.handle().clone();
+                thread::spawn(move || {
+                    let deadline = Instant::now() + Duration::from_secs(35);
+                    let wait_for = |phase, retry_allowed| {
+                        loop {
+                            let snapshot = handle.state::<Bootstrap>().snapshot().unwrap();
+                            if snapshot.phase == phase && snapshot.retry_allowed == retry_allowed {
+                                return snapshot;
+                            }
+                            assert!(
+                                Instant::now() < deadline,
+                                "Lifecycle did not reach {phase:?}: {:?}",
+                                snapshot.message
+                            );
+                            thread::sleep(Duration::from_millis(20));
+                        }
+                    };
+                    let snapshot = wait_for(StartupPhase::Ready, false);
+                    let endpoint = snapshot.endpoint.unwrap();
+                    let window = handle.get_webview_window("main").unwrap();
+                    let wait_for_draft = |fragment: &str| {
+                        while !window
+                            .url()
+                            .is_ok_and(|url| url.fragment() == Some(fragment))
+                        {
+                            assert!(
+                                Instant::now() < deadline,
+                                "Draft fixture did not reach {fragment}"
+                            );
+                            thread::sleep(Duration::from_millis(20));
+                        }
+                    };
+                    wait_for_draft("draft-first-saved");
+                    for _ in 0..2 {
+                        show_main(&handle).unwrap();
+                        assert!(window.is_visible().unwrap());
+                        window.close().unwrap();
+                        while window.is_visible().unwrap() {
+                            assert!(Instant::now() < deadline, "Window did not hide");
+                            thread::sleep(Duration::from_millis(20));
+                        }
+                        assert_eq!(
+                            handle.state::<Bootstrap>().snapshot().unwrap().endpoint,
+                            Some(endpoint.clone())
+                        );
+                    }
+                    window_owner::request_show(window.hwnd().unwrap().0 as isize).unwrap();
+                    while !window.is_visible().unwrap() {
+                        assert!(Instant::now() < deadline, "Window did not reappear");
+                        thread::sleep(Duration::from_millis(20));
+                    }
+                    window.close().unwrap();
+                    while window.is_visible().unwrap() {
+                        assert!(Instant::now() < deadline, "Reopened window did not hide");
+                        thread::sleep(Duration::from_millis(20));
+                    }
+                    let address: SocketAddr =
+                        endpoint.trim_start_matches("http://").parse().unwrap();
+                    let mut subscriber = TcpStream::connect(address).unwrap();
+                    subscriber
+                        .set_read_timeout(Some(Duration::from_secs(5)))
+                        .unwrap();
+                    write!(
+                        subscriber,
+                        "GET /api/events HTTP/1.1\r\nHost: {address}\r\n\r\n"
+                    )
+                    .unwrap();
+                    let mut received = Vec::new();
+                    let mut chunk = [0; 4096];
+                    while !String::from_utf8_lossy(&received).contains("foundation-state") {
+                        let count = subscriber.read(&mut chunk).unwrap();
+                        assert_ne!(count, 0, "The subscriber closed before its first event");
+                        received.extend_from_slice(&chunk[..count]);
+                    }
+                    fs::write(root.join("endpoint"), endpoint).unwrap();
+                    fs::write(root.join("owner"), owner_name).unwrap();
+                    let sender = Command::new(std::env::current_exe().unwrap())
+                        .args([
+                            "--exact",
+                            "closing_to_tray_keeps_one_backend_until_native_quit",
+                        ])
+                        .env(QUIT_MARKER, marker)
+                        .output()
+                        .unwrap();
+                    assert!(
+                        sender.status.success(),
+                        "Quit sender failed: {}",
+                        String::from_utf8_lossy(&sender.stderr)
+                    );
+                    wait_for_draft("draft-quit-waiting");
+                    assert_eq!(
+                        handle.state::<Bootstrap>().snapshot().unwrap().phase,
+                        StartupPhase::Ready
+                    );
+                    let saved_draft = || fs::read_to_string(root.join("observed-draft")).unwrap();
+                    assert_eq!(saved_draft(), "first");
+                    window.eval("window.finishDraftSave()").unwrap();
+                    if root.join("draft-failure").exists() {
+                        let error = if root.join("draft-timeout").exists() {
+                            "The editor did not confirm its draft was saved"
+                        } else {
+                            "The draft was not saved: Disk unavailable"
+                        };
+                        dialog::dismiss_error(error, deadline);
+                        wait_for_draft("draft-released");
+                        assert_eq!(
+                            handle.state::<Bootstrap>().snapshot().unwrap().phase,
+                            StartupPhase::Ready
+                        );
+                        assert_eq!(saved_draft(), "first");
+                        bootstrap::request_quit(handle.clone(), handle.state()).unwrap();
+                        wait_for_draft("draft-quit-waiting");
+                        window.eval("window.finishDraftSave()").unwrap();
+                    }
+                    let request_deadline = Instant::now() + Duration::from_secs(5);
+                    while handle.state::<Bootstrap>().snapshot().unwrap().phase
+                        == StartupPhase::Ready
+                    {
+                        if Instant::now() >= request_deadline {
+                            eprintln!("External Quit request was not handled");
+                            handle.exit(1);
+                            return;
+                        }
+                        thread::sleep(Duration::from_millis(20));
+                    }
+                    assert_eq!(saved_draft(), "latest");
+                    if root.join("delay-shutdown").exists() {
+                        wait_for(StartupPhase::ShutdownError, false);
+                        while !window.is_visible().unwrap() {
+                            assert!(Instant::now() < deadline, "Shutdown failure was hidden");
+                            thread::sleep(Duration::from_millis(20));
+                        }
+                        window
+                            .eval(
+                                r#"const observeShutdown = setInterval(() => {
+                                    const heading = document.getElementById("heading");
+                                    const retry = document.getElementById("retry-quit");
+                                    const cancel = document.getElementById("cancel-quit");
+                                    if (heading.textContent !== "Goldfinch could not quit") return;
+                                    clearInterval(observeShutdown);
+                                    window.__TAURI__.core.invoke("observe_shutdown", {
+                                        heading: heading.textContent,
+                                        retryVisible: !retry.hidden,
+                                        cancelVisible: !cancel.hidden,
+                                    });
+                                    cancel.click();
+                                }, 25);"#,
+                            )
+                            .unwrap();
+                        wait_for(StartupPhase::Error, false);
+                        fs::write(root.join("release-shutdown"), b"release").unwrap();
+                        wait_for(StartupPhase::Error, true);
+                        bootstrap::retry(handle.clone(), handle.state()).unwrap();
+                        wait_for(StartupPhase::Ready, false);
+                        wait_for_draft("draft-first-saved");
+                        bootstrap::request_quit(handle.clone(), handle.state()).unwrap();
+                        wait_for_draft("draft-quit-waiting");
+                        window.eval("window.finishDraftSave()").unwrap();
+                    }
+                });
+                Ok(())
+            })
+            .run(context)
+            .unwrap();
+        return;
+    }
+
+    for mode in ["success", "delayed", "failure", "timeout"] {
+        let root = isolated::root("goldfinch-tray-test");
+        let version = common::prepare_payload(&root);
+        let package = root.join("package");
+        if matches!(mode, "failure" | "timeout") {
+            fs::write(root.join("draft-failure"), b"fail once").unwrap();
+        }
+        if mode == "timeout" {
+            fs::write(root.join("draft-timeout"), b"do not reply").unwrap();
+        }
+        fs::create_dir_all(package.join("data")).unwrap();
+        fs::write(
+            package.join("app").join("frontend").join("index.html"),
+            format!(
+                r#"<script>
+const save = async (draft) => {{
+  localStorage.setItem("test-draft", draft);
+  await window.__TAURI__.core.invoke("observe_draft", {{ draft: localStorage.getItem("test-draft") }});
+}};
+let failure = {};
+const first = save("first").then(() => {{
+  window.location.hash = "draft-first-saved";
+}});
+window.addEventListener("goldfinch:prepare-quit", async (event) => {{
+  window.location.hash = "draft-quit-waiting";
+  await first;
+  await new Promise((resolve) => {{ window.finishDraftSave = resolve; }});
+  if (failure) {{
+    const outcome = failure;
+    failure = "";
+    if (outcome === "failure") {{
+      await window.__TAURI__.core.invoke("plugin:desktop|quit_draft_reply", {{
+        requestId: event.detail, error: "Disk unavailable"
+      }});
+    }}
+    return;
+  }}
+  await save("latest");
+  await window.__TAURI__.core.invoke("plugin:desktop|quit_draft_reply", {{
+    requestId: event.detail, error: null, localDrafts: 0
+  }});
+}});
+window.addEventListener("goldfinch:release-quit", () => {{
+  window.location.hash = "draft-released";
+}});
+window.addEventListener("goldfinch:settle-quit", (event) => {{
+  void window.__TAURI__.core.invoke("plugin:desktop|quit_draft_reply", {{
+    requestId: event.detail.id, error: null
+  }});
+}});
+</script>"#,
+                serde_json::to_string(if matches!(mode, "failure" | "timeout") {
+                    mode
+                } else {
+                    ""
+                })
+                .unwrap()
+            ),
+        )
+        .unwrap();
+        if mode == "delayed" {
+            fs::write(root.join("delay-shutdown"), b"delay").unwrap();
+            let backend = package.join("app").join("backend").join("main.js");
+            let original = fs::read_to_string(&backend).unwrap();
+            fs::write(
+                &backend,
+                format!(
+                    r#"import {{ existsSync as testExists }} from "node:fs";
+const testServe = Bun.serve;
+Bun.serve = (...args) => {{
+  const server = testServe(...args);
+  const stop = server.stop.bind(server);
+  server.stop = async (...args) => {{
+    while (!testExists(`${{process.env.GOLDFINCH_TRAY_TEST_ROOT}}/release-shutdown`)) await Bun.sleep(20);
+    return stop(...args);
+  }};
+  return server;
+}};
+{original}"#
+                ),
+            )
+            .unwrap();
+        }
+        common::guard_payload(&package);
+        fs::write(package.join("portable"), "").unwrap();
+        fs::write(
+            package.join("app").join("manifest.json"),
+            format!(
+                r#"{{"formatVersion":1,"nativeApiVersion":1,"appVersion":"test","bunVersion":"{version}"}}"#
+            ),
+        )
+        .unwrap();
+        let executable = package.join("tray-test.exe");
+        fs::copy(std::env::current_exe().unwrap(), &executable).unwrap();
+        let environment = isolated::environment(&root);
+        let (status, output) = isolated::run_with_env(
+            &root,
+            &executable,
+            ROOT,
+            "closing_to_tray_keeps_one_backend_until_native_quit",
+            Duration::from_secs(60),
+            Some(&environment),
+        );
+        let endpoint = fs::read_to_string(root.join("endpoint")).ok();
+        let owner = fs::read_to_string(root.join("owner")).ok();
+        let shutdown_ui = fs::read_to_string(root.join("shutdown-ui.json")).ok();
+        let owner_released = owner
+            .as_ref()
+            .is_some_and(|name| try_acquire(name).unwrap().is_some());
+        let listener_closed = endpoint.as_ref().is_some_and(|endpoint| {
+            let address: SocketAddr = endpoint.trim_start_matches("http://").parse().unwrap();
+            TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_err()
+        });
+        cleanup::cleanup(&root, &output);
+        assert!(status.is_some_and(|status| status.success()), "{output}");
+        assert!(owner_released, "The backend still holds the owner mutex");
+        assert!(listener_closed, "The backend listener is still reachable");
+        if mode == "delayed" {
+            let ui: serde_json::Value =
+                serde_json::from_str(&shutdown_ui.expect("Shutdown UI was not observed")).unwrap();
+            assert_eq!(ui["heading"], "Goldfinch could not quit");
+            assert_eq!(ui["retryVisible"], true);
+            assert_eq!(ui["cancelVisible"], true);
+        }
+    }
+}
