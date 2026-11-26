@@ -1,0 +1,284 @@
+import { describe, expect, it } from "bun:test";
+import { rejects } from "node:assert/strict";
+import type { BackendControl } from "contracts";
+import { encodeBackendControl } from "../control/messages";
+import { CredentialSettlementError } from "../pi/conversation/lifecycle/conversation-runtime";
+import { BackendRuntimeError, BackendStartupError } from "./startup";
+import { boundedQuitState } from "./quit-state";
+import { feedback, feedbackFixture, fixture, frame, idleQuit, start } from "./owned-test-fixture";
+
+describe("owned backend lifecycle", () => {
+  it("sends the latest Local network status after readiness and forwards later changes", async () => {
+    let publish: ((status: { active: boolean; error?: string }) => void) | undefined;
+    const restored = Promise.withResolvers<void>();
+    const updated = Promise.withResolvers<void>();
+    const test = fixture(
+      async (_request, _signal, _report, _debug, _feedback, _remote, onStatus) => {
+        publish = onStatus;
+        onStatus?.({ active: true });
+        onStatus?.({ active: false, error: "Port in use" });
+        return { ...idleQuit, endpoint: "http://127.0.0.1:42", debug: false, async close() {} };
+      },
+      (message) => {
+        if (message.type !== "local-network-status") return;
+        if (message.error) restored.resolve();
+        else updated.resolve();
+      },
+    );
+    try {
+      await test.held;
+      test.input.write(frame(start));
+      await restored.promise;
+      expect(test.sent.map((message) => message.type)).toEqual([
+        "owner-held",
+        "log-level",
+        "ready",
+        "local-network-status",
+      ]);
+      expect(test.sent.at(-1)).toEqual({
+        type: "local-network-status",
+        active: false,
+        error: "Port in use",
+      });
+      if (!publish) throw new Error("Missing network status callback");
+      publish({ active: true });
+      await updated.promise;
+      expect(test.sent.at(-1)).toEqual({ type: "local-network-status", active: true });
+    } finally {
+      test.input.end();
+      await test.running;
+    }
+  });
+
+  it("fails the owned backend if the status cannot be delivered", async () => {
+    const test = fixture(
+      async (_request, _signal, _report, _debug, _feedback, _remote, onStatus) => {
+        onStatus?.({ active: true });
+        return { ...idleQuit, endpoint: "http://127.0.0.1:42", debug: false, async close() {} };
+      },
+      (message) => {
+        if (message.type === "local-network-status") throw new Error("Status delivery failed");
+      },
+    );
+    await test.held;
+    test.input.write(frame(start));
+    await rejects(test.running, /Status delivery failed/);
+    expect(test.ownerClosed()).toBe(true);
+  });
+
+  it("keeps a Quit inventory at the byte limit and identifies one over it", () => {
+    const session = { sessionId: "one", cwd: "C:\\", name: "" };
+    const state = {
+      type: "quit-state" as const,
+      sessions: [session],
+      drafts: { status: "ready" as const, atRisk: 0 },
+    };
+    const base = Buffer.byteLength(JSON.stringify(state), "utf8");
+    session.name = "x".repeat(16 * 1024 - base);
+    expect(boundedQuitState(state)).toEqual(state);
+    session.name += "x";
+    const bounded = boundedQuitState(state);
+    expect(bounded.sessions).toEqual([]);
+    expect(bounded.omitted).toEqual({ sessions: 1, queued: 0 });
+    expect(encodeBackendControl(bounded).byteLength).toBeLessThanOrEqual(16 * 1024 + 4);
+  });
+
+  it("bounds oversized individual entries and draft errors without hiding their risks", () => {
+    const state = boundedQuitState({
+      type: "quit-state",
+      sessions: [{ sessionId: "one", cwd: "C:\\", name: "\\".repeat(40000), queued: true }],
+      drafts: { status: "error", message: "\\".repeat(40000) },
+    });
+    expect(encodeBackendControl(state).byteLength).toBeLessThanOrEqual(16 * 1024 + 4);
+    expect(state.sessions).toEqual([]);
+    expect(state.omitted).toEqual({ sessions: 1, queued: 1 });
+    expect(state.drafts.status).toBe("error");
+    if (state.drafts.status === "error") {
+      expect(state.drafts.message).toContain("[Details shortened.]");
+    }
+  });
+
+  it("keeps an oversized Quit inventory cancellable without losing risk totals", async () => {
+    const sentQuit = Promise.withResolvers<Extract<BackendControl, { type: "quit-state" }>>();
+    const canceled = Promise.withResolvers<void>();
+    let paused = false;
+    let closed = false;
+    const sessions = Array.from({ length: 180 }, (_, index) => ({
+      sessionId: `session-${index}`,
+      cwd: "C:\\project",
+      name: "🦜".repeat(120),
+      ...(index % 2 === 0 ? { queued: true } : {}),
+    }));
+    const test = fixture(
+      async () => ({
+        ...idleQuit,
+        endpoint: "http://127.0.0.1:42",
+        debug: false,
+        async prepareQuit() {
+          paused = true;
+          return { sessions, drafts: { status: "ready" as const, atRisk: 3 } };
+        },
+        cancelQuit() {
+          paused = false;
+        },
+        async close() {
+          closed = true;
+        },
+      }),
+      (message) => {
+        if (message.type === "quit-state") {
+          encodeBackendControl(message);
+          sentQuit.resolve(message);
+        }
+        if (message.type === "quit-canceled") canceled.resolve();
+      },
+    );
+    try {
+      await test.held;
+      test.input.write(frame(start));
+      await test.ready;
+      test.input.write(frame({ type: "prepare-quit" }));
+      const state = await Promise.race([
+        sentQuit.promise,
+        test.running.then(() => {
+          throw new Error("Backend stopped before Quit confirmation");
+        }),
+      ]);
+      expect(state.drafts).toEqual({ status: "ready", atRisk: 3 });
+      expect(state.sessions.length).toBeLessThan(sessions.length);
+      expect(state).toMatchObject({
+        omitted: {
+          sessions: sessions.length - state.sessions.length,
+          queued: 90 - state.sessions.filter((session) => session.queued).length,
+        },
+      });
+      expect(paused).toBe(true);
+      expect(closed).toBe(false);
+      test.input.write(frame({ type: "cancel-quit" }));
+      await canceled.promise;
+      expect(paused).toBe(false);
+    } finally {
+      test.input.end();
+      await test.running.catch(() => {});
+    }
+  });
+
+  it("rejects feedback activation before backend readiness", async () => {
+    const test = fixture(async () => {
+      throw new Error("Unexpected startup");
+    });
+    await test.held;
+    test.input.write(frame({ type: "enable-conversation-feedback" }));
+    await rejects(test.running, /before readiness/);
+    expect(test.ownerClosed()).toBe(true);
+  });
+
+  it("sends classified feedback only after the native owner enables it", async () => {
+    const test = feedbackFixture();
+    const { sessionId: _sessionId, ...providerFeedback } = {
+      ...feedback,
+      kind: "completion" as const,
+      operationId: "operation",
+      message: "Provider sign-in complete.",
+    };
+    await test.held;
+    test.input.write(frame(start));
+    await test.ready;
+    test.publish(feedback);
+    await test.enable();
+    expect(test.sent).toContainEqual({ type: "conversation-feedback-enabled" });
+    test.publish(feedback);
+    test.publish(providerFeedback);
+    test.input.end();
+    await test.running;
+    expect(
+      test.sent.filter(
+        (message) =>
+          message.type === "conversation-feedback-enabled" ||
+          message.type === "conversation-feedback",
+      ),
+    ).toEqual([
+      { type: "conversation-feedback-enabled" },
+      { type: "conversation-feedback", feedback },
+      { type: "conversation-feedback", feedback: providerFeedback },
+    ]);
+  });
+
+  it("reports a feedback transport failure without exposing the underlying error", async () => {
+    const test = feedbackFixture((message) => {
+      if (message.type === "conversation-feedback") throw new Error("private diagnostic");
+    });
+    await test.held;
+    test.input.write(frame(start));
+    await test.ready;
+    await test.enable();
+    test.publish(feedback);
+    test.input.end();
+    await test.running;
+    expect(test.sent).toContainEqual({
+      type: "backend-failure",
+      message: "Cannot send native feedback.",
+    });
+  });
+
+  it("reports readiness and cleans up on parent EOF", async () => {
+    let closed = false;
+    const test = fixture(async () => ({
+      ...idleQuit,
+      endpoint: "http://127.0.0.1:42",
+      debug: true,
+      async close() {
+        closed = true;
+      },
+    }));
+    await test.held;
+    test.input.write(frame(start));
+    await test.ready;
+    expect(test.sent.map((message) => message.type)).toEqual(["owner-held", "log-level", "ready"]);
+    test.input.end();
+    await test.running;
+    expect(closed).toBe(true);
+    expect(test.ownerClosed()).toBe(true);
+  });
+
+  it("cancels a pending startup on parent EOF without reporting readiness", async () => {
+    const started = Promise.withResolvers<void>();
+    const test = fixture(async (_request, signal) => {
+      started.resolve();
+      await new Promise<void>((resolve) =>
+        signal.addEventListener("abort", () => resolve(), { once: true }),
+      );
+      signal.throwIfAborted();
+      throw new Error("Unexpected startup");
+    });
+    await test.held;
+    test.input.write(frame(start));
+    await started.promise;
+    test.input.end();
+    await test.running;
+    expect(test.sent.map((message) => message.type)).toEqual(["owner-held"]);
+    expect(test.ownerClosed()).toBe(true);
+  });
+
+  it("reports a structured startup failure and exits", async () => {
+    const test = fixture(async () => {
+      throw new BackendStartupError(
+        "invalid-settings",
+        "Invalid settings.",
+        "settings.toml",
+        new Error("private"),
+      );
+    });
+    await test.held;
+    test.input.write(frame(start));
+    await rejects(test.running, /Invalid settings/);
+    expect(test.sent[1]).toEqual({
+      type: "startup-failure",
+      kind: "invalid-settings",
+      message: "Invalid settings.",
+      path: "settings.toml",
+    });
+    expect(test.ownerClosed()).toBe(true);
+  });
+
+});
