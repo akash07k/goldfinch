@@ -263,3 +263,243 @@ it("honors changes to Pi's built-in llama.cpp setting on explicit refresh", asyn
   }
 });
 
+it("refreshes external credentials and models after an active login without networking", async () => {
+  const f = await setup();
+  function forbidFetch(): never {
+    throw new Error("Unexpected provider network request");
+  }
+  const fetch = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(forbidFetch, { preconnect: forbidFetch }),
+  );
+  try {
+    expect(
+      (await f.state()).providers.find((provider) => provider.id === "openai")?.status.configured,
+    ).toBe(false);
+    expect(
+      (await f.request("POST", { type: "login", provider: "anthropic", method: "api_key" })).status,
+    ).toBe(200);
+    const pending = await f.until((value) => Boolean(value.flow?.prompt));
+    if (!pending.flow) throw new Error("Missing provider flow");
+    await writeFile(
+      join(f.agentDir, "auth.json"),
+      JSON.stringify({ openai: { type: "api_key", key: "external-fixture" } }),
+    );
+    await writeFile(
+      join(f.agentDir, "models.json"),
+      JSON.stringify({
+        providers: {
+          fixture: {
+            baseUrl: "http://127.0.0.1:1/v1",
+            api: "openai-completions",
+            apiKey: "fixture-local-key",
+            models: [{ id: "local", name: "Local", contextWindow: 1024, maxTokens: 256 }],
+          },
+        },
+      }),
+    );
+    const response = await f.request("POST", { type: "refresh" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, refresh: "queued" });
+    const completed = f.request("POST", { type: "refresh", waitForCompletion: true });
+    expect((await f.state()).providers.find((provider) => provider.id === "openai")).toMatchObject({
+      hasStoredCredential: true,
+      status: { configured: false },
+    });
+    expect((await f.state()).providers.find((provider) => provider.id === "fixture")).toMatchObject(
+      { unregistered: true, status: { configured: false } },
+    );
+    expect((await f.request("POST", { type: "cancel", id: pending.flow.id })).status).toBe(200);
+    const result = await completed;
+    expect(result.status).toBe(200);
+    expect(await result.json()).toEqual({ ok: true, refresh: "complete" });
+    const refreshed = await f.until(
+      (value) =>
+        value.flow?.status === "canceled" &&
+        value.providers.find((provider) => provider.id === "openai")?.status.configured === true,
+    );
+    expect(JSON.stringify(refreshed)).not.toContain("external-fixture");
+    expect(
+      refreshed.providers.find((provider) => provider.id === "fixture")?.status.configured,
+    ).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    fetch.mockRestore();
+    await f.handler.close();
+  }
+});
+
+it("offers removal of a registered credential after refresh fails", async () => {
+  const f = await setup();
+  await f.state();
+  const refresh = spyOn(ModelRuntime.prototype, "refresh").mockRejectedValue(new Error("failure"));
+  try {
+    const path = join(f.agentDir, "auth.json");
+    await writeFile(path, JSON.stringify({ openai: { type: "api_key", key: "external-fixture" } }));
+    expect((await f.request("POST", { type: "refresh" })).status).toBe(503);
+    const stale = await f.state();
+    expect(stale.providers.find((provider) => provider.id === "openai")).toMatchObject({
+      hasStoredCredential: true,
+      status: { configured: false },
+    });
+    expect((await f.request("POST", { type: "logout", provider: "openai" })).status).toBe(200);
+    const finished = await f.until((value) => value.flow?.status !== "working");
+    expect(finished.flow?.status).toBe("failed");
+    expect(finished.flow?.message).toContain("credentials changed");
+    expect(JSON.parse(await readFile(path, "utf8"))).not.toHaveProperty("openai");
+  } finally {
+    refresh.mockRestore();
+    await f.handler.close();
+  }
+});
+
+it("reports a queued refresh failure to its waiting request", async () => {
+  const f = await setup();
+  await f.state();
+  expect(
+    (await f.request("POST", { type: "login", provider: "anthropic", method: "api_key" })).status,
+  ).toBe(200);
+  const pending = await f.until((value) => Boolean(value.flow?.prompt));
+  if (!pending.flow) throw new Error("Missing provider flow");
+  const refresh = spyOn(ModelRuntime.prototype, "refresh").mockRejectedValue(
+    new Error("private diagnostic"),
+  );
+  try {
+    const completed = f.request("POST", { type: "refresh", waitForCompletion: true });
+    expect((await f.request("POST", { type: "cancel", id: pending.flow.id })).status).toBe(200);
+    const response = await completed;
+    expect(response.status).toBe(503);
+    expect(await response.text()).not.toContain("private diagnostic");
+    const canceled = await f.until((value) => value.flow?.status === "canceled");
+    expect(canceled.flow?.message).toBeUndefined();
+    expect(canceled.configurationError).toContain("Cannot refresh Pi provider configuration.");
+  } finally {
+    refresh.mockRestore();
+    await f.handler.close();
+  }
+});
+
+it("keeps an automatically queued refresh failure visible without changing cancellation", async () => {
+  const f = await setup();
+  await f.state();
+  expect(
+    (await f.request("POST", { type: "login", provider: "anthropic", method: "api_key" })).status,
+  ).toBe(200);
+  const pending = await f.until((value) => Boolean(value.flow?.prompt));
+  if (!pending.flow) throw new Error("Missing provider flow");
+  const refresh = spyOn(ModelRuntime.prototype, "refresh").mockRejectedValue(new Error("failure"));
+  try {
+    expect(await (await f.request("POST", { type: "refresh" })).json()).toEqual({
+      ok: true,
+      refresh: "queued",
+    });
+    expect((await f.request("POST", { type: "cancel", id: pending.flow.id })).status).toBe(200);
+    const canceled = await f.until((value) => value.flow?.status === "canceled");
+    expect(canceled.flow?.message).toBeUndefined();
+    expect(canceled.configurationError).toContain("Cannot refresh Pi provider configuration.");
+  } finally {
+    refresh.mockRestore();
+    await f.handler.close();
+  }
+});
+
+it("reports an explicit refresh failure without exposing provider details", async () => {
+  const f = await setup();
+  await f.state();
+  const refresh = spyOn(ModelRuntime.prototype, "refresh").mockRejectedValue(
+    new Error("private diagnostic"),
+  );
+  try {
+    const response = await f.request("POST", { type: "refresh" });
+    expect(response.status).toBe(503);
+    const body = await response.text();
+    expect(body).toContain("provider-refresh-failed");
+    expect(body).not.toContain("private diagnostic");
+  } finally {
+    refresh.mockRestore();
+    await f.handler.close();
+  }
+});
+
+it("keeps outcomes until acknowledged without clearing a newer operation", async () => {
+  const f = await setup();
+  try {
+    expect(
+      (await f.request("POST", { type: "login", provider: "anthropic", method: "api_key" })).status,
+    ).toBe(200);
+    const pending = await f.until((value) => Boolean(value.flow?.prompt));
+    if (!pending.flow) throw new Error("Missing provider flow");
+    const first = pending.flow.id;
+    expect((await f.request("POST", { type: "acknowledge", id: first })).status).toBe(409);
+    expect((await f.request("POST", { type: "cancel", id: first })).status).toBe(200);
+    await f.until((value) => value.flow?.status === "canceled");
+    expect(f.feedback).toEqual([
+      expect.objectContaining({ kind: "completion", message: "anthropic: Sign in canceled." }),
+    ]);
+    expect((await f.state()).flow?.id).toBe(first);
+    expect((await f.request("POST", { type: "acknowledge", id: first })).status).toBe(200);
+    expect((await f.state()).flow).toBeNull();
+
+    expect(
+      (await f.request("POST", { type: "login", provider: "anthropic", method: "api_key" })).status,
+    ).toBe(200);
+    const next = await f.until((value) => Boolean(value.flow?.prompt));
+    expect((await f.request("POST", { type: "acknowledge", id: first })).status).toBe(200);
+    expect((await f.state()).flow?.id).toBe(next.flow?.id);
+  } finally {
+    await f.handler.close();
+  }
+});
+
+it("rejects foreign origins and stale requests and cancels pending setup during shutdown", async () => {
+  const f = await setup();
+  try {
+    expect((await f.request("GET", undefined, "https://example.test")).status).toBe(403);
+    for (const method of ["GET", "POST"]) {
+      const response = await f.handler.app.request("http://127.0.0.1:1234/api/providers/editor", {
+        method,
+        headers: { origin: "https://example.test" },
+      });
+      expect(response.status).toBe(403);
+    }
+    expect(
+      (
+        await f.request("POST", {
+          type: "respond",
+          id: "x",
+          promptId: "x",
+          value: "fixture-secret",
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (await f.request("POST", { type: "login", provider: "anthropic", method: "api_key" })).status,
+    ).toBe(200);
+    await f.until((value) => Boolean(value.flow?.prompt));
+    await f.handler.close();
+    expect(
+      JSON.parse(await readFile(join(f.agentDir, "auth.json"), "utf8")).anthropic,
+    ).toBeUndefined();
+    expect((await f.request("GET")).status).toBe(503);
+    expect(f.errors).toEqual([]);
+  } finally {
+    await f.handler.close();
+  }
+});
+
+it("preserves credential settlement failures during shutdown", async () => {
+  const f = await setup();
+  await f.state();
+  const settle = spyOn(ModelRuntime.prototype, "settleCredentialWrites").mockRejectedValue(
+    new Error("private diagnostic"),
+  );
+  try {
+    const failure = await f.handler.close().then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(failure).toBeInstanceOf(CredentialSettlementError);
+  } finally {
+    settle.mockRestore();
+    await f.handler.close();
+  }
+});
