@@ -1,8 +1,14 @@
 import { afterEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { dlopen, FFIType, ptr } from "bun:ffi";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
+import { copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { validateBackendControl, validateConversationEvent } from "../../packages/contracts/src";
+import { encodeFrame, FrameDecoder } from "../../apps/backend/src/control/frame";
 import { compileBackend } from "./compile";
 
 const fixtures: string[] = [];
@@ -237,3 +243,365 @@ console.log("Hugging Face helpers loaded fixture");`,
   }
 }, 60_000);
 
+it.skipIf(process.platform !== "win32")(
+  "starts an isolated compiled Pi session",
+  async () => {
+    const output = await mkdtemp(join(tmpdir(), "goldfinch-compile-test-"));
+    fixtures.push(output);
+    const result = await compileBackend(resolve(import.meta.dir, "..", ".."), output);
+    await mkdir(join(output, "pi"));
+    await copyFile(result.llama, join(output, "pi", "llama-provider.js"));
+    await exerciseCompiledSession(result, output);
+  },
+  60_000,
+);
+
+async function exerciseCompiledSession(
+  compiled: Awaited<ReturnType<typeof compileBackend>>,
+  output: string,
+) {
+  const projectParent = dirname(resolve(import.meta.dir, "..", ".."));
+  for (let ancestor = projectParent; ; ancestor = dirname(ancestor)) {
+    for (const name of ["AGENTS.override.md", "AGENTS.md", "CLAUDE.md", ".agents\\skills"]) {
+      if (existsSync(join(ancestor, name))) {
+        throw new Error(`Compiled session fixture would read outside context: ${ancestor}`);
+      }
+    }
+    if (dirname(ancestor) === ancestor) break;
+  }
+  const root = await mkdtemp(join(projectParent, "goldfinch-compiled-session-"));
+  fixtures.push(root);
+  const project = join(root, "project");
+  const agent = join(root, "home", "agent");
+  const logs = join(root, "logs");
+  const pi = join(output, "pi");
+  const extension = join(project, ".pi", "extensions");
+  const dependency = join(project, "node_modules", "compiled-fixture-dependency");
+  for (const path of [
+    agent,
+    logs,
+    extension,
+    dependency,
+    join(pi, "theme"),
+    join(output, "photon"),
+  ]) {
+    await mkdir(path, { recursive: true });
+  }
+  await copyFile(join(compiled.piDirectory, "package.json"), join(pi, "package.json"));
+  await copyFile(join(compiled.piDirectory, "CHANGELOG.md"), join(pi, "CHANGELOG.md"));
+  await cp(join(compiled.piDirectory, "dist", "core", "export-html"), join(pi, "export-html"), {
+    recursive: true,
+  });
+  for (const name of ["dark.json", "light.json"]) {
+    await copyFile(
+      join(compiled.piDirectory, "dist", "modes", "interactive", "theme", name),
+      join(pi, "theme", name),
+    );
+  }
+  await copyFile(compiled.photon, join(output, "photon", "photon_rs_bg.wasm"));
+  await writeFile(
+    join(dependency, "package.json"),
+    JSON.stringify({ type: "module", exports: "./index.js" }),
+  );
+  await writeFile(join(dependency, "index.js"), 'export const value = "fixture dependency";');
+  const marker = join(root, "extension-started");
+  await writeFile(
+    join(extension, "fixture.ts"),
+    `import { value } from "compiled-fixture-dependency";
+     import { createEventBus } from "@earendil-works/pi-coding-agent";
+     import { writeFileSync } from "node:fs";
+     export default (pi) => {
+       if (value !== "fixture dependency" || !createEventBus()) throw new Error("Missing extension API");
+       pi.on("session_start", () => writeFileSync(${JSON.stringify(marker)}, "started"));
+     };`,
+  );
+  let requests = 0;
+  const provider = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (
+        new URL(request.url).pathname !== "/v1/chat/completions" ||
+        !(await request.text()).includes("Synthetic user prompt")
+      ) {
+        return new Response("Unexpected fixture request", { status: 400 });
+      }
+      requests++;
+      const chunk = { id: "fixture", object: "chat.completion.chunk", created: 1, model: "local" };
+      const events = [
+        {
+          ...chunk,
+          choices: [
+            {
+              index: 0,
+              delta: { role: "assistant", content: "Synthetic answer" },
+              finish_reason: null,
+            },
+          ],
+        },
+        { ...chunk, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] },
+      ];
+      return new Response(
+        events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("") + "data: [DONE]\n\n",
+        {
+          headers: { "content-type": "text/event-stream" },
+        },
+      );
+    },
+  });
+  const url = `http://127.0.0.1:${provider.port}`;
+  const guard = join(root, "network-guard.js");
+  const guardMarker = join(root, "network-guard-active");
+  await writeFile(
+    guard,
+    `const originalFetch = globalThis.fetch;
+const allowed = process.env.GOLDFINCH_TEST_PROVIDER_ORIGIN;
+const check = (input) => {
+  const url = new URL(input instanceof Request ? input.url : input);
+  if (url.origin !== allowed) throw new Error("Compiled fixture blocked network access");
+};
+globalThis.fetch = Object.assign(
+  (input, init) => { check(input); return originalFetch(input, { ...init, redirect: "error" }); },
+  { preconnect: (...args) => { check(args[0]); return originalFetch.preconnect(...args); } },
+);
+for (const call of [
+  () => globalThis.fetch("https://fixture-denied.invalid"),
+  () => globalThis.fetch.preconnect("https://fixture-denied.invalid"),
+]) {
+  let blocked = false;
+  try { call(); } catch (error) { blocked = error.message === "Compiled fixture blocked network access"; }
+  if (!blocked) throw new Error("Compiled fixture network guard failed");
+}
+require("node:fs").writeFileSync(${JSON.stringify(guardMarker)}, "active");`,
+  );
+  await writeFile(
+    join(agent, "auth.json"),
+    JSON.stringify({
+      "llama.cpp": { type: "api_key", key: "fixture-key", env: { LLAMA_BASE_URL: url } },
+    }),
+  );
+  await writeFile(
+    join(agent, "settings.json"),
+    JSON.stringify({
+      defaultProvider: "llama.cpp",
+      defaultModel: "local",
+    }),
+  );
+  await writeFile(
+    join(agent, "models-store.json"),
+    JSON.stringify({
+      "llama.cpp": {
+        models: [
+          {
+            id: "local",
+            name: "Local model",
+            api: "openai-completions",
+            provider: "llama.cpp",
+            baseUrl: `${url}/v1`,
+            reasoning: false,
+            input: ["text"],
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            contextWindow: 8192,
+            maxTokens: 1024,
+          },
+        ],
+      },
+    }),
+  );
+  const kernel = dlopen("kernel32.dll", {
+    CreateMutexW: { args: [FFIType.ptr, FFIType.i32, FFIType.ptr], returns: FFIType.ptr },
+    CloseHandle: { args: [FFIType.ptr], returns: FFIType.i32 },
+  });
+  const ownerName = `Local\\goldfinch-compiled-session-${crypto.randomUUID()}`;
+  const wide = new Uint16Array(ownerName.length + 1);
+  for (let index = 0; index < ownerName.length; index++) wide[index] = ownerName.charCodeAt(index);
+  const owner = kernel.symbols.CreateMutexW(null, 0, ptr(wide));
+  if (!owner) throw new Error("Cannot create compiled session owner");
+  const pipe = `\\\\.\\pipe\\goldfinch-compiled-session-${crypto.randomUUID()}`;
+  const server = createServer();
+  const connected = Promise.withResolvers<Socket>();
+  server.once("connection", (socket) => connected.resolve(socket));
+  server.listen(pipe);
+  await once(server, "listening");
+  const deadline = AbortSignal.timeout(30_000);
+  const child = Bun.spawn([compiled.backend, ownerName, pipe], {
+    cwd: root,
+    env: {
+      SYSTEMROOT: process.env.SYSTEMROOT,
+      PATH: process.env.PATH,
+      TEMP: root,
+      TMP: root,
+      HOME: join(root, "home"),
+      USERPROFILE: join(root, "home"),
+      APPDATA: join(root, "home", "AppData", "Roaming"),
+      LOCALAPPDATA: join(root, "home", "AppData", "Local"),
+      PI_CODING_AGENT_DIR: agent,
+      PI_OFFLINE: "1",
+      PI_PACKAGE_DIR: pi,
+      GOLDFINCH_PI_RESOURCES: pi,
+      GOLDFINCH_TEST_PROVIDER_ORIGIN: url,
+      BUN_OPTIONS: `--require=${guard}`,
+    },
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  let peer: Socket | undefined;
+  let reader:
+    | {
+        read(): Promise<{ done: boolean; value?: Uint8Array }>;
+        cancel(): Promise<void>;
+      }
+    | undefined;
+  let exit: number | undefined;
+  let stderr = "";
+  const abortControl = () => peer?.destroy();
+  deadline.addEventListener("abort", abortControl);
+  try {
+    peer = await Promise.race([
+      connected.promise,
+      child.exited.then((code) => {
+        throw new Error(`Compiled backend exited early: ${code}`);
+      }),
+      new Promise<never>((_, reject) =>
+        deadline.addEventListener("abort", () => reject(deadline.reason)),
+      ),
+    ]);
+    async function* controls(socket: Socket) {
+      const decoder = new FrameDecoder();
+      for await (const chunk of socket.iterator({ destroyOnReturn: false })) {
+        for (const payload of decoder.push(chunk))
+          yield JSON.parse(new TextDecoder().decode(payload));
+      }
+    }
+    const control = controls(peer);
+    expect(await Bun.file(guardMarker).text()).toBe("active");
+    expect((await control.next()).value).toEqual({ type: "owner-held" });
+    await child.stdin.write(
+      encodeFrame(
+        new TextEncoder().encode(
+          JSON.stringify({
+            type: "start",
+            dataRoot: join(root, "data"),
+            runDirectory: logs,
+            runId: "test-run",
+            soundsDirectory: join(root, "sounds"),
+            appVersion: "0.1.0",
+          }),
+        ),
+      ),
+    );
+    expect((await control.next()).value).toEqual({ type: "log-level", debug: false });
+    const ready = validateBackendControl((await control.next()).value);
+    if (ready.type !== "ready") throw new Error(`Backend startup failed: ${JSON.stringify(ready)}`);
+    const endpoint = ready.endpoint;
+    reader = (await fetch(`${endpoint}/api/events`, { signal: deadline })).body!.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    async function next() {
+      while (!buffer.includes("\n\n")) {
+        const read = await reader!.read();
+        if (read.done) throw new Error("Compiled session event stream ended");
+        buffer += decoder.decode(read.value, { stream: true });
+      }
+      const split = buffer.indexOf("\n\n");
+      const frame = buffer.slice(0, split);
+      buffer = buffer.slice(split + 2);
+      const line = frame.split("\n").find((value) => value.startsWith("data: "));
+      if (!line) throw new Error("Missing compiled session event data");
+      return JSON.parse(line.slice(6)) as unknown;
+    }
+    async function post(path: string, value: unknown, status: number) {
+      const response = await fetch(`${endpoint}/api/conversation/${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(value),
+        signal: deadline,
+      });
+      expect({ status: response.status, error: response.ok ? "" : await response.text() }).toEqual({
+        status,
+        error: "",
+      });
+    }
+    await post("open", { cwd: project }, 202);
+    let sessionId = "";
+    while (!sessionId) {
+      const raw = await next();
+      if (
+        typeof raw !== "object" ||
+        raw === null ||
+        !("type" in raw) ||
+        raw.type !== "conversation-state"
+      )
+        continue;
+      const event = validateConversationEvent(raw);
+      if (event.type !== "conversation-state" || !event.session) continue;
+      const session = event.session;
+      const trust = session.inputs.find((input) => input.method === "project-trust");
+      if (trust)
+        await post("input", { sessionId: trust.sessionId, id: trust.id, value: true }, 200);
+      if (session.status === "failed") throw new Error(JSON.stringify(session.diagnostics));
+      if (session.status === "ready") sessionId = session.sessionId;
+    }
+    expect(await Bun.file(marker).text()).toBe("started");
+    const notes = await fetch(`${endpoint}/api/conversation/changelog`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sessionId }),
+      signal: deadline,
+    });
+    expect(notes.status).toBe(200);
+    expect(await notes.json()).toMatchObject({
+      sessionId,
+      text: expect.stringContaining("## [1.8.0]"),
+    });
+    await post("prompt", { sessionId, text: "Synthetic user prompt" }, 202);
+    while (true) {
+      const raw = await next();
+      if (
+        typeof raw !== "object" ||
+        raw === null ||
+        !("type" in raw) ||
+        raw.type !== "conversation-state"
+      )
+        continue;
+      const event = validateConversationEvent(raw);
+      if (
+        event.type !== "conversation-state" ||
+        !event.session?.responseOutcome ||
+        !event.session.idle
+      )
+        continue;
+      expect(event.session.responseOutcome.status).toBe("finished");
+      expect(JSON.stringify(event.session.entries)).toContain("Synthetic answer");
+      break;
+    }
+    expect(requests).toBe(1);
+    const exportPath = join(root, "compiled-export.html");
+    await post("export", { sessionId, path: exportPath, format: "html", overwrite: false }, 200);
+    const html = await readFile(exportPath, "utf8");
+    const encoded = html.match(
+      /<script id="session-data" type="application\/json">([^<]+)<\/script>/,
+    )?.[1];
+    expect(encoded).toBeDefined();
+    expect(Buffer.from(encoded!, "base64").toString("utf8")).toContain("Synthetic answer");
+    expect(html).toContain("$${totalCost.toFixed(3)}");
+  } finally {
+    deadline.removeEventListener("abort", abortControl);
+    await reader?.cancel();
+    await child.stdin.end();
+    exit = await Promise.race([child.exited, Bun.sleep(5_000).then(() => undefined)]);
+    if (exit === undefined) {
+      child.kill();
+      await child.exited;
+    }
+    peer?.destroy();
+    server.close();
+    kernel.symbols.CloseHandle(owner);
+    kernel.close();
+    await provider.stop(true);
+    stderr = await new Response(child.stderr).text();
+  }
+  expect(exit).toBe(0);
+  expect(stderr).toBe("");
+}
