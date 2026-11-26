@@ -7,6 +7,9 @@ pub mod backend_attempt;
 #[path = "backend/backend_child.rs"]
 pub mod backend_child;
 #[cfg(windows)]
+#[path = "lifecycle/bootstrap.rs"]
+pub mod bootstrap;
+#[cfg(windows)]
 #[path = "files/clipboard.rs"]
 pub mod clipboard;
 #[path = "lifecycle/connection.rs"]
@@ -23,10 +26,28 @@ pub mod control_pipe;
 pub mod control_reader;
 #[path = "resources/data_root.rs"]
 pub mod data_root;
+#[cfg(windows)]
+#[path = "lifecycle/deletion_gate.rs"]
+pub mod deletion_gate;
+#[cfg(windows)]
+#[path = "lifecycle/desktop_runtime.rs"]
+pub mod desktop_runtime;
+#[cfg(windows)]
+#[path = "lifecycle/desktop_startup.rs"]
+pub mod desktop_startup;
+#[cfg(windows)]
+#[path = "lifecycle/quit/draft_quit.rs"]
+pub mod draft_quit;
 #[path = "feedback/feedback_coordinator.rs"]
 pub mod feedback_coordinator;
+#[cfg(windows)]
+#[path = "feedback/delivery/feedback_delivery.rs"]
+pub mod feedback_delivery;
 #[path = "feedback/feedback_sequence.rs"]
 pub mod feedback_sequence;
+#[cfg(windows)]
+#[path = "frontend/frontend.rs"]
+pub mod frontend;
 #[cfg(windows)]
 #[path = "feedback/global_repeat.rs"]
 pub mod global_repeat;
@@ -38,6 +59,9 @@ pub mod native_logging;
 pub mod output_drain;
 #[path = "resources/payload.rs"]
 pub mod payload;
+#[cfg(windows)]
+#[path = "lifecycle/quit/quit.rs"]
+pub mod quit;
 #[cfg(windows)]
 #[path = "files/recycle.rs"]
 pub mod recycle;
@@ -64,6 +88,9 @@ pub mod startup_owner;
 #[path = "lifecycle/startup_state.rs"]
 pub mod startup_state;
 #[cfg(windows)]
+#[path = "lifecycle/startup_supervisor.rs"]
+pub mod startup_supervisor;
+#[cfg(windows)]
 #[path = "feedback/sounds/typing_wave.rs"]
 pub mod typing_wave;
 #[cfg(windows)]
@@ -78,3 +105,17 @@ pub mod updates;
 #[cfg(windows)]
 #[path = "lifecycle/ownership/window_owner.rs"]
 pub mod window_owner;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    #[cfg(windows)]
+    if let Err(error) = desktop_startup::run() {
+        desktop_startup::report_failure(&error.to_string());
+        std::process::exit(1);
+    }
+
+    #[cfg(not(windows))]
+    tauri::Builder::default()
+        .run(tauri::generate_context!())
+        .expect("error while building tauri application");
+}
