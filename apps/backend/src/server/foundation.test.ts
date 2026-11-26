@@ -330,4 +330,288 @@ describe("foundation events", () => {
     }
   });
 
+  it("bridges startup trust and extension input over HTTP and the shared stream", async () => {
+    const { cwd, marker } = await fixture();
+    await writeFile(
+      join(cwd, ".pi", "extensions", "fixture.js"),
+      `import { writeFileSync } from "node:fs";
+       export default (pi) => pi.on("session_start", async (_event, ctx) => {
+         const answer = await ctx.ui.input("Startup input");
+         writeFileSync(${JSON.stringify(marker)}, answer ?? "canceled");
+       });`,
+    );
+    const errors: Error[] = [];
+    const handler = createFoundationHandler(
+      () => ({ type: "foundation-state", appVersion: "0.1.0", settings: defaultSettings }),
+      () => "http://127.0.0.1:1234",
+      (error) => errors.push(error),
+      unusedUpdate,
+    );
+    const post = (path: string, value: unknown) =>
+      handler.app.request(`http://127.0.0.1:1234/api/conversation/${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(value),
+      });
+    try {
+      const events = await handler.app.request("http://127.0.0.1:1234/api/events");
+      const reader = events.body!.getReader();
+      await nextEvent(reader);
+      await nextEvent(reader);
+      expect((await post("open", { cwd })).status).toBe(202);
+      const waiting = await findState(reader, (session) => session.inputs.length > 0);
+      const trust = waiting.inputs[0]!;
+      expect(trust.method).toBe("project-trust");
+      const reopening = await post("open", { cwd, sessionFile: waiting.sessionFile });
+      expect(reopening.status).toBe(202);
+      expect(await reopening.json()).toEqual({ sessionId: trust.sessionId });
+      await reader.cancel();
+
+      const reconnect = await handler.app.request("http://127.0.0.1:1234/api/events");
+      const nextReader = reconnect.body!.getReader();
+      await nextEvent(nextReader);
+      const restored = await findState(nextReader, (session) => session.inputs.length > 0);
+      expect(restored.inputs[0]).toEqual(trust);
+      expect((await post("input", { ...trust, value: true })).status).toBe(400);
+      expect(
+        (await post("input", { sessionId: trust.sessionId, id: trust.id, value: true })).status,
+      ).toBe(200);
+      expect(
+        (await post("input", { sessionId: trust.sessionId, id: trust.id, value: true })).status,
+      ).toBe(409);
+      const input = (await findState(nextReader, (session) => session.inputs.length > 0))
+        .inputs[0]!;
+      expect(input.method).toBe("input");
+      expect(
+        (
+          await post("input", {
+            sessionId: input.sessionId,
+            id: input.id,
+            value: "fixture answer",
+          })
+        ).status,
+      ).toBe(200);
+      const ready = await findState(nextReader, (session) => session.status === "ready");
+      expect(ready.sessionId).toBe(trust.sessionId);
+      expect(await readFile(marker, "utf8")).toBe("fixture answer");
+      expect(errors).toEqual([]);
+    } finally {
+      await handler.close();
+    }
+  });
+
+  it("validates input responses and rejects requests that are no longer pending", async () => {
+    const handler = createFoundationHandler(
+      () => ({ type: "foundation-state", appVersion: "0.1.0", settings: defaultSettings }),
+      () => "http://127.0.0.1:1234",
+      () => {},
+      unusedUpdate,
+    );
+    const post = (body: string, origin = "http://127.0.0.1:1234") =>
+      handler.app.request("http://127.0.0.1:1234/api/conversation/input", {
+        method: "POST",
+        headers: { "content-type": "application/json", origin },
+        body,
+      });
+    const valid = '{"sessionId":"session","id":"request","value":true}';
+    expect((await post(valid, "http://attacker.example")).status).toBe(403);
+    expect(
+      (
+        await handler.app.request("http://127.0.0.1:1234/api/conversation/input", {
+          method: "POST",
+          body: valid,
+        })
+      ).status,
+    ).toBe(415);
+    expect((await post("{")).status).toBe(400);
+    expect((await post('{"sessionId":"session","id":"request","value":1}')).status).toBe(400);
+    expect((await post(valid)).status).toBe(409);
+    await handler.close();
+    expect((await post(valid)).status).toBe(503);
+  });
+
+  it("sends conversation state on the same stream and restores it after reconnect", async () => {
+    const { root, cwd, agentDir } = await fixture();
+    new ProjectTrustStore(agentDir).set(cwd, true);
+    const manager = SessionManager.create(cwd, join(root, "sessions"));
+    manager.appendMessage({ role: "user", content: "Existing history", timestamp: 1 });
+    const start = spyOn(piSession, "startPiSession").mockRejectedValueOnce(
+      new Error("Fixture startup failed"),
+    );
+    const handler = createFoundationHandler(
+      () => ({ type: "foundation-state", appVersion: "0.1.0", settings: defaultSettings }),
+      () => "http://127.0.0.1:1234",
+      () => {},
+      unusedUpdate,
+    );
+    try {
+      const response = await handler.app.request("http://127.0.0.1:1234/api/events");
+      const reader = response.body!.getReader();
+      expect(await nextEvent(reader)).toContain("event: foundation-state");
+      expect(await nextEvent(reader)).toContain('"session":null');
+
+      const opened = await handler.app.request("http://127.0.0.1:1234/api/conversation/open", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ cwd, sessionFile: manager.getSessionFile() }),
+      });
+      expect(opened.status).toBe(202);
+      await findState(reader, (session) => session.status === "starting");
+      await findState(reader, (session) => session.status === "failed");
+      await reader.cancel();
+
+      const reconnected = await handler.app.request("http://127.0.0.1:1234/api/events");
+      const nextReader = reconnected.body!.getReader();
+      expect(await nextEvent(nextReader)).toContain("event: foundation-state");
+      expect(await nextEvent(nextReader)).toContain('"status":"failed"');
+      await nextReader.cancel();
+    } finally {
+      await handler.close();
+      start.mockRestore();
+    }
+  });
+
+  it("sends a current snapshot, ordered updates and a fresh snapshot after reconnect", async () => {
+    let state: FoundationStateEvent = {
+      type: "foundation-state",
+      appVersion: "0.1.0",
+      settings: structuredClone(defaultSettings),
+    };
+    const errors: Error[] = [];
+    const handler = createFoundationHandler(
+      () => state,
+      () => "http://127.0.0.1:1234",
+      (error) => errors.push(error),
+      async (debug) => {
+        state = { ...state, settings: { ...state.settings, logging: { debug } } };
+        return { settings: state.settings, nativeLogLevel: "sent" };
+      },
+    );
+    const response = await handler.app.request("http://127.0.0.1:1234/api/events");
+    expect(response.headers.get("content-type")).toContain("text/event-stream");
+    const reader = response.body!.getReader();
+    expect(await nextEvent(reader)).toContain('"debug":false');
+    expect(await nextEvent(reader)).toContain('"session":null');
+
+    expect((await postDebug(handler, '{"debug":true}')).status).toBe(200);
+    expect((await postDebug(handler, '{"debug":false}')).status).toBe(200);
+    expect(await nextEvent(reader)).toContain('"debug":true');
+    expect(await nextEvent(reader)).toContain('"debug":false');
+    await reader.cancel();
+
+    expect((await postDebug(handler, '{"debug":true}')).status).toBe(200);
+    const reconnected = await handler.app.request("http://127.0.0.1:1234/api/events");
+    const nextReader = reconnected.body!.getReader();
+    expect(await nextEvent(nextReader)).toContain('"debug":true');
+    expect(await nextEvent(nextReader)).toContain('"session":null');
+    await handler.close();
+    expect((await nextReader.read()).done).toBe(true);
+    expect(errors).toEqual([]);
+    expect((await handler.app.request("http://127.0.0.1:1234/api/events")).status).toBe(503);
+  });
+
+  it("rejects unrelated origins while accepting the served origin", async () => {
+    const handler = createFoundationHandler(
+      () => ({ type: "foundation-state", appVersion: "0.1.0", settings: defaultSettings }),
+      () => "http://127.0.0.1:1234",
+      () => {},
+      unusedUpdate,
+    );
+    const rejected = await handler.app.request("http://127.0.0.1:1234/api/events", {
+      headers: { origin: "http://127.0.0.1:4321" },
+    });
+    expect(rejected.status).toBe(403);
+    expect(await rejected.json()).toEqual({
+      error: { code: "origin-denied", message: "Origin not allowed" },
+    });
+    const spoofed = await handler.app.request("http://attacker.example:1234/api/events", {
+      headers: { origin: "http://attacker.example:1234" },
+    });
+    expect(spoofed.status).toBe(403);
+    const accepted = await handler.app.request("http://127.0.0.1:1234/api/events", {
+      headers: { origin: "http://127.0.0.1:1234" },
+    });
+    expect(accepted.status).toBe(200);
+    await handler.close();
+  });
+
+  it("reports state errors after a stream starts without exposing details", async () => {
+    const errors: Error[] = [];
+    const handler = createFoundationHandler(
+      () => {
+        throw new Error("private diagnostic");
+      },
+      () => "http://127.0.0.1:1234",
+      (error) => errors.push(error),
+      unusedUpdate,
+    );
+    const response = await handler.app.request("http://127.0.0.1:1234/api/events");
+    const reader = response.body!.getReader();
+    const event = await nextEvent(reader);
+    expect(event).toContain("event: error");
+    expect(event).not.toContain("private diagnostic");
+    expect(errors.map((error) => error.message)).toEqual(["private diagnostic"]);
+    await handler.close();
+  });
+
+  it("disconnects only a lagging subscriber and leaves the other stream available", async () => {
+    const errors: Error[] = [];
+    let settings = structuredClone(defaultSettings);
+    const handler = createFoundationHandler(
+      () => ({ type: "foundation-state", appVersion: "0.1.0", settings }),
+      () => "http://127.0.0.1:1234",
+      (error) => errors.push(error),
+      async (debug) => {
+        settings = { ...settings, logging: { debug } };
+        return { settings, nativeLogLevel: "sent" };
+      },
+    );
+    const slow = await handler.app.request("http://127.0.0.1:1234/api/events");
+    const active = await handler.app.request("http://127.0.0.1:1234/api/events");
+    const reader = active.body!.getReader();
+    await nextEvent(reader);
+    await nextEvent(reader);
+    for (let index = 0; index < 40; index++) {
+      expect((await postDebug(handler, '{"debug":true}')).status).toBe(200);
+      expect(await nextEvent(reader)).toContain('"type":"foundation-state"');
+    }
+    expect(errors.map((error) => error.message)).toEqual([
+      "Foundation event subscriber fell behind",
+    ]);
+    expect((await postDebug(handler, '{"debug":false}')).status).toBe(200);
+    expect(await nextEvent(reader)).toContain('"type":"foundation-state"');
+    await handler.close();
+    await slow.body!.cancel();
+  });
+
+  it("validates and applies debug actions without accepting unrelated origins", async () => {
+    let calls = 0;
+    const handler = createFoundationHandler(
+      () => ({ type: "foundation-state", appVersion: "0.1.0", settings: defaultSettings }),
+      () => "http://127.0.0.1:1234",
+      () => {},
+      async (debug) => {
+        calls++;
+        return {
+          settings: { ...defaultSettings, logging: { debug } },
+          nativeLogLevel: "failed" as const,
+        };
+      },
+    );
+    expect((await postDebug(handler, '{"debug":true}', "http://attacker.example")).status).toBe(
+      403,
+    );
+    expect((await postDebug(handler, '{"debug":"true"}')).status).toBe(400);
+    expect((await postDebug(handler, '{"debug":true,"extra":1}')).status).toBe(400);
+    expect((await postDebug(handler, "{")).status).toBe(400);
+    expect(calls).toBe(0);
+    const response = await postDebug(handler, '{"debug":true}');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      settings: { ...defaultSettings, logging: { debug: true } },
+      nativeLogLevel: "failed",
+    });
+    expect(calls).toBe(1);
+    await handler.close();
+  });
 });
