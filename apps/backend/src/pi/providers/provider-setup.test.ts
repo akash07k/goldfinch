@@ -248,3 +248,270 @@ it("keeps other operations from reporting a llama.cpp refresh as their own", asy
   }
 });
 
+it("keeps the existing API key and prompt when a required key is blank", async () => {
+  const f = await setup();
+  try {
+    const first = f.setup.login("anthropic", "api_key");
+    const initialPrompt = await waitFor(() => f.setup.snapshot()?.prompt);
+    f.setup.respond(first, initialPrompt.id, "existing-key");
+    await waitFor(() => (f.setup.snapshot()?.status === "complete" ? true : undefined));
+
+    const second = f.setup.login("anthropic", "api_key");
+    const prompt = await waitFor(() => f.setup.snapshot()?.prompt);
+    expect(prompt.required).toBe(true);
+    expect(() => f.setup.respond(second, prompt.id, "  ")).toThrow(/required/i);
+    expect(f.setup.snapshot()?.prompt?.id).toBe(prompt.id);
+    expect(JSON.parse(await readFile(f.authPath, "utf8")).anthropic.key).toBe("existing-key");
+
+    f.setup.respond(second, prompt.id, "replacement-key");
+    await waitFor(() => (f.setup.snapshot()?.status === "complete" ? true : undefined));
+    expect(JSON.parse(await readFile(f.authPath, "utf8")).anthropic.key).toBe("replacement-key");
+  } finally {
+    await f.setup.close();
+  }
+});
+
+it("accepts Pi's optional llama.cpp key using an isolated local server", async () => {
+  const f = await setup();
+  const requests: string[] = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      requests.push(`${request.method} ${new URL(request.url).pathname}`);
+      return Response.json({ data: [] });
+    },
+  });
+  try {
+    allowFixtureOrigin(server.url);
+    const path = join(
+      dirname(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"))),
+      "extensions",
+      "llama",
+      "provider.js",
+    );
+    f.runtime.registerNativeProvider(await loadLlamaProvider(path));
+    const id = f.setup.login("llama.cpp", "api_key");
+    const url = await waitFor(() => f.setup.snapshot()?.prompt);
+    f.setup.respond(id, url.id, `http://127.0.0.1:${server.port}`);
+    const key = await waitFor(() => {
+      const prompt = f.setup.snapshot()?.prompt;
+      return prompt?.id !== url.id ? prompt : undefined;
+    });
+    expect(key.message).toBe("API key (optional)");
+    expect(key.required).toBeUndefined();
+    f.setup.respond(id, key.id, "");
+    await waitFor(() => (f.setup.snapshot()?.status === "complete" ? true : undefined));
+    expect(requests).toEqual(["GET /models"]);
+    expect(JSON.parse(await readFile(f.authPath, "utf8"))["llama.cpp"]).toEqual({
+      type: "api_key",
+      env: { LLAMA_BASE_URL: `http://127.0.0.1:${server.port}` },
+    });
+  } finally {
+    await f.setup.close();
+    await server.stop(true);
+  }
+});
+
+it("reports a completed credential change separately from a model refresh failure", async () => {
+  const f = await setup(async () => {
+    throw new Error("fixture refresh failure");
+  });
+  const id = f.setup.login("anthropic", "api_key");
+  const prompt = await waitFor(() => f.setup.snapshot()?.prompt);
+  f.setup.respond(id, prompt.id, "fixture-secret");
+  await waitFor(() => (f.setup.snapshot()?.status === "failed" ? true : undefined));
+  expect(f.setup.snapshot()?.message).toContain("credentials changed");
+  expect(JSON.parse(await readFile(f.authPath, "utf8")).anthropic.key).toBe("fixture-secret");
+  await f.setup.close();
+});
+
+it("reports safe actionable failures without exposing provider details", async () => {
+  const f = await setup();
+  const path = join(
+    dirname(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"))),
+    "extensions",
+    "llama",
+    "provider.js",
+  );
+  f.runtime.registerNativeProvider(await loadLlamaProvider(path));
+  const login = spyOn(f.runtime, "login");
+  try {
+    for (const [error, expected] of [
+      [
+        new Error("Could not reach llama.cpp server at https://secret.example/?key=secret: failed"),
+        "Cannot reach the llama.cpp server.",
+      ],
+      [new Error("Server is not running in llama.cpp router mode"), "must run in router mode"],
+      [Object.assign(new Error("secret file"), { code: "EACCES" }), "Access denied."],
+      [new Error("secret token and https://secret.example/"), "Provider setup failed."],
+    ] as const) {
+      login.mockRejectedValueOnce(error);
+      f.setup.login("llama.cpp", "api_key");
+      await waitFor(() => (f.setup.snapshot()?.status === "failed" ? true : undefined));
+      const snapshot = f.setup.snapshot();
+      expect(snapshot?.message).toContain(expected);
+      expect(JSON.stringify(snapshot)).not.toContain("secret");
+    }
+  } finally {
+    login.mockRestore();
+    await f.setup.close();
+  }
+});
+
+it("reports a provider catalog refresh failure and still refreshes retained sessions", async () => {
+  const refreshed: (string | undefined)[] = [];
+  const f = await setup(async (provider) => {
+    refreshed.push(provider);
+  });
+  const refresh = spyOn(f.runtime, "refresh").mockRejectedValue(
+    new Error("fixture catalog failure"),
+  );
+  const id = f.setup.login("anthropic", "api_key");
+  const prompt = await waitFor(() => f.setup.snapshot()?.prompt);
+  f.setup.respond(id, prompt.id, "fixture-secret");
+  await waitFor(() => (f.setup.snapshot()?.status === "failed" ? true : undefined));
+  expect(f.setup.snapshot()?.message).toContain("provider model catalog");
+  expect(refreshed).toEqual(["anthropic"]);
+  expect(JSON.parse(await readFile(f.authPath, "utf8")).anthropic.key).toBe("fixture-secret");
+  refresh.mockRestore();
+  await f.setup.close();
+});
+
+it("waits for Pi device identity persistence before reporting the result", async () => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => (release = resolve));
+  let markSettling!: () => void;
+  const settling = new Promise<void>((resolve) => (markSettling = resolve));
+  const f = await setup(undefined, async () => {
+    markSettling();
+    await pending;
+    throw new Error("fixture settings failure");
+  });
+  try {
+    const id = f.setup.login("anthropic", "api_key");
+    const prompt = await waitFor(() => f.setup.snapshot()?.prompt);
+    f.setup.respond(id, prompt.id, "fixture-secret");
+    await settling;
+    expect(f.setup.snapshot()?.status).toBe("working");
+    release();
+    await waitFor(() => (f.setup.snapshot()?.status === "failed" ? true : undefined));
+    expect(f.setup.snapshot()?.message).toContain("credentials changed");
+    expect(f.setup.snapshot()?.message).toContain("device identity");
+  } finally {
+    release();
+    await f.setup.close();
+  }
+});
+
+it("refreshes retained sessions even if Pi reports synchronization failed after the write", async () => {
+  await fixture(false);
+  type Store = NonNullable<NonNullable<Parameters<typeof ModelRuntime.create>[0]>["credentials"]>;
+  let credential: Awaited<ReturnType<Store["read"]>>;
+  let afterWrite = () => {};
+  const credentials: Store = {
+    async read() {
+      return credential;
+    },
+    async list() {
+      return credential ? [{ providerId: "anthropic", type: credential.type }] : [];
+    },
+    async modify(_provider, update) {
+      credential = await update(credential);
+      afterWrite();
+      return credential;
+    },
+    async delete() {
+      credential = undefined;
+      afterWrite();
+    },
+  };
+  const runtime = await ModelRuntime.create({
+    credentials,
+    modelsPath: null,
+    refreshOnCreate: false,
+  });
+  const refreshed: (string | undefined)[] = [];
+  const auth = createProviderSetup(
+    runtime,
+    async (provider) => {
+      refreshed.push(provider);
+    },
+    () => {},
+    () => "00000000-0000-4000-8000-000000000001",
+    async () => {},
+  );
+  const id = auth.login("anthropic", "api_key");
+  afterWrite = () => auth.cancel(id);
+  const prompt = await waitFor(() => auth.snapshot()?.prompt);
+  auth.respond(id, prompt.id, "fixture-secret");
+  await waitFor(() => (auth.snapshot()?.status === "failed" ? true : undefined));
+  expect(auth.snapshot()?.message).toContain("credentials changed");
+  expect(credential).toEqual({ type: "api_key", key: "fixture-secret" });
+  expect(refreshed).toEqual(["anthropic"]);
+  await auth.close();
+});
+
+it("handles an expired manual-code prompt and continues the same OAuth login", async () => {
+  const f = await setup();
+  const provider = f.runtime.getProvider("anthropic");
+  if (!provider?.auth.oauth) throw new Error("Missing test provider");
+  const expires = new AbortController();
+  f.runtime.registerNativeProvider({
+    ...provider,
+    auth: {
+      ...provider.auth,
+      oauth: {
+        ...provider.auth.oauth,
+        async login(interaction, options) {
+          expect(options?.getDeviceId?.()).toBe("00000000-0000-4000-8000-000000000001");
+          expect(options?.agentName).toBe("Goldfinch");
+          interaction.notify({ type: "auth_url", url: "https://example.test/authorize" });
+          try {
+            await interaction.prompt({
+              type: "manual_code",
+              message: "Code",
+              signal: expires.signal,
+            });
+          } catch (error) {
+            if (!(error instanceof DOMException) || error.name !== "AbortError") throw error;
+          }
+          const answer = await interaction.prompt({
+            type: "select",
+            message: "Account",
+            options: [{ id: "one", label: "Account one" }],
+          });
+          if (answer !== "one") throw new Error("Wrong account");
+          return {
+            type: "oauth",
+            access: "access",
+            refresh: "refresh",
+            expires: Date.now() + 600000,
+          };
+        },
+        async toAuth() {
+          return { apiKey: "access" };
+        },
+      },
+    },
+  });
+  const id = f.setup.login("anthropic", "oauth");
+  const first = await waitFor(() => f.setup.snapshot()?.prompt);
+  expect(first.type).toBe("manual_code");
+  expect(f.setup.snapshot()?.notices).toContainEqual({
+    type: "auth_url",
+    url: "https://example.test/authorize",
+  });
+  expires.abort();
+  const second = await waitFor(() => {
+    const prompt = f.setup.snapshot()?.prompt;
+    return prompt?.id !== first.id ? prompt : undefined;
+  });
+  expect(second.type).toBe("select");
+  expect(() => f.setup.respond(id, first.id, "late")).toThrow(/no longer pending/i);
+  expect(() => f.setup.respond(id, second.id, "unknown")).toThrow(/not available/i);
+  f.setup.respond(id, second.id, "one");
+  await waitFor(() => (f.setup.snapshot()?.status === "complete" ? true : undefined));
+  expect(JSON.stringify(f.setup.snapshot())).not.toContain('"access"');
+  await f.setup.close();
+});
