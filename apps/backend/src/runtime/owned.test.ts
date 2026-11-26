@@ -281,4 +281,226 @@ describe("owned backend lifecycle", () => {
     expect(test.ownerClosed()).toBe(true);
   });
 
+  it("retains ownership and reports a failed shutdown", async () => {
+    const test = fixture(async () => ({
+      ...idleQuit,
+      endpoint: "http://127.0.0.1:42",
+      debug: false,
+      async close() {
+        throw new Error("Cannot stop");
+      },
+    }));
+    await test.held;
+    test.input.write(frame(start));
+    await test.ready;
+    test.input.end();
+    await rejects(test.running, /Cannot stop/);
+    expect(test.sent.at(-1)?.type).toBe("backend-failure");
+    expect(test.ownerClosed()).toBe(false);
+  });
+
+  it.each(["settlement", "settlement and logging"])(
+    "reports %s failures without exposing their details",
+    async (scenario) => {
+      const credentialError = new CredentialSettlementError([new Error("private diagnostic")]);
+      const failure =
+        scenario === "settlement"
+          ? credentialError
+          : new AggregateError(
+              [credentialError, new Error("private log detail")],
+              "Shutdown failed",
+            );
+      const test = fixture(async () => ({
+        ...idleQuit,
+        endpoint: "http://127.0.0.1:42",
+        debug: false,
+        async close() {
+          throw failure;
+        },
+      }));
+      await test.held;
+      test.input.write(frame(start));
+      await test.ready;
+      test.input.end();
+      await rejects(test.running, (error) => error === failure);
+      expect(test.sent.at(-1)).toEqual({
+        type: "backend-failure",
+        message: "Cannot finish waiting for Pi credential writes.",
+      });
+      expect(test.ownerClosed()).toBe(false);
+    },
+  );
+
+  it("reports backend logging failures through the owned channel", async () => {
+    let report: ((error: Error) => void) | undefined;
+    const test = fixture(async (_request, _signal, callback) => {
+      report = callback;
+      return {
+        ...idleQuit,
+        endpoint: "http://127.0.0.1:42",
+        debug: false,
+        async close() {},
+      };
+    });
+    await test.held;
+    test.input.write(frame(start));
+    await test.ready;
+    report!(new BackendRuntimeError("logging", new Error("private diagnostic")));
+    test.input.end();
+    await test.running;
+    expect(test.sent.at(-1)).toEqual({
+      type: "backend-failure",
+      message: "Backend logging failed.",
+    });
+  });
+
+  it("sends subsequent debug changes over the native control channel", async () => {
+    let update: ((debug: boolean) => Promise<void>) | undefined;
+    const test = fixture(async (_request, _signal, _report, setNativeDebug) => {
+      update = setNativeDebug;
+      return {
+        ...idleQuit,
+        endpoint: "http://127.0.0.1:42",
+        debug: false,
+        async close() {},
+      };
+    });
+    await test.held;
+    test.input.write(frame(start));
+    await test.ready;
+    await update!(true);
+    expect(test.sent.at(-1)).toEqual({ type: "log-level", debug: true });
+    test.input.end();
+    await test.running;
+  });
+
+  it("rejects malformed parent controls without starting the backend", async () => {
+    let started = false;
+    const test = fixture(async () => {
+      started = true;
+      throw new Error("Unexpected startup");
+    });
+    await test.held;
+    test.input.end(frame({ type: "start" }));
+    await rejects(test.running);
+    expect(started).toBe(false);
+    expect(test.ownerClosed()).toBe(true);
+  });
+
+  it("checks and cancels Quit over the existing control channel", async () => {
+    let paused = false;
+    const test = fixture(async () => ({
+      ...idleQuit,
+      endpoint: "http://127.0.0.1:42",
+      debug: false,
+      async prepareQuit() {
+        paused = true;
+        return {
+          sessions: [
+            { sessionId: "session", cwd: "project" },
+            { sessionId: "second", cwd: "project", name: "Second" },
+          ],
+          drafts: { status: "ready" as const, atRisk: 2 },
+          pendingDeletionShutdown: true,
+        };
+      },
+      cancelQuit() {
+        paused = false;
+      },
+      async close() {},
+    }));
+    await test.held;
+    test.input.write(frame(start));
+    await test.ready;
+    test.input.write(frame({ type: "prepare-quit" }));
+    while (!test.sent.some((message) => message.type === "quit-state")) await Bun.sleep(5);
+    expect(paused).toBe(true);
+    expect(test.sent.at(-1)).toEqual({
+      type: "quit-state",
+      sessions: [
+        { sessionId: "session", cwd: "project" },
+        { sessionId: "second", cwd: "project", name: "Second" },
+      ],
+      drafts: { status: "ready", atRisk: 2 },
+      pendingDeletionShutdown: true,
+    });
+    test.input.write(frame({ type: "cancel-quit" }));
+    while (!test.sent.some((message) => message.type === "quit-canceled")) await Bun.sleep(5);
+    expect(paused).toBe(false);
+    test.input.end();
+    await test.running;
+  });
+
+  it("reserves and releases session deletion over the owned channel", async () => {
+    let active = false;
+    const test = fixture(async () => ({
+      ...idleQuit,
+      endpoint: "http://127.0.0.1:42",
+      debug: false,
+      async beginDeletion(request) {
+        expect(request).toMatchObject({
+          cwd: "cwd",
+          sessionFile: "file",
+          sessionId: "session",
+          token: "prepared",
+        });
+        active = true;
+        return "reservation";
+      },
+      async finishDeletion(token, deleted) {
+        if (token !== "reservation") throw new Error("Invalid reservation");
+        expect(deleted).toBe(true);
+        active = false;
+      },
+      async close() {},
+    }));
+    await test.held;
+    test.input.write(frame(start));
+    await test.ready;
+    test.input.write(
+      frame({
+        type: "begin-session-deletion",
+        requestId: "begin",
+        cwd: "cwd",
+        sessionFile: "file",
+        sessionId: "session",
+        token: "prepared",
+      }),
+    );
+    while (!test.sent.some((message) => message.type === "session-deletion-begun"))
+      await Bun.sleep(5);
+    expect(active).toBe(true);
+    expect(test.sent.at(-1)).toEqual({
+      type: "session-deletion-begun",
+      requestId: "begin",
+      result: { status: "ready", token: "reservation" },
+    });
+    test.input.write(frame({ type: "finish-session-deletion", requestId: "bad", token: "bad" }));
+    while (!test.sent.some((message) => message.type === "session-deletion-finished"))
+      await Bun.sleep(5);
+    expect(test.sent.at(-1)).toEqual({
+      type: "session-deletion-finished",
+      requestId: "bad",
+      result: { status: "error", message: "Invalid reservation" },
+    });
+    expect(active).toBe(true);
+    test.input.write(
+      frame({
+        type: "finish-session-deletion",
+        requestId: "done",
+        token: "reservation",
+        deleted: true,
+      }),
+    );
+    while (!test.sent.some((message) => "requestId" in message && message.requestId === "done"))
+      await Bun.sleep(5);
+    expect(test.sent.at(-1)).toEqual({
+      type: "session-deletion-finished",
+      requestId: "done",
+      result: { status: "finished" },
+    });
+    expect(active).toBe(false);
+    test.input.end();
+    await test.running;
+  });
 });
