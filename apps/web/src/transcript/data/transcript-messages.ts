@@ -1,0 +1,215 @@
+import type { ToolOutcome, TranscriptState } from "./transcript-state";
+import { assistantRequest, type AssistantRequest } from "./assistant-usage";
+
+type TextPart = { id: string; type: "text" | "thinking"; text: string; streaming: boolean };
+type ToolPart = {
+  id: string;
+  type: "tool";
+  callId: string;
+  name: string;
+  arguments: unknown;
+  outcome: "unknown" | ToolOutcome;
+  result?: string;
+};
+type ShellPart = {
+  id: string;
+  type: "shell";
+  command: string;
+  output: string;
+  exitCode?: number;
+  cancelled: boolean;
+  truncated: boolean;
+  fullOutputPath?: string;
+  fullOutputError?: string;
+  excludeFromContext: boolean;
+};
+export type TranscriptMessage = {
+  id: string;
+  role: "user" | "assistant" | "shell";
+  timestamp?: number;
+  requests?: AssistantRequest[];
+  parts: (TextPart | ToolPart | ShellPart)[];
+};
+
+function object(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Invalid conversation history: expected an object.");
+  }
+  return value as Record<string, unknown>;
+}
+
+function text(value: unknown): string {
+  if (typeof value !== "string") throw new Error("Invalid conversation history: expected text.");
+  return value;
+}
+
+function timestamp(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(new Date(value).getTime())
+    ? value
+    : undefined;
+}
+
+function contentText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (!Array.isArray(value)) throw new Error("Invalid conversation history: expected content.");
+  return value
+    .map((item) => {
+      const block = object(item);
+      if (block.type === "text") return text(block.text);
+      if (block.type === "image") return "[Image]";
+      throw new Error("Invalid conversation history: unsupported content.");
+    })
+    .join("\n");
+}
+
+export function transcriptMessages(state: TranscriptState): TranscriptMessage[] {
+  const messages: TranscriptMessage[] = [];
+  const calls = new Map<string, ToolPart>();
+  const assistantSeen = new WeakSet<TranscriptMessage>();
+  const items = state.entries.map(({ id, entry }) => {
+    const value = object(entry);
+    const message =
+      value.type === "message"
+        ? value.message
+        : value.type === "custom_message"
+          ? { ...value, role: "custom" }
+          : undefined;
+    return { id, message, streaming: false };
+  });
+  if (state.streaming) items.push({ ...state.streaming, streaming: true });
+
+  function assistant(id: string) {
+    const last = messages.at(-1);
+    if (last?.role === "assistant") return last;
+    const message: TranscriptMessage = { id, role: "assistant", parts: [] };
+    messages.push(message);
+    return message;
+  }
+
+  for (const item of items) {
+    if (item.message === undefined) continue;
+    const message = object(item.message);
+    if (message.role === "user") {
+      calls.clear();
+      const time = timestamp(message.timestamp);
+      messages.push({
+        id: item.id,
+        role: "user",
+        ...(time === undefined ? {} : { timestamp: time }),
+        parts: [
+          {
+            id: `${item.id}:0`,
+            type: "text",
+            text: contentText(message.content),
+            streaming: item.streaming,
+          },
+        ],
+      });
+    } else if (message.role === "bashExecution") {
+      calls.clear();
+      const time = timestamp(message.timestamp);
+      if (typeof message.cancelled !== "boolean" || typeof message.truncated !== "boolean")
+        throw new Error("Invalid conversation history: missing shell outcome.");
+      if (message.exitCode !== undefined && typeof message.exitCode !== "number")
+        throw new Error("Invalid conversation history: invalid shell exit code.");
+      messages.push({
+        id: item.id,
+        role: "shell",
+        ...(time === undefined ? {} : { timestamp: time }),
+        parts: [
+          {
+            id: `${item.id}:0`,
+            type: "shell",
+            command: text(message.command),
+            output: text(message.output),
+            ...(message.exitCode === undefined ? {} : { exitCode: message.exitCode }),
+            cancelled: message.cancelled,
+            truncated: message.truncated,
+            ...(typeof message.fullOutputPath === "string"
+              ? { fullOutputPath: message.fullOutputPath }
+              : {}),
+            ...(typeof message.fullOutputError === "string"
+              ? { fullOutputError: message.fullOutputError }
+              : {}),
+            excludeFromContext: message.excludeFromContext === true,
+          },
+        ],
+      });
+    } else if (message.role === "assistant") {
+      if (!Array.isArray(message.content))
+        throw new Error("Invalid conversation history: expected assistant content.");
+      const current = assistant(item.id);
+      (current.requests ??= []).push(assistantRequest(message, item.streaming));
+      if (!assistantSeen.has(current)) {
+        const time = timestamp(message.timestamp);
+        if (time !== undefined) current.timestamp = time;
+        assistantSeen.add(current);
+      }
+      message.content.forEach((value, index) => {
+        const block = object(value);
+        const id = `${item.id}:${index}`;
+        if (block.type === "text" || block.type === "thinking") {
+          current.parts.push({
+            id,
+            type: block.type,
+            text: text(block.type === "text" ? block.text : block.thinking),
+            streaming:
+              item.streaming && (block.type !== "thinking" || state.thinkingIndex === index),
+          });
+        } else if (block.type === "toolCall") {
+          const call: ToolPart = {
+            id,
+            type: "tool",
+            callId: text(block.id),
+            name: text(block.name),
+            arguments: block.arguments,
+            outcome: state.tools?.get(text(block.id)) ?? "unknown",
+          };
+          calls.set(call.callId, call);
+          current.parts.push(call);
+        } else {
+          throw new Error("Invalid conversation history: unsupported assistant content.");
+        }
+      });
+      const error = typeof message.errorMessage === "string" ? message.errorMessage : "";
+      if (message.stopReason === "error" || error) {
+        current.parts.push({
+          id: `${item.id}:error`,
+          type: "text",
+          text:
+            message.stopReason === "error"
+              ? `Response attempt failed${error ? `: ${error}` : "."}`
+              : error,
+          streaming: false,
+        });
+      }
+    } else if (message.role === "custom" && message.display === true) {
+      assistant(item.id).parts.push({
+        id: `${item.id}:0`,
+        type: "text",
+        text: contentText(message.content),
+        streaming: item.streaming,
+      });
+    } else if (message.role === "toolResult") {
+      const callId = text(message.toolCallId);
+      let call = calls.get(callId);
+      if (!call) {
+        call = {
+          id: item.id,
+          type: "tool",
+          callId,
+          name: text(message.toolName),
+          arguments: undefined,
+          outcome: "unknown",
+        };
+        assistant(item.id).parts.push(call);
+        calls.set(callId, call);
+      }
+      if (typeof message.isError !== "boolean")
+        throw new Error("Invalid conversation history: missing tool outcome.");
+      call.outcome = message.isError ? "error" : "success";
+      call.result = contentText(message.content);
+    }
+  }
+  return messages;
+}
