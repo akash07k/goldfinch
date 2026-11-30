@@ -352,3 +352,217 @@ it("routes steering and follow-up through the prompt endpoint while Pi is stream
   }
 });
 
+it("reconnects to live Pi queues without replay and groups output at delivered user messages", async () => {
+  const { root, cwd, agentDir } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  const { fauxProvider, fauxAssistantMessage } = await loadFaux();
+  const provider = fauxProvider({ tokensPerSecond: 100, tokenSize: { min: 1, max: 1 } });
+  provider.setResponses([
+    fauxAssistantMessage("First response long enough to queue the next two messages."),
+    fauxAssistantMessage("Steering response"),
+    fauxAssistantMessage("Follow-up response"),
+  ]);
+  const original = piSession.startPiSession;
+  let runtime: AgentSession | undefined;
+  let markStreaming!: () => void;
+  const streaming = new Promise<void>((resolve) => (markStreaming = resolve));
+  const start = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
+    const result = await original(options);
+    if (result) {
+      runtime = result.session;
+      runtime.agent.streamFunction = provider.provider.streamSimple;
+      runtime.subscribe((event) => {
+        if (event.type === "message_update") markStreaming();
+      });
+    }
+    return result;
+  });
+  const { handler, errors, post } = createHandler(root);
+  try {
+    expect((await post("open", { cwd })).status).toBe(202);
+    const session = await waitFor(() => {
+      const current = handler.conversation.snapshot().session;
+      return current?.status === "ready" ? current : undefined;
+    });
+    const sessionId = session.sessionId;
+    expect((await post("prompt", { sessionId, text: "initial" })).status).toBe(202);
+    await streaming;
+    expect((await post("prompt", { sessionId, text: "steering" })).status).toBe(202);
+    expect((await post("prompt", { sessionId, text: "later", mode: "followUp" })).status).toBe(202);
+    const before = handler.conversation.snapshot().session!;
+    expect(before.queues).toEqual({ steering: ["steering"], followUp: ["later"] });
+    expect(JSON.stringify(before.entries)).not.toContain('"steering"');
+    expect(JSON.stringify(before.entries)).not.toContain('"later"');
+
+    const stream = (
+      await handler.app.request("http://127.0.0.1:1234/api/events")
+    ).body!.getReader();
+    const decoder = new TextDecoder();
+    await stream.read();
+    const snapshot = await stream.read();
+    if (!snapshot.value) throw new Error("Missing reconnect snapshot");
+    const data = decoder
+      .decode(snapshot.value)
+      .split("\n")
+      .find((line) => line.startsWith("data: "));
+    if (!data) throw new Error("Missing reconnect event");
+    const restored = JSON.parse(data.slice(6));
+    expect(restored.session.queues).toEqual(before.queues);
+    await stream.cancel();
+    const completed = await waitFor(() => {
+      const current = handler.conversation.snapshot().session;
+      return current?.idle && current.entries.length >= 6 ? current : undefined;
+    });
+    const messages = transcriptMessages(completed);
+    expect(messages.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+    ]);
+    expect(
+      messages.filter((message) => message.role === "user").map((message) => message.parts[0]),
+    ).toEqual([
+      expect.objectContaining({ text: "initial" }),
+      expect.objectContaining({ text: "steering" }),
+      expect.objectContaining({ text: "later" }),
+    ]);
+    expect(completed.queues).toEqual({ steering: [], followUp: [] });
+    expect(errors).toEqual([]);
+  } finally {
+    try {
+      await handler.close();
+    } finally {
+      start.mockRestore();
+    }
+  }
+});
+
+it("acknowledges a prompt only after preflight and rejects invalid or busy requests", async () => {
+  const { root, cwd, agentDir } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  await writeFile(
+    join(cwd, ".pi", "extensions", "fixture.js"),
+    `export default (pi) => pi.on("input", async (_event, ctx) => {
+      await ctx.ui.input("Hold preflight");
+      return { action: "handled" };
+    });`,
+  );
+  const { handler, errors, post } = createHandler(root);
+  try {
+    expect((await post("open", { cwd })).status).toBe(202);
+    const session = await waitFor(() => {
+      const current = handler.conversation.snapshot().session;
+      return current?.status === "ready" ? current : undefined;
+    });
+    expect((await post("prompt", { sessionId: session.sessionId, text: "" })).status).toBe(400);
+    expect((await post("prompt", { sessionId: session.sessionId, text: "  " })).status).toBe(400);
+    expect((await post("prompt", { sessionId: "stale", text: "hello" })).status).toBe(409);
+
+    let completed = false;
+    const pending = post("prompt", { sessionId: session.sessionId, text: "hello" }).then(
+      (response) => {
+        completed = true;
+        return response;
+      },
+    );
+    const request = await waitFor(() => handler.conversation.snapshot().session?.inputs[0]);
+    expect(completed).toBe(false);
+    expect((await post("prompt", { sessionId: session.sessionId, text: "second" })).status).toBe(
+      409,
+    );
+    expect(
+      (await post("input", { sessionId: session.sessionId, id: request.id, value: "continue" }))
+        .status,
+    ).toBe(200);
+    const response = await pending;
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({ ok: true });
+    expect(errors).toEqual([]);
+  } finally {
+    await handler.close();
+  }
+});
+
+it("rejects a prompt stopped before preflight acceptance", async () => {
+  const { root, cwd, agentDir } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  await writeFile(
+    join(cwd, ".pi", "extensions", "fixture.js"),
+    `export default (pi) => pi.on("input", async (_event, ctx) => {
+      await ctx.ui.input("Hold preflight");
+      return { action: "handled" };
+    });`,
+  );
+  const { handler, errors, post } = createHandler(root);
+  try {
+    expect((await post("open", { cwd })).status).toBe(202);
+    const session = await waitFor(() => {
+      const current = handler.conversation.snapshot().session;
+      return current?.status === "ready" ? current : undefined;
+    });
+    const pending = post("prompt", { sessionId: session.sessionId, text: "keep me" });
+    await waitFor(() => handler.conversation.snapshot().session?.inputs[0]);
+    expect((await post("stop", { sessionId: session.sessionId })).status).toBe(200);
+    const response = await pending;
+    expect(response.status).toBe(409);
+    expect(await response.text()).toContain("stopped");
+    expect(errors).toEqual([]);
+  } finally {
+    await handler.close();
+  }
+});
+
+it("retains a post-acceptance failure in the reconnect snapshot", async () => {
+  const { root, cwd, agentDir } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  await writeFile(
+    join(cwd, ".pi", "extensions", "fixture.js"),
+    `export default (pi) => pi.on("input", async () => ({ action: "handled" }));`,
+  );
+  const start = piSession.startPiSession;
+  const spy = spyOn(piSession, "startPiSession").mockImplementation((options) =>
+    start({
+      ...options,
+      bindings: (session) => {
+        const prompt = session.prompt.bind(session);
+        spyOn(session, "prompt").mockImplementation(async (text, promptOptions) => {
+          await prompt(text, promptOptions);
+          throw new Error("Fixture accepted prompt failure");
+        });
+        return typeof options.bindings === "function"
+          ? options.bindings(session)
+          : options.bindings;
+      },
+    }),
+  );
+  const { handler, errors, post } = createHandler(root);
+  try {
+    expect((await post("open", { cwd })).status).toBe(202);
+    const session = await waitFor(() => {
+      const current = handler.conversation.snapshot().session;
+      return current?.status === "ready" ? current : undefined;
+    });
+    expect((await post("prompt", { sessionId: session.sessionId, text: "hello" })).status).toBe(
+      202,
+    );
+    await waitFor(() =>
+      errors.find((error) => error.message === "Fixture accepted prompt failure"),
+    );
+    const reader = (
+      await handler.app.request("http://127.0.0.1:1234/api/events")
+    ).body!.getReader();
+    await reader.read();
+    const event = await reader.read();
+    expect(new TextDecoder().decode(event.value)).toContain("Fixture accepted prompt failure");
+    await reader.cancel();
+  } finally {
+    try {
+      await handler.close();
+    } finally {
+      spy.mockRestore();
+    }
+  }
+});
