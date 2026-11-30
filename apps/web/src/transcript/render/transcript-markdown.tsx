@@ -1,0 +1,115 @@
+import { createContext, isValidElement, useContext, type ComponentProps } from "react";
+import {
+  Block,
+  Streamdown,
+  defaultComponents,
+  defaultRehypePlugins,
+  type BlockProps,
+  type Components,
+  type UrlTransform,
+} from "streamdown";
+import { CopyableCodeBlock } from "@/components/ui/code-block";
+
+const rehypePlugins = [defaultRehypePlugins.sanitize, defaultRehypePlugins.harden];
+const DefaultCode = defaultComponents.code;
+const MessageLabel = createContext("message");
+const StreamBlockIndex = createContext<number | undefined>(undefined);
+function MarkdownBlock(props: BlockProps) {
+  return (
+    <StreamBlockIndex.Provider value={props.index}>
+      <Block {...props} />
+    </StreamBlockIndex.Provider>
+  );
+}
+const safeUrl: UrlTransform = (value, key) => {
+  if (key !== "href") return "";
+  try {
+    const url = new URL(value);
+    return ["https:", "http:", "mailto:"].includes(url.protocol) ? url.href : "";
+  } catch {
+    return "";
+  }
+};
+function MarkdownCode(props: ComponentProps<typeof DefaultCode>) {
+  const messageLabel = useContext(MessageLabel);
+  const blockIndex = useContext(StreamBlockIndex);
+  if (!("data-block" in props)) return <DefaultCode {...props} />;
+  const { children, className, node } = props;
+  const value =
+    typeof children === "string"
+      ? children
+      : isValidElement<{ children?: unknown }>(children) &&
+          typeof children.props.children === "string"
+        ? children.props.children
+        : undefined;
+  if (value === undefined) return <DefaultCode {...props} />;
+  const title = className?.match(/(?:^|\s)language-([^\s]+)/)?.[1];
+  const line = node?.position?.start.line;
+  const location =
+    blockIndex === undefined
+      ? line === undefined
+        ? ""
+        : ` at line ${line}`
+      : ` in segment ${blockIndex + 1}${line === undefined ? "" : `, line ${line}`}`;
+  return (
+    <CopyableCodeBlock
+      value={value}
+      title={title}
+      lineNumbers
+      label={`Code block${location} in ${messageLabel}`}
+    />
+  );
+}
+const components: Components = {
+  a: ({ href, children }) =>
+    href ? (
+      <a href={href} target="_blank" rel="noopener noreferrer">
+        {children}
+        <span className="sr-only"> (opens in a new tab)</span>
+      </a>
+    ) : (
+      <span>{children}</span>
+    ),
+  strong: ({ children }) => <strong>{children}</strong>,
+  em: ({ children }) => <em>{children}</em>,
+  img: ({ alt }) => <span>Image: {alt || "unavailable"}</span>,
+  code: MarkdownCode,
+};
+const nestedComponents: Components = {
+  ...components,
+  h1: defaultComponents.h3,
+  h2: defaultComponents.h4,
+  h3: defaultComponents.h5,
+  h4: defaultComponents.h6,
+  h5: defaultComponents.h6,
+  h6: defaultComponents.h6,
+};
+
+export function TranscriptMarkdown({
+  text,
+  streaming,
+  headingLevels = "nested",
+  messageLabel = "message",
+}: {
+  text: string;
+  streaming: boolean;
+  headingLevels?: "nested" | "authored";
+  messageLabel?: string;
+}) {
+  return (
+    <MessageLabel.Provider value={messageLabel}>
+      <Streamdown
+        mode={streaming ? "streaming" : "static"}
+        BlockComponent={MarkdownBlock}
+        rehypePlugins={rehypePlugins}
+        skipHtml
+        urlTransform={safeUrl}
+        components={headingLevels === "nested" ? nestedComponents : components}
+        linkSafety={{ enabled: false }}
+        controls={false}
+      >
+        {text}
+      </Streamdown>
+    </MessageLabel.Provider>
+  );
+}
