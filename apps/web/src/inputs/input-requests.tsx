@@ -1,0 +1,411 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  resolveFeedbackSettings,
+  type ConversationState,
+  type FeedbackSettings,
+  type InputRequest,
+  type QuestionPresentation,
+} from "contracts";
+import { Button } from "@/components/ui/button";
+import { announceForeground } from "../feedback/foreground-announcement";
+import { toastForeground } from "../feedback/foreground-toast";
+import { useDeferredErrorToast } from "../feedback/use-deferred-error-toast";
+import { InputDialog, type InputDraft } from "./input-dialog";
+import { useDeferredInput } from "./deferred-input-context";
+import { isUnhandledEscape } from "../escape-key";
+import { QuestionRequest } from "../questions/question-request";
+import { modalOpen } from "../sessions/session-shortcuts";
+
+function PendingRequest({
+  request,
+  foreground,
+  connected,
+  blockedByQuestion,
+  feedback,
+  onAnswerStart,
+  onAnswerSuccess,
+  onAnswerFailure,
+}: {
+  request: InputRequest;
+  foreground: boolean;
+  connected: boolean;
+  blockedByQuestion: boolean;
+  feedback?: FeedbackSettings;
+  onAnswerStart: (noticeReported?: boolean) => void;
+  onAnswerSuccess: () => void;
+  onAnswerFailure: (message: string) => void;
+}) {
+  const [draft, setDraft] = useState<InputDraft>();
+  const [warned] = useState(() => new Set<number>());
+  const [deferredForQuestion, setDeferredForQuestion] = useState(false);
+  const resume = useCallback(() => setDeferredForQuestion(false), []);
+  if (blockedByQuestion && !deferredForQuestion) setDeferredForQuestion(true);
+  if (!foreground) return null;
+  return (
+    <ForegroundRequest
+      request={request}
+      connected={connected}
+      feedback={feedback}
+      warned={warned}
+      initiallyDeferred={deferredForQuestion}
+      onResume={resume}
+      draft={draft}
+      onDraftChange={setDraft}
+      onAnswerStart={onAnswerStart}
+      onAnswerSuccess={onAnswerSuccess}
+      onAnswerFailure={onAnswerFailure}
+    />
+  );
+}
+
+function ForegroundRequest({
+  request,
+  connected,
+  feedback,
+  warned,
+  initiallyDeferred,
+  onResume,
+  draft,
+  onDraftChange,
+  onAnswerStart,
+  onAnswerSuccess,
+  onAnswerFailure,
+}: {
+  request: InputRequest;
+  connected: boolean;
+  feedback?: FeedbackSettings;
+  warned: Set<number>;
+  initiallyDeferred: boolean;
+  onResume: () => void;
+  draft?: InputDraft;
+  onDraftChange: (draft: InputDraft) => void;
+  onAnswerStart: (noticeReported?: boolean) => void;
+  onAnswerSuccess: () => void;
+  onAnswerFailure: (message: string) => void;
+}) {
+  const [deferred, setDeferred] = useState(initiallyDeferred);
+  const register = useDeferredInput()?.register;
+  const mcpAuthorizationUrl = request.method === "input" ? request.mcpAuthorizationUrl : undefined;
+  const resume = useCallback(() => {
+    onResume();
+    setDeferred(false);
+  }, [onResume]);
+  useLayoutEffect(() => {
+    if (!deferred || !register) return;
+    return register({
+      sessionId: request.sessionId,
+      id: request.id,
+      resume,
+      ...(mcpAuthorizationUrl && { mcpAuthorizationUrl }),
+    });
+  }, [deferred, register, request.sessionId, request.id, mcpAuthorizationUrl, resume]);
+  if (deferred) {
+    return (
+      <Button type="button" onClick={resume}>
+        Answer pending input
+      </Button>
+    );
+  }
+  const { inputCountdown, inputWarningSeconds } = resolveFeedbackSettings(feedback);
+  return (
+    <InputDialog
+      request={request}
+      connected={connected}
+      countdown={inputCountdown}
+      warningSeconds={inputWarningSeconds}
+      warned={warned}
+      draft={draft}
+      onDraftChange={onDraftChange}
+      onHandleLater={() => setDeferred(true)}
+      onAnswerStart={onAnswerStart}
+      onAnswerSuccess={onAnswerSuccess}
+      onAnswerFailure={onAnswerFailure}
+    />
+  );
+}
+
+export function InputRequests({
+  session,
+  background,
+  connected,
+  feedback,
+  questionPresentation = "modal",
+  inlineQuestionsTarget = null,
+}: {
+  session: ConversationState["session"];
+  background?: ConversationState["background"];
+  connected: boolean;
+  feedback?: FeedbackSettings;
+  questionPresentation?: QuestionPresentation;
+  inlineQuestionsTarget?: HTMLElement | null;
+}) {
+  const tracked = useRef(new Set<string>());
+  const handled = useRef(new Set<string>());
+  const deferredNotices = useRef(new Set<string>());
+  const { report: reportAnswerFailure } = useDeferredErrorToast();
+  const activeSession = useRef(session?.sessionId);
+  const [openQuestion, setOpenQuestion] = useState<string>();
+  const [showList, setShowList] = useState(false);
+  const [returnToList, setReturnToList] = useState(false);
+  const [questionSession, setQuestionSession] = useState(session?.sessionId);
+  const headings = useRef(new Map<string, HTMLHeadingElement>());
+  const listHeading = useRef<HTMLHeadingElement>(null);
+  const answerButton = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef<HTMLElement>(null);
+  const listOpener = useRef<HTMLElement>(null);
+  const listHadFocus = useRef(false);
+  const requests = [
+    ...(session?.inputs ?? []),
+    ...(background?.flatMap((item) => item.inputs) ?? []),
+  ];
+  const questions = (session?.inputs ?? []).filter((request) => request.method === "question");
+  const questionOpen =
+    questionPresentation === "modal" && questions.some((request) => request.id === openQuestion);
+  const extension = session?.inputs.find((request) => request.method !== "question");
+
+  if (questionSession !== session?.sessionId) {
+    setQuestionSession(session?.sessionId);
+    setOpenQuestion(undefined);
+    setShowList(false);
+  } else if (showList && questions.length < 2) {
+    setShowList(false);
+  }
+
+  const restoreListOpener = useCallback(() => {
+    const opener = listOpener.current;
+    const target =
+      opener?.isConnected &&
+      opener !== document.body &&
+      !opener.closest("[hidden]") &&
+      !opener.matches(":disabled")
+        ? opener
+        : (answerButton.current ?? document.getElementById("conversation-draft"));
+    target?.focus();
+  }, []);
+
+  useLayoutEffect(() => {
+    if (questions.length < 2 && listHadFocus.current) restoreListOpener();
+    if (!showList || questions.length < 2) listHadFocus.current = false;
+  }, [showList, questions.length, restoreListOpener]);
+
+  useLayoutEffect(() => {
+    if (!showList) return;
+    const target = returnToList ? returnFocus.current : listHeading.current;
+    (target?.isConnected ? target : listHeading.current)?.focus();
+  }, [showList, returnToList]);
+
+  function chooseQuestion(request: InputRequest, opener?: HTMLElement) {
+    if (modalOpen()) {
+      announceForeground("Handle the open dialog before opening another request.");
+      return;
+    }
+    setShowList(false);
+    if (questionPresentation === "inline") {
+      setReturnToList(false);
+      const heading = headings.current.get(request.id);
+      if (heading) heading.focus();
+      else announceForeground("The question is unavailable.");
+      return;
+    }
+    if (showList) {
+      setReturnToList(true);
+      returnFocus.current = opener ?? listHeading.current;
+    } else {
+      setReturnToList(false);
+      returnFocus.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : answerButton.current;
+    }
+    setOpenQuestion(request.id);
+  }
+
+  function answerQuestions() {
+    if (!questions.length) {
+      announceForeground("No questions are pending in this session.");
+      return;
+    }
+    if (modalOpen()) {
+      announceForeground("Handle the open dialog before opening another request.");
+      return;
+    }
+    if (questions.length === 1) chooseQuestion(questions[0]!);
+    else {
+      setReturnToList(false);
+      returnFocus.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : answerButton.current;
+      listOpener.current = returnFocus.current;
+      setShowList(true);
+    }
+  }
+
+  useEffect(() => {
+    const message = "An input request is no longer pending; it was answered, expired, or canceled.";
+    function flush() {
+      for (const id of deferredNotices.current) {
+        if (!toastForeground(message, "info")) return;
+        deferredNotices.current.delete(id);
+      }
+    }
+    window.addEventListener("focus", flush);
+    document.addEventListener("visibilitychange", flush);
+    return () => {
+      window.removeEventListener("focus", flush);
+      document.removeEventListener("visibilitychange", flush);
+    };
+  }, []);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        event.repeat ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        !event.altKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.metaKey ||
+        (event.key !== "/" && event.code !== "Slash")
+      )
+        return;
+      event.preventDefault();
+      answerQuestions();
+    }
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  });
+
+  useEffect(() => {
+    activeSession.current = session?.sessionId;
+    const pending = new Set([
+      ...(session?.inputs.map((input) => input.id) ?? []),
+      ...(background?.flatMap((item) => item.inputs.map((input) => input.id)) ?? []),
+    ]);
+    for (const id of tracked.current) {
+      if (pending.has(id)) continue;
+      tracked.current.delete(id);
+      if (!handled.current.delete(id)) {
+        if (
+          !toastForeground(
+            "An input request is no longer pending; it was answered, expired, or canceled.",
+            "info",
+          )
+        )
+          deferredNotices.current.add(id);
+      }
+    }
+    for (const id of pending) tracked.current.add(id);
+  }, [session, background]);
+
+  return (
+    <>
+      {questions.length > 0 && (
+        <Button
+          ref={answerButton}
+          type="button"
+          aria-keyshortcuts="Alt+/"
+          onClick={answerQuestions}
+        >
+          Answer {questions.length === 1 ? "question" : "questions"}
+        </Button>
+      )}
+      {(showList || (questionOpen && returnToList)) && questions.length > 1 && (
+        <section
+          aria-labelledby="pending-questions-heading"
+          hidden={!showList}
+          onFocusCapture={() => {
+            listHadFocus.current = true;
+          }}
+          onBlurCapture={(event) => {
+            if (
+              !(event.relatedTarget instanceof Node) ||
+              !event.currentTarget.contains(event.relatedTarget)
+            )
+              listHadFocus.current = false;
+          }}
+          onKeyDown={(event) => {
+            if (!isUnhandledEscape(event.nativeEvent)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setShowList(false);
+            setReturnToList(false);
+            restoreListOpener();
+          }}
+        >
+          <h2 id="pending-questions-heading" ref={listHeading} tabIndex={-1}>
+            Pending questions
+          </h2>
+          <ul>
+            {questions.map((request) => (
+              <li key={request.id}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={(event) => chooseQuestion(request, event.currentTarget)}
+                >
+                  {request.title}: {request.questions[0]?.question}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {requests.map((request) => {
+        const onAnswerStart = (noticeReported = false) => {
+          if (!returnFocus.current?.isConnected) returnFocus.current = answerButton.current;
+          if (noticeReported) handled.current.add(request.id);
+        };
+        const onAnswerSuccess = () => {
+          deferredNotices.current.delete(request.id);
+          if (tracked.current.has(request.id)) handled.current.add(request.id);
+        };
+        const onAnswerFailure = (message: string) => {
+          handled.current.delete(request.id);
+          reportAnswerFailure(message, message, request.id);
+        };
+        return request.method === "question" ? (
+          <QuestionRequest
+            key={request.id}
+            request={request}
+            foreground={session?.sessionId === request.sessionId}
+            connected={connected}
+            presentation={questionPresentation}
+            inlineTarget={inlineQuestionsTarget}
+            open={questionOpen && openQuestion === request.id}
+            returnFocus={returnFocus}
+            onHeading={(heading) => {
+              if (heading) headings.current.set(request.id, heading);
+              else headings.current.delete(request.id);
+            }}
+            onClose={() => {
+              if (returnToList && questions.length > 1) {
+                setShowList(true);
+              } else if (!returnFocus.current?.isConnected) {
+                returnFocus.current = answerButton.current;
+              }
+              setOpenQuestion(undefined);
+            }}
+            onAnswerStart={onAnswerStart}
+            onAnswerSuccess={onAnswerSuccess}
+            onAnswerFailure={onAnswerFailure}
+          />
+        ) : (
+          <PendingRequest
+            key={request.id}
+            request={request}
+            foreground={!questionOpen && extension?.id === request.id}
+            connected={connected}
+            blockedByQuestion={questionOpen && session?.sessionId === request.sessionId}
+            feedback={feedback}
+            onAnswerStart={onAnswerStart}
+            onAnswerSuccess={onAnswerSuccess}
+            onAnswerFailure={onAnswerFailure}
+          />
+        );
+      })}
+    </>
+  );
+}
