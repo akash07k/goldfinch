@@ -168,6 +168,13 @@ export function SessionDelete({
       progress.current?.focus();
   }, [target, phase, remote]);
 
+  useEffect(() => {
+    if (!target || remote) return;
+    if (phase === "acquiring") announceForeground("Preparing the deletion decision.");
+    else if (phase === "checking")
+      announceForeground("Checking session shutdown. You can dismiss without deleting.");
+    else if (phase === "shutdown") announceForeground(pendingShutdown);
+  }, [target, phase, remote]);
 
   function close() {
     onClose();
@@ -356,7 +363,65 @@ export function SessionDelete({
     }
   }
 
+  async function checkCleanup() {
+    const attempt = current.current;
+    if (!attempt?.token || phase !== "error" || !canManage) return;
+    setPhase("checking-cleanup");
+    try {
+      const status = await sessionDeletionStatus(attempt.token);
+      if (status.status === "cleanup-failed") {
+        attempt.deleted = true;
+        setCanCheckCleanup(false);
+        setCanRetryCleanup(true);
+        showError(`The session was deleted, but cleanup failed: ${status.message}`);
+      } else if (status.status === "cleaning" || status.status === "executing") {
+        setPhase("error");
+        announceForeground("Session deletion cleanup has not finished. Check again shortly.");
+      } else {
+        showError("The session deletion cleanup state is unexpected. Check the session.");
+      }
+    } catch (failure) {
+      showError(`Cannot confirm session deletion cleanup: ${detail(failure)}`);
+    }
+  }
 
+  async function retryCleanup() {
+    const attempt = current.current;
+    if (!attempt?.deleted || !attempt.token || phase !== "error" || !canManage) return;
+    setPhase("cleaning");
+    try {
+      await retrySessionDeletionCleanup(attempt.token);
+      attempt.token = undefined;
+      attempt.executing = false;
+      onDeleted(attempt.target);
+      toastForeground("Session deletion cleanup completed.", "success");
+      close();
+    } catch (failure) {
+      showError(`The session was deleted, but cleanup still failed: ${detail(failure)}`);
+    }
+  }
+
+  if (remote) {
+    return (
+      <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
+        <DialogContent initialFocus={cancel} finalFocus={finalFocus} showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>Remote session deletion unavailable</DialogTitle>
+            <DialogDescription>
+              Goldfinch cannot delete this session on the backend. No file was deleted. Stop the
+              backend before managing its session files manually.
+            </DialogDescription>
+          </DialogHeader>
+          <p>Backend session file: {target?.sessionFile}</p>
+          <DialogFooter>
+            <Button ref={cancel} type="button" onClick={onClose}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
+  }
 
   const canCancel =
     phase === "acquiring" ||
@@ -460,6 +525,9 @@ export function SessionDelete({
               </p>
             )}
             {error && <p>{error}</p>}
+            {phase === "error" && (canRetryCleanup || canCheckCleanup) && (
+              <p>Check or retry cleanup now, or close and review the session later.</p>
+            )}
             <DialogFooter>
               <Button
                 ref={cancel}
@@ -484,6 +552,16 @@ export function SessionDelete({
                     ? "Dismiss"
                     : "Cancel"}
               </Button>
+              {phase === "error" && canRetryCleanup && (
+                <Button type="button" disabled={!canManage} onClick={() => void retryCleanup()}>
+                  Retry cleanup
+                </Button>
+              )}
+              {phase === "error" && canCheckCleanup && (
+                <Button type="button" disabled={!canManage} onClick={() => void checkCleanup()}>
+                  Check cleanup
+                </Button>
+              )}
               <Button
                 type="submit"
                 variant="destructive"
