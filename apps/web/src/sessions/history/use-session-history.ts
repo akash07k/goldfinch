@@ -408,6 +408,45 @@ export function useSessionHistory(options: Options) {
     }
   }
 
+  async function setLabel(entry: Entry, label: string) {
+    if (!history || pending.current) return false;
+    const request = generation.current;
+    const sessionId = history.sessionId;
+    const sessionLabel = references.capture(sessionId);
+    pending.current = true;
+    setBusy(true);
+    setError("");
+    announceForeground("Saving history label.");
+    try {
+      selected(sessionId);
+      const updated = await setHistoryLabel({
+        sessionId,
+        targetId: entry.id,
+        expectedLeafId: history.leafId,
+        label: label.trim() || null,
+      });
+      if (!mounted.current || request !== generation.current) {
+        toastForeground(`History label saved. Session: ${sessionLabel()}`, "info");
+        return false;
+      }
+      selected(sessionId);
+      setHistory(updated);
+      announceForeground(label.trim() ? "History label saved." : "History label removed.");
+      return true;
+    } catch (failure) {
+      const detail = failure instanceof Error ? failure.message : "Cannot save history label.";
+      const message = `${detail} The label may have been saved; reopen history to check.`;
+      if (mounted.current && request === generation.current) {
+        setError(message);
+        reportSessionError(sessionId, sessionLabel, message, true);
+      } else reportSessionError(sessionId, sessionLabel, message, false);
+      return false;
+    } finally {
+      pending.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+
   async function editLatest() {
     const sessionId = latest.current.session?.sessionId;
     if (!sessionId) {
@@ -469,5 +508,6 @@ export function useSessionHistory(options: Options) {
     editLatest,
     answer,
     cancelSummary,
+    setLabel,
   };
 }
