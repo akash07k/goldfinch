@@ -488,6 +488,11 @@ export function SessionHistoryDialog({
                   {cancelling ? "Canceling..." : "Cancel summary"}
                 </Button>
               )}
+              {error && !history && !loading && retry && (
+                <Button type="button" onClick={retry}>
+                  Retry loading history
+                </Button>
+              )}
               <Button ref={close} type="button" variant="outline" disabled={busy} onClick={onClose}>
                 Close
               </Button>
