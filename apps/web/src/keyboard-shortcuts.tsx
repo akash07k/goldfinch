@@ -1,0 +1,201 @@
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { Toolbar } from "@base-ui/react/toolbar";
+import type { ComposerSendKey } from "contracts";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { hasDesktop, openBrowserTaskManager } from "./platform/platform";
+import { toastForeground } from "./feedback/foreground-toast";
+import { modalOpen } from "./sessions/session-shortcuts";
+
+export function KeyboardShortcuts({
+  sendKey,
+  controlRef,
+  toolbar = false,
+}: {
+  sendKey: ComposerSendKey;
+  controlRef?: Ref<{ open: () => boolean }>;
+  toolbar?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [taskManagerError, setTaskManagerError] = useState("");
+  const trigger = useRef<HTMLButtonElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const returnFocus = useRef<HTMLElement>(null);
+
+  useImperativeHandle(controlRef, () => ({
+    open() {
+      if (modalOpen()) return false;
+      returnFocus.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : trigger.current;
+      setOpen(true);
+      return true;
+    },
+  }));
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (
+        event.key === "Delete" &&
+        event.altKey &&
+        event.shiftKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.isComposing &&
+        event.keyCode !== 229 &&
+        !event.defaultPrevented &&
+        hasDesktop() &&
+        !modalOpen()
+      ) {
+        event.preventDefault();
+        if (event.repeat) return;
+        setTaskManagerError("");
+        void openBrowserTaskManager().catch((error: unknown) => {
+          const message =
+            error instanceof Error
+              ? error.message
+              : typeof error === "string" && error
+                ? error
+                : "Cannot open browser task manager.";
+          setTaskManagerError(message);
+          toastForeground(message, "error");
+        });
+        return;
+      }
+      if (
+        event.key === "Escape" &&
+        event.shiftKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !event.metaKey &&
+        !event.isComposing &&
+        event.keyCode !== 229
+      ) {
+        event.preventDefault();
+        return;
+      }
+      if (
+        event.defaultPrevented ||
+        event.repeat ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        event.shiftKey ||
+        event.altKey ||
+        event.metaKey ||
+        !(
+          (event.ctrlKey && (event.key === "/" || event.code === "Slash")) ||
+          (!event.ctrlKey && event.key === "F1")
+        ) ||
+        modalOpen()
+      )
+        return;
+      event.preventDefault();
+      returnFocus.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : trigger.current;
+      setOpen(true);
+    }
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, []);
+
+  return (
+    <>
+      <Button
+        render={toolbar ? <Toolbar.Button /> : undefined}
+        ref={trigger}
+        type="button"
+        aria-keyshortcuts="F1 Control+/"
+        onClick={() => {
+          returnFocus.current = trigger.current;
+          setOpen(true);
+        }}
+      >
+        Keyboard shortcuts
+      </Button>
+      {taskManagerError && <p>{taskManagerError}</p>}
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent
+          initialFocus={title}
+          finalFocus={returnFocus}
+          showCloseButton={false}
+          className="max-h-[calc(100vh-2rem)] overflow-y-auto"
+        >
+          <DialogHeader>
+            <DialogTitle ref={title} tabIndex={-1}>
+              Keyboard shortcuts
+            </DialogTitle>
+            <DialogDescription>Shortcuts for navigating and managing sessions.</DialogDescription>
+          </DialogHeader>
+          <ul>
+            <li>F1 or Ctrl+/: open keyboard shortcuts.</li>
+            <li>Alt+Shift+N: open or close notifications.</li>
+            <li>Alt+Shift+O: open Connections.</li>
+            <li>Ctrl+,: open Settings.</li>
+            <li>
+              Alt+': switch between the session tree and the last focused message heading or editor.
+            </li>
+            <li>Ctrl+1 through Ctrl+0: open an individually pinned session.</li>
+            <li>Alt+Shift+1 through Alt+Shift+0: open a recently visited session.</li>
+            <li>Ctrl+K: open session search and focus its field.</li>
+            <li>Ctrl+N: choose a working directory for a new session.</li>
+            <li>
+              Alt+B: browse for files or folders in the active dialog or focused action section.
+            </li>
+            <li>
+              Alt+S: start the applicable action in the active dialog or focused action section.
+            </li>
+            <li>Ctrl+P: pin or unpin the focused directory or session.</li>
+            <li>F2 or Ctrl+Shift+U: rename the focused session.</li>
+            <li>Delete: delete the focused session.</li>
+            <li>Shift+Escape: stop active work.</li>
+            {hasDesktop() && <li>Alt+Shift+Delete: open browser task manager.</li>}
+            <li>F4: announce session activity and queue counts.</li>
+            <li>Shift+F4: announce model, thinking, and context usage.</li>
+            <li>Ctrl+L: choose the session model.</li>
+            <li>Alt+T: cycle the session thinking level.</li>
+            <li>F9: repeat the latest foreground announcement or notification.</li>
+            <li>Press F4, Shift+F4, or F9 twice within one second to read its details.</li>
+            <li>Alt+Q: recall queued messages to the draft.</li>
+            <li>Alt+/: answer pending questions in the current session.</li>
+            <li>Ctrl+U: attach files.</li>
+            <li>Alt+Shift+Up: browse the current session&apos;s history.</li>
+            <li>Ctrl+Up: edit the latest user message on the current branch from the editor.</li>
+            <li>
+              Alt+1 through Alt+0: preview a recent message; press again to move to its heading.
+            </li>
+            <li>Alt+A or Alt+U: move to the latest assistant or user message heading.</li>
+            <li>Alt+R: open and move to the latest reasoning in the latest assistant response.</li>
+            <li>Alt+C: cancel the applicable action; otherwise move to the message editor.</li>
+            <li>Alt+Shift+C: copy only the latest message&apos;s text.</li>
+            <li>Alt+Enter: toggle and save the editor&apos;s send-key mode.</li>
+            <li>Alt+Ctrl+X: quit Goldfinch with its normal warnings and checks.</li>
+            <li>Enter /tree in the composer to browse the current session&apos;s history.</li>
+            <li>
+              Enter (including Ctrl+Enter), Tab or Ctrl+Q: accept a highlighted composer suggestion;
+              Escape dismisses it. Tab otherwise moves focus normally.
+            </li>
+            <li>Shift+Enter: insert a newline in the editor.</li>
+            <li>Ctrl+Q: send a follow-up while busy or a message while idle.</li>
+            <li>{sendKey === "enter" ? "Enter" : "Ctrl+Enter"}: send a message from the editor.</li>
+            {sendKey === "ctrl-enter" && <li>Enter: insert a newline in the editor.</li>}
+          </ul>
+          <p>
+            These shortcuts are available in Goldfinch; editing fields and dialogs limit some
+            actions.
+          </p>
+          <DialogFooter>
+            <Button type="button" onClick={() => setOpen(false)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
