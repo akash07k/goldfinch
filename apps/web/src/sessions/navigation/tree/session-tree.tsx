@@ -303,6 +303,15 @@ export function SessionTree({
       >
         {term && !searchOpen ? "Search (filter active)" : "Search"}
       </Toolbar.Button>
+      <Toolbar.Button
+        render={<Button type="button" />}
+        disabled={!snapshot && !otherOpen.length}
+        focusableWhenDisabled={false}
+        aria-pressed={showPaths}
+        onClick={() => setShowPaths((show) => !show)}
+      >
+        Show session paths
+      </Toolbar.Button>
     </Toolbar.Root>,
     <section
       key="tree"
@@ -315,6 +324,52 @@ export function SessionTree({
     >
       <p id="sessions-title">Sessions</p>
       {pinError && <p>Cannot update pins: {pinError}</p>}
+      {snapshot?.errors.some((error) => error.kind === "external-change") && (
+        <div>
+          <p>Some open session files changed or are unavailable:</p>
+          <ul>
+            {snapshot.errors
+              .filter((error) => error.kind === "external-change")
+              .map((error) => (
+                <li key={error.path}>
+                  {error.path}: {error.message}
+                </li>
+              ))}
+          </ul>
+        </div>
+      )}
+      <div id="session-search" role="search" aria-label="Search sessions" hidden={!searchOpen}>
+        <Field>
+          <FieldLabel htmlFor="search-sessions">Search sessions</FieldLabel>
+          <TextInput
+            ref={searchInput}
+            id="search-sessions"
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (
+                event.key !== "Escape" ||
+                event.altKey ||
+                event.ctrlKey ||
+                event.metaKey ||
+                event.shiftKey ||
+                event.nativeEvent.isComposing ||
+                event.nativeEvent.keyCode === 229 ||
+                event.defaultPrevented
+              )
+                return;
+              event.preventDefault();
+              if (query) setQuery("");
+              else {
+                setSearchOpen(false);
+                searchToggle.current?.focus();
+              }
+            }}
+          />
+        </Field>
+        {term && <p id="session-search-status">{searchStatus}</p>}
+      </div>
       {directories.length === 0 ? (
         !term && !unlisted.length && <p>No saved sessions found.</p>
       ) : (
@@ -491,6 +546,65 @@ export function SessionTree({
           ))}
         </TreeView>
       )}
+      <BackgroundSessionList
+        sessions={unlisted}
+        canOpen={canOpen}
+        showPaths={showPaths}
+        onOpen={onOpen}
+      />
+      <SessionDelete
+        target={deleteTarget}
+        canManage={canManage}
+        onClose={() => setDeleteTarget(null)}
+        onDeleted={(deleted) => {
+          if (deletionFocus.current) deletionFocus.current.deleted = true;
+          onDeleted?.(deleted);
+        }}
+        finalFocus={() => deletionFinalFocus(deletionFocus.current)}
+      />
+      <Dialog open={target !== null} onOpenChange={(open) => !open && !saving && setTarget(null)}>
+        <DialogContent initialFocus={nameInput} showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>Rename session</DialogTitle>
+            <DialogDescription>Leave the name empty to use the first message.</DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void saveName();
+            }}
+          >
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="session-name">Session name</FieldLabel>
+                <TextInput
+                  ref={nameInput}
+                  id="session-name"
+                  value={name}
+                  disabled={saving}
+                  onChange={(event) => setName(event.currentTarget.value)}
+                />
+              </Field>
+              {!canManage && <p>Reconnect before renaming this session.</p>}
+              {error && <p>{error}</p>}
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  aria-keyshortcuts="Alt+C"
+                  disabled={saving}
+                  onClick={() => setTarget(null)}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={!canManage || saving}>
+                  {saving ? "Saving..." : "Save"}
+                </Button>
+              </DialogFooter>
+            </FieldGroup>
+          </form>
+        </DialogContent>
+      </Dialog>
     </section>,
   ];
 }
