@@ -10,6 +10,7 @@ import {
 import type { ProviderEditorAction, ProviderEditorState } from "contracts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { announceForeground } from "../../../feedback/foreground-announcement";
 import { toastForeground } from "../../../feedback/foreground-toast";
 import { HttpError } from "../../../platform/http";
@@ -46,6 +47,7 @@ export type ProviderEditorStart = "overview" | "new-provider" | "remove-provider
 
 export function ProviderEditor({
   provider,
+  storedCredential,
   blocked,
   changed,
   close,
@@ -68,6 +70,7 @@ export function ProviderEditor({
   const [error, setError] = useState("");
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [removeCredential, setRemoveCredential] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [confirmingBusy, setConfirmingBusy] = useState(false);
@@ -408,6 +411,19 @@ export function ProviderEditor({
                   />
                 </>
               )}
+              {definitionValue !== undefined && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={unavailable || stale}
+                  onClick={() => {
+                    setRemoveCredential(false);
+                    setView({ kind: "remove-provider" });
+                  }}
+                >
+                  Remove provider definition
+                </Button>
+              )}
             </>
           )}
           <Button
@@ -447,6 +463,90 @@ export function ProviderEditor({
           cancel={back}
           onDirtyChange={setDirty}
         />
+      )}
+      {state && (view.kind === "remove-provider" || view.kind === "remove-model") && (
+        <section aria-label="Confirm removal">
+          <h3 ref={heading} tabIndex={-1}>
+            Confirm removal
+          </h3>
+          {view.kind === "remove-provider" && definitionValue === undefined ? (
+            <p>This provider definition no longer exists. Reload the provider list.</p>
+          ) : view.kind === "remove-provider" ? (
+            <>
+              <p>
+                Remove the {provider} definition, including its inline API key, headers, custom
+                models and overrides? A built-in or extension provider can remain available.
+              </p>
+              <p>
+                Environment variables remain unchanged. Removing a stored credential does not revoke
+                it remotely.
+              </p>
+              {storedCredential && (
+                <Field orientation="horizontal">
+                  <input
+                    id="remove-provider-credential"
+                    type="checkbox"
+                    checked={removeCredential}
+                    disabled={busy || quitPaused}
+                    onChange={(event) => setRemoveCredential(event.currentTarget.checked)}
+                  />
+                  <FieldLabel htmlFor="remove-provider-credential">
+                    Also remove the separate stored credential
+                  </FieldLabel>
+                </Field>
+              )}
+            </>
+          ) : (
+            <p>
+              Remove the {view.target === "custom" ? "custom model definition" : "model override"}{" "}
+              for {view.id}? A built-in or extension model can remain available.
+            </p>
+          )}
+          <p>
+            Saved defaults, scopes and conversations may still refer to it; you may need to select
+            another model.
+          </p>
+          <Button
+            type="button"
+            variant="destructive"
+            focusableWhenDisabled={busy}
+            className="data-disabled:opacity-50"
+            disabled={
+              unavailable ||
+              (view.kind === "remove-provider" && definitionValue === undefined) ||
+              (view.kind === "remove-model" && Boolean(state.refreshError))
+            }
+            onClick={() =>
+              void save(
+                view.kind === "remove-provider"
+                  ? {
+                      type: "remove-provider",
+                      revision: state.revision,
+                      provider,
+                      removeCredential,
+                    }
+                  : {
+                      type: "remove-model",
+                      revision: state.revision,
+                      provider,
+                      model: view.id,
+                      target: view.target,
+                    },
+              )
+            }
+          >
+            Confirm removal
+          </Button>{" "}
+          <Button
+            type="button"
+            variant="outline"
+            aria-keyshortcuts="Alt+C"
+            disabled={unavailable}
+            onClick={overview}
+          >
+            Cancel
+          </Button>
+        </section>
       )}
       <Dialog
         open={confirming}
