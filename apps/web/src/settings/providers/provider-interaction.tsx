@@ -1,0 +1,264 @@
+import { useEffect, useRef, useState, type Ref } from "react";
+import type { ProviderSetupState } from "contracts";
+import { Button } from "@/components/ui/button";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { toastFrontend } from "../../feedback/frontend-toast";
+import { toastForeground } from "../../feedback/foreground-toast";
+import { writeClipboardText } from "../../platform/clipboard";
+
+type Flow = NonNullable<ProviderSetupState["flow"]>;
+type Prompt = NonNullable<Flow["prompt"]>;
+export const providerSelectClass =
+  "w-full rounded-md border border-input bg-transparent px-3 py-2 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
+
+export function ProviderPrompt({
+  prompt,
+  busy,
+  githubEnterprise = false,
+  submit,
+}: {
+  prompt: Prompt;
+  busy: boolean;
+  githubEnterprise?: boolean;
+  submit: (value: string) => Promise<boolean>;
+}) {
+  const [value, setValue] = useState("");
+  const [showKey, setShowKey] = useState(false);
+  const [error, setError] = useState("");
+  const [showEnterprise, setShowEnterprise] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const select = useRef<HTMLSelectElement>(null);
+  const defaultSignIn = useRef<HTMLButtonElement>(null);
+  const required = prompt.type !== "select" && prompt.required === true;
+
+  useEffect(() => {
+    const field =
+      githubEnterprise && !showEnterprise
+        ? defaultSignIn.current
+        : (input.current ?? select.current);
+    if (!field || !document.hasFocus()) return;
+    const previous = document.activeElement;
+    const dialog = field.closest('[role="dialog"]');
+    // Let the dialog finish restoring focus after its old control is removed.
+    const frame = requestAnimationFrame(() => {
+      if (
+        document.hasFocus() &&
+        (document.activeElement === previous || document.activeElement === dialog)
+      )
+        field.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [githubEnterprise, showEnterprise]);
+
+  return (
+    <>
+      {githubEnterprise && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            ref={defaultSignIn}
+            type="button"
+            disabled={busy}
+            focusableWhenDisabled
+            className="data-disabled:opacity-50"
+            onClick={() => {
+              if (!busy) void submit("");
+            }}
+          >
+            Continue with github.com
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            focusableWhenDisabled
+            className="data-disabled:opacity-50"
+            aria-expanded={showEnterprise}
+            aria-controls={showEnterprise ? "provider-enterprise-prompt" : undefined}
+            onClick={() => {
+              if (!busy) setShowEnterprise((show) => !show);
+            }}
+          >
+            Enter a custom GitHub Enterprise URL
+          </Button>
+        </div>
+      )}
+      {(!githubEnterprise || showEnterprise) && (
+        <form
+          id={githubEnterprise ? "provider-enterprise-prompt" : undefined}
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (busy) return;
+            if (required && !value.trim()) {
+              setError("API key is required.");
+              input.current?.focus();
+              return;
+            }
+            const answer = value;
+            setError("");
+            void submit(answer).then((accepted) => {
+              if (accepted) setValue("");
+            });
+          }}
+        >
+          <FieldGroup>
+            <Field data-invalid={Boolean(error)}>
+              <FieldLabel htmlFor="provider-answer">{prompt.message}</FieldLabel>
+              {prompt.type === "select" ? (
+                <select
+                  ref={select}
+                  id="provider-answer"
+                  className={providerSelectClass}
+                  value={value}
+                  required
+                  aria-disabled={busy}
+                  onChange={(event) => {
+                    if (!busy) setValue(event.currentTarget.value);
+                  }}
+                >
+                  <option value="">Choose an option</option>
+                  {prompt.options.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.label}
+                      {option.description ? ` — ${option.description}` : ""}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <Input
+                  ref={input}
+                  id="provider-answer"
+                  type={
+                    prompt.type === "manual_code" || (prompt.type === "secret" && !showKey)
+                      ? "password"
+                      : "text"
+                  }
+                  autoComplete="off"
+                  value={value}
+                  placeholder={prompt.placeholder}
+                  readOnly={busy}
+                  aria-required={required || undefined}
+                  aria-invalid={Boolean(error)}
+                  aria-describedby={error ? "provider-answer-error" : undefined}
+                  onChange={(event) => {
+                    setValue(event.currentTarget.value);
+                    setError("");
+                  }}
+                />
+              )}
+              {error && <FieldDescription id="provider-answer-error">{error}</FieldDescription>}
+            </Field>
+            {prompt.type === "secret" && (
+              <Field orientation="horizontal">
+                <input
+                  id="provider-show-key"
+                  type="checkbox"
+                  checked={showKey}
+                  disabled={busy}
+                  onChange={(event) => setShowKey(event.currentTarget.checked)}
+                />
+                <FieldLabel htmlFor="provider-show-key">Show API key</FieldLabel>
+              </Field>
+            )}
+            <Button
+              type="submit"
+              disabled={busy || (prompt.type === "select" && !value)}
+              focusableWhenDisabled
+              className="data-disabled:opacity-50"
+            >
+              Continue
+            </Button>
+          </FieldGroup>
+        </form>
+      )}
+    </>
+  );
+}
+
+export function ProviderNotices({
+  notices,
+  openUrl,
+  deviceCodeRef,
+}: {
+  notices: Flow["notices"];
+  openUrl: (url: string) => void;
+  deviceCodeRef?: Ref<HTMLParagraphElement>;
+}) {
+  const [copyResult, setCopyResult] = useState<{ value: string; message: string } | null>(null);
+  const latestDeviceCode = notices.findLastIndex((notice) => notice.type === "device_code");
+
+  async function copy(value: string, label: "Device code" | "Sign-in URL") {
+    setCopyResult(null);
+    try {
+      if (!(await writeClipboardText(value))) return;
+    } catch {
+      const message = `Cannot copy the ${label.toLowerCase()}. Copy it manually.`;
+      setCopyResult({ value, message });
+      toastFrontend(message, "error");
+      return;
+    }
+    toastForeground(`${label} copied.`, "success");
+  }
+
+  return (
+    <>
+      {notices.map((notice, index) => (
+        <div key={index}>
+          {notice.type === "auth_url" && (
+            <>
+              {notice.instructions && <p>{notice.instructions}</p>}
+              <p>Sign-in URL: {notice.url}</p>
+              <Button type="button" variant="outline" onClick={() => openUrl(notice.url)}>
+                Open sign-in page
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void copy(notice.url, "Sign-in URL")}
+              >
+                Copy sign-in URL
+              </Button>
+              {copyResult?.value === notice.url && <p>{copyResult.message}</p>}
+            </>
+          )}
+          {notice.type === "device_code" && (
+            <>
+              <p ref={index === latestDeviceCode ? deviceCodeRef : undefined} tabIndex={-1}>
+                Enter this code on the provider page: {notice.userCode}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => openUrl(notice.verificationUri)}
+              >
+                Open provider page
+              </Button>
+              {notice.copyCodeOnConfirm !== false && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void copy(notice.userCode, "Device code")}
+                >
+                  Copy device code
+                </Button>
+              )}
+              {copyResult?.value === notice.userCode && <p>{copyResult.message}</p>}
+            </>
+          )}
+          {(notice.type === "info" || notice.type === "progress") && <p>{notice.message}</p>}
+          {notice.type === "info" &&
+            notice.links?.map((link) => (
+              <Button
+                key={link.url}
+                type="button"
+                variant="outline"
+                onClick={() => openUrl(link.url)}
+              >
+                {link.label ?? "Open provider link"}
+              </Button>
+            ))}
+        </div>
+      ))}
+    </>
+  );
+}
