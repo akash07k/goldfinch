@@ -16,7 +16,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { announceForeground } from "../../feedback/foreground-announcement";
 import { toastForeground } from "../../feedback/foreground-toast";
@@ -70,8 +71,8 @@ export function ConnectionDialog() {
   const [fallback, setFallback] = useState<ConnectionTarget>();
   const [selected, setSelected] = useState("");
   const [editing, setEditing] = useState<"add" | "edit">();
-  const [name] = useState("");
-  const [endpoint] = useState("");
+  const [name, setName] = useState("");
+  const [endpoint, setEndpoint] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [warning, setWarning] = useState<SwitchWarning>();
@@ -417,6 +418,46 @@ export function ConnectionDialog() {
                           ))}
                       </NativeSelect>
                     </Field>
+                    {editing && (
+                      <>
+                        <Field data-invalid={error === "Enter a connection name." || undefined}>
+                          <FieldLabel htmlFor="connection-name">Connection name</FieldLabel>
+                          <Input
+                            ref={nameInput}
+                            id="connection-name"
+                            value={name}
+                            aria-invalid={error === "Enter a connection name." || undefined}
+                            aria-describedby={
+                              error === "Enter a connection name." ? "connection-error" : undefined
+                            }
+                            onChange={(event) => {
+                              setName(event.currentTarget.value);
+                              setError("");
+                            }}
+                          />
+                        </Field>
+                        <Field data-invalid={isAddressError(error) || undefined}>
+                          <FieldLabel htmlFor="connection-address">Backend address</FieldLabel>
+                          <Input
+                            ref={addressInput}
+                            id="connection-address"
+                            type="url"
+                            value={endpoint}
+                            aria-invalid={isAddressError(error) || undefined}
+                            aria-describedby={
+                              isAddressError(error) ? "connection-error" : undefined
+                            }
+                            onChange={(event) => {
+                              setEndpoint(event.currentTarget.value);
+                              setError("");
+                            }}
+                          />
+                          <FieldDescription>
+                            Use HTTP or HTTPS without credentials.
+                          </FieldDescription>
+                        </Field>
+                      </>
+                    )}
                   </FieldGroup>
                   {editing ? (
                     <DialogFooter>
@@ -434,6 +475,31 @@ export function ConnectionDialog() {
                     </DialogFooter>
                   ) : (
                     <DialogFooter>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={busy || quitPaused}
+                        onClick={() => {
+                          setName("");
+                          setEndpoint("");
+                          setEditing("add");
+                        }}
+                      >
+                        Add connection
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={busy || quitPaused || !entry}
+                        onClick={() => {
+                          if (!entry) return;
+                          setName(entry.name);
+                          setEndpoint(entry.endpoint);
+                          setEditing("edit");
+                        }}
+                      >
+                        Edit connection
+                      </Button>
                       <Button
                         type="button"
                         variant="outline"
