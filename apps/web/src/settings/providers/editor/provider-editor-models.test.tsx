@@ -1,0 +1,110 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vite-plus/test";
+import { toastForeground } from "../../../feedback/foreground-toast";
+import { HttpError } from "../../../platform/http";
+import { discoverProviderModels } from "../provider-api";
+import { ProviderEditorModels } from "./provider-editor-models";
+
+vi.mock("../../../feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
+vi.mock("../../../feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
+vi.mock("../provider-api", () => ({ discoverProviderModels: vi.fn() }));
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+it("discloses discovery before sending and never saves returned models automatically", async () => {
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  const edit = vi.fn();
+  vi.mocked(discoverProviderModels).mockResolvedValueOnce({ models: [{ id: "one", name: "One" }] });
+  try {
+    await act(async () =>
+      root.render(
+        <ProviderEditorModels
+          state={{
+            revision: "rev",
+            config: { providers: {} },
+            models: [],
+            registeredProviders: [],
+          }}
+          provider="local"
+          definition={{
+            baseUrl: "http://localhost:1234",
+            models: [{ id: "custom" }],
+            modelOverrides: { managed: {} },
+          }}
+          busy={false}
+          edit={edit}
+          remove={() => {}}
+        />,
+      ),
+    );
+    expect(discoverProviderModels).not.toHaveBeenCalled();
+    expect(element.textContent).toContain("sends the resolved credential and headers");
+    const discover = [...element.querySelectorAll("button")].find(
+      (button) => button.textContent === "Discover models",
+    );
+    if (!discover) throw new Error("Missing discovery button");
+    await act(async () => discover.click());
+    expect(discoverProviderModels).toHaveBeenCalledWith({ revision: "rev", provider: "local" });
+    expect(edit).not.toHaveBeenCalled();
+    expect(element.textContent).toContain("One (one)");
+    const models = element.querySelector('[aria-label="Provider models"]');
+    if (!models) throw new Error("Missing provider models");
+    expect(models.querySelectorAll("section[aria-label]")).toHaveLength(0);
+    expect([...models.querySelectorAll("h4")].map((heading) => heading.textContent)).toEqual([
+      "Discovered models",
+      "Custom model definitions",
+      "Saved model overrides",
+    ]);
+    const add = element.querySelector<HTMLButtonElement>('[aria-label="Add discovered model one"]');
+    if (!add) throw new Error("Missing add action");
+    await act(async () => add.click());
+    expect(edit).toHaveBeenCalledWith("custom", "one");
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+  }
+});
+
+it("keeps manual entry available when discovery fails", async () => {
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  const edit = vi.fn();
+  vi.mocked(discoverProviderModels).mockRejectedValueOnce(
+    new HttpError("Discovery failed. Add models manually.", 409, "provider-discovery-failed"),
+  );
+  try {
+    await act(async () =>
+      root.render(
+        <ProviderEditorModels
+          state={{
+            revision: "rev",
+            config: { providers: {} },
+            models: [],
+            registeredProviders: [],
+          }}
+          provider="local"
+          definition={{ baseUrl: "http://localhost:1234" }}
+          busy={false}
+          edit={edit}
+          remove={() => {}}
+        />,
+      ),
+    );
+    const buttons = [...element.querySelectorAll("button")];
+    const discover = buttons.find((button) => button.textContent === "Discover models");
+    const manual = buttons.find((button) => button.textContent === "Add model manually");
+    if (!discover || !manual) throw new Error("Missing model actions");
+    await act(async () => discover.click());
+    expect(element.textContent).toContain("Discovery failed. Add models manually.");
+    expect(toastForeground).toHaveBeenCalledWith("Discovery failed. Add models manually.", "error");
+    await act(async () => manual.click());
+    expect(edit).toHaveBeenCalledWith("custom", "");
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+  }
+});
