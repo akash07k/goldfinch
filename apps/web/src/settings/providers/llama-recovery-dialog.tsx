@@ -11,6 +11,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { announceForeground } from "../../feedback/foreground-announcement";
 import { HttpError } from "../../platform/http";
@@ -24,6 +25,9 @@ function RecoveryContents() {
   const [unloadModel, setUnloadModel] = useState("");
   const [loadChoice, setLoadChoice] = useState<{ modelId: string; loadedModels: string[] }>();
   const [restoreChoice, setRestoreChoice] = useState<string[]>();
+  const [query, setQuery] = useState("");
+  const [searchModel, setSearchModel] = useState("");
+  const [quantization, setQuantization] = useState("");
   const alive = useRef(true);
   const pending = useRef(false);
   const generation = useRef(0);
@@ -435,6 +439,131 @@ function RecoveryContents() {
           </ul>
         </div>
       ) : null}
+      <h3>Find models on Hugging Face</h3>
+      <p>
+        Search uses credentials on the backend. For gated models, the llama.cpp server also needs
+        access and any required model approval.
+      </p>
+      <form
+        className="flex flex-col gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (query.trim()) void act({ type: "search", query: query.trim() });
+        }}
+      >
+        <Field>
+          <FieldLabel htmlFor="llama-search">Search Hugging Face</FieldLabel>
+          <Input
+            id="llama-search"
+            value={query}
+            maxLength={200}
+            disabled={unavailable || state?.status === "uncertain"}
+            onChange={(event) => setQuery(event.currentTarget.value)}
+          />
+        </Field>
+        <Button
+          type="submit"
+          variant="outline"
+          disabled={unavailable || state?.status === "uncertain" || !query.trim()}
+          focusableWhenDisabled
+        >
+          Search models
+        </Button>
+      </form>
+      {state?.searchResults && (
+        <>
+          {state.searchResults.length ? (
+            <Field>
+              <FieldLabel htmlFor="llama-search-model">Search result</FieldLabel>
+              <NativeSelect
+                id="llama-search-model"
+                value={
+                  state.searchResults.some((model) => model.id === searchModel) ? searchModel : ""
+                }
+                disabled={unavailable}
+                onChange={(event) => setSearchModel(event.currentTarget.value)}
+              >
+                <option value="">Choose a model</option>
+                {state.searchResults.map((model) => (
+                  <option key={model.id} value={model.id}>
+                    {model.id} ({model.downloads} downloads)
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+          ) : (
+            <p>No models found.</p>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={
+              unavailable ||
+              state.status === "uncertain" ||
+              !state.searchResults.some((model) => model.id === searchModel)
+            }
+            focusableWhenDisabled
+            onClick={() => void act({ type: "details", modelId: searchModel })}
+          >
+            Inspect selected model
+          </Button>
+        </>
+      )}
+      {state?.details?.id === searchModel && (
+        <div>
+          <p>
+            {state.details.gated
+              ? "This model is gated. Access approval and credentials may be required."
+              : "This model is not marked as gated."}
+          </p>
+          {state.details.quantizations.length ? (
+            <Field>
+              <FieldLabel htmlFor="llama-quantization">Quantization</FieldLabel>
+              <NativeSelect
+                id="llama-quantization"
+                value={
+                  state.details.quantizations.some((item) => item.name === quantization)
+                    ? quantization
+                    : ""
+                }
+                disabled={unavailable}
+                onChange={(event) => setQuantization(event.currentTarget.value)}
+              >
+                <option value="">Choose a quantization</option>
+                {state.details.quantizations.map((item) => (
+                  <option key={item.name} value={item.name}>
+                    {item.name}
+                    {item.size === undefined ? "" : ` (${item.size} bytes)`}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+          ) : (
+            <p>No quantizations found. Pi will download the selected repository.</p>
+          )}
+          {!state.router && <p>Check router models before downloading.</p>}
+          <Button
+            type="button"
+            disabled={
+              unavailable ||
+              state.status === "uncertain" ||
+              !state.router ||
+              (state.details.quantizations.length > 0 &&
+                !state.details.quantizations.some((item) => item.name === quantization))
+            }
+            focusableWhenDisabled
+            onClick={() =>
+              void act({
+                type: "download",
+                modelId: searchModel,
+                ...(state.details?.quantizations.length ? { quantization } : {}),
+              })
+            }
+          >
+            Download selected model
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
