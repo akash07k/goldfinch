@@ -12,10 +12,12 @@ import type {
   ConversationSelection,
   ConversationState,
 } from "contracts";
+import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { ComposerAutocomplete } from "./completion/composer-autocomplete";
 import { ComposerActions } from "./composer-actions";
 import { ComposerAttachments } from "./attachments/composer-attachments";
+import { recallConversationQueues } from "../conversation/conversation";
 import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
 import { isQuitDraftPaused, subscribeQuitDraft } from "../platform/quit-draft";
@@ -24,6 +26,7 @@ import { SessionHistoryDialog } from "../sessions/history/session-history-dialog
 import {
   useDeletionDraftPause,
 } from "../sessions/recovery/use-deletion-draft";
+import { useDraftShortcuts } from "./draft/use-draft-shortcuts";
 import { useQueueRecalls } from "../conversation/use-queue-recalls";
 import { useSessionHistory } from "../sessions/history/use-session-history";
 import { useDraftCompletion } from "./completion/use-composer-completion";
@@ -83,12 +86,15 @@ export function ConversationDraft({
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
   const [acceptedMessage, setAcceptedMessage] = useState("");
+  const [recalling, setRecalling] = useState(false);
+  const [recallError, setRecallError] = useState("");
   const editor = useRef<HTMLTextAreaElement>(null);
   const latest = useRef("");
   const revision = useRef(0);
   const localDraft = useLocalDraft(selection, editor, latest, revision);
   const { text, setText, writer, status, recovery, reconciling } = localDraft;
   const requested = useRef(false);
+  const recallRequested = useRef(false);
   const sendFinished = useRef<PendingSend>(undefined);
   const mounted = useRef(true);
   const activeRef = useRef(active);
@@ -142,6 +148,8 @@ export function ConversationDraft({
     enabled:
       active && editable && connected && !switching && !quitPaused && session?.status === "ready",
   });
+  const acceptCompletion = completion.accept;
+  const composingCompletion = completion.isComposing;
   const restoreRecall = useRestoreRecall({
     pendingSend: sendFinished,
     uncertainSend,
@@ -238,6 +246,38 @@ export function ConversationDraft({
     );
   }, [active, registerSwitchDraft, selection.sessionFile, settleForReplacement, writer]);
 
+  const recall = useCallback(async () => {
+    if (recallRequested.current) return;
+    if (
+      !active ||
+      !editable ||
+      !connected ||
+      !session ||
+      session.status !== "ready" ||
+      isQuitDraftPaused() ||
+      isSwitchPaused()
+    ) {
+      announceForeground("Queue recall is unavailable.");
+      return;
+    }
+    recallRequested.current = true;
+    setRecalling(true);
+    setRecallError("");
+    try {
+      const count = await recallConversationQueues(session.sessionId);
+      if (count === 0 && activeRef.current) announceForeground("No queued messages to recall.");
+    } catch (failure) {
+      const message = `${
+        failure instanceof Error ? failure.message : "Cannot recall queued messages."
+      } Check the queue and draft before retrying.`;
+      if (!mounted.current) return;
+      setRecallError(message);
+      toastForeground(`Cannot recall: ${message}`, "error");
+    } finally {
+      recallRequested.current = false;
+      if (mounted.current) setRecalling(false);
+    }
+  }, [active, connected, editable, isSwitchPaused, session]);
 
   const canSend = session ? (session.canSend ?? session.idle) : false;
   const available =
@@ -409,6 +449,21 @@ export function ConversationDraft({
     chooseFiles();
   }, [active, chooseFiles, editable, isSwitchPaused]);
 
+  useDraftShortcuts({
+    active,
+    editor,
+    recall,
+    showHistory,
+    editLatest: () => {
+      if (attachmentsPending())
+        announceForeground("Wait for attachments to finish before editing history.");
+      else void history.editLatest();
+    },
+    composingCompletion,
+    acceptCompletion,
+    pickAttachments,
+    send,
+  });
 
   if (!active) return null;
   return (
@@ -467,6 +522,18 @@ export function ConversationDraft({
       {uncertainRecovery}
       {recovery}
       {compaction.recovery}
+      {session?.queues &&
+        (session.queues.steering.length > 0 || session.queues.followUp.length > 0) && (
+          <Button
+            type="button"
+            disabled={recalling || !connected || !editable || quitPaused || switching}
+            aria-keyshortcuts="Alt+Q"
+            onClick={() => void recall()}
+          >
+            {recalling ? "Recalling..." : "Recall queued messages"}
+          </Button>
+        )}
+      {recallError && <p>Cannot recall: {recallError}</p>}
       <QueueRecallRecovery
         recalls={recalls}
         disabled={quitPaused || switching || !connected || reconciling}
