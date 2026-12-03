@@ -18,7 +18,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { NativeSelect } from "@/components/ui/native-select";
 import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
 import { isQuitDraftPaused, registerQuitDraft, subscribeQuitDraft } from "../platform/quit-draft";
@@ -394,6 +395,75 @@ export function SettingsDialog({
                 disabled={disabled}
               />
               {saveButton("feedback")}
+            </section>
+            <section aria-labelledby="composer-settings-heading">
+              <h2 id="composer-settings-heading">Composer</h2>
+              <FieldGroup>
+                <Field>
+                  <FieldLabel htmlFor="settings-question-presentation">
+                    Question presentation
+                  </FieldLabel>
+                  <NativeSelect
+                    id="settings-question-presentation"
+                    className="w-full rounded-md border border-input bg-transparent px-3 py-2 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                    value={draft.questionPresentation}
+                    disabled={disabled}
+                    aria-describedby="settings-question-presentation-description"
+                    onChange={(event) => {
+                      const next = event.currentTarget.value;
+                      if (next === "modal" || next === "inline")
+                        draft.setQuestionPresentation(next);
+                    }}
+                  >
+                    <option value="modal">Dialog</option>
+                    <option value="inline">Inline in conversation</option>
+                  </NativeSelect>
+                  <FieldDescription id="settings-question-presentation-description">
+                    Choose how questions are displayed. Default: Dialog.
+                  </FieldDescription>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="settings-send-key">Send shortcut</FieldLabel>
+                  <NativeSelect
+                    id="settings-send-key"
+                    className="w-full rounded-md border border-input bg-transparent px-3 py-2 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                    value={draft.composer}
+                    disabled={disabled}
+                    aria-describedby="settings-send-key-description"
+                    onChange={(event) => {
+                      const next = event.currentTarget.value;
+                      if (next === "enter" || next === "ctrl-enter") draft.setComposer(next);
+                    }}
+                  >
+                    <option value="enter">Enter sends; Shift+Enter inserts a newline</option>
+                    <option value="ctrl-enter">Ctrl+Enter sends; Enter inserts a newline</option>
+                  </NativeSelect>
+                  <FieldDescription id="settings-send-key-description">
+                    The saved shortcut applies to the message composer. Default: Enter sends.
+                  </FieldDescription>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="settings-busy-send">Default send while busy</FieldLabel>
+                  <NativeSelect
+                    id="settings-busy-send"
+                    className="w-full rounded-md border border-input bg-transparent px-3 py-2 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                    value={draft.busySend}
+                    disabled={disabled}
+                    aria-describedby="settings-busy-send-description"
+                    onChange={(event) => {
+                      const next = event.currentTarget.value;
+                      if (next === "steer" || next === "followUp") draft.setBusySend(next);
+                    }}
+                  >
+                    <option value="steer">Steer</option>
+                    <option value="followUp">Follow-up</option>
+                  </NativeSelect>
+                  <FieldDescription id="settings-busy-send-description">
+                    Used by Send while a response is active. Default: Steer.
+                  </FieldDescription>
+                </Field>
+              </FieldGroup>
+              {saveButton("composer")}
             </section>
             <section aria-labelledby="storage-settings-heading">
               <h2 id="storage-settings-heading">Session storage</h2>
