@@ -1,0 +1,355 @@
+import { useLayoutEffect, useRef } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { NativeSelect } from "@/components/ui/native-select";
+import { isRemoteMode } from "../../platform/http";
+import { useDeferredInput } from "../../inputs/deferred-input-context";
+import { BackendProjectFolder } from "../backend-project-folder";
+import { providerSelectClass } from "../providers/provider-interaction";
+import { McpServerEditor } from "./mcp-server-editor";
+import { McpSessionPanel } from "./mcp-session-panel";
+import { useMcpConfig } from "./use-mcp-config";
+
+export function McpManagerDialog({
+  sessionId,
+  available,
+  desktopAvailable,
+}: {
+  sessionId?: string;
+  available: boolean;
+  desktopAvailable: boolean;
+}) {
+  const editor = useMcpConfig(sessionId, available);
+  const deferredInput = useDeferredInput();
+  const pendingInput = deferredInput?.pending;
+  const authorization =
+    pendingInput?.sessionId === sessionId ? pendingInput?.mcpAuthorizationUrl : undefined;
+  const trigger = useRef<HTMLButtonElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const serverName = useRef<HTMLInputElement>(null);
+  const editorOpener = useRef<HTMLButtonElement>(null);
+  const confirmation = useRef<HTMLHeadingElement>(null);
+  const confirmationOpener = useRef<HTMLElement>(null);
+  const wasConfirming = useRef(false);
+  const { state, draft, confirm } = editor;
+  const mode = editor.target.scope === "global" ? "global" : editor.target.project.kind;
+  const unavailable = !available || editor.busy || editor.sessionBusy;
+  const locked = unavailable || editor.dirty || editor.needsReload;
+  const stale = editor.selectedChanged || editor.connectionChanged || editor.needsReload;
+  const projectBlocked = editor.target.scope === "project" && state?.projectTrusted !== true;
+
+  function addServer(kind: Parameters<typeof editor.add>[0], opener: HTMLButtonElement) {
+    editorOpener.current = document.activeElement === opener ? opener : null;
+    editor.add(kind);
+  }
+
+  useLayoutEffect(() => {
+    const opener = editorOpener.current;
+    if (!draft?.isNew || !opener) return;
+    editorOpener.current = null;
+    if (document.activeElement === opener || document.activeElement === document.body)
+      serverName.current?.focus();
+  }, [draft]);
+
+  useLayoutEffect(() => {
+    if (editor.nameError) serverName.current?.focus();
+  }, [editor.nameError]);
+
+  useLayoutEffect(() => {
+    if (confirm) confirmation.current?.focus();
+    else if (editor.open && wasConfirming.current) {
+      const opener = confirmationOpener.current;
+      const focused = document.activeElement;
+      if (focused === document.body || !focused?.isConnected)
+        (opener?.isConnected && !opener.matches(":disabled") ? opener : title.current)?.focus();
+    }
+    wasConfirming.current = Boolean(confirm);
+  }, [confirm, editor.open]);
+
+  return (
+    <>
+      <Button
+        ref={trigger}
+        type="button"
+        variant="outline"
+        disabled={!available}
+        onClick={editor.openDialog}
+      >
+        Manage MCP servers
+      </Button>
+      <Dialog
+        open={editor.open}
+        onOpenChange={(next) => {
+          if (!next && !editor.sessionBusy) {
+            if (confirm) editor.setConfirm(undefined);
+            else editor.close();
+          }
+        }}
+      >
+        <DialogContent
+          initialFocus={title}
+          finalFocus={trigger}
+          showCloseButton={false}
+          className="max-h-[calc(100vh-2rem)] overflow-y-auto"
+          onFocusCapture={(event) => {
+            if (!confirm && event.target instanceof HTMLElement)
+              confirmationOpener.current = event.target;
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle ref={title} tabIndex={-1}>
+              MCP servers
+            </DialogTitle>
+            <DialogDescription>
+              Edit backend configuration or use Pi's commands for the selected conversation.
+            </DialogDescription>
+          </DialogHeader>
+          {confirm && (
+            <>
+              <h3 ref={confirmation} tabIndex={-1}>
+                {confirm === "remove"
+                  ? "Remove this server configuration?"
+                  : "Discard the MCP draft?"}
+              </h3>
+              <p>
+                {confirm === "remove"
+                  ? `Remove ${draft?.name} from the selected configuration file. This does not immediately change running conversations.`
+                  : "Copy anything you want to keep before continuing."}
+              </p>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  aria-keyshortcuts="Alt+C"
+                  onClick={() => editor.setConfirm(undefined)}
+                >
+                  Keep editing
+                </Button>
+                <Button type="button" variant="destructive" onClick={editor.discard}>
+                  {confirm === "remove" ? "Remove server" : "Discard draft"}
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+          <div hidden={Boolean(confirm)} className={confirm ? "hidden" : "grid gap-4"}>
+            <p>
+              Changes affect files on the backend. Reload each affected conversation using its
+              existing reload action; no session is reloaded automatically. Extension-provided
+              servers may appear in Pi's status but are not editable as file entries here.
+            </p>
+            <p>
+              The personal file and any relevant trusted-project file are checked for changes before
+              replacement. An external change between that check and replacement can still be
+              overwritten.
+            </p>
+            {!available && <p>Reconnect before saving. Your draft is retained.</p>}
+            {editor.selectedChanged && (
+              <p>The selected conversation changed. Reload configuration before saving.</p>
+            )}
+            {editor.connectionChanged && (
+              <p>The backend connection changed. Reload configuration before saving.</p>
+            )}
+            {editor.error && <p>{editor.error}</p>}
+            {editor.notice && <p>{editor.notice}</p>}
+            {editor.reading && !state && <p>Loading MCP configuration...</p>}
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="mcp-config-scope">Configuration scope</FieldLabel>
+                <NativeSelect
+                  id="mcp-config-scope"
+                  className={providerSelectClass}
+                  value={mode}
+                  disabled={locked}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    if (value === "global" || value === "selected" || value === "folder")
+                      editor.selectMode(value);
+                  }}
+                >
+                  <option value="global">Personal</option>
+                  <option value="selected" disabled={!sessionId}>
+                    Selected conversation project
+                  </option>
+                  <option value="folder" disabled={!editor.folder}>
+                    Chosen project folder
+                  </option>
+                </NativeSelect>
+              </Field>
+              {isRemoteMode() ? (
+                <BackendProjectFolder
+                  id="mcp-backend-project-folder"
+                  disabled={locked}
+                  selected={editor.folder}
+                  onSelect={(path) => void editor.chooseFolder(path)}
+                />
+              ) : (
+                <Field>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={locked || !desktopAvailable}
+                    onClick={() => void editor.chooseFolder()}
+                    aria-keyshortcuts="Alt+B"
+                  >
+                    Choose project folder
+                  </Button>
+                  {!desktopAvailable && <p>Project folder selection requires the desktop app.</p>}
+                  {editor.folder && <p>Chosen folder: {editor.folder}</p>}
+                </Field>
+              )}
+            </FieldGroup>
+            {state && (
+              <>
+                <p>Personal file: {state.personalPath}</p>
+                {state.projectPath && <p>Project file: {state.projectPath}</p>}
+                {state.projectPath && (
+                  <p>
+                    Project trust: {state.projectTrusted ? "trusted" : "not trusted"}. Project files
+                    require trust and cannot use provider authentication.
+                  </p>
+                )}
+                {projectBlocked && <p>Trust this project before editing its MCP configuration.</p>}
+                <h3>
+                  Servers in {editor.target.scope === "global" ? "personal" : "project"}{" "}
+                  configuration
+                </h3>
+                {editor.serverNames.length ? (
+                  <ul>
+                    {editor.serverNames.map((name) => (
+                      <li key={name}>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={locked || stale || projectBlocked}
+                          onClick={() => editor.edit(name)}
+                        >
+                          Edit {name}
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>No server entries in this scope.</p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={locked || stale || projectBlocked}
+                    onClick={(event) => addServer("stdio", event.currentTarget)}
+                  >
+                    Add stdio server
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={locked || stale || projectBlocked}
+                    onClick={(event) => addServer("http", event.currentTarget)}
+                  >
+                    Add HTTP server
+                  </Button>
+                  {editor.target.scope === "project" && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={locked || stale || projectBlocked}
+                      onClick={(event) => addServer("override", event.currentTarget)}
+                    >
+                      Add personal server override
+                    </Button>
+                  )}
+                </div>
+              </>
+            )}
+            {draft && (
+              <section aria-labelledby="mcp-edit-heading">
+                <h3 id="mcp-edit-heading">
+                  {draft.isNew ? "New server configuration" : `Editing ${draft.name}`}
+                </h3>
+                <McpServerEditor
+                  name={draft.name}
+                  text={draft.text}
+                  isNew={draft.isNew}
+                  disabled={unavailable}
+                  nameError={editor.nameError?.message}
+                  nameRef={serverName}
+                  onName={editor.setName}
+                  onText={(text) =>
+                    editor.setDraft((previous) => previous && { ...previous, text })
+                  }
+                />
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    disabled={unavailable || stale || projectBlocked}
+                    onClick={editor.save}
+                  >
+                    Save server
+                  </Button>
+                  {!draft.isNew && (
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      disabled={unavailable || stale || projectBlocked}
+                      onClick={editor.remove}
+                    >
+                      Remove server
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={unavailable || editor.needsReload}
+                    onClick={editor.cancelDraft}
+                  >
+                    Close server editor
+                  </Button>
+                </div>
+              </section>
+            )}
+            {(editor.dirty || editor.needsReload) && (
+              <p>Save or discard this draft before changing scope.</p>
+            )}
+            <Button type="button" variant="outline" disabled={unavailable} onClick={editor.reload}>
+              Reload MCP configuration
+            </Button>
+            {editor.sessionBusy && authorization && (
+              <p>
+                <a href={authorization} target="_blank" rel="noopener noreferrer">
+                  Open MCP sign-in page
+                </a>
+              </p>
+            )}
+            {editor.sessionBusy && pendingInput && pendingInput.sessionId === sessionId && (
+              <Button type="button" onClick={pendingInput.resume}>
+                Resume pending input
+              </Button>
+            )}
+            <McpSessionPanel
+              sessionId={sessionId}
+              available={available && !editor.busy}
+              onBusyChange={editor.setSessionBusy}
+            />
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={editor.busy || editor.sessionBusy}
+                onClick={editor.close}
+              >
+                Close MCP manager
+              </Button>
+            </DialogFooter>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
