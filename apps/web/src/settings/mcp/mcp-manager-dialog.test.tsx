@@ -1,0 +1,163 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vite-plus/test";
+import { loadMcpConfig, runMcpAction, saveMcpConfig } from "./mcp-api";
+import { McpManagerDialog } from "./mcp-manager-dialog";
+import { announceForeground } from "../../feedback/foreground-announcement";
+
+vi.mock("./mcp-api", () => ({
+  loadMcpConfig: vi.fn(),
+  saveMcpConfig: vi.fn(),
+  runMcpAction: vi.fn(),
+}));
+vi.mock("../../feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
+vi.mock("../../feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+afterEach(() => vi.resetAllMocks());
+
+function button(name: string) {
+  const found = [...document.querySelectorAll("button")].find((item) => item.textContent === name);
+  if (!found) throw new Error(`Missing button ${name}`);
+  return found;
+}
+
+it("edits personal servers without a session and preserves a draft on close", async () => {
+  vi.mocked(loadMcpConfig).mockResolvedValue({
+    target: { scope: "global" },
+    personalPath: "personal",
+    projectPath: null,
+    projectTrusted: null,
+    revisions: { personal: "one", project: null },
+    personal: { mcpServers: { server: { command: "program", extra: true } } },
+    project: null,
+  });
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  try {
+    await act(async () => root.render(<McpManagerDialog available desktopAvailable />));
+    await act(async () => button("Manage MCP servers").click());
+    expect(loadMcpConfig).toHaveBeenCalledWith({ scope: "global" });
+    expect(document.body.textContent).toContain("external change");
+    await act(async () => button("Edit server").click());
+    const text = document.querySelector<HTMLTextAreaElement>("#mcp-server-json")!;
+    await act(async () => {
+      Reflect.set(HTMLTextAreaElement.prototype, "value", '{"command":"new","extra":true}', text);
+      text.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("Close MCP manager").click());
+    expect(document.activeElement?.textContent).toBe("Discard the MCP draft?");
+    button("Keep editing").focus();
+    await act(async () =>
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "c", altKey: true, bubbles: true, cancelable: true }),
+      ),
+    );
+    expect(document.body.textContent).not.toContain("Discard the MCP draft?");
+    expect(text.value).toBe('{"command":"new","extra":true}');
+    await act(async () => button("Save server").click());
+    expect(saveMcpConfig).toHaveBeenCalledWith(
+      expect.objectContaining({
+        changes: [
+          { action: "set", server: "server", path: [], value: { command: "new", extra: true } },
+        ],
+      }),
+    );
+    expect(document.body.textContent).toContain("Reload each affected conversation");
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+  }
+});
+
+it("disables project writes without trust and runs status only for the selected session", async () => {
+  vi.mocked(loadMcpConfig).mockImplementation(async (target) => ({
+    target,
+    personalPath: "personal",
+    projectPath: "project",
+    projectTrusted: false,
+    revisions: { personal: "one", project: null },
+    personal: {},
+    project: null,
+  }));
+  vi.mocked(runMcpAction).mockResolvedValue({
+    sessionId: "session-a",
+    notices: [{ level: "info", message: "No active servers" }],
+    tools: [],
+  });
+
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  try {
+    await act(async () =>
+      root.render(<McpManagerDialog sessionId="session-a" available desktopAvailable />),
+    );
+    await act(async () => button("Manage MCP servers").click());
+    const scope = document.querySelector<HTMLSelectElement>("#mcp-config-scope")!;
+    await act(async () => {
+      scope.value = "selected";
+      scope.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(announceForeground).toHaveBeenLastCalledWith("MCP configuration loaded.");
+    expect(document.body.textContent).toContain("Trust this project before editing");
+    expect(button("Add stdio server").disabled).toBe(true);
+    await act(async () => button("Refresh MCP status").click());
+    expect(runMcpAction).toHaveBeenCalledWith({ action: "status", sessionId: "session-a" });
+    expect(document.body.textContent).toContain("No active servers");
+    expect(saveMcpConfig).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+  }
+});
+
+it("focuses and associates invalid new server names while preserving the draft", async () => {
+  vi.mocked(loadMcpConfig).mockResolvedValue({
+    target: { scope: "global" },
+    personalPath: "personal",
+    projectPath: null,
+    projectTrusted: null,
+    revisions: { personal: "one", project: null },
+    personal: { mcpServers: { server: { command: "program" } } },
+    project: null,
+  });
+  const element = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(element);
+  try {
+    await act(async () => root.render(<McpManagerDialog available desktopAvailable />));
+    await act(async () => button("Manage MCP servers").click());
+    button("Add stdio server").focus();
+    await act(async () => button("Add stdio server").click());
+    const name = document.querySelector<HTMLInputElement>("#mcp-server-name")!;
+    expect(document.activeElement).toBe(name);
+    const config = document.querySelector<HTMLTextAreaElement>("#mcp-server-json")!;
+    const value = config.value;
+    await act(async () => button("Save server").click());
+    expect(document.activeElement).toBe(name);
+    expect(name.getAttribute("aria-invalid")).toBe("true");
+    const errorId = name.getAttribute("aria-describedby");
+    expect(errorId && document.getElementById(errorId)?.textContent).toBe("Enter a server name.");
+    await act(async () => {
+      Reflect.set(HTMLInputElement.prototype, "value", "server", name);
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("Save server").click());
+    expect(document.activeElement).toBe(name);
+    expect(document.getElementById(name.getAttribute("aria-describedby")!)?.textContent).toContain(
+      "already exists",
+    );
+    expect(config.value).toBe(value);
+    expect(saveMcpConfig).not.toHaveBeenCalled();
+    await act(async () => {
+      Reflect.set(HTMLInputElement.prototype, "value", "new", name);
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(name.hasAttribute("aria-invalid")).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+  }
+});
