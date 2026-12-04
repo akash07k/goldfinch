@@ -496,3 +496,114 @@ it("applies event speech settings while retaining selected-session completion ac
     "Session Named session: Response failed.",
   ]);
 });
+
+it("reports selected thinking and tool boundaries and all-session tool failures", () => {
+  const notify = vi.fn();
+  const { receive, setFeedback } = createConversationAnnouncements(notify);
+  const first = session();
+  const background = {
+    sessionId: "other",
+    name: "Other",
+    cwd: "C:\\other",
+    status: "ready" as const,
+    idle: false,
+    waiting: false,
+    inputs: [],
+    diagnostics: [],
+  };
+  receive({ type: "conversation-state", session: first, background: [background] });
+  const event = (sessionId: string, value: Record<string, unknown> & { type: string }) =>
+    receive({ type: "conversation-event", sessionId, event: value });
+  event("other", { type: "message_update", assistantMessageEvent: { type: "thinking_start" } });
+  event("session", { type: "message_update", assistantMessageEvent: { type: "thinking_start" } });
+  event("other", { type: "tool_execution_start", toolName: "read" });
+  event("session", { type: "tool_execution_start", toolName: "read" });
+  event("session", { type: "tool_execution_end", toolName: "read", isError: false });
+  event("other", { type: "tool_execution_end", toolName: "write", isError: true });
+  expect(notify.mock.calls.map(([message]) => message)).toEqual([
+    "Thinking started.",
+    "Tool read started.",
+    "Tool read finished.",
+    "Session Other: Tool write failed.",
+  ]);
+  setFeedback({ events: { thinking: { speech: false }, tools: { speech: false } } });
+  event("session", { type: "message_update", assistantMessageEvent: { type: "thinking_start" } });
+  event("session", { type: "tool_execution_start", toolName: "read" });
+  event("session", { type: "tool_execution_end", toolName: "read", isError: true });
+  expect(notify.mock.calls.map(([message]) => message)).toEqual([
+    "Thinking started.",
+    "Tool read started.",
+    "Tool read finished.",
+    "Session Other: Tool write failed.",
+    "Session Untitled session: Tool read failed.",
+  ]);
+});
+
+it("classifies sound feedback independently of speech and distinguishes tool boundaries", () => {
+  const notify = vi.fn();
+  const onFeedback = vi.fn();
+  const { receive, setFeedback } = createConversationAnnouncements(notify, { onFeedback });
+  setFeedback({
+    events: { tools: { speech: false, sound: true }, error: { speech: false, sound: false } },
+    soundOrder: "simultaneous",
+    soundTheme: "Ocean",
+  });
+  receive({ type: "conversation-state", session: session() });
+  const event = (value: Record<string, unknown> & { type: string }) =>
+    receive({ type: "conversation-event", sessionId: "session", event: value });
+  event({ type: "tool_execution_start", toolName: "read" });
+  event({ type: "tool_execution_end", toolName: "read", isError: false });
+  event({ type: "tool_execution_end", toolName: "read", isError: true });
+  expect(notify).not.toHaveBeenCalled();
+  expect(onFeedback.mock.calls.map(([feedback]) => feedback)).toEqual([
+    {
+      kind: "tool-start",
+      sessionId: "session",
+      message: "Tool read started.",
+      completion: false,
+      speech: false,
+      sound: true,
+      soundOrder: "simultaneous",
+      soundTheme: "Ocean",
+    },
+    {
+      kind: "tool-finish",
+      sessionId: "session",
+      message: "Tool read finished.",
+      completion: false,
+      speech: false,
+      sound: true,
+      soundOrder: "simultaneous",
+      soundTheme: "Ocean",
+    },
+    {
+      kind: "error",
+      sessionId: "session",
+      message: "Session Untitled session: Tool read failed.",
+      completion: false,
+      speech: false,
+      sound: false,
+      soundOrder: "simultaneous",
+      soundTheme: "Ocean",
+    },
+  ]);
+});
+
+it("distinguishes selected submissions from queued messages and applies independent settings", () => {
+  const notify = vi.fn();
+  const { receive, setFeedback } = createConversationAnnouncements(notify);
+  receive({ type: "conversation-state", session: session() });
+  receive({ type: "conversation-feedback", sessionId: "other", kind: "submission" });
+  receive({ type: "conversation-feedback", sessionId: "session", kind: "submission" });
+  receive({ type: "conversation-feedback", sessionId: "session", kind: "steering-queued" });
+  expect(notify.mock.calls.map(([message]) => message)).toEqual(["Message submitted."]);
+  setFeedback({ events: { submission: { speech: false }, queue: { speech: true } } });
+  receive({ type: "conversation-feedback", sessionId: "session", kind: "submission" });
+  receive({ type: "conversation-feedback", sessionId: "session", kind: "steering-queued" });
+  receive({ type: "conversation-feedback", sessionId: "session", kind: "follow-up-queued" });
+  expect(notify.mock.calls.map(([message]) => message)).toEqual([
+    "Message submitted.",
+    "Steering message queued.",
+    "Follow-up queued.",
+  ]);
+});
