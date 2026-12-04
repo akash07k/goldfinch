@@ -54,6 +54,7 @@ export function ConversationView({
   onNavigation,
   onSessionControl,
   onProviderSetup,
+  focusStartupComposer,
   reading,
   feedback,
   questionPresentation = "modal",
@@ -155,6 +156,19 @@ export function ConversationView({
     }
   }, [selection?.sessionFile, switching]);
 
+  useLayoutEffect(() => {
+    if (usable && connected && !switching && session?.status === "ready")
+      focusStartupComposer?.(session.inputs.length > 0);
+  }, [
+    usable,
+    connected,
+    switching,
+    selection?.sessionFile,
+    session?.sessionFile,
+    session?.status,
+    session?.inputs.length,
+    focusStartupComposer,
+  ]);
 
   function retry() {
     setLoading(true);
