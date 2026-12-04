@@ -27,6 +27,7 @@ import { updateTranscript, type TranscriptState } from "./transcript/data/transc
 import { announceForeground } from "./feedback/foreground-announcement";
 import { onHistoryError } from "./feedback/foreground-history";
 import { toastForeground } from "./feedback/foreground-toast";
+import { BackgroundDiagnostics } from "./feedback/background-diagnostics";
 import { useDeferredErrorToast } from "./feedback/use-deferred-error-toast";
 import { FeedbackConnectionStatus } from "./feedback/feedback-connection-status";
 import { useDesktopFeedback } from "./feedback/use-desktop-feedback";
@@ -84,6 +85,7 @@ function App() {
   const localNetwork = useLocalNetwork(
     desktop === "available" && !isRemoteMode() && connection === "connected",
   );
+  const localNetworkError = localNetwork.error || localNetwork.status?.error;
   const [typingError, setTypingError] = useState("");
   const {
     connection: typingConnection,
@@ -402,7 +404,24 @@ function App() {
         <ConnectionDialog />
       </Toolbar.Root>
       {status && <p>{status}</p>}
+      {(!("ariaNotify" in document) || typeof document.ariaNotify !== "function") && (
+        <p>
+          Some foreground speech is unavailable because ariaNotify is not supported. Update your
+          browser or WebView runtime.{" "}
+          {desktop === "available" &&
+            !isRemoteMode() &&
+            "Local desktop conversation feedback can still use native speech."}
+        </p>
+      )}
       <RemoteSoundControl blocked={remoteSounds.blocked} enable={remoteSounds.enable} />
+      {localNetwork.status?.active &&
+        !desktopNotice.includes("Local network access is enabled.") && (
+          <p>Local network access is enabled.</p>
+        )}
+      {localNetworkError &&
+        !desktopNotice.includes(`Local network access error: ${localNetworkError}`) && (
+          <p>Local network access error: {localNetworkError}</p>
+        )}
       {desktopNotice && <p>{desktopNotice}</p>}
       {streamError && <p>{streamError}</p>}
       {transcriptError && (
@@ -470,6 +489,10 @@ function App() {
         connected={connection === "connected"}
       />
       {activity && <p>{activity}</p>}
+      {conversation?.session?.diagnostics.map((diagnostic, index) => (
+        <p key={index}>{diagnostic.message}</p>
+      ))}
+      <BackgroundDiagnostics sessions={conversation?.background} discovery={discovery} />
       {state && (
         <SessionDiscoveryWarnings
           discovery={discovery}
