@@ -96,6 +96,7 @@ function App() {
   const settingsControl = useRef<{ open: (section?: "logging") => boolean }>(null);
   const hotkeysControl = useRef<{ open: () => boolean }>(null);
   const providerControl = useRef<{ open: (provider?: string) => boolean }>(null);
+  const savingSendKey = useRef(false);
 
   const reportTyping = useCallback((message: string) => {
     setTypingError(message);
@@ -149,6 +150,36 @@ function App() {
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, []);
 
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (
+        event.key.toLowerCase() !== "x" ||
+        !event.ctrlKey ||
+        !event.altKey ||
+        event.shiftKey ||
+        event.metaKey ||
+        event.repeat ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        event.defaultPrevented ||
+        !document.hasFocus()
+      )
+        return;
+      event.preventDefault();
+      setDesktopError("");
+      void desktopAction("quit").catch((error: unknown) =>
+        setDesktopError(
+          error instanceof Error
+            ? error.message
+            : typeof error === "string" && error
+              ? error
+              : "Cannot quit.",
+        ),
+      );
+    }
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, []);
 
   useEffect(() => {
     if (!activity) return;
@@ -314,6 +345,60 @@ function App() {
     [state?.settings.composer],
   );
 
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        event.repeat ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        event.key !== "Enter" ||
+        !event.altKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.metaKey ||
+        modalOpen()
+      )
+        return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        target.id !== "conversation-draft" &&
+        (target.matches("input, textarea, select") || target.isContentEditable)
+      )
+        return;
+      event.preventDefault();
+      if (!state || connection !== "connected") {
+        announceForeground("Cannot change the send shortcut while disconnected.");
+        return;
+      }
+      if (savingSendKey.current) {
+        announceForeground("Wait for the send shortcut to be saved.");
+        return;
+      }
+      savingSendKey.current = true;
+      const next = state.settings.composer?.sendKey === "ctrl-enter" ? "enter" : "ctrl-enter";
+      void saveSendKey(next)
+        .then(() =>
+          announceForeground(
+            next === "enter"
+              ? "Send shortcut saved. Enter sends."
+              : "Send shortcut saved. Ctrl+Enter sends.",
+          ),
+        )
+        .catch((error: unknown) =>
+          toastForeground(
+            `Cannot save the send shortcut: ${error instanceof Error ? error.message : String(error)}`,
+            "error",
+          ),
+        )
+        .finally(() => {
+          savingSendKey.current = false;
+        });
+    }
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [state, connection, saveSendKey]);
 
   async function saveRoots(roots: string[]) {
     const previous = state?.settings.sessionRoots;
