@@ -1,0 +1,62 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createDraftRoot as createRoot } from "../test-support/draft-root";
+import { expect, it, vi } from "vite-plus/test";
+import { loadConversationSelection, loadSessionVisits, openConversation } from "./conversation";
+import { ConversationView } from "./conversation-view";
+
+vi.mock("./conversation", () => ({
+  loadConversationSelection: vi.fn(),
+  loadSessionVisits: vi.fn(),
+  openConversation: vi.fn(),
+  sendConversation: vi.fn(),
+  stopConversation: vi.fn(),
+}));
+vi.mock("../platform/platform", () => ({ chooseWorkingDirectory: vi.fn() }));
+vi.mock("../feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
+vi.mock("../feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
+vi.mock("../extensions/extension-editor-api", () => ({
+  claimEditorAction: vi.fn(),
+  acknowledgeEditorAction: vi.fn(),
+}));
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+function button(text: string) {
+  const found = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (element) => element.textContent === text,
+  );
+  if (!found) throw new Error(`Missing button: ${text}`);
+  return found;
+}
+
+it("lets the frontend start another conversation without discarding a missing session draft", async () => {
+  const saved = {
+    cwd: "C:\\project",
+    sessionFile: "C:\\missing.jsonl",
+    persistence: "persisted" as const,
+    draft: "Keep this draft",
+  };
+  vi.mocked(loadConversationSelection).mockResolvedValue(null);
+  vi.mocked(loadSessionVisits).mockResolvedValue([]);
+  vi.mocked(openConversation).mockRejectedValue(new Error("Session history is missing"));
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  root.store.save(saved);
+  root.store.saveSelection(saved);
+  try {
+    await act(async () => root.render(<ConversationView session={null} connected />));
+    expect(container.textContent).toContain("Session history is missing");
+    expect(container.textContent).toContain("Review saved local drafts");
+    await act(async () => button("Start a different conversation").click());
+    expect(root.store.load(saved.sessionFile)?.draft).toBe(saved.draft);
+    expect(root.store.loadSelection()).toBeNull();
+    expect(openConversation).toHaveBeenCalledTimes(1);
+    expect(container.textContent).not.toContain("Session history is missing");
+    expect(button("New session").disabled).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.resetAllMocks();
+  }
+});
