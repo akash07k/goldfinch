@@ -45,6 +45,8 @@ import {
   immediateSessionControl,
   type SessionControlHandler,
 } from "../platform/desktop-commands";
+import { useExtensionEditor } from "../extensions/use-extension-editor";
+import { ExtensionEditorStatus } from "../extensions/extension-editor-status";
 import { ExtensionWidgets } from "../extensions/extension-widgets";
 import { useSessionReferences } from "../sessions/session-references";
 
@@ -62,6 +64,7 @@ export function ConversationDraft({
   isSwitchPaused: isSessionSwitchPaused,
   historyRequest,
   onSessionControl,
+  editorSession,
 }: {
   selection: ConversationSelection;
   active: boolean;
@@ -149,6 +152,20 @@ export function ConversationDraft({
     sessionId: session?.sessionId,
     enabled:
       active && editable && connected && !switching && !quitPaused && session?.status === "ready",
+  });
+  const extensionEditor = useExtensionEditor({
+    sessionId: editorSession?.sessionId ?? session?.sessionId,
+    actions: editorSession?.editorActions ?? session?.editorActions,
+    active,
+    connected,
+    paused: quitPaused || switching || reconciling,
+    canApply: () => !isQuitDraftPaused() && !isSwitchPaused() && !writer.isPaused(),
+    editorRef: editor,
+    latestRef: latest,
+    revisionRef: revision,
+    text,
+    setText,
+    writer,
   });
   const acceptCompletion = completion.accept;
   const composingCompletion = completion.isComposing;
@@ -520,7 +537,9 @@ export function ConversationDraft({
             revision.current++;
             setText(draft);
             writer.update(draft);
+            extensionEditor.rememberSelection();
           }}
+          onSelectionChange={extensionEditor.rememberSelection}
           onPaste={(event) => {
             if (!editable || isQuitDraftPaused() || isSwitchPaused()) return;
             const files = Array.from(event.clipboardData.files);
@@ -532,6 +551,7 @@ export function ConversationDraft({
         <FieldDescription id="conversation-draft-description">
           {quitPaused ? "Saving draft before quitting." : shortcutDescription}
         </FieldDescription>
+        <ExtensionEditorStatus control={extensionEditor} />
         {unavailableDescription && <p>{unavailableDescription}</p>}
         {completion.error && <p>Cannot load suggestions: {completion.error}</p>}
         {completion.warning && <p>{completion.warning}</p>}
