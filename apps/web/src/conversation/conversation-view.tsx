@@ -17,6 +17,21 @@ import { Button } from "@/components/ui/button";
 import { loadConversationSelection, openConversation } from "./conversation";
 import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
+import { SessionInformation } from "../sessions/presentation/session-information";
+import type { SessionInformationControl } from "../sessions/presentation/session-information";
+import { SessionTrustDialog, type SessionTrustControl } from "../sessions/session-trust-dialog";
+import { SessionModelScope } from "../sessions/models/session-model-scope";
+import type { SessionModelScopeControl } from "../sessions/models/session-model-scope";
+import { SessionExport } from "../sessions/actions/transfer/session-export";
+import type { SessionExportControl } from "../sessions/actions/transfer/session-export";
+import { SessionImport } from "../sessions/actions/transfer/session-import";
+import type { SessionImportControl } from "../sessions/actions/transfer/session-import";
+import { SessionBranch, type SessionBranchControl } from "@/sessions/actions/branch/session-branch";
+import {
+  SessionHandoff,
+  type SessionHandoffControl,
+} from "../sessions/actions/handoff/session-handoff";
+import { useQuickSessionCommand } from "../sessions/actions/session-quick-commands";
 import { isQuitDraftPaused } from "../platform/quit-draft";
 import { ConversationDraft } from "../composer/conversation-draft";
 import { useFrontendDrafts } from "../composer/draft/frontend-drafts";
@@ -80,9 +95,11 @@ export function ConversationView({
   const [error, setError] = useState("");
   const [restored, setRestored] = useState(false);
   const { store, error: storageError } = useFrontendDrafts();
+  const quickSessionCommand = useQuickSessionCommand();
   const {
     flushDraft,
     flushTargetDraft,
+    isDraftMounted,
     isSwitchPaused,
     registerSwitchDraft,
     setSwitchPaused,
@@ -117,6 +134,14 @@ export function ConversationView({
   const [switching, setSwitching] = useState(false);
   const [historyRequest, setHistoryRequest] = useState<{ sessionId: string; key: number }>();
   const [inlineQuestionsTarget, setInlineQuestionsTarget] = useState<HTMLDivElement | null>(null);
+  const sessionInformation = useRef<SessionInformationControl>(null);
+  const sessionTrust = useRef<SessionTrustControl>(null);
+  const sessionModelScope = useRef<SessionModelScopeControl>(null);
+  const sessionExport = useRef<SessionExportControl>(null);
+  const sessionImport = useRef<SessionImportControl>(null);
+  const sessionBranch = useRef<SessionBranchControl>(null);
+  const sessionHandoff = useRef<SessionHandoffControl>(null);
+  const switchGeneration = useRef(0);
   const treeControls = useRef<{
     search: () => boolean;
     rename: (cwd: string, sessionFile: string, value?: string) => boolean;
@@ -196,6 +221,7 @@ export function ConversationView({
       if (!ownerReports) announceForeground("Wait for the session switch to finish.");
       return false;
     }
+    switchGeneration.current++;
     newSession.invalidate();
     setSwitchPaused(true);
     setHistoryRequest(undefined);
@@ -393,6 +419,33 @@ export function ConversationView({
         onProviderSetup={onProviderSetup}
       />
       {newSession.dialog}
+      <SessionInformation sessionId={session?.sessionId} controlRef={sessionInformation} />
+      <SessionTrustDialog sessionId={session?.sessionId} controlRef={sessionTrust} />
+      <SessionExport sessionId={session?.sessionId} controlRef={sessionExport} />
+      <SessionImport
+        sessionId={session?.sessionId}
+        controlRef={sessionImport}
+        switchSession={(target) => switchSession(target, false, false, true)}
+      />
+      <SessionBranch
+        sessionId={session?.sessionId}
+        controlRef={sessionBranch}
+        generation={switchGeneration}
+        isDraftMounted={isDraftMounted}
+        switchSession={(target) => switchSession(target, false, false, true)}
+      />
+      <SessionHandoff
+        session={session}
+        controlRef={sessionHandoff}
+        generation={switchGeneration}
+        isDraftMounted={isDraftMounted}
+        switchSession={(target) => switchSession(target, false, false, true)}
+      />
+      <SessionModelScope
+        key={session?.sessionId ?? "none"}
+        sessionId={session?.sessionId}
+        controlRef={sessionModelScope}
+      />
       {!connected && (
         <p id="session-connection-recovery" tabIndex={-1}>
           Connection lost. Reconnecting.
@@ -488,6 +541,22 @@ export function ConversationView({
             isSwitchPaused={isSwitchPaused}
             historyRequest={historyRequest}
             onSessionControl={(id, control, argument, canPresent) => {
+              if (control === "hand-off")
+                return sessionHandoff.current?.show(id, argument, canPresent) ?? false;
+              if (control === "fork" || control === "clone" || control === "clear")
+                return sessionBranch.current?.show(id, control, argument, canPresent) ?? false;
+              if (control === "export")
+                return sessionExport.current?.show(id, argument, canPresent) ?? false;
+              if (control === "import")
+                return sessionImport.current?.show(id, argument, canPresent) ?? false;
+              if (control === "session" || control === "changelog")
+                return sessionInformation.current?.show(id, control, argument, canPresent) ?? false;
+              if (control === "trust")
+                return sessionTrust.current?.show(id, argument, canPresent) ?? false;
+              if (control === "scoped-models")
+                return sessionModelScope.current?.show(id, argument, canPresent) ?? false;
+              if (control === "reload" || control === "copy")
+                return quickSessionCommand(id, session?.sessionId, control, argument, canPresent);
               if (control !== "new" && control !== "resume" && control !== "name")
                 return onSessionControl?.(id, control, argument, canPresent) ?? false;
               if (argument && control !== "name")
