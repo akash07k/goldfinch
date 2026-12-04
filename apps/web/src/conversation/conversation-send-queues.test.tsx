@@ -1,0 +1,325 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createDraftRoot as createRoot, type DraftTestRoot } from "../test-support/draft-root";
+import { afterEach, expect, it, vi } from "vite-plus/test";
+import type { ComposerBusySend, ComposerSendKey, ConversationState } from "contracts";
+import { sendConversation } from "./conversation";
+import { ConversationDraft } from "../composer/conversation-draft";
+import { announceForeground } from "../feedback/foreground-announcement";
+import { toastForeground } from "../feedback/foreground-toast";
+import { createSessionReferences } from "../sessions/session-references";
+import { SessionReferencesProvider } from "../sessions/session-references-provider";
+import { setRemoteController, setRemoteMode } from "../platform/http";
+
+vi.mock("./conversation", () => ({
+  acknowledgeQueueRecall: vi.fn(),
+  recallConversationQueues: vi.fn(),
+  sendConversation: vi.fn(),
+  stopConversation: vi.fn(),
+}));
+vi.mock("../feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
+vi.mock("../feedback/foreground-toast", () => ({ toastForeground: vi.fn(() => true) }));
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const selection = {
+  cwd: "C:\\project",
+  sessionFile: "C:\\session.jsonl",
+  persistence: "persisted" as const,
+  draft: "message",
+};
+const ready: NonNullable<ConversationState["session"]> = {
+  sessionId: "session",
+  cwd: selection.cwd,
+  sessionFile: selection.sessionFile,
+  status: "ready",
+  idle: false,
+  canSend: true,
+  inputs: [],
+  diagnostics: [],
+  entries: [],
+};
+let root: DraftTestRoot | undefined;
+let container: HTMLDivElement | undefined;
+let references = createSessionReferences();
+
+function composer(
+  session: ConversationState["session"],
+  sendKey: ComposerSendKey,
+  busySend: ComposerBusySend,
+  active: boolean,
+) {
+  return (
+    <ConversationDraft
+      selection={selection}
+      active={active}
+      editable
+      session={session}
+      connected
+      sendKey={sendKey}
+      busySend={busySend}
+      switching={false}
+      registerSwitchDraft={() => () => {}}
+      isSwitchPaused={() => false}
+    />
+  );
+}
+
+async function render(
+  session = ready,
+  sendKey: ComposerSendKey = "enter",
+  busySend: ComposerBusySend = "steer",
+  active = true,
+) {
+  if (!container) {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container, [selection]);
+    references.setConversation({
+      type: "conversation-state",
+      session: { ...ready, name: "Original session" },
+    });
+  }
+  await act(async () =>
+    root?.render(
+      <SessionReferencesProvider references={references}>
+        {composer(session, sendKey, busySend, active)}
+      </SessionReferencesProvider>,
+    ),
+  );
+}
+
+function button(name: string) {
+  const found = [...(container?.querySelectorAll("button") ?? [])].find(
+    (element) => element.textContent === name,
+  );
+  if (!found) throw new Error(`Missing button: ${name}`);
+  return found;
+}
+
+function editor() {
+  const found = container?.querySelector("textarea");
+  if (!found) throw new Error("Missing editor");
+  return found;
+}
+
+async function press(target: HTMLElement, options: KeyboardEventInit) {
+  const event = new KeyboardEvent("keydown", {
+    bubbles: true,
+    cancelable: true,
+    ...options,
+  });
+  await act(async () => target.dispatchEvent(event));
+  return event;
+}
+
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  container?.remove();
+  root = undefined;
+  container = undefined;
+  references = createSessionReferences();
+  setRemoteMode(false);
+  vi.resetAllMocks();
+});
+
+it.each(["enter", "ctrl-enter"] as const)(
+  "sends steering during streaming in %s mode",
+  async (sendKey) => {
+    vi.mocked(sendConversation).mockResolvedValue();
+    await render(ready, sendKey);
+    await press(editor(), { key: "Enter", ctrlKey: sendKey === "ctrl-enter" });
+    expect(sendConversation).toHaveBeenCalledWith({ sessionId: "session", text: "message" });
+    expect(editor().value).toBe("");
+  },
+);
+
+it.each([
+  ["steer", undefined],
+  ["followUp", "followUp"],
+] as const)("uses the %s default for Send while busy", async (busySend, mode) => {
+  vi.mocked(sendConversation).mockResolvedValue();
+  await render(ready, "enter", busySend);
+  expect(button("Send").getAttribute("aria-label")).toBe(
+    `Send (${busySend === "steer" ? "Steer" : "Follow-up"})`,
+  );
+  await act(async () => button("Send").click());
+  expect(sendConversation).toHaveBeenCalledWith({
+    sessionId: "session",
+    text: "message",
+    ...(mode ? { mode } : {}),
+  });
+});
+
+it.each(["enter", "ctrl-enter"] as const)(
+  "uses the follow-up default for the configured %s shortcut while busy",
+  async (sendKey) => {
+    vi.mocked(sendConversation).mockResolvedValue();
+    await render(ready, sendKey, "followUp");
+    expect(button("Send").getAttribute("aria-label")).toBe("Send (Follow-up)");
+    await press(editor(), { key: "Enter", ctrlKey: sendKey === "ctrl-enter" });
+    expect(sendConversation).toHaveBeenCalledWith({
+      sessionId: "session",
+      text: "message",
+      mode: "followUp",
+    });
+  },
+);
+
+it.each([
+  ["steer", "Follow-up", "followUp"],
+  ["followUp", "Steer", undefined],
+] as const)("keeps the explicit %s alternative available", async (busySend, action, mode) => {
+  vi.mocked(sendConversation).mockResolvedValue();
+  await render(ready, "enter", busySend);
+  await act(async () => button(action).click());
+  expect(sendConversation).toHaveBeenCalledWith({
+    sessionId: "session",
+    text: "message",
+    ...(mode ? { mode } : {}),
+  });
+});
+
+it("sends normally when idle even when the busy default is follow-up", async () => {
+  vi.mocked(sendConversation).mockResolvedValue();
+  await render({ ...ready, idle: true }, "enter", "followUp");
+  await act(async () => button("Send").click());
+  expect(sendConversation).toHaveBeenCalledWith({ sessionId: "session", text: "message" });
+});
+
+it.each([true, false])("sends follow-up with the button (idle: %s)", async (idle) => {
+  vi.mocked(sendConversation).mockResolvedValue();
+  await render({ ...ready, idle });
+  await act(async () => button("Follow-up").click());
+  expect(sendConversation).toHaveBeenCalledWith({
+    sessionId: "session",
+    text: "message",
+    mode: "followUp",
+  });
+  expect(editor().value).toBe("");
+});
+
+it("keeps the draft when the runtime cannot admit a prompt", async () => {
+  await render({ ...ready, canSend: false });
+  expect(button("Send").disabled).toBe(true);
+  expect(button("Follow-up").disabled).toBe(true);
+  expect((await press(editor(), { key: "q", ctrlKey: true })).defaultPrevented).toBe(true);
+  expect(sendConversation).not.toHaveBeenCalled();
+  expect(editor().value).toBe("message");
+  expect(announceForeground).toHaveBeenCalledWith("The conversation is busy. Your draft is kept.");
+});
+
+it.each([true, false])("toasts an uncertain send failure, active at failure=%s", async (active) => {
+  let reject!: (error: Error) => void;
+  vi.mocked(sendConversation).mockReturnValue(new Promise((_, fail) => (reject = fail)));
+  await render();
+  await act(async () => button("Send").click());
+  if (!active) await render(ready, "enter", "steer", false);
+  await act(async () => reject(new Error("Connection lost")));
+  const detail =
+    "Connection lost Send admission is uncertain; check the conversation before retrying.";
+  expect(toastForeground).toHaveBeenCalledExactlyOnceWith(
+    `${active ? "Cannot send" : "Cannot send in session Original session"}: ${detail}`,
+    "error",
+  );
+  if (active) {
+    expect(editor().value).toBe("message");
+    expect(container?.textContent).toContain(detail);
+    expect(container?.querySelector('[role="alert"]')).toBeNull();
+  }
+});
+
+it.each([true, false])(
+  "presents a deferred send error with session identity, active at failure=%s",
+  async (active) => {
+    let reject!: (error: Error) => void;
+    vi.mocked(sendConversation).mockReturnValue(new Promise((_, fail) => (reject = fail)));
+    vi.mocked(toastForeground).mockReturnValueOnce(false).mockReturnValueOnce(true);
+    await render();
+    await act(async () => button("Send").click());
+    if (!active) await render(ready, "enter", "steer", false);
+    await act(async () => reject(new Error("Connection lost")));
+    if (active) await render(ready, "enter", "steer", false);
+    references.setConversation({
+      type: "conversation-state",
+      session: { ...ready, name: "Renamed session" },
+    });
+    const message =
+      "Cannot send in session Renamed session: Connection lost Send admission is uncertain; check the conversation before retrying.";
+    expect(toastForeground).toHaveBeenCalledTimes(1);
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(toastForeground).toHaveBeenCalledTimes(2);
+    expect(toastForeground).toHaveBeenLastCalledWith(message, "error");
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    expect(toastForeground).toHaveBeenCalledTimes(2);
+  },
+);
+
+it("keeps a deferred send failure bound to its original backend", async () => {
+  setRemoteMode(true);
+  setRemoteController("first");
+  let reject!: (error: Error) => void;
+  vi.mocked(sendConversation).mockReturnValue(new Promise((_, fail) => (reject = fail)));
+  vi.mocked(toastForeground).mockReturnValueOnce(false).mockReturnValueOnce(true);
+  await render();
+  await act(async () => button("Send").click());
+  await act(async () => reject(new Error("Connection lost")));
+  setRemoteController("second");
+  references.setConversation({
+    type: "conversation-state",
+    session: { ...ready, name: "Replacement session" },
+  });
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  expect(toastForeground).toHaveBeenLastCalledWith(
+    "Cannot send in session Unavailable session: Connection lost Send admission is uncertain; check the conversation before retrying.",
+    "error",
+  );
+});
+
+it("toasts each local draft save failure once across visibility changes", async () => {
+  await render();
+  const save = vi.spyOn(root!.storage, "setItem").mockImplementation(() => {
+    throw new Error("Disk unavailable");
+  });
+  await act(async () => {
+    Reflect.set(HTMLTextAreaElement.prototype, "value", "unsaved draft", editor());
+    editor().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(toastForeground).toHaveBeenCalledExactlyOnceWith(
+    "Draft not saved: Disk unavailable",
+    "error",
+  );
+  await render(ready, "enter", "steer", false);
+  await render();
+  expect(toastForeground).toHaveBeenCalledOnce();
+  expect(editor().value).toBe("unsaved draft");
+  expect(container?.textContent).toContain("Draft not saved or loaded: Disk unavailable");
+  expect(container?.querySelector('[role="alert"]')).toBeNull();
+  save.mockImplementation(() => {
+    throw new Error("Still unavailable");
+  });
+  await act(async () => button("Retry local draft storage").click());
+  expect(toastForeground).toHaveBeenLastCalledWith("Draft not saved: Still unavailable", "error");
+});
+
+it("scopes Ctrl+Q away from unrelated editors, dialogs, and IME composition", async () => {
+  vi.mocked(sendConversation).mockResolvedValue();
+  await render(ready, "enter", "followUp");
+  expect(
+    (await press(editor(), { key: "q", ctrlKey: true, isComposing: true })).defaultPrevented,
+  ).toBe(false);
+  const other = document.createElement("input");
+  document.body.append(other);
+  expect((await press(other, { key: "q", ctrlKey: true })).defaultPrevented).toBe(false);
+  const dialog = document.createElement("div");
+  dialog.setAttribute("role", "dialog");
+  document.body.append(dialog);
+  expect((await press(editor(), { key: "q", ctrlKey: true })).defaultPrevented).toBe(false);
+  dialog.remove();
+  other.remove();
+  expect((await press(editor(), { key: "q", ctrlKey: true })).defaultPrevented).toBe(true);
+  expect(sendConversation).toHaveBeenCalledExactlyOnceWith({
+    sessionId: "session",
+    text: "message",
+    mode: "followUp",
+  });
+});
