@@ -1,0 +1,366 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createDraftRoot as createRoot, type DraftTestRoot } from "../test-support/draft-root";
+import { afterEach, expect, it, vi } from "vite-plus/test";
+import type { NavigationPreferences, SessionDiscovery } from "contracts";
+import {
+  loadConversationSelection,
+  loadSessionVisits,
+  openConversation,
+} from "../conversation/conversation";
+import { ConversationView } from "../conversation/conversation-view";
+import { announceForeground } from "../feedback/foreground-announcement";
+import { toastForeground } from "../feedback/foreground-toast";
+import { chooseWorkingDirectory } from "../platform/platform";
+import type { TranscriptMessage } from "../transcript/data/transcript-messages";
+
+vi.mock("../conversation/conversation", () => ({
+  loadConversationSelection: vi.fn(),
+  loadSessionVisits: vi.fn(),
+  openConversation: vi.fn(),
+  sendConversation: vi.fn(),
+  stopConversation: vi.fn(),
+}));
+vi.mock("../platform/platform", () => ({ chooseWorkingDirectory: vi.fn() }));
+vi.mock("../feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
+vi.mock("../feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const cwd = "C:\\project";
+const sessions = Array.from({ length: 10 }, (_, index) => ({
+  id: `${index + 1}`,
+  path: `C:\\sessions\\${index + 1}.jsonl`,
+  cwd,
+  name: `Session ${index + 1}`,
+  firstMessage: "",
+  modified: "2026-01-01T00:00:00.000Z",
+  messageCount: 1,
+}));
+const pins = sessions.map((session) => ({ cwd, sessionFile: session.path }));
+const navigation: NavigationPreferences = { pinnedDirectories: [], pinnedSessions: pins };
+const discovery: SessionDiscovery = {
+  type: "session-discovery",
+  directories: [
+    { cwd, sessions, today: [], yesterday: [], last7Days: [], last15Days: [], last30Days: [] },
+  ],
+  errors: [],
+};
+const selection = {
+  cwd,
+  sessionFile: sessions[0]!.path,
+  persistence: "persisted" as const,
+  draft: "draft",
+};
+const session = {
+  sessionId: "1",
+  sessionFile: selection.sessionFile,
+  cwd,
+  status: "ready" as const,
+  idle: true,
+  inputs: [],
+  diagnostics: [],
+  entries: [],
+};
+
+let root: DraftTestRoot | undefined;
+let container: HTMLDivElement | undefined;
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  container?.remove();
+  root = undefined;
+  container = undefined;
+  vi.resetAllMocks();
+});
+
+async function setup(options?: {
+  busy?: boolean;
+  visitFailure?: boolean;
+  messages?: TranscriptMessage[];
+}) {
+  vi.mocked(loadConversationSelection).mockResolvedValue(selection);
+  if (options?.visitFailure) {
+    vi.mocked(loadSessionVisits).mockRejectedValueOnce(new Error("Cannot read visit history"));
+  }
+  vi.mocked(loadSessionVisits).mockResolvedValue([pins[0]!, pins[2]!, pins[1]!]);
+  vi.mocked(openConversation).mockResolvedValue({ sessionId: "other" });
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container, [selection]);
+  const onNavigation = vi.fn().mockResolvedValue(navigation);
+  await act(async () =>
+    root?.render(
+      <ConversationView
+        session={{ ...session, idle: !options?.busy }}
+        connected
+        navigation={navigation}
+        discovery={discovery}
+        onNavigation={onNavigation}
+        messages={options?.messages}
+      />,
+    ),
+  );
+  return {
+    editor: container.querySelector("textarea")!,
+    onNavigation,
+  };
+}
+
+async function press(target: HTMLElement, options: KeyboardEventInit) {
+  const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...options });
+  await act(async () => target.dispatchEvent(event));
+  return event;
+}
+
+it("announces the current pin without moving focus and opens slot zero after saving the draft", async () => {
+  const { editor } = await setup();
+  editor.focus();
+  expect((await press(editor, { key: "1", code: "Digit1", ctrlKey: true })).defaultPrevented).toBe(
+    true,
+  );
+  expect(announceForeground).toHaveBeenLastCalledWith("This session is already open.");
+  expect(document.activeElement).toBe(editor);
+  expect(openConversation).not.toHaveBeenCalled();
+
+  const descriptor = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+  await act(async () => {
+    descriptor?.set?.call(editor, "latest draft");
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  vi.mocked(loadConversationSelection).mockResolvedValue({
+    ...selection,
+    sessionFile: pins[9]!.sessionFile,
+    draft: "",
+  });
+  expect((await press(editor, { key: "0", code: "Digit0", ctrlKey: true })).defaultPrevented).toBe(
+    true,
+  );
+  expect(root!.store.load(selection.sessionFile)?.draft).toBe("latest draft");
+  expect(openConversation).toHaveBeenCalledWith(pins[9]);
+  expect(announceForeground).toHaveBeenLastCalledWith("Session 10 opened.");
+});
+
+it("uses physical shifted digits for recent visits and excludes the current session", async () => {
+  const { editor } = await setup();
+  vi.mocked(loadConversationSelection).mockResolvedValue({
+    ...selection,
+    sessionFile: pins[1]!.sessionFile,
+  });
+  expect(
+    (await press(editor, { key: "@", code: "Digit2", altKey: true, shiftKey: true }))
+      .defaultPrevented,
+  ).toBe(true);
+  expect(openConversation).toHaveBeenCalledWith(pins[1]);
+  expect(announceForeground).toHaveBeenLastCalledWith("Session 2 opened.");
+});
+
+it("waits for the saved selection before announcing a shortcut switch", async () => {
+  const { editor } = await setup();
+  let finishSelection!: (value: typeof selection) => void;
+  vi.mocked(loadConversationSelection).mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishSelection = resolve;
+    }),
+  );
+  await press(editor, { key: "2", code: "Digit2", ctrlKey: true });
+  expect(announceForeground).not.toHaveBeenCalledWith("Session 2 opened.");
+  await act(async () => finishSelection({ ...selection, sessionFile: pins[1]!.sessionFile }));
+  expect(announceForeground).toHaveBeenLastCalledWith("Session 2 opened.");
+});
+
+it("does not announce success when the saved selection is a different session", async () => {
+  const { editor } = await setup();
+  await press(editor, { key: "2", code: "Digit2", ctrlKey: true });
+  expect(announceForeground).not.toHaveBeenCalledWith("Session 2 opened.");
+});
+
+it("cycles between the session tree and editor without stealing modal input", async () => {
+  const { editor } = await setup();
+  editor.focus();
+  expect((await press(editor, { key: "'", code: "Quote", altKey: true })).defaultPrevented).toBe(
+    true,
+  );
+  const tree = container!.querySelector<HTMLElement>('[role="tree"][aria-label="Sessions"]')!;
+  expect(tree.contains(document.activeElement)).toBe(true);
+  const item = document.activeElement as HTMLElement;
+  expect((await press(item, { key: "'", code: "Quote", altKey: true })).defaultPrevented).toBe(
+    true,
+  );
+  expect(document.activeElement).toBe(editor);
+  await press(editor, { key: "'", code: "Quote", altKey: true });
+  editor.disabled = true;
+  await press(document.activeElement as HTMLElement, { key: "'", code: "Quote", altKey: true });
+  expect(announceForeground).toHaveBeenLastCalledWith("Message editor is unavailable.");
+  editor.disabled = false;
+  editor.readOnly = true;
+  await press(document.activeElement as HTMLElement, { key: "'", code: "Quote", altKey: true });
+  expect(announceForeground).toHaveBeenLastCalledWith("Message editor is unavailable.");
+  editor.readOnly = false;
+  tree.hidden = true;
+  editor.focus();
+  await press(editor, { key: "'", code: "Quote", altKey: true });
+  expect(announceForeground).toHaveBeenLastCalledWith("The session tree is unavailable or empty.");
+  tree.hidden = false;
+  expect(
+    (await press(editor, { key: "'", code: "Quote", altKey: true, isComposing: true }))
+      .defaultPrevented,
+  ).toBe(false);
+  expect(
+    (await press(editor, { key: "'", code: "Quote", altKey: true, ctrlKey: true }))
+      .defaultPrevented,
+  ).toBe(false);
+  expect(document.activeElement).toBe(editor);
+  const dialog = document.createElement("div");
+  dialog.setAttribute("role", "dialog");
+  const input = document.createElement("input");
+  dialog.append(input);
+  document.body.append(dialog);
+  try {
+    input.focus();
+    expect((await press(input, { key: "'", code: "Quote", altKey: true })).defaultPrevented).toBe(
+      false,
+    );
+    expect(document.activeElement).toBe(input);
+  } finally {
+    dialog.remove();
+  }
+});
+
+it.each(["same", "missing", "changed"] as const)(
+  "returns from the tree to the heading only when it is available in the %s session",
+  async (scenario) => {
+    const messages: TranscriptMessage[] = [
+      {
+        id: "message",
+        role: "user",
+        parts: [{ id: "message:0", type: "text", text: "Hello", streaming: false }],
+      },
+    ];
+    const { editor, onNavigation } = await setup({ messages });
+    const heading = container!.querySelector<HTMLElement>('[data-message-heading="message"]')!;
+    heading.focus();
+    await press(heading, { key: "'", code: "Quote", altKey: true });
+    const tree = container!.querySelector<HTMLElement>('[role="tree"][aria-label="Sessions"]')!;
+    expect(tree.contains(document.activeElement)).toBe(true);
+    if (scenario !== "same") {
+      await act(async () =>
+        root?.render(
+          <ConversationView
+            session={scenario === "changed" ? { ...session, sessionId: "other" } : session}
+            connected
+            navigation={navigation}
+            discovery={discovery}
+            onNavigation={onNavigation}
+            messages={scenario === "missing" ? [] : messages}
+          />,
+        ),
+      );
+    }
+    await press(document.activeElement as HTMLElement, { key: "'", code: "Quote", altKey: true });
+    expect(document.activeElement).toBe(scenario === "same" ? heading : editor);
+  },
+);
+
+it("opens a pinned session during work and reports missing shortcuts", async () => {
+  const { editor } = await setup({ busy: true });
+  await press(editor, { key: "2", code: "Digit2", ctrlKey: true });
+  expect(openConversation).toHaveBeenCalledWith(pins[1]);
+  await press(editor, { key: "4", code: "Digit4", altKey: true, shiftKey: true });
+  expect(announceForeground).toHaveBeenLastCalledWith("No recent session in that slot.");
+});
+
+it("reports an unavailable visit history and enables recent shortcuts after retry", async () => {
+  const { editor } = await setup({ visitFailure: true });
+  expect(container!.textContent).toContain("Cannot read visit history");
+  expect(toastForeground).toHaveBeenCalledWith(
+    "Cannot load recent sessions: Cannot read visit history",
+    "error",
+  );
+  await press(editor, { key: "!", code: "Digit1", altKey: true, shiftKey: true });
+  expect(announceForeground).toHaveBeenLastCalledWith("Recent sessions are unavailable.");
+  const retry = [...container!.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("Retry loading recent sessions"),
+  )!;
+  await act(async () => retry.click());
+  expect(container!.textContent).not.toContain("Cannot read visit history");
+  vi.mocked(loadConversationSelection).mockResolvedValue({
+    ...selection,
+    sessionFile: pins[2]!.sessionFile,
+  });
+  await press(editor, { key: "!", code: "Digit1", altKey: true, shiftKey: true });
+  expect(openConversation).toHaveBeenCalledWith(pins[2]);
+});
+
+it("reports a failed shortcut switch without losing the selected draft", async () => {
+  const { editor } = await setup();
+  vi.mocked(openConversation).mockRejectedValueOnce(new Error("Session no longer available"));
+  await press(editor, { key: "2", code: "Digit2", ctrlKey: true });
+  expect(container!.textContent).toContain("Session no longer available");
+  expect(toastForeground).toHaveBeenCalledWith("Session no longer available", "error");
+  expect(container!.querySelector("textarea")?.value).toBe("draft");
+  expect(loadConversationSelection).toHaveBeenCalledTimes(2);
+  expect(announceForeground).not.toHaveBeenCalledWith("Session 2 opened.");
+});
+
+it("opens the new-session dialog with Ctrl+N and leaves modal, repeated and composition input alone", async () => {
+  const { editor } = await setup();
+  const dialog = document.createElement("div");
+  dialog.setAttribute("role", "dialog");
+  const input = document.createElement("input");
+  dialog.append(input);
+  document.body.append(dialog);
+  try {
+    expect((await press(input, { key: "n", ctrlKey: true })).defaultPrevented).toBe(true);
+    await press(editor, { key: "2", code: "Digit2", ctrlKey: true, repeat: true });
+    expect(openConversation).not.toHaveBeenCalled();
+  } finally {
+    dialog.remove();
+  }
+  expect(
+    (await press(editor, { key: "n", ctrlKey: true, isComposing: true })).defaultPrevented,
+  ).toBe(false);
+  expect((await press(editor, { key: "n", ctrlKey: true, repeat: true })).defaultPrevented).toBe(
+    true,
+  );
+  expect(openConversation).not.toHaveBeenCalled();
+  await press(editor, { key: "n", ctrlKey: true });
+  expect(openConversation).not.toHaveBeenCalled();
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(cwd);
+});
+
+it("opens the directory choice with Ctrl+N when no session is selected", async () => {
+  vi.mocked(loadConversationSelection).mockResolvedValue(null);
+  vi.mocked(loadSessionVisits).mockResolvedValue([]);
+  vi.mocked(chooseWorkingDirectory).mockResolvedValue(null);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => root?.render(<ConversationView session={null} connected />));
+  const create = container.querySelector<HTMLButtonElement>("#new-session");
+  expect(create?.disabled).toBe(false);
+  await press(create!, { key: "n", ctrlKey: true });
+  expect(chooseWorkingDirectory).not.toHaveBeenCalled();
+  const browse = [...document.querySelectorAll("button")].find(
+    (button) => button.textContent === "Browse...",
+  );
+  if (!browse) throw new Error("Missing Browse button");
+  await act(async () => browse.click());
+  expect(chooseWorkingDirectory).toHaveBeenCalledOnce();
+  expect(announceForeground).not.toHaveBeenCalledWith("Session switching is unavailable.");
+});
+
+it("suppresses Ctrl+P without blocking the tree pin action", async () => {
+  const { editor, onNavigation } = await setup();
+  expect((await press(editor, { key: "p", ctrlKey: true })).defaultPrevented).toBe(true);
+  expect(onNavigation).not.toHaveBeenCalled();
+  const item = document.getElementById(`session-${encodeURIComponent(sessions[0]!.path)}`)!;
+  await press(item, { key: "p", ctrlKey: true, repeat: true });
+  await press(item, { key: "p", ctrlKey: true, isComposing: true });
+  expect(onNavigation).not.toHaveBeenCalled();
+  expect((await press(item, { key: "p", ctrlKey: true })).defaultPrevented).toBe(true);
+  expect(onNavigation).toHaveBeenCalledWith({
+    kind: "session",
+    cwd,
+    sessionFile: sessions[0]!.path,
+    pinned: false,
+  });
+});
