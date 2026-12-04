@@ -25,7 +25,9 @@ import { QueueRecallRecovery } from "../conversation/queue-recall-recovery";
 import { SessionHistoryDialog } from "../sessions/history/session-history-dialog";
 import {
   useDeletionDraftPause,
+  useDeletionDraftRegistration,
 } from "../sessions/recovery/use-deletion-draft";
+import { flushDeletionDraft } from "../sessions/recovery/deletion-draft";
 import { useDraftShortcuts } from "./draft/use-draft-shortcuts";
 import { useQueueRecalls } from "../conversation/use-queue-recalls";
 import { useSessionHistory } from "../sessions/history/use-session-history";
@@ -187,6 +189,38 @@ export function ConversationDraft({
     },
     waitForReceipt: recalls.waitForReceipt,
   });
+  const deletionChecks = useRef({ history, recalls, session });
+  useLayoutEffect(() => {
+    deletionChecks.current = { history, recalls, session };
+  });
+  const settleDeletion = useCallback(async () => {
+    const checkPending = () => {
+      compaction.assertResolved();
+      const { history, recalls, session } = deletionChecks.current;
+      if (history.isBusy()) throw new Error("Wait for history navigation to finish.");
+      if (
+        recallRequested.current ||
+        recalls.isSettling() ||
+        recalls.review.length ||
+        session?.recalls?.length
+      )
+        throw new Error("Resolve the session's recalled messages before deleting it.");
+    };
+    checkPending();
+    const outcome = await sendFinished.current?.result;
+    if (outcome === "uncertain" || uncertainSend.current)
+      throw new Error("The previous send needs review. Check the conversation before deleting.");
+    await waitForAttachments();
+    await flushDeletionDraft(writer.flush);
+    checkPending();
+    return { text: latest.current, attachments: attachmentSnapshot().map((item) => item.label) };
+  }, [attachmentSnapshot, compaction, uncertainSend, waitForAttachments, writer]);
+  useDeletionDraftRegistration(
+    selection.sessionFile,
+    deletionDraft.pause,
+    settleDeletion,
+    localDraft,
+  );
   const openHistory = history.show;
   const showHistory = useCallback(() => {
     if (attachmentsPending()) {
