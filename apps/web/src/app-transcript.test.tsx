@@ -316,3 +316,293 @@ it("renders ordered events and reports a malformed stream until a new snapshot a
   container.remove();
 });
 
+it("keeps a newer settings snapshot when a preference save response arrives late", async () => {
+  let stateEvent!: (state: FoundationStateEvent) => void;
+  let emit!: (event: ConversationEvent) => void;
+  let finish!: (settings: Settings) => void;
+  vi.mocked(loadConversationSelection).mockResolvedValue(null);
+  vi.mocked(saveComposerSendKey).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+  vi.mocked(subscribeFoundation).mockImplementation((state, connection, _error, conversation) => {
+    if (!conversation) throw new Error("Missing conversation subscriber");
+    stateEvent = state;
+    emit = conversation;
+    state({ type: "foundation-state", appVersion: "1", settings: defaultSettings });
+    connection("connected");
+    return () => {};
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => root.render(<App />));
+  expect(container.textContent).not.toContain("Ready. Version");
+  expect(container.textContent).not.toContain("Version 1");
+  await act(async () => emit({ type: "conversation-state", session: null }));
+  const settings = [...container.querySelectorAll("button")].find(
+    (item) => item.textContent === "Settings",
+  );
+  if (!settings) throw new Error("Missing Settings action");
+  await act(async () => settings.click());
+  const select = document.querySelector<HTMLSelectElement>("#settings-send-key");
+  const save = [...document.querySelectorAll("button")].find(
+    (item) => item.textContent === "Save composer",
+  );
+  const debug = document.querySelector<HTMLInputElement>("#settings-debug");
+  if (!select || !save || !debug) throw new Error("Missing settings controls");
+  await act(async () => {
+    select.value = "ctrl-enter";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await act(async () => save.click());
+  expect(saveComposerSendKey).toHaveBeenCalledWith("ctrl-enter");
+  await act(async () =>
+    stateEvent({
+      type: "foundation-state",
+      appVersion: "1",
+      settings: { ...defaultSettings, logging: { debug: true } },
+    }),
+  );
+  await act(async () => finish({ ...defaultSettings, composer: { sendKey: "ctrl-enter" } }));
+  expect(debug.checked).toBe(true);
+  await act(async () =>
+    stateEvent({
+      type: "foundation-state",
+      appVersion: "1",
+      settings: {
+        ...defaultSettings,
+        logging: { debug: true },
+        composer: { sendKey: "ctrl-enter" },
+      },
+    }),
+  );
+  expect(select.value).toBe("ctrl-enter");
+  await act(async () => root.unmount());
+  container.remove();
+});
+
+it.each(["before-shortcut", "before-debug", "no-snapshot"] as const)(
+  "keeps both saved preferences with an intervening snapshot %s",
+  async (order) => {
+    let emit!: (event: ConversationEvent) => void;
+    let stateEvent!: (state: FoundationStateEvent) => void;
+    let finishDebug!: (result: DebugActionResult) => void;
+    let finishShortcut!: (settings: Settings) => void;
+    vi.mocked(loadConversationSelection).mockResolvedValue(null);
+    vi.mocked(saveDebug).mockReturnValue(new Promise((resolve) => (finishDebug = resolve)));
+    vi.mocked(saveComposerSendKey).mockReturnValue(
+      new Promise((resolve) => (finishShortcut = resolve)),
+    );
+    vi.mocked(subscribeFoundation).mockImplementation((state, connection, _error, conversation) => {
+      if (!conversation) throw new Error("Missing conversation subscriber");
+      emit = conversation;
+      stateEvent = state;
+      state({ type: "foundation-state", appVersion: "1", settings: defaultSettings });
+      connection("connected");
+      return () => {};
+    });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
+    await act(async () => emit({ type: "conversation-state", session: null }));
+    const settings = [...container.querySelectorAll("button")].find(
+      (item) => item.textContent === "Settings",
+    );
+    if (!settings) throw new Error("Missing Settings action");
+    await act(async () => settings.click());
+    const debug = document.querySelector<HTMLInputElement>("#settings-debug");
+    const select = document.querySelector<HTMLSelectElement>("#settings-send-key");
+    const saveAll = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Save all",
+    );
+    if (!debug || !select || !saveAll) throw new Error("Missing settings controls");
+    await act(async () => debug.click());
+    await act(async () => {
+      select.value = "ctrl-enter";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => saveAll.click());
+    expect(saveComposerSendKey).toHaveBeenCalledWith("ctrl-enter");
+    expect(debug.disabled).toBe(true);
+    const debugResult: DebugActionResult = {
+      settings: { ...defaultSettings, logging: { debug: true } },
+      nativeLogLevel: "sent",
+    };
+    const shortcutResult: Settings = {
+      ...defaultSettings,
+      logging: { debug: true },
+      composer: { sendKey: "ctrl-enter" },
+    };
+    if (order === "before-shortcut") {
+      await act(async () =>
+        stateEvent({ type: "foundation-state", appVersion: "1", settings: shortcutResult }),
+      );
+    }
+    await act(async () => finishShortcut(shortcutResult));
+    expect(saveDebug).toHaveBeenCalledWith(true);
+    if (order === "before-debug") {
+      await act(async () =>
+        stateEvent({ type: "foundation-state", appVersion: "1", settings: shortcutResult }),
+      );
+    }
+    await act(async () => finishDebug(debugResult));
+    expect(debug.checked).toBe(true);
+    expect(select.value).toBe("ctrl-enter");
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(toastForeground).toHaveBeenCalledWith("Settings saved.", "success");
+    await act(async () => root.unmount());
+    container.remove();
+  },
+);
+
+it("uses one Toast for current extension notices and ignores stale sessions", async () => {
+  let emit!: (event: ConversationEvent) => void;
+  const notify = vi.fn();
+  const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  Object.defineProperty(document, "ariaNotify", { configurable: true, value: notify });
+  vi.mocked(loadConversationSelection).mockResolvedValue(selection);
+  vi.mocked(subscribeFoundation).mockImplementation((_state, connection, _error, conversation) => {
+    if (!conversation) throw new Error("Missing conversation subscriber");
+    emit = conversation;
+    connection("connected");
+    return () => {};
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => root.render(<App />));
+  const session = {
+    sessionId: "session",
+    cwd: "C:\\project",
+    status: "ready" as const,
+    idle: true,
+    entries: [],
+    inputs: [],
+    diagnostics: [],
+  };
+  await act(async () => emit({ type: "conversation-state", session }));
+  await act(async () =>
+    emit({ type: "conversation-notice", sessionId: "old", message: "Old", level: "info" }),
+  );
+  await act(async () =>
+    emit({
+      type: "conversation-notice",
+      sessionId: "session",
+      message: "Notice",
+      level: "warning",
+    }),
+  );
+  expect(toastForeground).toHaveBeenCalledExactlyOnceWith("Notice", "warning");
+  expect(notify).not.toHaveBeenCalled();
+  expect(container.textContent).not.toContain("Notice");
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  const diagnostics = [{ type: "error" as const, message: "Hidden error" }];
+  await act(async () =>
+    emit({ type: "conversation-state", session: { ...session, diagnostics: [...diagnostics] } }),
+  );
+  expect(container.textContent).toContain("Hidden error");
+  expect(notify).not.toHaveBeenCalled();
+  visibility.mockReturnValue("visible");
+  focused.mockReturnValue(false);
+  diagnostics.push({ type: "error", message: "Unfocused error" });
+  await act(async () =>
+    emit({ type: "conversation-state", session: { ...session, diagnostics: [...diagnostics] } }),
+  );
+  expect(container.textContent).toContain("Unfocused error");
+  expect(notify).not.toHaveBeenCalled();
+  focused.mockReturnValue(true);
+  diagnostics.push({ type: "error", message: "Foreground error" });
+  await act(async () =>
+    emit({ type: "conversation-state", session: { ...session, diagnostics: [...diagnostics] } }),
+  );
+  expect(notify).toHaveBeenCalledExactlyOnceWith("Session Untitled session: Foreground error");
+  expect(vi.mocked(toastForeground).mock.calls).toEqual([["Notice", "warning"]]);
+  await act(async () => root.unmount());
+  container.remove();
+  Reflect.deleteProperty(document, "ariaNotify");
+  focused.mockRestore();
+  visibility.mockRestore();
+});
+
+it("opens a background input only after its session becomes selected", async () => {
+  let emit!: (event: ConversationEvent) => void;
+  const notify = vi.fn();
+  const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  Object.defineProperty(document, "ariaNotify", { configurable: true, value: notify });
+  vi.mocked(loadConversationSelection).mockResolvedValue(selection);
+  vi.mocked(subscribeFoundation).mockImplementation((_state, connection, _error, conversation) => {
+    if (!conversation) throw new Error("Missing conversation subscriber");
+    emit = conversation;
+    connection("connected");
+    return () => {};
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => root.render(<App />));
+  const session = {
+    sessionId: "session",
+    cwd: "C:\\project",
+    sessionFile: "C:\\session.jsonl",
+    status: "ready" as const,
+    idle: true,
+    entries: [],
+    inputs: [],
+    diagnostics: [],
+  };
+  await act(async () => emit({ type: "conversation-state", session }));
+  const editor = container.querySelector<HTMLTextAreaElement>("#conversation-draft");
+  if (!editor) throw new Error("Missing editor");
+  editor.focus();
+  await act(async () =>
+    emit({
+      type: "conversation-state",
+      session,
+      background: [
+        {
+          sessionId: "other",
+          name: "Background",
+          cwd: session.cwd,
+          status: "ready",
+          idle: false,
+          waiting: true,
+          inputs: [
+            { id: "request", sessionId: "other", method: "input", title: "Background input" },
+          ],
+          diagnostics: [{ type: "error", message: "Background error" }],
+        },
+      ],
+    }),
+  );
+  expect(document.body.textContent).not.toContain("Background input");
+  expect(container.textContent).toContain("Background error");
+  expect(container.querySelector("#background-errors-title")?.tagName).toBe("P");
+  expect(document.activeElement).toBe(editor);
+  expect(notify.mock.calls.map(([message]) => message)).toEqual([
+    "Session Background: Input requested.",
+    "Session Background: Background error",
+  ]);
+  expect(toastForeground).not.toHaveBeenCalled();
+  await act(async () =>
+    emit({
+      type: "conversation-state",
+      session: {
+        ...session,
+        sessionId: "other",
+        idle: false,
+        diagnostics: [{ type: "error", message: "Background error" }],
+        inputs: [{ sessionId: "other", id: "request", method: "input", title: "Background input" }],
+      },
+    }),
+  );
+  expect(document.body.textContent).toContain("Background input");
+  expect(container.textContent).toContain("Background error");
+  expect(toastForeground).not.toHaveBeenCalled();
+  expect(notify.mock.calls.map(([message]) => message)).toEqual([
+    "Session Background: Input requested.",
+    "Session Background: Background error",
+  ]);
+  await act(async () => root.unmount());
+  container.remove();
+  Reflect.deleteProperty(document, "ariaNotify");
+  focused.mockRestore();
+});
