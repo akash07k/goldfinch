@@ -272,3 +272,303 @@ it("confirms and coordinates deletion with another live frontend", async () => {
   }
 });
 
+it("preserves a remote draft changed and restored after confirmation opens", async () => {
+  const storage = memoryStorage();
+  const current = createLocalDrafts(storage, "backend", "current");
+  const other = createLocalDrafts(storage, "backend", "other");
+  const channel = `draft-review-${crypto.randomUUID()}`;
+  const coordinator = createDraftCoordinator(current, "current", new BroadcastChannel(channel));
+  const owner = createDraftCoordinator(other, "other", new BroadcastChannel(channel));
+  other.save(selection);
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <frontendDraftsContext.Provider value={{ store: current, coordinator, restorable: true }}>
+          <LocalDraftRecovery />
+        </frontendDraftsContext.Provider>,
+      ),
+    );
+    await act(async () => container.querySelector("button")?.click());
+    const remove = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("Delete saved draft"),
+    );
+    if (!remove) throw new Error("Missing draft deletion");
+    await waitEnabled(remove);
+    await act(async () => remove.click());
+    other.save({ ...selection, draft: "changed" });
+    other.save(selection);
+    const confirm = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Delete draft",
+    );
+    if (!confirm) throw new Error("Missing delete confirmation");
+    await act(async () => confirm.click());
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(document.body.textContent).toContain("The saved draft changed");
+    });
+    expect(other.load(selection.sessionFile)?.draft).toBe(selection.draft);
+    const cancel = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Cancel",
+    );
+    if (!cancel) throw new Error("Missing cancel button");
+    await act(async () => cancel.click());
+    const refresh = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Refresh saved drafts",
+    );
+    if (!refresh) throw new Error("Missing draft refresh");
+    await act(async () => refresh.click());
+    const refreshedRemove = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("Delete saved draft"),
+    );
+    if (!refreshedRemove) throw new Error("Missing refreshed draft deletion");
+    await waitEnabled(refreshedRemove);
+    await act(async () => refreshedRemove.click());
+    const refreshedConfirm = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Delete draft",
+    );
+    if (!refreshedConfirm) throw new Error("Missing refreshed confirmation");
+    await act(async () => {
+      refreshedConfirm.click();
+      await vi.waitFor(() => expect(other.load(selection.sessionFile)).toBeNull());
+    });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    coordinator.close();
+    owner.close();
+  }
+});
+
+it("cancels a remote deletion while the owner is settling its editor", async () => {
+  const storage = memoryStorage();
+  const current = createLocalDrafts(storage, "backend", "current");
+  const other = createLocalDrafts(storage, "backend", "other");
+  const channel = `draft-review-${crypto.randomUUID()}`;
+  const coordinator = createDraftCoordinator(current, "current", new BroadcastChannel(channel));
+  const owner = createDraftCoordinator(other, "other", new BroadcastChannel(channel));
+  other.save(selection);
+  let settle!: (value: { text: string; attachments: string[] }) => void;
+  const pending = new Promise<{ text: string; attachments: string[] }>((resolve) => {
+    settle = resolve;
+  });
+  const release = vi.fn();
+  const pause = vi.fn(() => release);
+  const discard = vi.fn();
+  const unregister = registerDeletionDraft(selection.sessionFile, {
+    pause,
+    settle: () => pending,
+    discardSaved: discard,
+  });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <frontendDraftsContext.Provider value={{ store: current, coordinator, restorable: true }}>
+          <LocalDraftRecovery />
+        </frontendDraftsContext.Provider>,
+      ),
+    );
+    await act(async () => container.querySelector("button")?.click());
+    const remove = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("Delete saved draft"),
+    );
+    if (!remove) throw new Error("Missing draft deletion");
+    await waitEnabled(remove);
+    await act(async () => remove.click());
+    const confirm = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Delete draft",
+    );
+    if (!confirm) throw new Error("Missing delete confirmation");
+    await act(async () => {
+      confirm.click();
+      await vi.waitFor(() => expect(pause).toHaveBeenCalledOnce());
+    });
+    const cancel = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Cancel",
+    );
+    if (!cancel) throw new Error("Missing cancel button");
+    await act(async () => cancel.click());
+    settle({ text: selection.draft, attachments: [] });
+    await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
+    expect(discard).not.toHaveBeenCalled();
+    expect(other.load(selection.sessionFile)?.draft).toBe(selection.draft);
+  } finally {
+    unregister();
+    await act(async () => root.unmount());
+    container.remove();
+    coordinator.close();
+    owner.close();
+  }
+});
+
+it("keeps a draft changed and restored while deletion is being confirmed", async () => {
+  const storage = memoryStorage();
+  const store = createLocalDrafts(storage, "backend", "current");
+  store.save(selection);
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <frontendDraftsContext.Provider value={{ store, restorable: true }}>
+          <LocalDraftRecovery />
+        </frontendDraftsContext.Provider>,
+      ),
+    );
+    await act(async () => container.querySelector("button")?.click());
+    const remove = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("Delete saved draft"),
+    );
+    if (!remove) throw new Error("Missing draft deletion");
+    await act(async () => remove.click());
+    await act(async () => {
+      store.save({ ...selection, draft: "changed" });
+      store.save(selection);
+    });
+    const confirm = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Delete draft",
+    );
+    if (!confirm) throw new Error("Missing delete confirmation");
+    await act(async () => confirm.click());
+    expect(document.body.textContent).toContain("The saved draft changed");
+    expect(store.load(selection.sessionFile)?.draft).toBe(selection.draft);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("releases the editor and preserves the draft when pending deletion is canceled", async () => {
+  const storage = memoryStorage();
+  const store = createLocalDrafts(storage, "backend", "current");
+  store.save(selection);
+  let settle!: (value: { text: string; attachments: string[] }) => void;
+  const pending = new Promise<{ text: string; attachments: string[] }>((resolve) => {
+    settle = resolve;
+  });
+  const release = vi.fn();
+  const unregister = registerDeletionDraft(selection.sessionFile, {
+    pause: () => release,
+    settle: () => pending,
+    discardSaved: vi.fn(),
+  });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <frontendDraftsContext.Provider value={{ store, restorable: true }}>
+          <LocalDraftRecovery />
+        </frontendDraftsContext.Provider>,
+      ),
+    );
+    await act(async () => container.querySelector("button")?.click());
+    const remove = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("Delete saved draft"),
+    );
+    if (!remove) throw new Error("Missing draft deletion");
+    await act(async () => remove.click());
+    const confirm = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Delete draft",
+    );
+    if (!confirm) throw new Error("Missing delete confirmation");
+    await act(async () => confirm.click());
+    const cancel = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Cancel",
+    );
+    if (!cancel) throw new Error("Missing cancel button");
+    await act(async () => cancel.click());
+    expect(release).toHaveBeenCalledOnce();
+    await act(async () => settle({ text: selection.draft, attachments: [] }));
+    expect(store.load(selection.sessionFile)?.draft).toBe(selection.draft);
+  } finally {
+    unregister();
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("offers saved local text without replacing the current frontend's draft", async () => {
+  const storage = memoryStorage();
+  const old = createLocalDrafts(storage, "backend", "old");
+  const current = createLocalDrafts(storage, "backend", "current");
+  old.save(selection);
+  current.save({ ...selection, draft: "current text" });
+  createLocalDrafts(storage, "other backend", "old").save({ ...selection, draft: "other backend" });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <frontendDraftsContext.Provider value={{ store: current, restorable: false }}>
+          <LocalDraftRecovery />
+        </frontendDraftsContext.Provider>,
+      ),
+    );
+    const show = [...container.querySelectorAll("button")].find((item) =>
+      item.textContent?.includes("Review saved local drafts"),
+    );
+    if (!show) throw new Error("Missing local draft recovery");
+    await act(async () => show.click());
+    const editors = [...container.querySelectorAll("textarea")];
+    expect(editors.map((editor) => editor.value)).toEqual(["old frontend text", "current text"]);
+    expect(editors.every((editor) => editor.readOnly && Boolean(editor.labels?.length))).toBe(true);
+    expect(current.load(selection.sessionFile)?.draft).toBe("current text");
+
+    old.save({ ...selection, draft: "updated old text" });
+    const refresh = [...container.querySelectorAll("button")].find(
+      (item) => item.textContent === "Refresh saved drafts",
+    );
+    if (!refresh) throw new Error("Missing refresh control");
+    await act(async () => refresh.click());
+    expect(container.querySelector("textarea")?.value).toBe("updated old text");
+    expect(current.load(selection.sessionFile)?.draft).toBe("current text");
+    vi.spyOn(current, "list").mockImplementationOnce(() => {
+      throw new Error("Storage blocked");
+    });
+    await act(async () => refresh.click());
+    expect(container.textContent).toContain("Storage blocked");
+    expect(container.querySelector("textarea")?.value).toBe("updated old text");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("reports storage errors and lets the user retry reading", async () => {
+  const storage = memoryStorage();
+  const store = createLocalDrafts(storage, "backend", "current");
+  store.save(selection);
+  const list = vi.spyOn(store, "list").mockImplementation(() => {
+    throw new Error("Storage blocked");
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <frontendDraftsContext.Provider value={{ store, restorable: false }}>
+          <LocalDraftRecovery />
+        </frontendDraftsContext.Provider>,
+      ),
+    );
+    expect(container.textContent).toContain("Storage blocked");
+    const refresh = [...container.querySelectorAll("button")].find(
+      (item) => item.textContent === "Retry local draft storage",
+    );
+    if (!refresh) throw new Error("Missing refresh control");
+    list.mockRestore();
+    await act(async () => refresh.click());
+    await act(async () => container.querySelector("button")?.click());
+    expect(container.querySelector("textarea")?.value).toBe(selection.draft);
+    expect(container.textContent).not.toContain("Storage blocked");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
