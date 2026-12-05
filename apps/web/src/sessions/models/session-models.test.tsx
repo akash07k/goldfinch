@@ -257,3 +257,249 @@ it("reports model catalog errors and keeps the selected model unchanged", async 
   }
 });
 
+it("reports a failed thinking change without a live region", async () => {
+  vi.mocked(cycleThinking).mockRejectedValue(new Error("Cannot change thinking"));
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<SessionModels session={session} connected />));
+    await press(input("session-thinking"), { key: "t", altKey: true });
+    expect(container.textContent).toContain("Cannot change thinking");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(toastForeground).toHaveBeenCalledExactlyOnceWith("Cannot change thinking", "error");
+    expect(announceForeground).not.toHaveBeenCalledWith("Cannot change thinking");
+    expect(input("session-thinking").value).toBe("low");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("opens both trigger-free controls when their inputs are clicked", async () => {
+  vi.mocked(loadModels).mockResolvedValue({ scoped: [], all: [firstModel] });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<SessionModels session={session} connected />));
+    const model = input("session-model");
+    const thinking = input("session-thinking");
+    await act(async () =>
+      model.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })),
+    );
+    expect(model.getAttribute("aria-expanded")).toBe("true");
+    for (const options of [
+      { ctrlKey: true },
+      { altKey: true },
+      { metaKey: true },
+      { shiftKey: true },
+      { isComposing: true },
+      { keyCode: 229 },
+    ]) {
+      expect((await press(model, { key: "Escape", ...options })).defaultPrevented).toBe(false);
+      expect(model.getAttribute("aria-expanded")).toBe("true");
+    }
+    await press(model, { key: "Escape" });
+    await act(async () =>
+      thinking.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })),
+    );
+    expect(thinking.getAttribute("aria-expanded")).toBe("true");
+    expect((await press(thinking, { key: "Escape", ctrlKey: true })).defaultPrevented).toBe(false);
+    expect(thinking.getAttribute("aria-expanded")).toBe("true");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("shows all models when a previously chosen scope disappears", async () => {
+  vi.mocked(loadModels)
+    .mockResolvedValueOnce({ scoped: [firstModel], all: [firstModel, secondModel] })
+    .mockResolvedValueOnce({ scoped: [], all: [firstModel, secondModel] });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<SessionModels session={session} connected />));
+    const search = input("session-model");
+    await press(search, { key: "l", ctrlKey: true });
+    await act(async () => button("Show all configured models").click());
+    await act(async () => button("Show scoped models").click());
+    await press(search, { key: "Escape" });
+    await press(search, { key: "l", ctrlKey: true });
+    expect(document.querySelector('[role="listbox"]')?.textContent).toContain("Two (second/two)");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("cycles thinking without intercepting unrelated editing, dialogs, or composition", async () => {
+  vi.mocked(cycleThinking).mockResolvedValueOnce("high").mockResolvedValueOnce(null);
+  vi.mocked(selectThinking).mockResolvedValue("high");
+  const container = document.createElement("div");
+  const editor = document.createElement("textarea");
+  const unrelated = document.createElement("input");
+  const dialog = document.createElement("div");
+  editor.id = "conversation-draft";
+  dialog.setAttribute("role", "dialog");
+  document.body.append(container, editor, unrelated);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<SessionModels session={session} connected />));
+    expect((await press(editor, { key: "t", altKey: true })).defaultPrevented).toBe(true);
+    expect(cycleThinking).toHaveBeenCalledWith("one");
+    expect(announceForeground).toHaveBeenLastCalledWith("Thinking level high.");
+    await press(editor, { key: "t", altKey: true });
+    expect(announceForeground).toHaveBeenLastCalledWith("Thinking is unsupported for this model.");
+    expect((await press(unrelated, { key: "t", altKey: true })).defaultPrevented).toBe(false);
+    expect(
+      (await press(editor, { key: "l", ctrlKey: true, isComposing: true })).defaultPrevented,
+    ).toBe(false);
+    document.body.append(dialog);
+    expect((await press(dialog, { key: "l", ctrlKey: true })).defaultPrevented).toBe(false);
+    dialog.remove();
+    const thinking = input("session-thinking");
+    vi.mocked(cycleThinking).mockResolvedValueOnce("low");
+    expect((await press(thinking, { key: "t", altKey: true })).defaultPrevented).toBe(true);
+    await act(async () => thinking.focus());
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+        thinking,
+        "high",
+      );
+      thinking.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
+    });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(selectThinking).not.toHaveBeenCalled();
+    await press(thinking, { key: "Enter" });
+    expect(selectThinking).toHaveBeenCalledWith({ sessionId: "one", level: "high" });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    editor.remove();
+    unrelated.remove();
+    dialog.remove();
+  }
+});
+
+it("reports an asynchronous error against its originating session after a switch", async () => {
+  let reject!: (error: Error) => void;
+  vi.mocked(cycleThinking).mockReturnValue(new Promise((_, fail) => (reject = fail)));
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const references = createSessionReferences();
+  references.setConversation({
+    type: "conversation-state",
+    session: { ...session, name: "First" },
+  });
+  try {
+    await act(async () =>
+      root.render(
+        <SessionReferencesProvider references={references}>
+          <SessionModels key="one" session={session} connected />
+        </SessionReferencesProvider>,
+      ),
+    );
+    await press(input("session-model"), { key: "t", altKey: true });
+    references.setConversation({
+      type: "conversation-state",
+      session: { ...session, sessionId: "two" },
+      background: [{ ...session, name: "Renamed", waiting: false }],
+    });
+    await act(async () =>
+      root.render(
+        <SessionReferencesProvider references={references}>
+          <SessionModels key="two" session={{ ...session, sessionId: "two" }} connected />
+        </SessionReferencesProvider>,
+      ),
+    );
+    await act(async () => reject(new Error("Cannot change thinking")));
+    expect(toastForeground).toHaveBeenCalledWith(
+      "Session Renamed: Cannot change thinking",
+      "error",
+    );
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("discards a delayed model catalog after switching sessions", async () => {
+  let resolve!: (models: Awaited<ReturnType<typeof loadModels>>) => void;
+  vi.mocked(loadModels)
+    .mockReturnValueOnce(new Promise((done) => (resolve = done)))
+    .mockResolvedValueOnce({ scoped: [], all: [secondModel] });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<SessionModels key="one" session={session} connected />));
+    await press(input("session-model"), { key: "l", ctrlKey: true });
+    await act(async () =>
+      root.render(
+        <SessionModels
+          key="two"
+          session={{ ...session, sessionId: "two", model: secondModel }}
+          connected
+        />,
+      ),
+    );
+    await press(input("session-model"), { key: "l", ctrlKey: true });
+    await act(async () => resolve({ scoped: [firstModel], all: [firstModel] }));
+    expect(document.querySelector('[role="listbox"]')?.textContent).toContain("Two (second/two)");
+    expect(document.querySelector('[role="listbox"]')?.textContent).not.toContain(
+      "One (first/one)",
+    );
+    expect(loadModels).toHaveBeenLastCalledWith("two");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("updates the model input when the session model changes externally", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<SessionModels session={session} connected />));
+    await act(async () =>
+      root.render(<SessionModels session={{ ...session, model: secondModel }} connected />),
+    );
+    expect(input("session-model").value).toContain("Two (second/two)");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("filters models when typing into the closed control", async () => {
+  vi.mocked(loadModels).mockResolvedValue({ all: [firstModel, secondModel], scoped: [] });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<SessionModels session={session} connected />));
+    const model = input("session-model");
+    await act(async () => model.focus());
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+        model,
+        "second",
+      );
+      model.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
+    });
+    expect(model.value).toBe("second");
+    expect(document.querySelector('[role="listbox"]')?.textContent).toContain("Two (second/two)");
+    expect(document.querySelector('[role="listbox"]')?.textContent).not.toContain(
+      "One (first/one)",
+    );
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
