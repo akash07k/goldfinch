@@ -1,0 +1,318 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createDraftRoot as createRoot } from "./test-support/draft-root";
+import { afterEach, expect, it, vi } from "vite-plus/test";
+import {
+  defaultSettings,
+  type ConversationEvent,
+  type DebugActionResult,
+  type FoundationStateEvent,
+  type SessionDiscovery,
+  type Settings,
+} from "contracts";
+import App from "./App";
+import { saveComposerSendKey, saveDebug, subscribeFoundation } from "./platform/foundation";
+import type { Connection } from "./platform/foundation";
+import { loadConversationSelection } from "./conversation/conversation";
+import { toastForeground } from "./feedback/foreground-toast";
+import { saveSessionRoots } from "./sessions/navigation/session-discovery";
+
+vi.mock("./platform/foundation", () => ({
+  subscribeFoundation: vi.fn(),
+  saveDebug: vi.fn(),
+  saveComposerSendKey: vi.fn(),
+}));
+vi.mock("./platform/platform", () => ({
+  desktopAction: vi.fn().mockRejectedValue(new Error("unavailable")),
+  desktopStatus: vi.fn(),
+  hasDesktop: () => false,
+  chooseWorkingDirectory: vi.fn(),
+}));
+vi.mock("./conversation/conversation", () => ({
+  loadConversationSelection: vi.fn(),
+  loadSessionVisits: vi.fn().mockResolvedValue([]),
+  openConversation: vi.fn(),
+  stopConversation: vi.fn(),
+  respondToInput: vi.fn(),
+}));
+vi.mock("./feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
+vi.mock("./feedback/remote-sounds", () => {
+  const play = vi.fn().mockResolvedValue(undefined);
+  return { createRemoteSoundPlayer: () => ({ play, close: vi.fn(), enable: play }) };
+});
+vi.mock("./sessions/navigation/session-discovery", () => ({
+  saveSessionRoots: vi.fn(),
+  renameSession: vi.fn(),
+}));
+vi.mock("./settings/settings-api", () => ({
+  loadSoundThemes: vi.fn().mockResolvedValue([]),
+  saveAccessibility: vi.fn(),
+}));
+vi.mock("./settings/providers/provider-api", () => ({
+  loadProviderSetup: vi.fn().mockResolvedValue({ providers: [], flow: null }),
+  sendProviderAction: vi.fn().mockResolvedValue(undefined),
+}));
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+const selection = {
+  cwd: "C:\\project",
+  sessionFile: "C:\\session.jsonl",
+  persistence: "persisted" as const,
+  draft: "",
+};
+afterEach(() => {
+  vi.useRealTimers();
+  vi.clearAllMocks();
+});
+
+it("connects session storage controls and discovery errors to the application", async () => {
+  let discovery!: (event: SessionDiscovery) => void;
+  let invalid!: () => void;
+  vi.mocked(subscribeFoundation).mockImplementation(
+    (state, connection, _error, _conversation, _invalidConversation, onDiscovery, onInvalid) => {
+      if (!onDiscovery || !onInvalid) throw new Error("Missing discovery subscriber");
+      discovery = onDiscovery;
+      invalid = onInvalid;
+      state({ type: "foundation-state", appVersion: "1", settings: defaultSettings });
+      connection("connected");
+      return () => {};
+    },
+  );
+  vi.mocked(saveSessionRoots).mockResolvedValue({
+    ...defaultSettings,
+    sessionRoots: ["C:\\sessions"],
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => root.render(<App />));
+  expect(container.querySelector("h2")).toBeNull();
+  const shortcut = new KeyboardEvent("keydown", {
+    key: "0",
+    code: "Digit0",
+    ctrlKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  document.body.dispatchEvent(shortcut);
+  expect(shortcut.defaultPrevented).toBe(true);
+  const settings = [...container.querySelectorAll("button")].find(
+    (item) => item.textContent === "Settings",
+  );
+  if (!settings) throw new Error("Missing Settings action");
+  await act(async () => settings.click());
+  const textarea = document.querySelector<HTMLTextAreaElement>("#session-roots");
+  const button = [...document.querySelectorAll("button")].find((item) =>
+    item.textContent?.includes("Save session storage"),
+  );
+  if (!textarea || !button) throw new Error("Missing session storage controls");
+  const descriptor = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+  if (!descriptor?.set) throw new Error("Cannot edit textarea");
+  await act(async () => {
+    descriptor.set?.call(textarea, "C:\\sessions");
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => button.click());
+  expect(saveSessionRoots).toHaveBeenCalledWith(["C:\\sessions"]);
+  expect(textarea.value).toBe("C:\\sessions");
+  const close = [...document.querySelectorAll("button")].find(
+    (item) => item.textContent === "Close",
+  );
+  if (!close) throw new Error("Missing close action");
+  await act(async () => close.click());
+  await act(async () => invalid());
+  expect(container.textContent).toContain("Received invalid session discovery state.");
+  await act(async () =>
+    discovery({
+      type: "session-discovery",
+      directories: [],
+      errors: [{ path: "C:\\broken", kind: "storage-root", message: "Cannot read storage." }],
+    }),
+  );
+  expect(container.textContent).not.toContain("Received invalid session discovery state.");
+  expect(container.textContent).toContain("C:\\broken");
+  await act(async () => root.unmount());
+  container.remove();
+});
+
+it("renders ordered events and reports a malformed stream until a new snapshot arrives", async () => {
+  let emit!: (event: ConversationEvent) => void;
+  let invalid!: () => void;
+  let connectionChanged!: (connection: Connection) => void;
+  const close = vi.fn();
+  vi.mocked(loadConversationSelection).mockResolvedValue(selection);
+
+  vi.mocked(subscribeFoundation).mockImplementation(
+    (_state, connection, _error, conversation, invalidConversation) => {
+      connection("connected");
+      if (!conversation || !invalidConversation) throw new Error("Missing conversation subscriber");
+      emit = conversation;
+      invalid = invalidConversation;
+      connectionChanged = connection;
+      return close;
+    },
+  );
+  const liveEvent = (value: Record<string, unknown> & { type: string }): ConversationEvent => ({
+    type: "conversation-event",
+    sessionId: "session",
+    messageId: "live",
+    event: value,
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => root.render(<App />));
+  const snapshot: ConversationEvent = {
+    type: "conversation-state",
+    session: {
+      sessionId: "session",
+      cwd: "C:\\project",
+      sessionFile: "C:\\session.jsonl",
+      status: "ready",
+      idle: false,
+      inputs: [],
+      diagnostics: [],
+      entries: [
+        {
+          id: "history",
+          entry: { type: "message", message: { role: "user", content: "Question" } },
+        },
+      ],
+    },
+  };
+  await act(async () => emit(snapshot));
+  expect(container.querySelector("#conversation-title")?.tagName).toBe("P");
+  expect([...container.querySelectorAll("h2")].map((item) => item.textContent)).toEqual(["You"]);
+  expect(container.textContent).toContain("Question");
+  await act(async () =>
+    emit(
+      liveEvent({
+        type: "message_start",
+        message: { role: "assistant", content: [{ type: "text", text: "Partial" }] },
+      }),
+    ),
+  );
+  expect(container.textContent).toContain("Partial");
+  await act(async () =>
+    emit(
+      liveEvent({
+        type: "message_update",
+        assistantMessageEvent: { type: "text_delta", contentIndex: 4, delta: "bad" },
+      }),
+    ),
+  );
+  expect(container.textContent).toContain("Transcript unavailable:");
+  expect(toastForeground).toHaveBeenCalledWith(
+    expect.stringContaining("Transcript unavailable:"),
+    "error",
+  );
+  expect(container.textContent).not.toContain("Partial");
+  await act(async () =>
+    emit(
+      liveEvent({
+        type: "message_start",
+        message: { role: "assistant", content: [{ type: "text", text: "Ignored" }] },
+      }),
+    ),
+  );
+  expect(container.textContent).not.toContain("Ignored");
+  await act(async () => emit(snapshot));
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(container.textContent).toContain("Question");
+  await act(async () => invalid());
+  expect(container.textContent).not.toContain("Question");
+  const reconnect = [...container.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("Reconnect transcript"),
+  );
+  if (!reconnect) throw new Error("Reconnect button not found");
+  await act(async () => reconnect.click());
+  expect(close).toHaveBeenCalledOnce();
+  expect(vi.mocked(subscribeFoundation)).toHaveBeenCalledTimes(2);
+  await act(async () => emit(snapshot));
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(container.textContent).toContain("Question");
+  if (!snapshot.session) throw new Error("Missing session fixture");
+  const toolSnapshot: ConversationEvent = {
+    ...snapshot,
+    session: {
+      ...snapshot.session,
+      entries: [
+        ...snapshot.session.entries,
+        {
+          id: "assistant",
+          entry: {
+            type: "message",
+            message: {
+              role: "assistant",
+              content: [{ type: "toolCall", id: "call", name: "read", arguments: {} }],
+            },
+          },
+        },
+      ],
+    },
+  };
+  await act(async () => emit(toolSnapshot));
+  const toolStart = {
+    type: "tool_execution_start",
+    toolCallId: "call",
+    toolName: "read",
+    args: {},
+  };
+  await act(async () => emit(liveEvent(toolStart)));
+  expect(container.textContent).toContain("Running: read");
+  await act(async () => emit(liveEvent({ type: "agent_end", willRetry: true })));
+  expect(container.textContent).toContain("Running: read");
+  await act(async () => connectionChanged("reconnecting"));
+  expect(container.textContent).toContain("Outcome unknown: read");
+  await act(async () => emit(toolSnapshot));
+  expect(container.textContent).toContain("Outcome unknown: read");
+  await act(async () => emit(liveEvent(toolStart)));
+  vi.useFakeTimers();
+  await act(async () => emit(liveEvent({ type: "agent_settled", aborted: true })));
+  expect(container.textContent).toContain("Outcome unknown: read");
+  const toolSession = toolSnapshot.session;
+  if (!toolSession) throw new Error("Missing session fixture");
+  await act(async () =>
+    emit({
+      ...toolSnapshot,
+      session: {
+        ...toolSession,
+        idle: true,
+        responseOutcome: { id: "stopped", status: "stopped" },
+      },
+    }),
+  );
+  expect(container.textContent).toContain("Response stopped.");
+  await act(async () =>
+    emit({ type: "conversation-event", sessionId: "background", event: { type: "agent_start" } }),
+  );
+  expect(container.textContent).toContain("Response stopped.");
+  await act(async () => vi.advanceTimersByTime(6000));
+  expect(container.textContent).not.toContain("Response stopped.");
+  vi.useRealTimers();
+  await act(async () => emit(snapshot));
+  await act(async () =>
+    emit(
+      liveEvent({
+        type: "message_start",
+        message: { role: "assistant", content: [] },
+      }),
+    ),
+  );
+  await act(async () =>
+    emit(
+      liveEvent({
+        type: "message_update",
+        assistantMessageEvent: { type: "thinking_start", contentIndex: 0 },
+        contentBlock: { type: "thinking", thinking: "Plan" },
+      }),
+    ),
+  );
+  const transcript = container.querySelector('[aria-label="Conversation transcript"]');
+  expect(transcript?.textContent).toContain("Thinking");
+  await act(async () => connectionChanged("reconnecting"));
+  expect(transcript?.textContent).toContain("Reasoning");
+  expect(transcript?.textContent).not.toContain("Thinking");
+  await act(async () => root.unmount());
+  container.remove();
+});
+
