@@ -337,3 +337,183 @@ it.each([
     }
   },
 );
+it("keeps a rejected shell command and its attachments in the owning draft", async () => {
+  const selection = {
+    cwd: "C:\\project",
+    sessionFile: "C:\\session.jsonl",
+    persistence: "persisted" as const,
+    draft: "! echo hello",
+  };
+  const session: NonNullable<ConversationState["session"]> = {
+    sessionId: "one",
+    cwd: selection.cwd,
+    sessionFile: selection.sessionFile,
+    status: "ready",
+    idle: true,
+    inputs: [],
+    diagnostics: [],
+    entries: [],
+  };
+  vi.mocked(loadConversationSelection).mockResolvedValue(selection);
+  vi.mocked(loadSessionVisits).mockResolvedValue([]);
+  vi.mocked(chooseAttachments).mockResolvedValue([
+    { path: "C:\\project\\one.txt", size: 10, sizeError: null },
+  ]);
+  vi.mocked(sendConversation).mockRejectedValue(
+    new HttpError("Shell commands cannot receive attachments.", 409, "prompt-rejected"),
+  );
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await renderWithDraft(root, session, selection);
+    await vi.waitFor(() => expect(container.textContent).toContain("Attach files"));
+    const attach = [...container.querySelectorAll("button")].find(
+      (item) => item.textContent === "Attach files",
+    );
+    if (!attach) throw new Error("Missing attachment control");
+    await act(async () => attach.click());
+    await vi.waitFor(() => expect(container.textContent).toContain("one.txt"));
+    const editor = container.querySelector("textarea");
+    if (!editor) throw new Error("Missing draft");
+    await act(async () =>
+      editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+    );
+    expect(container.textContent).toContain("Shell commands cannot receive attachments.");
+    expect(container.textContent).toContain("one.txt");
+    expect(editor.value).toBe("! echo hello");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.resetAllMocks();
+  }
+});
+
+it("keeps an export command and attachments when overwrite is canceled", async () => {
+  const selection = {
+    cwd: "C:\\project",
+    sessionFile: "C:\\session.jsonl",
+    persistence: "persisted" as const,
+    draft: "/export C:\\project\\history.html",
+  };
+  const session: NonNullable<ConversationState["session"]> = {
+    sessionId: "one",
+    cwd: selection.cwd,
+    sessionFile: selection.sessionFile,
+    status: "ready",
+    idle: true,
+    inputs: [],
+    diagnostics: [],
+    entries: [],
+  };
+  vi.mocked(loadConversationSelection).mockResolvedValue(selection);
+  vi.mocked(loadSessionVisits).mockResolvedValue([]);
+  vi.mocked(chooseAttachments).mockResolvedValue([
+    { path: "C:\\project\\one.txt", size: 10, sizeError: null },
+  ]);
+  vi.mocked(exportConversation).mockRejectedValue(
+    new HttpError("File already exists.", 409, "export-exists"),
+  );
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await renderWithDraft(root, session, selection);
+    await vi.waitFor(() => expect(container.textContent).toContain("Attach files"));
+    const attach = [...container.querySelectorAll("button")].find(
+      (item) => item.textContent === "Attach files",
+    );
+    if (!attach) throw new Error("Missing attachment control");
+    await act(async () => attach.click());
+    const editor = container.querySelector("textarea");
+    if (!editor) throw new Error("Missing draft");
+    await act(async () =>
+      editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+    );
+    expect(document.body.textContent).toContain("Replace C:\\project\\history.html?");
+    const cancel = [...document.querySelectorAll("button")].find(
+      (item) => item.textContent === "Cancel",
+    );
+    if (!cancel) throw new Error("Missing cancel button");
+    await act(async () => cancel.click());
+    expect(announceForeground).toHaveBeenCalledWith(
+      "Export canceled; the existing file was not changed.",
+    );
+    expect(container.textContent).not.toContain("Cannot send");
+    expect(container.textContent).toContain("one.txt");
+    expect(editor.value).toBe(selection.draft);
+    expect(exportConversation).toHaveBeenCalledTimes(1);
+    expect(sendConversation).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.resetAllMocks();
+  }
+});
+
+it.each([
+  { draft: "/export C:\\project\\history.html", path: "C:\\project\\history.html", format: "html" },
+  { draft: "/export", path: "C:\\project\\history.jsonl", format: "jsonl" },
+] as const)("exports from the composer and keeps attachments: $draft", async (example) => {
+  const selection = {
+    cwd: "C:\\project",
+    sessionFile: "C:\\session.jsonl",
+    persistence: "persisted" as const,
+    draft: example.draft,
+  };
+  const session: NonNullable<ConversationState["session"]> = {
+    sessionId: "one",
+    cwd: selection.cwd,
+    sessionFile: selection.sessionFile,
+    status: "ready",
+    idle: true,
+    inputs: [],
+    diagnostics: [],
+    entries: [],
+  };
+  vi.mocked(loadConversationSelection).mockResolvedValue(selection);
+  vi.mocked(loadSessionVisits).mockResolvedValue([]);
+  vi.mocked(chooseAttachments).mockResolvedValue([
+    { path: "C:\\project\\one.txt", size: 10, sizeError: null },
+  ]);
+  vi.mocked(chooseSessionFile).mockResolvedValue(example.path);
+  vi.mocked(exportConversation).mockResolvedValue(example.path);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await renderWithDraft(root, session, selection);
+    await vi.waitFor(() => expect(container.textContent).toContain("Attach files"));
+    const attach = [...container.querySelectorAll("button")].find(
+      (item) => item.textContent === "Attach files",
+    );
+    if (!attach) throw new Error("Missing attachment control");
+    await act(async () => attach.click());
+    const editor = container.querySelector("textarea");
+    if (!editor) throw new Error("Missing draft");
+    await act(async () =>
+      editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+    );
+    if (example.draft === "/export") {
+      const format = [...document.querySelectorAll("button")].find(
+        (item) => item.textContent === "Pi JSONL",
+      );
+      if (!format) throw new Error("Missing format control");
+      await act(async () => format.click());
+      expect(chooseSessionFile).toHaveBeenCalledWith("export-jsonl");
+    }
+    await vi.waitFor(() => expect(editor.value).toBe(""));
+    expect(container.textContent).toContain("one.txt");
+    expect(exportConversation).toHaveBeenCalledWith({
+      sessionId: "one",
+      path: example.path,
+      format: example.format,
+      overwrite: false,
+    });
+    expect(sendConversation).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.resetAllMocks();
+  }
+});
