@@ -459,3 +459,142 @@ it.each(["modal", "inline"] as const)(
   },
 );
 
+it("preserves the custom draft across presentation changes and a failed answer", async () => {
+  const request: Extract<InputRequest, { method: "question" }> = {
+    id: "request",
+    sessionId: "owner",
+    method: "question",
+    title: "Question",
+    questions: [{ kind: "single", question: "Choose", options: [{ label: "A" }] }],
+  };
+  vi.mocked(respondToInput).mockRejectedValue(new Error("Cannot submit"));
+  const container = document.createElement("div");
+  const transcript = document.createElement("div");
+  document.body.append(container, transcript);
+  const root = createRoot(container);
+  const render = (presentation: QuestionPresentation, open: boolean) => (
+    <QuestionRequest
+      request={request}
+      foreground
+      connected
+      presentation={presentation}
+      inlineTarget={transcript}
+      open={open}
+      returnFocus={createRef<HTMLElement>()}
+      onHeading={() => {}}
+      onClose={() => {}}
+      onAnswerStart={() => {}}
+      onAnswerFailure={() => {}}
+    />
+  );
+  try {
+    await act(async () => root.render(render("modal", true)));
+    await act(async () => document.querySelector<HTMLInputElement>('input[id$="-other"]')!.click());
+    const field = document.querySelector<HTMLTextAreaElement>('textarea[id$="-custom"]')!;
+    await act(async () => {
+      Reflect.set(HTMLTextAreaElement.prototype, "value", "Retained draft", field);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () =>
+      document.querySelector<HTMLInputElement>('input[id$="-option-0"]')!.click(),
+    );
+    await act(async () => root.render(render("modal", false)));
+    await act(async () => root.render(render("inline", false)));
+    expect(transcript.querySelector<HTMLTextAreaElement>('textarea[id$="-custom"]')?.value).toBe(
+      "Retained draft",
+    );
+    const submit = [...transcript.querySelectorAll("button")].find(
+      (item) => item.textContent === "Submit answers",
+    )!;
+    await act(async () => submit.click());
+    expect(vi.mocked(respondToInput)).toHaveBeenCalledWith({
+      sessionId: "owner",
+      id: "request",
+      value: {
+        answers: [{ selected: ["A"], custom: "", comment: "", skipped: false }],
+      },
+    });
+    expect(transcript.querySelector<HTMLTextAreaElement>('textarea[id$="-custom"]')?.value).toBe(
+      "Retained draft",
+    );
+    await act(async () =>
+      transcript.querySelector<HTMLInputElement>('input[id$="-other"]')!.click(),
+    );
+    expect(transcript.querySelector<HTMLTextAreaElement>('textarea[id$="-custom"]')?.value).toBe(
+      "Retained draft",
+    );
+    await act(async () => root.render(render("modal", true)));
+    expect(document.querySelector<HTMLInputElement>('input[id$="-other"]')?.checked).toBe(true);
+    expect(document.querySelector<HTMLTextAreaElement>('textarea[id$="-custom"]')?.value).toBe(
+      "Retained draft",
+    );
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    transcript.remove();
+    vi.resetAllMocks();
+  }
+});
+
+it("keeps a modal question open while its answer is being submitted", async () => {
+  const request: Extract<InputRequest, { method: "question" }> = {
+    id: "request",
+    sessionId: "owner",
+    method: "question",
+    title: "Question",
+    questions: [{ kind: "text", question: "Why?" }],
+  };
+  let finish!: () => void;
+  vi.mocked(respondToInput).mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const onClose = vi.fn();
+  try {
+    await act(async () =>
+      root.render(
+        <QuestionRequest
+          request={request}
+          foreground
+          connected
+          presentation="modal"
+          inlineTarget={null}
+          open
+          returnFocus={createRef<HTMLElement>()}
+          onHeading={() => {}}
+          onClose={onClose}
+          onAnswerStart={() => {}}
+          onAnswerFailure={() => {}}
+        />,
+      ),
+    );
+    const textarea = document.querySelector<HTMLTextAreaElement>("textarea");
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+    if (!textarea || !descriptor?.set) throw new Error("Missing answer field");
+    await act(async () => {
+      descriptor.set?.call(textarea, "Answer");
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const submit = [...document.querySelectorAll("button")].find(
+      (item) => item.textContent === "Submit answers",
+    );
+    if (!submit) throw new Error("Missing submit action");
+    await act(async () => submit.click());
+    expect(textarea.disabled).toBe(true);
+    expect(
+      [...document.querySelectorAll("button")].find(
+        (item) => item.textContent === "Cancel question",
+      )?.disabled,
+    ).toBe(true);
+    await act(async () =>
+      textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).toBeTruthy();
+    await act(async () => finish());
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.resetAllMocks();
+  }
+});
