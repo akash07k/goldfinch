@@ -344,3 +344,280 @@ async function press(editor: HTMLTextAreaElement, options: KeyboardEventInit) {
   return event;
 }
 
+it("shows pending messages as queues, preserving duplicate text", async () => {
+  await renderReady();
+  await act(async () =>
+    root?.render(
+      <ConversationView
+        connected
+        session={{
+          ...readySession,
+          idle: false,
+          queues: { steering: ["same", "same"], followUp: ["later"] },
+        }}
+      />,
+    ),
+  );
+  const queue = document.querySelector('[aria-label="Queued messages"]');
+  if (!queue) throw new Error("Missing queued messages");
+  expect([...queue.querySelectorAll("li")].map((item) => item.textContent).join(",")).toBe(
+    "same,same,later",
+  );
+  expect(queue.textContent).toContain("Queued steering");
+  expect(queue.textContent).toContain("Queued follow-up");
+  expect(queue.querySelectorAll("section")).toHaveLength(0);
+  const lists = [...queue.querySelectorAll("ul")];
+  expect(
+    lists.map(
+      (list) => document.getElementById(list.getAttribute("aria-labelledby") ?? "")?.textContent,
+    ),
+  ).toEqual(["Queued steering", "Queued follow-up"]);
+});
+
+it("clears and saves the draft only after an accepted Enter send", async () => {
+  let accept!: () => void;
+  vi.mocked(sendConversation).mockReturnValue(
+    new Promise<void>((resolve) => {
+      accept = resolve;
+    }),
+  );
+  const editor = await renderReady();
+  const descriptionId = editor.getAttribute("aria-describedby");
+  const description = descriptionId ? document.getElementById(descriptionId) : null;
+  const shortcutDescription = description?.textContent;
+  const event = await press(editor, {});
+  expect(event.defaultPrevented).toBe(true);
+  expect(sendConversation).toHaveBeenCalledWith({ sessionId: "session", text: "unsent text" });
+  expect(editor.value).toBe("unsent text");
+  expect(description?.textContent).toBe(shortcutDescription);
+  await press(editor, { repeat: true });
+  expect(sendConversation).toHaveBeenCalledTimes(1);
+  await act(async () => accept());
+  expect(editor.value).toBe("");
+  expect(document.activeElement).toBe(editor);
+  expect(root!.store.load(selection.sessionFile)?.draft).toBe("");
+});
+
+it("pauses editing and acknowledges Quit only after the latest draft is saved", async () => {
+  const editor = await renderReady();
+  const reply = vi.fn().mockResolvedValue(undefined);
+  const dispose = installQuitDraftBridge(reply);
+  try {
+    await edit(editor, "first");
+    await edit(editor, "latest");
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("goldfinch:prepare-quit", { detail: "1" }));
+    });
+    expect(editor.readOnly).toBe(true);
+    expect(reply).toHaveBeenCalledWith("1", null, []);
+    expect(root!.store.load(selection.sessionFile)?.draft).toBe("latest");
+    await edit(editor, "should not replace the draft");
+    expect(editor.value).toBe("latest");
+    await press(editor, {});
+    expect(sendConversation).not.toHaveBeenCalled();
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("goldfinch:release-quit", { detail: "1" }));
+    });
+    expect(editor.readOnly).toBe(false);
+    expect(editor.value).toBe("latest");
+  } finally {
+    dispose();
+  }
+});
+
+it("acknowledges Quit without saving when no editor is open", async () => {
+  const reply = vi.fn().mockResolvedValue(undefined);
+  const dispose = installQuitDraftBridge(reply);
+  try {
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("goldfinch:prepare-quit", { detail: "1" }));
+    });
+    expect(reply).toHaveBeenCalledWith("1", null, []);
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("goldfinch:release-quit", { detail: "1" }));
+    });
+  } finally {
+    dispose();
+  }
+});
+
+it("rejects a failed draft save and ignores an earlier canceled Quit request", async () => {
+  const editor = await renderReady();
+  vi.spyOn(root!.storage, "setItem").mockImplementation(() => {
+    throw new Error("Disk unavailable");
+  });
+  const reply = vi.fn().mockResolvedValue(undefined);
+  const dispose = installQuitDraftBridge(reply);
+  try {
+    await edit(editor, "unsaved");
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("goldfinch:prepare-quit", { detail: "1" }));
+      window.dispatchEvent(new CustomEvent("goldfinch:release-quit", { detail: "1" }));
+      window.dispatchEvent(new CustomEvent("goldfinch:prepare-quit", { detail: "2" }));
+    });
+    expect(reply).toHaveBeenCalledOnce();
+    expect(reply).toHaveBeenCalledWith("2", "Disk unavailable", []);
+    expect(document.body.textContent).toContain("Draft not saved");
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("goldfinch:release-quit", { detail: "2" }));
+    });
+    expect(editor.readOnly).toBe(false);
+    expect(editor.value).toBe("unsaved");
+  } finally {
+    dispose();
+  }
+});
+
+it("saves a send accepted during Quit before acknowledging final settlement", async () => {
+  let accept!: () => void;
+  vi.mocked(sendConversation).mockReturnValue(new Promise<void>((resolve) => (accept = resolve)));
+  const editor = await renderReady();
+  const reply = vi.fn().mockResolvedValue(undefined);
+  const dispose = installQuitDraftBridge(reply);
+  try {
+    await press(editor, {});
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("goldfinch:prepare-quit", { detail: "1" }));
+    });
+    expect(reply).toHaveBeenCalledWith("1", null, []);
+    await act(async () => accept());
+    expect(root!.store.load(selection.sessionFile)?.draft).toBe("");
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("goldfinch:settle-quit", { detail: "2" }));
+    });
+    expect(reply).toHaveBeenCalledWith("2", null, []);
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("goldfinch:release-quit", { detail: "1" }));
+    });
+  } finally {
+    dispose();
+  }
+});
+
+it("acknowledges Quit while a send is waiting in preflight", async () => {
+  let accept!: () => void;
+  vi.mocked(sendConversation).mockReturnValue(new Promise<void>((resolve) => (accept = resolve)));
+  const editor = await renderReady();
+  const reply = vi.fn().mockResolvedValue(undefined);
+  const dispose = installQuitDraftBridge(reply);
+  try {
+    await press(editor, {});
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("goldfinch:prepare-quit", { detail: "1" }));
+    });
+    expect(reply).toHaveBeenCalledWith("1", null, []);
+    expect(stopConversation).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("goldfinch:release-quit", { detail: "1" }));
+      accept();
+    });
+    dispose();
+  }
+});
+
+it("preserves edits made while sending and retains a rejected draft", async () => {
+  let accept!: () => void;
+  vi.mocked(sendConversation)
+    .mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        accept = resolve;
+      }),
+    )
+    .mockRejectedValueOnce(new Error("No model configured"));
+  const editor = await renderReady();
+  await press(editor, {});
+  await edit(editor, "a new draft");
+  await act(async () => accept());
+  expect(editor.value).toBe("a new draft");
+  await press(editor, {});
+  expect(editor.value).toBe("a new draft");
+  expect(document.body.textContent).toContain("No model configured");
+});
+
+it("returns focus to the composer when Send is clicked", async () => {
+  vi.mocked(sendConversation).mockResolvedValue();
+  const editor = await renderReady();
+  const button = [...document.querySelectorAll("button")].find(
+    (item) => item.textContent === "Send",
+  );
+  if (!button) throw new Error("Send button not found");
+  expect(button.getAttribute("aria-keyshortcuts")).toBe("Enter");
+  button.focus();
+  await act(async () => button.click());
+  expect(sendConversation).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(editor);
+});
+
+it("honors the configured shortcut, IME and busy-send behavior", async () => {
+  vi.mocked(sendConversation).mockResolvedValue();
+  const editor = await renderReady("ctrl-enter");
+  expect(
+    [...document.querySelectorAll("button")]
+      .find((item) => item.textContent === "Send")
+      ?.getAttribute("aria-keyshortcuts"),
+  ).toBe("Control+Enter");
+  expect(
+    [...document.querySelectorAll("button")]
+      .find((item) => item.textContent === "New session")
+      ?.getAttribute("aria-keyshortcuts"),
+  ).toBe("Control+N");
+  expect((await press(editor, {})).defaultPrevented).toBe(false);
+  expect((await press(editor, { shiftKey: true })).defaultPrevented).toBe(false);
+  expect((await press(editor, { ctrlKey: true, isComposing: true })).defaultPrevented).toBe(false);
+  expect((await press(editor, { ctrlKey: true, keyCode: 229 })).defaultPrevented).toBe(false);
+  expect(sendConversation).not.toHaveBeenCalled();
+  expect((await press(editor, { ctrlKey: true })).defaultPrevented).toBe(true);
+  expect(sendConversation).toHaveBeenCalledOnce();
+
+  await edit(editor, "keep while busy");
+  await act(async () =>
+    root?.render(
+      <ConversationView connected session={{ ...readySession, idle: false }} sendKey="enter" />,
+    ),
+  );
+  expect(document.getElementById("conversation-draft-description")?.textContent).toBe(
+    "Enter sends, or accepts the highlighted suggestion.",
+  );
+  expect((await press(editor, {})).defaultPrevented).toBe(true);
+  expect(editor.value).toBe("keep while busy");
+  expect(editor.readOnly).toBe(false);
+  expect(sendConversation).toHaveBeenCalledOnce();
+  expect(document.body.textContent).toContain("busy");
+  expect(announceForeground).toHaveBeenLastCalledWith(
+    "The conversation is busy. Your draft is kept.",
+  );
+  await act(async () =>
+    root?.render(
+      <ConversationView
+        connected
+        session={{
+          ...readySession,
+          inputs: [
+            {
+              sessionId: "session",
+              id: "input",
+              method: "confirm",
+              title: "Continue?",
+              message: "Proceed?",
+            },
+          ],
+        }}
+        sendKey="enter"
+      />,
+    ),
+  );
+  await press(editor, {});
+  expect(sendConversation).toHaveBeenCalledOnce();
+  expect(announceForeground).toHaveBeenLastCalledWith(
+    "The conversation is busy. Your draft is kept.",
+  );
+  await act(async () =>
+    root?.render(<ConversationView connected={false} session={readySession} sendKey="enter" />),
+  );
+  expect((await press(editor, {})).defaultPrevented).toBe(true);
+  expect(editor.value).toBe("keep while busy");
+  expect(sendConversation).toHaveBeenCalledOnce();
+  expect(document.body.textContent).toContain("Disconnected");
+  expect(announceForeground).toHaveBeenLastCalledWith("Disconnected. Your draft is kept.");
+});
