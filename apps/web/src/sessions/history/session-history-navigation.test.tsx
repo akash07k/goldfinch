@@ -270,3 +270,268 @@ it("reconfirms a draft changed while Stop is pending", async () => {
   expect(container?.querySelector("output")?.textContent).toBe("newer draft");
 });
 
+it("keeps a newer draft when it changes after navigation starts", async () => {
+  let finish!: (result: Awaited<ReturnType<typeof navigateSessionHistory>>) => void;
+  vi.mocked(navigateSessionHistory).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+  await render();
+  await click("Open");
+  await select("question");
+  await click("Replace text");
+  await click("Edit");
+  await act(async () =>
+    finish({ sessionId: "session", status: "navigated", leafId: null, editorText: "Old text" }),
+  );
+  expect(container?.querySelector("output")?.textContent).toBe("newer draft");
+  expect(announceForeground).toHaveBeenCalledWith(
+    expect.stringContaining("newer or recalled draft"),
+  );
+});
+
+it("does not stop during compaction", async () => {
+  await render({ ...session, activity: "compacting", idle: false });
+  await click("Open");
+  await select("question");
+  await click("Replace text");
+  expect(stopConversationForHistory).not.toHaveBeenCalled();
+  expect(navigateSessionHistory).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain("Wait for the conversation");
+});
+
+it("restores confirmed historical text and displays the actual position after extension activity", async () => {
+  const actual: SessionHistory = {
+    ...history,
+    leafId: "extension",
+    latestUserMessageId: null,
+    entries: [
+      ...history.entries,
+      {
+        id: "extension",
+        parentId: null,
+        label: "Extension entry: update",
+        restoresText: false,
+        searchText: "custom update",
+        filters: ["all"],
+      },
+    ],
+  };
+  vi.mocked(loadSessionHistory)
+    .mockResolvedValueOnce(history)
+    .mockResolvedValueOnce(history)
+    .mockResolvedValueOnce(history)
+    .mockResolvedValueOnce(actual);
+  vi.mocked(navigateSessionHistory).mockResolvedValue({
+    sessionId: "session",
+    status: "navigated",
+    leafId: "extension",
+    editorText: "Old text",
+  });
+  await render();
+  await click("Open");
+  await select("question");
+  await click("Replace text");
+  expect(container?.querySelector("output")?.textContent).toBe("Old text");
+  expect(document.body.textContent).toContain(
+    "Current position: Extension entry: update (outside filtered results).",
+  );
+});
+
+it("rejects a stale history selection before asking to stop", async () => {
+  vi.mocked(loadSessionHistory)
+    .mockResolvedValueOnce(history)
+    .mockResolvedValueOnce({ ...history, leafId: "question" });
+  await render({ ...session, activity: "streaming", idle: false });
+  await click("Open");
+  await select("question");
+  expect(document.body.textContent).toContain("History changed");
+  expect(stopConversationForHistory).not.toHaveBeenCalled();
+  expect(navigateSessionHistory).not.toHaveBeenCalled();
+});
+
+it("keeps the draft when an extension cancels navigation", async () => {
+  vi.mocked(navigateSessionHistory).mockResolvedValue({
+    sessionId: "session",
+    status: "cancelled",
+    leafId: "answer",
+  });
+  await render();
+  await click("Open");
+  await select("question");
+  await click("Replace text");
+  expect(container?.querySelector("output")?.textContent).toBe("unsent text");
+  expect(announceForeground).toHaveBeenCalledWith(
+    "History navigation was canceled by an extension.",
+  );
+});
+
+it("does not navigate after Stop or receipt settlement fails", async () => {
+  vi.mocked(stopConversationForHistory).mockRejectedValue(new Error("Stop failed"));
+  await render({ ...session, activity: "streaming", idle: false });
+  await click("Open");
+  await select("question");
+  await click("Replace text");
+  expect(document.body.textContent).toContain("Stop failed");
+  expect(document.body.textContent).toContain("Work may have stopped");
+  expect(navigateSessionHistory).not.toHaveBeenCalled();
+  expect(container?.querySelector("output")?.textContent).toBe("unsent text");
+});
+
+it("does not navigate after a recall acknowledgement fails", async () => {
+  vi.mocked(stopConversationForHistory).mockResolvedValue({
+    ok: true,
+    stopped: true,
+    recallId: "receipt",
+  });
+  waitForReceipt.mockRejectedValue(new Error("Cannot confirm recall"));
+  await render({ ...session, activity: "streaming", idle: false });
+  await click("Open");
+  await select("question");
+  await click("Replace text");
+  expect(document.body.textContent).toContain("Cannot confirm recall");
+  expect(document.body.textContent).toContain("Work was stopped");
+  expect(navigateSessionHistory).not.toHaveBeenCalled();
+  expect(container?.querySelector("output")?.textContent).toBe("unsent text");
+});
+
+it("reports completed navigation without overwriting a draft after switching sessions", async () => {
+  let finish!: (result: Awaited<ReturnType<typeof navigateSessionHistory>>) => void;
+  vi.mocked(navigateSessionHistory).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+  await render();
+  await click("Open");
+  await select("question");
+  await click("Replace text");
+  await render({ ...session, sessionId: "other", sessionFile: "C:\\other.jsonl" });
+  await act(async () =>
+    finish({ sessionId: "session", status: "navigated", leafId: null, editorText: "Old text" }),
+  );
+  expect(container?.querySelector("output")?.textContent).toBe("unsent text");
+  expect(toastForeground).toHaveBeenCalledWith(
+    expect.stringContaining("Session: Original session"),
+    "info",
+  );
+});
+
+it("does not stop work when the session changes during draft confirmation", async () => {
+  await render({ ...session, activity: "streaming", idle: false });
+  await click("Open");
+  await select("question");
+  await render({ ...session, sessionId: "other", sessionFile: "C:\\other.jsonl" });
+  expect(stopConversationForHistory).not.toHaveBeenCalled();
+  expect(navigateSessionHistory).not.toHaveBeenCalled();
+});
+
+it("reports a stopped session without redirecting the confirmation after a switch", async () => {
+  let finishStop!: (result: Awaited<ReturnType<typeof stopConversationForHistory>>) => void;
+  vi.mocked(stopConversationForHistory).mockReturnValue(
+    new Promise((resolve) => (finishStop = resolve)),
+  );
+  await render({ ...session, activity: "streaming", idle: false });
+  await click("Open");
+  await select("question");
+  await click("Replace text");
+  await click("Edit");
+  await act(async () => finishStop({ ok: true, stopped: true }));
+  await render({ ...session, sessionId: "other", sessionFile: "C:\\other.jsonl" });
+  expect(toastForeground).toHaveBeenCalledWith(
+    expect.stringContaining("Work was stopped; draft kept. Session: Original session"),
+    "info",
+  );
+  expect(navigateSessionHistory).not.toHaveBeenCalled();
+});
+
+it("identifies the stopped session when switching before Stop returns", async () => {
+  let finishStop!: (result: Awaited<ReturnType<typeof stopConversationForHistory>>) => void;
+  vi.mocked(stopConversationForHistory).mockReturnValue(
+    new Promise((resolve) => (finishStop = resolve)),
+  );
+  await render({ ...session, activity: "streaming", idle: false });
+  await click("Open");
+  await select("question");
+  await click("Replace text");
+  await render({ ...session, sessionId: "other", sessionFile: "C:\\other.jsonl" });
+  await act(async () => finishStop({ ok: true, stopped: true }));
+  expect(toastForeground).toHaveBeenCalledWith(
+    expect.stringMatching(/Work was stopped.*Session: Original session/),
+    "error",
+  );
+  expect(navigateSessionHistory).not.toHaveBeenCalled();
+});
+
+it("offers summary instructions and cancels without replacing the draft", async () => {
+  let finish!: (result: Awaited<ReturnType<typeof navigateSessionHistory>>) => void;
+  vi.mocked(navigateSessionHistory).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+  vi.mocked(cancelHistorySummary).mockImplementation(async () => {
+    finish({ sessionId: "session", status: "aborted", leafId: "answer" });
+  });
+  await render();
+  await click("Open");
+  await act(async () => document.querySelector<HTMLInputElement>("#history-summarize")!.click());
+  expect(document.body.textContent).toContain("send conversation content");
+  const instructions = document.querySelector<HTMLInputElement>("#history-summary-instructions")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+      instructions,
+      "Keep decisions",
+    );
+    instructions.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await select("question");
+  await click("Replace text");
+  expect(navigateSessionHistory).toHaveBeenCalledWith({
+    sessionId: "session",
+    targetId: "question",
+    expectedLeafId: "answer",
+    summarize: true,
+    customInstructions: "Keep decisions",
+  });
+  expect(document.activeElement?.textContent).toBe("Cancel summary");
+  await click("Cancel summary");
+  expect(cancelHistorySummary).toHaveBeenCalledWith("session");
+  expect(announceForeground).toHaveBeenCalledWith("History summarization was canceled.");
+  expect(announceForeground).not.toHaveBeenCalledWith("History summary cancellation requested.");
+  expect(container?.querySelector("output")?.textContent).toBe("unsent text");
+});
+
+it("acknowledges a summary cancellation request while the summary is still running", async () => {
+  let finish!: (result: Awaited<ReturnType<typeof navigateSessionHistory>>) => void;
+  vi.mocked(navigateSessionHistory).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+  vi.mocked(cancelHistorySummary).mockResolvedValue();
+  await render();
+  await click("Open");
+  await act(async () => document.querySelector<HTMLInputElement>("#history-summarize")!.click());
+  await select("question");
+  await click("Replace text");
+  await click("Cancel summary");
+  expect(announceForeground).toHaveBeenCalledWith("History summary cancellation requested.");
+  expect(announceForeground).not.toHaveBeenCalledWith("History summarization was canceled.");
+  await act(async () => finish({ sessionId: "session", status: "aborted", leafId: "answer" }));
+  expect(announceForeground).toHaveBeenCalledWith("History summarization was canceled.");
+});
+
+it("reports a missing summary model without replacing the draft", async () => {
+  vi.mocked(navigateSessionHistory).mockRejectedValue(
+    new Error("No model available for summarization"),
+  );
+  await render();
+  await click("Open");
+  await act(async () => document.querySelector<HTMLInputElement>("#history-summarize")!.click());
+  await select("question");
+  await click("Replace text");
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+    "No model available for summarization",
+  );
+  expect(toastForeground).toHaveBeenCalledWith("No model available for summarization", "error");
+  expect(document.querySelector('[role="dialog"] [role="alert"]')).toBeNull();
+  expect(container?.querySelector("output")?.textContent).toBe("unsent text");
+});
+
+it("retries a failed history load without navigating or changing the draft", async () => {
+  vi.mocked(loadSessionHistory).mockRejectedValueOnce(new Error("Cannot load history"));
+  await render();
+  await click("Open");
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Cannot load history");
+  await click("Retry loading history");
+  expect(document.querySelector("#history-question")).toBeTruthy();
+  expect(loadSessionHistory).toHaveBeenCalledTimes(2);
+  expect(navigateSessionHistory).not.toHaveBeenCalled();
+  expect(container?.querySelector("output")?.textContent).toBe("unsent text");
+});
