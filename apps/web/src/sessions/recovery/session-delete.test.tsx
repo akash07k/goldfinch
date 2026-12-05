@@ -310,3 +310,311 @@ it("requires a separate permanent choice and sends the session identity", async 
   }
 });
 
+it("keeps a pending deletion error visible when discovery disconnects", async () => {
+  let reject!: (error: string) => void;
+  const invoke = vi.fn().mockImplementation((command: string) =>
+    command.endsWith("recycle_session")
+      ? new Promise<string>((_, fail) => {
+          reject = fail;
+        })
+      : Promise.resolve(),
+  );
+  window.__TAURI__ = { core: { invoke } };
+  const { item, render, cleanup } = await setup();
+  try {
+    await act(async () => {
+      item.focus();
+      item.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+    });
+    await submit();
+    await render({ type: "session-discovery-error", message: "Discovery failed." }, false);
+    await act(async () => reject("Deletion failed while disconnected."));
+    expect(dialog().textContent).toContain("Deletion failed while disconnected.");
+    expect(button(dialog(), "Delete session").disabled).toBe(true);
+    expect(button(dialog(), "Cancel").disabled).toBe(false);
+  } finally {
+    await cleanup();
+  }
+});
+
+it("reports a canceled Windows warning without claiming deletion", async () => {
+  const invoke = vi
+    .fn()
+    .mockImplementation((command: string) =>
+      Promise.resolve(
+        command.endsWith("recycle_session") ? { outcome: "canceled-or-aborted" } : undefined,
+      ),
+    );
+  window.__TAURI__ = { core: { invoke } };
+  const { item, cleanup } = await setup();
+  try {
+    await act(async () => {
+      item.focus();
+      item.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+    });
+    await submit();
+    expect(toastForeground).toHaveBeenCalledWith(
+      expect.stringContaining("Session deletion canceled or aborted."),
+      "info",
+    );
+    expect(toastForeground).not.toHaveBeenCalledWith(expect.stringContaining("deleted"), "success");
+  } finally {
+    await cleanup();
+  }
+});
+
+it("reports a recycled session and scopes Delete to session tree items", async () => {
+  const invoke = vi
+    .fn()
+    .mockImplementation((command: string) =>
+      Promise.resolve(command.endsWith("recycle_session") ? { outcome: "recycled" } : undefined),
+    );
+  window.__TAURI__ = { core: { invoke } };
+  const { item, cleanup } = await setup();
+  try {
+    await act(async () => {
+      [...document.querySelectorAll("button")]
+        .find((button) => button.textContent === "Search")
+        ?.click();
+    });
+    const search = document.querySelector<HTMLInputElement>("#search-sessions");
+    if (!search) throw new Error("Missing session search");
+    await act(async () => {
+      search.focus();
+      search.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+    });
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    await act(async () => {
+      item.focus();
+      item.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+    });
+    await submit();
+    expect(toastForeground).toHaveBeenCalledWith("Session moved to the Recycle Bin.", "success");
+  } finally {
+    await cleanup();
+  }
+});
+
+it.each([false, true])("dismisses shutdown safely: %s", async (pending) => {
+  const checking = "Checking session shutdown. You can dismiss without deleting.";
+  const shutdown = "Session shutdown is pending. You can dismiss without deleting.";
+  const invoke = vi.fn().mockResolvedValue(undefined);
+  window.__TAURI__ = { core: { invoke } };
+  const notify = vi.fn();
+  const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  Object.defineProperty(document, "ariaNotify", { configurable: true, value: notify });
+  let resolveFirstStatus!: (response: Response) => void;
+  const firstStatus = new Promise<Response>((resolve) => {
+    resolveFirstStatus = resolve;
+  });
+  let resolveStatus!: (response: Response) => void;
+  const status = new Promise<Response>((resolve) => {
+    resolveStatus = resolve;
+  });
+  let statusRequests = 0;
+  const fetch = vi.mocked(globalThis.fetch);
+  fetch.mockImplementation(async (_url, options) => {
+    if (typeof options?.body !== "string") throw new Error("Missing request body");
+    const request = JSON.parse(options.body) as { action: string };
+    if (request.action === "status") {
+      if (statusRequests++ === 0) return firstStatus;
+      return status;
+    }
+    return new Response(
+      JSON.stringify(request.action === "prepare" ? { token: "prepared" } : { ok: true }),
+    );
+  });
+  const { item, cleanup } = await setup();
+  try {
+    await act(async () => {
+      item.focus();
+      item.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+    });
+    button(dialog(), "Delete session").focus();
+    await submit();
+    expect(dialog().textContent).toContain(checking);
+    expect(document.activeElement).toBe(button(dialog(), "Dismiss"));
+    expect(notify).toHaveBeenLastCalledWith(checking);
+    if (pending) {
+      await act(async () => {
+        resolveFirstStatus(new Response(JSON.stringify({ status: "pending" })));
+      });
+      expect(dialog().textContent).toContain(shutdown);
+      expect(document.activeElement).toBe(button(dialog(), "Dismiss"));
+      expect(notify).toHaveBeenCalledWith(shutdown);
+      await vi.waitFor(() => expect(statusRequests).toBe(2));
+      expect(notify).toHaveBeenCalledTimes(3);
+    }
+    expect(dialog().querySelector('[role="status"]')).toBeNull();
+    await act(async () => button(dialog(), "Dismiss").click());
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(document.activeElement).toBe(item);
+    await act(async () => {
+      resolveFirstStatus(new Response(JSON.stringify({ status: "ready" })));
+      resolveStatus(new Response(JSON.stringify({ status: "ready" })));
+      await Promise.all([firstStatus, status]);
+    });
+    const actions = fetch.mock.calls.map(([, options]) =>
+      typeof options?.body === "string" ? JSON.parse(options.body).action : "",
+    );
+    expect(actions).toContain("dismiss");
+    expect(actions).not.toContain("delete-permanently");
+    expect(invoke).not.toHaveBeenCalledWith("plugin:desktop|recycle_session", expect.anything());
+  } finally {
+    resolveFirstStatus(new Response(JSON.stringify({ status: "pending" })));
+    resolveStatus(new Response(JSON.stringify({ status: "ready" })));
+    await cleanup();
+    Reflect.deleteProperty(document, "ariaNotify");
+    hasFocus.mockRestore();
+  }
+});
+
+it("releases a decision acquired after the user cancels", async () => {
+  let resolveBegin!: () => void;
+  const invoke = vi.fn().mockImplementation((command: string) =>
+    command.endsWith("begin_deletion_decision")
+      ? new Promise<void>((resolve) => {
+          resolveBegin = resolve;
+        })
+      : Promise.resolve(),
+  );
+  window.__TAURI__ = { core: { invoke } };
+  const { item, cleanup } = await setup();
+  try {
+    await act(async () => {
+      item.focus();
+      item.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+    });
+    await act(async () => button(dialog(), "Cancel").click());
+    expect(dialog().textContent).toContain("Dismissing session deletion");
+    await act(async () => resolveBegin());
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(
+      invoke.mock.calls.filter(([command]) => command.endsWith("end_deletion_decision")),
+    ).toHaveLength(1);
+    expect(invoke.mock.calls.some(([command]) => command.endsWith("recycle_session"))).toBe(false);
+  } finally {
+    resolveBegin();
+    await cleanup();
+  }
+});
+
+it("reports an uncertain preparation without attempting deletion", async () => {
+  const invoke = vi.fn().mockResolvedValue(undefined);
+  window.__TAURI__ = { core: { invoke } };
+  const fetch = vi.mocked(globalThis.fetch);
+  fetch.mockRejectedValueOnce(new Error("Connection lost"));
+  const { item, cleanup } = await setup();
+  try {
+    await act(async () => {
+      item.focus();
+      item.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+    });
+    await submit();
+    expect(dialog().textContent).toContain(
+      "The session may have stopped and a deletion guard may remain until restart.",
+    );
+    expect(document.activeElement).toBe(button(dialog(), "Cancel"));
+    expect(button(dialog(), "Delete session").disabled).toBe(true);
+    expect(invoke).not.toHaveBeenCalledWith("plugin:desktop|recycle_session", expect.anything());
+  } finally {
+    await cleanup();
+  }
+});
+
+it("focuses the next distinct visible session after deletion", async () => {
+  const invoke = vi
+    .fn()
+    .mockImplementation((command: string) =>
+      Promise.resolve(command.endsWith("recycle_session") ? { outcome: "recycled" } : undefined),
+    );
+  window.__TAURI__ = { core: { invoke } };
+  const other = { ...session, id: "two", path: "C:\\sessions\\two.jsonl", name: "Other" };
+  const snapshot: SessionDiscovery = {
+    ...discovery,
+    directories: [
+      {
+        ...discovery.directories[0]!,
+        sessions: [session, other],
+        today: [session.path, other.path],
+      },
+    ],
+  };
+  const { open, cleanup } = await setup(snapshot);
+  try {
+    const origin = document.getElementById(`today-session-${encodeURIComponent(session.path)}`);
+    const next = document.getElementById(`today-session-${encodeURIComponent(other.path)}`);
+    if (!origin || !next) throw new Error("Missing grouped session items");
+    await act(async () => {
+      origin.focus();
+      origin.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+    });
+    await submit();
+    expect(document.activeElement).toBe(next);
+    expect(open).not.toHaveBeenCalled();
+  } finally {
+    await cleanup();
+  }
+});
+
+it("focuses the previous visible session when there is no next one", async () => {
+  const invoke = vi
+    .fn()
+    .mockImplementation((command: string) =>
+      Promise.resolve(command.endsWith("recycle_session") ? { outcome: "recycled" } : undefined),
+    );
+  window.__TAURI__ = { core: { invoke } };
+  const other = { ...session, id: "two", path: "C:\\sessions\\two.jsonl", name: "Other" };
+  const snapshot: SessionDiscovery = {
+    ...discovery,
+    directories: [{ ...discovery.directories[0]!, sessions: [other, session] }],
+  };
+  const { item, open, cleanup } = await setup(snapshot);
+  try {
+    const previous = document.getElementById(`session-${encodeURIComponent(other.path)}`);
+    if (!previous) throw new Error("Missing previous session");
+    await act(async () => {
+      item.focus();
+      item.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+    });
+    await submit();
+    expect(document.activeElement).toBe(previous);
+    expect(open).not.toHaveBeenCalled();
+  } finally {
+    await cleanup();
+  }
+});
+
+it.each([true, false])(
+  "focuses an available recovery control when no other session remains (connected: %s)",
+  async (connected) => {
+    const invoke = vi
+      .fn()
+      .mockImplementation((command: string) =>
+        Promise.resolve(command.endsWith("recycle_session") ? { outcome: "recycled" } : undefined),
+      );
+    window.__TAURI__ = { core: { invoke } };
+    const create = document.createElement("button");
+    create.id = "new-session";
+    create.disabled = !connected;
+    document.body.append(create);
+    const recovery = document.createElement("p");
+    recovery.id = "session-connection-recovery";
+    recovery.tabIndex = -1;
+    document.body.append(recovery);
+    const { item, open, cleanup } = await setup();
+    try {
+      await act(async () => {
+        item.focus();
+        item.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+      });
+      await submit();
+      expect(document.activeElement).toBe(connected ? create : recovery);
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      await cleanup();
+      create.remove();
+      recovery.remove();
+    }
+  },
+);
