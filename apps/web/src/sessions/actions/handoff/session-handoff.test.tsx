@@ -298,3 +298,281 @@ it("does not attribute a background handoff to a replacement backend", async () 
   );
 });
 
+it("reports an interrupted handoff as uncertain without retrying it", async () => {
+  const { control } = await setup();
+  vi.mocked(generateHandoff).mockRejectedValue(new TypeError("Connection lost"));
+  await act(async () => {
+    expect(control.current?.show("source", "--live --same", () => true)).toBe(true);
+  });
+  await act(async () => button("Generate handoff").click());
+  expect(toastForeground).toHaveBeenCalledWith(
+    "Connection lost Handoff outcome is uncertain; generation may have continued without returning its prompt. Check the conversation before trying again.",
+    "error",
+  );
+  expect(generateHandoff).toHaveBeenCalledTimes(1);
+  expect(createHandoffDestination).not.toHaveBeenCalled();
+});
+
+it("shows a model-load failure in a Toast and keeps its detail readable", async () => {
+  const { control } = await setup();
+  vi.mocked(loadModels).mockRejectedValueOnce(new Error("Models unavailable"));
+  await act(async () => {
+    expect(control.current?.show("source", "--live --same", () => true)).toBe(true);
+  });
+  expect(toastForeground).toHaveBeenCalledWith("Models unavailable", "error");
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Models unavailable");
+  expect(document.querySelector('[role="dialog"] [role="alert"]')).toBeNull();
+  await act(async () => button("Retry loading models").click());
+  expect(loadModels).toHaveBeenCalledTimes(2);
+  expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain(
+    "Models unavailable",
+  );
+  expect(generateHandoff).not.toHaveBeenCalled();
+});
+
+it("closes and explains a setup whose draft changed before generation", async () => {
+  const { control } = await setup();
+  let canPresent = true;
+  await act(async () => {
+    expect(control.current?.show("source", "--live --same", () => canPresent)).toBe(true);
+  });
+  canPresent = false;
+  await act(async () => button("Generate handoff").click());
+  expect(generateHandoff).not.toHaveBeenCalled();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(toastForeground).toHaveBeenCalledWith(
+    "Handoff setup closed because the conversation or draft changed.",
+    "info",
+  );
+});
+
+it("explains when a source change closes an open setup", async () => {
+  const { control, generation, render } = await setup();
+  await act(async () => {
+    expect(control.current?.show("source", "--live --same", () => true)).toBe(true);
+  });
+  generation.current++;
+  await act(async () => render({ ...session, sessionId: "other", sessionFile: "C:\\other.jsonl" }));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(generateHandoff).not.toHaveBeenCalled();
+  expect(toastForeground).toHaveBeenCalledWith(
+    "Handoff setup closed because the conversation or draft changed.",
+    "info",
+  );
+});
+
+it("reports a model-load failure even when the draft became stale", async () => {
+  const { control } = await setup();
+  let canPresent = true;
+  let fail!: (error: Error) => void;
+  vi.mocked(loadModels).mockReturnValue(new Promise((_, reject) => (fail = reject)));
+  await act(async () => {
+    expect(control.current?.show("source", "--live --same", () => canPresent)).toBe(true);
+  });
+  canPresent = false;
+  await act(async () => fail(new Error("Models unavailable")));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(toastForeground).toHaveBeenCalledWith(
+    "Handoff setup closed because the conversation or draft changed. Cannot load handoff models: Models unavailable",
+    "error",
+  );
+});
+
+it("announces handoff loading and saving without live status regions", async () => {
+  const { control } = await setup();
+  let load!: (models: Awaited<ReturnType<typeof loadModels>>) => void;
+  let generate!: (value: HandoffResult) => void;
+  let save!: (value: typeof destination) => void;
+  vi.mocked(loadModels).mockReturnValue(new Promise((resolve) => (load = resolve)));
+  vi.mocked(generateHandoff).mockReturnValue(new Promise((resolve) => (generate = resolve)));
+  vi.mocked(createHandoffDestination).mockReturnValue(new Promise((resolve) => (save = resolve)));
+  await act(async () => {
+    expect(control.current?.show("source", "--live --same", () => true)).toBe(true);
+  });
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Loading models");
+  expect(document.querySelector('[role="status"]')).toBeNull();
+  expect(announceForeground).toHaveBeenCalledWith("Loading handoff models.");
+  await act(async () => load({ all: [model], scoped: [] }));
+  await act(async () => button("Generate handoff").click());
+  expect(document.body.textContent).toContain("Handoff generation in progress.");
+  expect(document.querySelector('[role="status"]')).toBeNull();
+  await act(async () => generate(result));
+  expect(document.body.textContent).toContain("Preparing handoff session.");
+  expect(announceForeground).toHaveBeenCalledWith("Preparing handoff session.");
+  await act(async () => save(destination));
+});
+
+it("keeps a late destination in the background after another session is selected", async () => {
+  const { control, generation, switchSession, store, render } = await setup();
+  let finish!: (value: HandoffResult) => void;
+  vi.mocked(generateHandoff).mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  vi.mocked(createHandoffDestination).mockResolvedValue(destination);
+  await act(async () => {
+    expect(control.current?.show("source", "--live --same", () => true)).toBe(true);
+  });
+  await act(async () => button("Generate handoff").click());
+  generation.current++;
+  await act(async () => render({ ...session, sessionId: "other", sessionFile: "C:\\other.jsonl" }));
+  await act(async () => {
+    finish(result);
+    await Promise.resolve();
+  });
+  expect(switchSession).not.toHaveBeenCalled();
+  expect(store.load(destination.sessionFile)?.draft).toBe(result.prompt);
+  expect(toastForeground).toHaveBeenCalledWith(
+    "Handoff saved in a background session. The fresh transcript was truncated.",
+    "info",
+  );
+});
+
+it.each(["open", "draft"] as const)(
+  "reports a %s failure through the real handoff and conversation switch",
+  async (failure) => {
+    vi.mocked(loadConversationSelection).mockResolvedValue({
+      cwd: session.cwd,
+      sessionFile: session.sessionFile!,
+      persistence: "persisted",
+      draft: "",
+    });
+    vi.mocked(loadSessionVisits).mockResolvedValue([]);
+    vi.mocked(loadModels).mockResolvedValue({ all: [model], scoped: [] });
+    vi.mocked(loadSessionCommands).mockResolvedValue({
+      sessionId: session.sessionId,
+      commands: [],
+    });
+    vi.mocked(openConversation).mockRejectedValue(new Error("Cannot open destination"));
+    let finish!: (value: HandoffResult) => void;
+    vi.mocked(generateHandoff).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    vi.mocked(createHandoffDestination).mockResolvedValue(destination);
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    dispose = async () => {
+      await act(async () => root.unmount());
+      container.remove();
+    };
+    await act(async () => root.render(<ConversationView session={session} connected />));
+    const editor = container.querySelector<HTMLTextAreaElement>("#conversation-draft");
+    if (!editor) throw new Error("Missing composer");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+        editor,
+        "/hand-off --live --same",
+      );
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    if (failure === "draft")
+      vi.spyOn(root.storage, "setItem").mockImplementation(() => {
+        throw new Error("Cannot save draft");
+      });
+    await act(async () => {
+      editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    await act(async () => button("Generate handoff").click());
+    await act(async () => finish(result));
+    if (failure === "open")
+      expect(openConversation).toHaveBeenCalledWith({
+        cwd: destination.cwd,
+        sessionFile: destination.sessionFile,
+      });
+    else expect(openConversation).not.toHaveBeenCalled();
+    if (failure === "draft") {
+      expect(toastForeground).toHaveBeenCalledWith(
+        "Handoff draft could not be saved. Review or retry the retained prompt.",
+        "error",
+      );
+      expect(toastForeground).toHaveBeenCalledWith("Draft not saved: Cannot save draft", "error");
+      expect(toastForeground).toHaveBeenCalledTimes(2);
+    } else {
+      expect(toastForeground).toHaveBeenCalledWith(
+        "Handoff saved in a background session, but could not be opened. The fresh transcript was truncated.",
+        "error",
+      );
+      expect(toastForeground).toHaveBeenCalledTimes(1);
+    }
+    expect(container.textContent).toContain(
+      failure === "draft" ? "Cannot save draft" : "Cannot open destination",
+    );
+  },
+);
+
+it("cancels the source operation even after switching sessions", async () => {
+  const { control, generation, render } = await setup();
+  let fail!: (error: Error) => void;
+  vi.mocked(generateHandoff).mockReturnValue(
+    new Promise((_, reject) => {
+      fail = reject;
+    }),
+  );
+  vi.mocked(cancelHandoff).mockResolvedValue(undefined);
+  await act(async () => {
+    expect(control.current?.show("source", "--live --same", () => true)).toBe(true);
+  });
+  await act(async () => button("Generate handoff").click());
+  generation.current++;
+  await act(async () => render({ ...session, sessionId: "other", sessionFile: "C:\\other.jsonl" }));
+  await act(async () => button("Cancel handoff").click());
+  expect(cancelHandoff).toHaveBeenCalledWith("source");
+  expect(toastForeground).toHaveBeenCalledWith(
+    "Handoff cancellation requested. Session: Original",
+    "info",
+  );
+  await act(async () => fail(new Error("Handoff generation canceled.")));
+  expect(createHandoffDestination).not.toHaveBeenCalled();
+});
+
+it("uses independent writer and continuation models and thinking", async () => {
+  const { control } = await setup();
+  const next = { provider: "q", id: "n", name: "Next" };
+  vi.mocked(loadModels).mockResolvedValue({ all: [model, next], scoped: [] });
+  vi.mocked(generateHandoff).mockResolvedValue(result);
+  vi.mocked(createHandoffDestination).mockResolvedValue(destination);
+  await act(async () => {
+    expect(control.current?.show("source", "--fresh Continue", () => true)).toBe(true);
+  });
+  const nextModel = document.querySelector<HTMLSelectElement>("#handoff-next-model");
+  const thinking = document.querySelector<HTMLSelectElement>("#handoff-thinking");
+  if (!nextModel || !thinking) throw new Error("Missing continuation controls");
+  await act(async () => {
+    nextModel.value = "1";
+    nextModel.dispatchEvent(new Event("change", { bubbles: true }));
+    thinking.value = "low";
+    thinking.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await act(async () => button("Generate handoff").click());
+  expect(generateHandoff).toHaveBeenCalledWith({
+    sessionId: "source",
+    writer: { kind: "fresh", provider: "p", id: "m" },
+    instructions: "Continue",
+  });
+  expect(createHandoffDestination).toHaveBeenCalledWith({
+    sessionId: "source",
+    continuation: { provider: "q", id: "n", thinkingLevel: "low" },
+  });
+});
+
+it("keeps a completed handoff in the background if the source draft changes", async () => {
+  const { control, switchSession } = await setup();
+  let canPresent = true;
+  let finish!: (value: HandoffResult) => void;
+  vi.mocked(generateHandoff).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+  vi.mocked(createHandoffDestination).mockResolvedValue(destination);
+  await act(async () => {
+    expect(control.current?.show("source", "--live --same", () => canPresent)).toBe(true);
+  });
+  await act(async () => button("Generate handoff").click());
+  canPresent = false;
+  await act(async () => {
+    finish(result);
+    await Promise.resolve();
+  });
+  expect(switchSession).not.toHaveBeenCalled();
+  expect(toastForeground).toHaveBeenCalledWith(
+    "Handoff saved in a background session. The fresh transcript was truncated.",
+    "info",
+  );
+});
