@@ -281,3 +281,243 @@ it.each([true, false])(
   },
 );
 
+it("does not restore inline-question focus after the user moves elsewhere", async () => {
+  const callbacks: VoidFunction[] = [];
+  const scheduled = vi.spyOn(globalThis, "queueMicrotask").mockImplementation((callback) => {
+    callbacks.push(callback);
+  });
+  const container = document.body.appendChild(document.createElement("div"));
+  const transcript = document.body.appendChild(document.createElement("div"));
+  const composer = document.body.appendChild(document.createElement("textarea"));
+  composer.id = "conversation-draft";
+  const other = document.body.appendChild(document.createElement("button"));
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <InputRequests
+          session={session("first", [question])}
+          connected
+          questionPresentation="inline"
+          inlineQuestionsTarget={transcript}
+        />,
+      ),
+    );
+    transcript.querySelector<HTMLTextAreaElement>("textarea")?.focus();
+    await act(async () => root.render(<InputRequests session={session("first")} connected />));
+    other.focus();
+    for (const callback of callbacks) callback();
+    expect(document.activeElement).toBe(other);
+  } finally {
+    scheduled.mockRestore();
+    await act(async () => root.unmount());
+    container.remove();
+    transcript.remove();
+    composer.remove();
+    other.remove();
+  }
+});
+
+it.each(["modal", "inline"] as const)(
+  "returns from the pending-question list without losing a %s answer",
+  async (presentation) => {
+    const container = document.createElement("div");
+    const transcript = document.createElement("div");
+    document.body.append(container, transcript);
+    const root = createRoot(container);
+    const second = { ...question, id: "two", title: "Second question" };
+    const escape = async (target: HTMLElement, options: KeyboardEventInit = {}) => {
+      await act(async () =>
+        target.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            bubbles: true,
+            cancelable: true,
+            ...options,
+          }),
+        ),
+      );
+    };
+    try {
+      await act(async () =>
+        root.render(
+          <InputRequests
+            session={session("first", [question, second])}
+            connected
+            questionPresentation={presentation}
+            inlineQuestionsTarget={transcript}
+          />,
+        ),
+      );
+      const answer = button("Answer questions");
+      answer.focus();
+      await act(async () => answer.click());
+      const heading = document.getElementById("pending-questions-heading");
+      if (!heading) throw new Error("Missing pending questions");
+      await escape(heading, { ctrlKey: true });
+      expect(document.getElementById("pending-questions-heading")).toBeTruthy();
+      await escape(heading);
+      expect(document.getElementById("pending-questions-heading")).toBeNull();
+      expect(document.activeElement).toBe(answer);
+
+      await act(async () => answer.click());
+      await act(async () => button("Second question: Why?").click());
+      if (presentation === "inline") {
+        expect(document.activeElement?.textContent).toBe("Second question");
+        return;
+      }
+      const field = document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea');
+      if (!field) throw new Error("Missing question field");
+      await act(async () => {
+        Reflect.set(HTMLTextAreaElement.prototype, "value", "Draft", field);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await escape(field);
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      await vi.waitFor(() =>
+        expect(document.activeElement?.textContent).toBe("Second question: Why?"),
+      );
+      await escape(button("Second question: Why?"));
+      expect(document.activeElement).toBe(answer);
+      await act(async () => answer.click());
+      await act(async () => button("Second question: Why?").click());
+      expect(document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')?.value).toBe(
+        "Draft",
+      );
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      transcript.remove();
+    }
+  },
+);
+
+it("closes the pending list and restores focus when requests expire", async () => {
+  const container = document.createElement("div");
+  const elsewhere = document.createElement("button");
+  document.body.append(container, elsewhere);
+  const root = createRoot(container);
+  const second = { ...question, id: "two", title: "Second question" };
+  try {
+    await act(async () =>
+      root.render(<InputRequests session={session("first", [question, second])} connected />),
+    );
+    button("Answer questions").focus();
+    await act(async () => button("Answer questions").click());
+    expect(document.activeElement?.textContent).toBe("Pending questions");
+    await act(async () =>
+      root.render(<InputRequests session={session("first", [question])} connected />),
+    );
+    expect(document.getElementById("pending-questions-heading")).toBeNull();
+    expect(document.activeElement).toBe(button("Answer question"));
+    await act(async () =>
+      root.render(<InputRequests session={session("first", [question, second])} connected />),
+    );
+    expect(document.getElementById("pending-questions-heading")).toBeNull();
+    await act(async () => button("Answer questions").click());
+    elsewhere.focus();
+    await act(async () =>
+      root.render(<InputRequests session={session("first", [question])} connected />),
+    );
+    expect(document.activeElement).toBe(elsewhere);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    elsewhere.remove();
+  }
+});
+
+it("keeps a later extension request out of an open question dialog", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const extension: InputRequest = {
+    id: "extension",
+    sessionId: "first",
+    method: "input",
+    title: "Extension input",
+  };
+  try {
+    await act(async () =>
+      root.render(<InputRequests session={session("first", [question])} connected />),
+    );
+    await act(async () => button("Answer question").click());
+    await act(async () =>
+      root.render(<InputRequests session={session("first", [question, extension])} connected />),
+    );
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("First question");
+    await act(async () => button("Handle later").click());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await act(async () => button("Answer pending input").click());
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Extension input");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("defers on Escape and returns focus after submitting", async () => {
+  const container = document.createElement("div");
+  const previous = document.createElement("button");
+  const composer = document.createElement("textarea");
+  composer.id = "conversation-draft";
+  document.body.append(container, previous, composer);
+  const root = createRoot(container);
+  vi.mocked(respondToInput).mockResolvedValue();
+  try {
+    previous.focus();
+    await act(async () =>
+      root.render(<InputRequests session={session("first", [question])} connected />),
+    );
+    await act(async () =>
+      previous.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "/", code: "Slash", altKey: true, bubbles: true }),
+      ),
+    );
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("First question"));
+    await act(async () =>
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      ),
+    );
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    await vi.waitFor(() => expect(document.activeElement).toBe(previous));
+    expect(respondToInput).not.toHaveBeenCalled();
+
+    await act(async () => {
+      button("Answer question").focus();
+      button("Answer question").click();
+    });
+    const textarea = document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea');
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+    if (!textarea || !descriptor?.set) throw new Error("Missing answer field");
+    await act(async () => {
+      descriptor.set?.call(textarea, "Answer");
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("Submit answers").click());
+    expect(respondToInput).toHaveBeenCalledWith({
+      sessionId: "first",
+      id: "one",
+      value: {
+        answers: [{ selected: [], custom: "Answer", comment: "", skipped: false }],
+      },
+    });
+    await act(async () => root.render(<InputRequests session={session("first")} connected />));
+    await vi.waitFor(() => expect(document.activeElement).toBe(composer));
+    await act(async () =>
+      previous.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "/", code: "Slash", altKey: true, bubbles: true }),
+      ),
+    );
+    expect(announceForeground).toHaveBeenCalledWith("No questions are pending in this session.");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    previous.remove();
+    composer.remove();
+    vi.resetAllMocks();
+  }
+});
