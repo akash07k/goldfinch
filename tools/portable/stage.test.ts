@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { acquireBuildLock } from "./lock";
@@ -168,3 +168,59 @@ it("rejects overlapping package builds and releases the lock", async () => {
   await releaseAgain();
 });
 
+async function copyBuildScripts(root: string) {
+  const tools = join(root, "tools");
+  await mkdir(tools);
+  await cp(import.meta.dir, join(tools, "portable"), { recursive: true });
+  await cp(join(import.meta.dir, "..", "standalone"), join(tools, "standalone"), {
+    recursive: true,
+  });
+  return tools;
+}
+
+it("rejects a standalone build while another package build holds the lock", async () => {
+  const root = await mkdtemp(join(tmpdir(), "goldfinch-standalone-lock-test-"));
+  fixtures.push(root);
+  const tools = await copyBuildScripts(root);
+  const release = await acquireBuildLock(join(root, "dist", ".goldfinch-build.lock"));
+  try {
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        "--no-install",
+        join(tools, "standalone", "build.ts"),
+        "--output",
+        join(root, "output"),
+      ],
+      { cwd: root, stdout: "pipe", stderr: "pipe" },
+    );
+    const stderr = new Response(child.stderr).text();
+    expect(await child.exited).not.toBe(0);
+    expect(await stderr).toContain("A Goldfinch package build is already running");
+    expect(await Bun.file(join(root, "output")).exists()).toBe(false);
+  } finally {
+    await release();
+  }
+});
+
+it("allows an existing standalone output to reach the build lock without changing its data", async () => {
+  const root = await mkdtemp(join(tmpdir(), "goldfinch-standalone-rebuild-test-"));
+  fixtures.push(root);
+  const tools = await copyBuildScripts(root);
+  const output = join(root, "output");
+  await mkdir(join(output, "data"), { recursive: true });
+  await writeFile(join(output, "data", "draft"), "keep");
+  const release = await acquireBuildLock(join(root, "dist", ".goldfinch-build.lock"));
+  try {
+    const child = Bun.spawn(
+      [process.execPath, "--no-install", join(tools, "standalone", "build.ts"), "--output", output],
+      { cwd: root, stdout: "pipe", stderr: "pipe" },
+    );
+    const stderr = new Response(child.stderr).text();
+    expect(await child.exited).not.toBe(0);
+    expect(await stderr).toContain("A Goldfinch package build is already running");
+    expect(await readFile(join(output, "data", "draft"), "utf8")).toBe("keep");
+  } finally {
+    await release();
+  }
+});
