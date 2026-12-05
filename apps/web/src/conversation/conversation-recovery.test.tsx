@@ -307,3 +307,286 @@ it("clears the originating draft when admission succeeds after switching", async
   expect(other?.value).toBe(restored.draft);
 });
 
+it("preserves newer edits when returning before the original send is admitted", async () => {
+  const { editor, button } = await setup();
+  let finishSend!: () => void;
+  vi.mocked(sendConversation).mockReturnValueOnce(
+    new Promise<void>((resolve) => (finishSend = resolve)),
+  );
+  vi.mocked(openConversation).mockResolvedValue({ sessionId: "fresh" });
+  vi.mocked(loadConversationSelection).mockResolvedValue(restored);
+  await act(async () =>
+    editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+  );
+  await act(async () => button.click());
+  await vi.waitFor(() => expect(openConversation).toHaveBeenCalledOnce());
+  await act(async () =>
+    root?.render(<ConversationView session={session(restored.sessionFile, "fresh")} connected />),
+  );
+  vi.mocked(openConversation).mockResolvedValue({ sessionId: "saved" });
+  vi.mocked(loadConversationSelection).mockResolvedValue(saved);
+  const create = [...container!.querySelectorAll("button")].find(
+    (item) => item.textContent === "New session",
+  );
+  if (!create) throw new Error("Missing session control");
+  await act(async () => create.click());
+  const start = [...document.querySelectorAll("button")].find(
+    (item) => item.textContent === "Start",
+  );
+  if (!start) throw new Error("Missing session start control");
+  await act(async () => start.click());
+  await vi.waitFor(() => expect(openConversation).toHaveBeenCalledTimes(2));
+  await act(async () =>
+    root?.render(<ConversationView session={session(saved.sessionFile, "saved")} connected />),
+  );
+  const restoredEditor = container!.querySelector("textarea");
+  if (!restoredEditor) throw new Error("Missing restored editor");
+  await edit(restoredEditor, "newer edit");
+  await act(async () => finishSend());
+  expect(restoredEditor.value).toBe("newer edit");
+  expect(root!.store.load(saved.sessionFile)?.draft).toBe("newer edit");
+});
+
+it.each([new HttpError("Prompt rejected", 409, "prompt-rejected"), new Error("Connection lost")])(
+  "preserves and reports a background send failure",
+  async (failure) => {
+    const { editor, button } = await setup();
+    let reject!: (error: Error) => void;
+    vi.mocked(sendConversation).mockReturnValueOnce(
+      new Promise<void>((_, fail) => (reject = fail)),
+    );
+    vi.mocked(openConversation).mockResolvedValue({ sessionId: "fresh" });
+    vi.mocked(loadConversationSelection).mockResolvedValue(restored);
+    await act(async () =>
+      editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+    );
+    await act(async () => button.click());
+    await vi.waitFor(() => expect(openConversation).toHaveBeenCalledOnce());
+    await act(async () =>
+      root?.render(<ConversationView session={session(restored.sessionFile, "fresh")} connected />),
+    );
+    await act(async () => reject(failure));
+    expect(root!.store.load(saved.sessionFile)?.draft).toBe(saved.draft);
+    expect(toastForeground).toHaveBeenCalledWith(expect.stringContaining(failure.message), "error");
+    if (!(failure instanceof HttpError))
+      expect(toastForeground).toHaveBeenCalledWith(expect.stringContaining("uncertain"), "error");
+  },
+);
+
+it("reports a background draft save failure after admission", async () => {
+  const { editor, button } = await setup();
+  let accept!: () => void;
+  vi.mocked(sendConversation).mockReturnValueOnce(
+    new Promise<void>((resolve) => (accept = resolve)),
+  );
+  vi.mocked(openConversation).mockResolvedValue({ sessionId: "fresh" });
+  vi.mocked(loadConversationSelection).mockResolvedValue(restored);
+  await act(async () =>
+    editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+  );
+  await act(async () => button.click());
+  await vi.waitFor(() => expect(openConversation).toHaveBeenCalledOnce());
+  await act(async () =>
+    root?.render(<ConversationView session={session(restored.sessionFile, "fresh")} connected />),
+  );
+  vi.spyOn(root!.storage, "setItem").mockImplementation(() => {
+    throw new Error("Disk unavailable");
+  });
+  await act(async () => accept());
+  await vi.waitFor(() =>
+    expect(toastForeground).toHaveBeenCalledWith(
+      expect.stringContaining("Disk unavailable"),
+      "error",
+    ),
+  );
+});
+
+it("settles an originating send during Quit after switching sessions", async () => {
+  const { editor, button } = await setup();
+  let reject!: (error: Error) => void;
+  vi.mocked(sendConversation).mockReturnValueOnce(new Promise<void>((_, fail) => (reject = fail)));
+  vi.mocked(stopConversation).mockImplementation(async () => {
+    reject(new HttpError("Prompt stopped", 409, "prompt-rejected"));
+  });
+  vi.mocked(openConversation).mockResolvedValue({ sessionId: "fresh" });
+  vi.mocked(loadConversationSelection).mockResolvedValue(restored);
+  await act(async () =>
+    editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+  );
+  await act(async () => button.click());
+  await vi.waitFor(() => expect(openConversation).toHaveBeenCalledOnce());
+  await act(async () =>
+    root?.render(<ConversationView session={session(restored.sessionFile, "fresh")} connected />),
+  );
+  const reply = vi.fn().mockResolvedValue(undefined);
+  const dispose = installQuitDraftBridge(reply);
+  try {
+    await act(async () =>
+      window.dispatchEvent(new CustomEvent("goldfinch:prepare-quit", { detail: "quit" })),
+    );
+    await act(async () =>
+      window.dispatchEvent(new CustomEvent("goldfinch:settle-quit", { detail: "settle" })),
+    );
+    await vi.waitFor(() => expect(reply).toHaveBeenCalledWith("settle", null, []));
+    expect(stopConversation).toHaveBeenCalledWith("saved");
+    expect(root!.store.load(saved.sessionFile)?.draft).toBe(saved.draft);
+  } finally {
+    dispose();
+  }
+});
+
+it("does not switch while Quit has paused the editor", async () => {
+  const { editor, button } = await setup();
+  const reply = vi.fn().mockResolvedValue(undefined);
+  const dispose = installQuitDraftBridge(reply);
+  try {
+    await edit(editor, "latest draft");
+    await act(async () =>
+      window.dispatchEvent(new CustomEvent("goldfinch:prepare-quit", { detail: "quit" })),
+    );
+    await act(async () => button.click());
+    await vi.waitFor(() => expect(reply).toHaveBeenCalledWith("quit", null, []));
+    expect(openConversation).not.toHaveBeenCalled();
+    expect(editor.value).toBe("latest draft");
+    await act(async () =>
+      window.dispatchEvent(new CustomEvent("goldfinch:release-quit", { detail: "quit" })),
+    );
+  } finally {
+    dispose();
+  }
+});
+
+it("settles a pending preflight only after Quit is confirmed and keeps its rejected draft", async () => {
+  const { editor } = await setup();
+  let reject!: (error: Error) => void;
+  vi.mocked(sendConversation).mockReturnValue(new Promise<void>((_, fail) => (reject = fail)));
+  vi.mocked(stopConversation).mockImplementation(async () => {
+    reject(new HttpError("Prompt stopped before it was sent.", 409, "prompt-rejected"));
+  });
+  const reply = vi.fn().mockResolvedValue(undefined);
+  const dispose = installQuitDraftBridge(reply);
+  try {
+    await act(async () =>
+      editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+    );
+    await act(async () =>
+      window.dispatchEvent(new CustomEvent("goldfinch:prepare-quit", { detail: "quit" })),
+    );
+    expect(reply).toHaveBeenCalledWith("quit", null, []);
+    expect(stopConversation).not.toHaveBeenCalled();
+    await act(async () =>
+      window.dispatchEvent(new CustomEvent("goldfinch:settle-quit", { detail: "settle" })),
+    );
+    expect(stopConversation).toHaveBeenCalledWith("saved");
+    expect(reply).toHaveBeenCalledWith("settle", null, []);
+    expect(editor.value).toBe(saved.draft);
+    expect(root!.store.load(saved.sessionFile)?.draft).toBe(saved.draft);
+  } finally {
+    dispose();
+  }
+});
+
+it("preserves newer edits when a send is accepted during the Quit dialog", async () => {
+  const { editor } = await setup();
+  let accept!: () => void;
+  vi.mocked(sendConversation).mockReturnValue(new Promise<void>((resolve) => (accept = resolve)));
+  const reply = vi.fn().mockResolvedValue(undefined);
+  const dispose = installQuitDraftBridge(reply);
+  try {
+    await act(async () =>
+      editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+    );
+    await edit(editor, "newer edit");
+    await act(async () =>
+      window.dispatchEvent(new CustomEvent("goldfinch:prepare-quit", { detail: "quit" })),
+    );
+    await act(async () => accept());
+    await act(async () =>
+      window.dispatchEvent(new CustomEvent("goldfinch:settle-quit", { detail: "settle" })),
+    );
+    expect(reply).toHaveBeenCalledWith("settle", null, []);
+    expect(stopConversation).not.toHaveBeenCalled();
+    expect(editor.value).toBe("newer edit");
+    expect(root!.store.load(saved.sessionFile)?.draft).toBe("newer edit");
+  } finally {
+    dispose();
+  }
+});
+
+it("reports uncertain admission after preserving the draft, even if the request fails during the dialog", async () => {
+  const { editor } = await setup();
+  let reject!: (error: Error) => void;
+  vi.mocked(sendConversation).mockReturnValue(new Promise<void>((_, fail) => (reject = fail)));
+  const reply = vi.fn().mockResolvedValue(undefined);
+  const dispose = installQuitDraftBridge(reply);
+  try {
+    await act(async () =>
+      editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+    );
+    await act(async () =>
+      window.dispatchEvent(new CustomEvent("goldfinch:prepare-quit", { detail: "quit" })),
+    );
+    await act(async () => reject(new Error("Connection lost")));
+    await act(async () =>
+      window.dispatchEvent(new CustomEvent("goldfinch:settle-quit", { detail: "settle" })),
+    );
+    expect(reply).toHaveBeenCalledWith("settle", expect.stringContaining("send needs review"), []);
+    expect(editor.value).toBe(saved.draft);
+    expect(container?.textContent).toContain("Send admission is uncertain");
+    expect(stopConversation).not.toHaveBeenCalled();
+  } finally {
+    dispose();
+  }
+});
+
+it("blocks settlement if an accepted send cannot save the cleared draft", async () => {
+  const { editor } = await setup();
+  let accept!: () => void;
+  vi.mocked(sendConversation).mockReturnValue(new Promise<void>((resolve) => (accept = resolve)));
+  const reply = vi.fn().mockResolvedValue(undefined);
+  const dispose = installQuitDraftBridge(reply);
+  try {
+    await act(async () =>
+      editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+    );
+    await act(async () =>
+      window.dispatchEvent(new CustomEvent("goldfinch:prepare-quit", { detail: "quit" })),
+    );
+    vi.spyOn(root!.storage, "setItem").mockImplementation(() => {
+      throw new Error("Disk unavailable");
+    });
+    await act(async () => accept());
+    await act(async () =>
+      window.dispatchEvent(new CustomEvent("goldfinch:settle-quit", { detail: "settle" })),
+    );
+    expect(reply).toHaveBeenCalledWith("settle", "Disk unavailable", []);
+    expect(container?.textContent).toContain("Draft not saved");
+  } finally {
+    dispose();
+  }
+});
+
+it("reports a Stop failure and preserves the pending draft", async () => {
+  const { editor } = await setup();
+  let reject!: (error: Error) => void;
+  vi.mocked(sendConversation).mockReturnValue(new Promise<void>((_, fail) => (reject = fail)));
+  vi.mocked(stopConversation).mockRejectedValue(new Error("Cannot stop the conversation"));
+  const reply = vi.fn().mockResolvedValue(undefined);
+  const dispose = installQuitDraftBridge(reply);
+  try {
+    await act(async () =>
+      editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+    );
+    await act(async () =>
+      window.dispatchEvent(new CustomEvent("goldfinch:prepare-quit", { detail: "quit" })),
+    );
+    await act(async () =>
+      window.dispatchEvent(new CustomEvent("goldfinch:settle-quit", { detail: "settle" })),
+    );
+    expect(reply).toHaveBeenCalledWith("settle", "Cannot stop the conversation", []);
+    expect(editor.value).toBe(saved.draft);
+  } finally {
+    await act(async () => reject(new Error("Connection lost")));
+    dispose();
+  }
+});
