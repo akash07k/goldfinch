@@ -294,3 +294,319 @@ it("offers an explicit retry after desktop feedback disconnects", async () => {
   }
 });
 
+it("reports history persistence failure without trying to persist that report", async () => {
+  vi.mocked(subscribeFoundation).mockReturnValue(() => {});
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<App />));
+    await act(async () => reportHistoryError(new Error("storage failed")));
+    await act(async () => reportHistoryError(new Error("storage failed")));
+    expect(container.textContent).toContain("Announcement history unavailable: storage failed");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(toastForeground).toHaveBeenCalledExactlyOnceWith(
+      "Announcement history unavailable: storage failed",
+      "error",
+      false,
+    );
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.clearAllMocks();
+  }
+});
+
+it("reports only the current history failure when focus returns", async () => {
+  let foreground = false;
+  vi.mocked(toastForeground).mockImplementation(() => foreground);
+  vi.mocked(subscribeFoundation).mockReturnValue(() => {});
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<App />));
+    await act(async () => reportHistoryError(new Error("first")));
+    await act(async () => reportHistoryError(new Error("second")));
+    foreground = true;
+    vi.mocked(toastForeground).mockClear();
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(toastForeground).toHaveBeenCalledExactlyOnceWith(
+      "Announcement history unavailable: second",
+      "error",
+      false,
+    );
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.mocked(toastForeground).mockImplementation(() => true);
+    vi.clearAllMocks();
+  }
+});
+
+it("does not flood Toasts when desktop status polling repeatedly fails", async () => {
+  vi.useFakeTimers();
+  vi.mocked(hasDesktop).mockReturnValue(true);
+  vi.mocked(desktopAction).mockResolvedValue();
+  vi.mocked(desktopStatus).mockRejectedValue(new Error("Desktop unavailable."));
+  vi.mocked(connectFeedback).mockReturnValue(() => {});
+  vi.mocked(subscribeFoundation).mockReturnValue(() => {});
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<App />));
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(desktopStatus).toHaveBeenCalledTimes(5);
+    expect(toastForeground).toHaveBeenCalledExactlyOnceWith("Desktop unavailable.", "error");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.useRealTimers();
+    vi.mocked(desktopStatus).mockReset().mockResolvedValue([]);
+    vi.mocked(hasDesktop).mockReturnValue(false);
+    vi.clearAllMocks();
+  }
+});
+
+it("clears a recovered poll failure without clearing a quit failure", async () => {
+  vi.useFakeTimers();
+  const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  vi.mocked(hasDesktop).mockReturnValue(true);
+  vi.mocked(desktopAction).mockImplementation((action) =>
+    action === "quit" ? Promise.reject(new Error("Quit failed.")) : Promise.resolve(),
+  );
+  vi.mocked(desktopStatus)
+    .mockRejectedValueOnce(new Error("Poll failed."))
+    .mockResolvedValueOnce([])
+    .mockRejectedValue(new Error("Poll failed."));
+  vi.mocked(connectFeedback).mockReturnValue(() => {});
+  vi.mocked(subscribeFoundation).mockReturnValue(() => {});
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<App />));
+    expect(container.textContent).toContain("Poll failed.");
+    await act(async () =>
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "x", ctrlKey: true, altKey: true })),
+    );
+    expect(container.textContent).toContain("Quit failed.");
+    expect(container.textContent).toContain("Poll failed.");
+    await act(async () => vi.advanceTimersByTimeAsync(250));
+    expect(container.textContent).not.toContain("Poll failed.");
+    expect(container.textContent).toContain("Quit failed.");
+    await act(async () => vi.advanceTimersByTimeAsync(250));
+    expect(toastForeground).toHaveBeenCalledTimes(3);
+    expect(toastForeground).toHaveBeenLastCalledWith("Poll failed.", "error");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    focused.mockRestore();
+    vi.useRealTimers();
+    vi.mocked(desktopAction).mockRejectedValue(new Error("unavailable"));
+    vi.mocked(desktopStatus).mockReset().mockResolvedValue([]);
+    vi.mocked(hasDesktop).mockReturnValue(false);
+    vi.clearAllMocks();
+  }
+});
+
+it("reports only new desktop warnings and allows a warning after it clears", async () => {
+  let connectionChanged!: (connection: Connection) => void;
+  setRemoteMode(true);
+  vi.useFakeTimers();
+  vi.mocked(hasDesktop).mockReturnValue(true);
+  vi.mocked(desktopAction).mockResolvedValue();
+  vi.mocked(desktopStatus)
+    .mockResolvedValueOnce(["Warning A", "Warning B", "Local network access is enabled."])
+    .mockResolvedValueOnce(["Warning B", "Warning C"])
+    .mockResolvedValueOnce(["Warning B"])
+    .mockResolvedValueOnce(["Warning A", "Warning B"]);
+  vi.mocked(connectFeedback).mockReturnValue(() => {});
+  vi.mocked(subscribeFoundation).mockImplementation((_state, connection) => {
+    connectionChanged = connection;
+    return () => {};
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<App />));
+    expect(container.textContent).toContain("Warning A");
+    expect(container.textContent).toContain("Warning B");
+    expect(container.textContent).toContain("Local network access is enabled.");
+    expect(container.querySelector('[role="status"]')).toBeNull();
+    await act(async () => vi.advanceTimersByTimeAsync(750));
+    expect(vi.mocked(toastForeground).mock.calls).toEqual([
+      ["Warning A", "warning"],
+      ["Warning B", "warning"],
+      ["Local network access is enabled.", "warning"],
+      ["Warning C", "warning"],
+      ["Warning A", "warning"],
+    ]);
+    expect(container.textContent).toContain("Warning A");
+    expect(container.textContent).toContain("Warning B");
+    expect(container.textContent).not.toContain("Warning C");
+    expect(container.textContent).not.toContain("Local network access is enabled.");
+    setRemoteMode(false);
+    vi.mocked(loadLocalNetwork).mockResolvedValueOnce({
+      preference: { enabled: true, port: 4771 },
+      active: true,
+      urls: [],
+      connected: 0,
+    });
+    vi.mocked(desktopStatus).mockResolvedValue(["Local network access is enabled."]);
+    await act(async () => connectionChanged("connected"));
+    await act(async () => vi.advanceTimersByTimeAsync(250));
+    expect(container.textContent?.match(/Local network access is enabled\./g)).toHaveLength(1);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.useRealTimers();
+    setRemoteMode(false);
+    vi.mocked(desktopStatus).mockReset().mockResolvedValue([]);
+    vi.mocked(hasDesktop).mockReturnValue(false);
+    vi.clearAllMocks();
+  }
+});
+
+it("presents a current warning when the app returns to the foreground", async () => {
+  vi.useFakeTimers();
+  vi.mocked(hasDesktop).mockReturnValue(true);
+  vi.mocked(desktopAction).mockResolvedValue();
+  vi.mocked(desktopStatus)
+    .mockResolvedValueOnce(["Resolved while away", "Still active"])
+    .mockResolvedValue(["Still active"]);
+  vi.mocked(toastForeground).mockReturnValueOnce(false).mockReturnValueOnce(false);
+  vi.mocked(connectFeedback).mockReturnValue(() => {});
+  vi.mocked(subscribeFoundation).mockReturnValue(() => {});
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<App />));
+    await act(async () => vi.advanceTimersByTimeAsync(500));
+    expect(vi.mocked(toastForeground).mock.calls).toEqual([
+      ["Resolved while away", "warning"],
+      ["Still active", "warning"],
+      ["Still active", "warning"],
+    ]);
+    expect(container.textContent).not.toContain("Resolved while away");
+    expect(container.textContent).toContain("Still active");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.useRealTimers();
+    vi.mocked(desktopStatus).mockReset().mockResolvedValue([]);
+    vi.mocked(hasDesktop).mockReturnValue(false);
+    vi.clearAllMocks();
+  }
+});
+
+it("shows a generation sound stop failure as a Toast and non-live detail", async () => {
+  vi.mocked(loadConversationSelection).mockResolvedValue({
+    cwd: "C:\\project",
+    sessionFile: "C:\\session.jsonl",
+    persistence: "persisted",
+    draft: "",
+  });
+  let receive!: (event: ConversationEvent) => void;
+  const invoke = vi.fn(async (_command: string, args?: Record<string, unknown>) => {
+    if (args?.theme === null) throw new Error("worker unavailable");
+  });
+  Object.defineProperty(window, "__TAURI__", { configurable: true, value: { core: { invoke } } });
+  vi.mocked(desktopAction).mockResolvedValue();
+  vi.mocked(hasDesktop).mockReturnValue(true);
+  vi.mocked(connectFeedback).mockImplementation((_report, connection) => {
+    if (!connection) throw new Error("Missing typing connection handler");
+    connection("2");
+    return () => {};
+  });
+  vi.mocked(subscribeFoundation).mockImplementation((state, connection, _error, conversation) => {
+    if (!conversation) throw new Error("Missing conversation subscriber");
+    receive = conversation;
+    state({ type: "foundation-state", appVersion: "1", settings: defaultSettings });
+    connection("connected");
+    return () => {};
+  });
+  const session = {
+    sessionId: "id",
+    cwd: "C:\\project",
+    sessionFile: "C:\\session.jsonl",
+    status: "ready" as const,
+    idle: false,
+    activity: "streaming" as const,
+    entries: [],
+    inputs: [],
+    diagnostics: [],
+  };
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<App />));
+    await act(async () => receive({ type: "conversation-state", session }));
+    await act(async () =>
+      receive({ type: "conversation-state", session: { ...session, activity: "waiting" } }),
+    );
+    const message = "Cannot stop generation sound: worker unavailable";
+    expect(container.textContent).toContain(message);
+    expect(
+      [...container.querySelectorAll('[role="alert"]')].some((item) =>
+        item.textContent?.includes(message),
+      ),
+    ).toBe(false);
+    expect(toastForeground).toHaveBeenCalledExactlyOnceWith(message, "error");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    Reflect.deleteProperty(window, "__TAURI__");
+    vi.mocked(loadConversationSelection).mockResolvedValue(null);
+    vi.clearAllMocks();
+  }
+});
+
+it("keeps completion activity without duplicating native event speech", async () => {
+  let receive!: (event: ConversationEvent) => void;
+  const notify = vi.fn();
+  const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  Object.defineProperty(document, "ariaNotify", { configurable: true, value: notify });
+  vi.mocked(hasDesktop).mockReturnValue(true);
+  vi.mocked(desktopAction).mockResolvedValue();
+  vi.mocked(connectFeedback).mockReturnValue(() => {});
+  vi.mocked(subscribeFoundation).mockImplementation((_state, connection, _error, conversation) => {
+    if (!conversation) throw new Error("Missing conversation subscriber");
+    receive = conversation;
+    connection("connected");
+    return () => {};
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<App />));
+    const session = {
+      sessionId: "id",
+      name: "Example",
+      cwd: "C:\\project",
+      status: "ready" as const,
+      idle: false,
+      entries: [],
+      inputs: [],
+      diagnostics: [],
+    };
+    await act(async () => {
+      receive({ type: "conversation-state", session });
+      receive({
+        type: "conversation-state",
+        session: { ...session, idle: true, responseOutcome: { id: "one", status: "finished" } },
+      });
+    });
+    expect(container.textContent).toContain("Session Example: Response finished.");
+    expect(notify).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    Reflect.deleteProperty(document, "ariaNotify");
+    focused.mockRestore();
+    vi.clearAllMocks();
+  }
+});
