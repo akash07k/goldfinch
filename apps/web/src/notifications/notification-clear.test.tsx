@@ -279,3 +279,270 @@ it("keeps a previous backend's uncertain clear warning after clearing on another
   }
 });
 
+it("announces an unfocused clear failure once when focus returns", async () => {
+  let foreground = false;
+  vi.mocked(toastForeground).mockImplementation(() => foreground);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method === "POST") return Promise.reject(new TypeError("Connection lost"));
+      if (url.endsWith("/pending")) return Promise.resolve(Response.json([input]));
+      if (url.endsWith("/status")) return Promise.resolve(Response.json({ writeFailures: 0 }));
+      return Promise.resolve(Response.json({ entries: [entry] }));
+    }),
+  );
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<NotificationArea connection="connected" />));
+    await act(async () => button("Notifications (1 pending)").click());
+    await act(async () => button("Clear").click());
+    expect(container.textContent).toContain("result is uncertain");
+    vi.mocked(toastForeground).mockClear();
+    foreground = true;
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(toastForeground).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("result is uncertain"),
+      "error",
+      false,
+    );
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    expect(toastForeground).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+    vi.resetAllMocks();
+  }
+});
+
+it("reports a clear acknowledgment from a previous backend without changing current history", async () => {
+  let resolve!: (response: Response) => void;
+  vi.mocked(toastForeground).mockReturnValue(true);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method === "POST")
+        return new Promise<Response>((complete) => {
+          resolve = complete;
+        });
+      if (url.endsWith("/pending")) return Promise.resolve(Response.json([input]));
+      if (url.endsWith("/status")) return Promise.resolve(Response.json({ writeFailures: 0 }));
+      return Promise.resolve(Response.json({ entries: [entry] }));
+    }),
+  );
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<NotificationArea connection="connected" />));
+    await act(async () => button("Notifications (1 pending)").click());
+    await act(async () => button("Clear").click());
+    setRemoteMode(false);
+    await act(async () => resolve(Response.json({ ok: true })));
+    expect(container.textContent).toContain("Something failed");
+    expect(toastForeground).not.toHaveBeenCalledWith("Notification cleared.", "success");
+    expect(toastForeground).toHaveBeenCalledWith(
+      "Notification cleared on the original backend.",
+      "success",
+    );
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    setRemoteMode(false);
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  }
+});
+
+it("reports an acknowledged clear after disconnection without changing current history", async () => {
+  let resolve!: (response: Response) => void;
+  vi.mocked(toastForeground).mockReturnValue(true);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method === "POST")
+        return new Promise<Response>((complete) => {
+          resolve = complete;
+        });
+      if (url.endsWith("/pending")) return Promise.resolve(Response.json([input]));
+      if (url.endsWith("/status")) return Promise.resolve(Response.json({ writeFailures: 0 }));
+      return Promise.resolve(Response.json({ entries: [entry] }));
+    }),
+  );
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<NotificationArea connection="connected" />));
+    await act(async () => button("Notifications (1 pending)").click());
+    await act(async () => button("Clear").click());
+    await act(async () => root.render(<NotificationArea connection="reconnecting" />));
+    await act(async () => resolve(Response.json({ ok: true })));
+    expect(container.textContent).toContain("Something failed");
+    expect(toastForeground).toHaveBeenCalledWith("Notification cleared.", "success");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+    vi.resetAllMocks();
+  }
+});
+
+it("announces an acknowledged unfocused clear once when focus returns", async () => {
+  let foreground = false;
+  vi.mocked(toastForeground).mockImplementation(() => foreground);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method === "POST") return Promise.resolve(Response.json({ ok: true }));
+      if (url.endsWith("/pending")) return Promise.resolve(Response.json([input]));
+      if (url.endsWith("/status")) return Promise.resolve(Response.json({ writeFailures: 0 }));
+      return Promise.resolve(Response.json({ entries: [entry] }));
+    }),
+  );
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<NotificationArea connection="connected" />));
+    await act(async () => button("Notifications (1 pending)").click());
+    await act(async () => button("Clear").click());
+    vi.mocked(toastForeground).mockClear();
+    foreground = true;
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(toastForeground).toHaveBeenCalledExactlyOnceWith("Notification cleared.", "success");
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    expect(toastForeground).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+    vi.resetAllMocks();
+  }
+});
+
+it("identifies the original backend if it changes before deferred confirmation", async () => {
+  let foreground = false;
+  vi.mocked(toastForeground).mockImplementation(() => foreground);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method === "POST") return Promise.resolve(Response.json({ ok: true }));
+      if (url.endsWith("/pending")) return Promise.resolve(Response.json([input]));
+      if (url.endsWith("/status")) return Promise.resolve(Response.json({ writeFailures: 0 }));
+      return Promise.resolve(Response.json({ entries: [entry] }));
+    }),
+  );
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<NotificationArea connection="connected" />));
+    await act(async () => button("Notifications (1 pending)").click());
+    await act(async () => button("Clear").click());
+    setRemoteMode(true, "https://other.example");
+    setRemoteController("other-controller");
+    vi.mocked(toastForeground).mockClear();
+    foreground = true;
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(toastForeground).toHaveBeenCalledExactlyOnceWith(
+      "Notification cleared on the original backend.",
+      "success",
+    );
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    setRemoteMode(false);
+    vi.unstubAllGlobals();
+    vi.resetAllMocks();
+  }
+});
+
+it("reports an acknowledged rejection without calling the result uncertain", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method === "POST")
+        return Promise.resolve(
+          Response.json({ error: { message: "Not allowed" } }, { status: 403 }),
+        );
+      if (url.endsWith("/pending")) return Promise.resolve(Response.json([input]));
+      if (url.endsWith("/status")) return Promise.resolve(Response.json({ writeFailures: 0 }));
+      return Promise.resolve(Response.json({ entries: [entry] }));
+    }),
+  );
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<NotificationArea connection="connected" />));
+    await act(async () => button("Notifications (1 pending)").click());
+    await act(async () => button("Clear").click());
+    expect(container.textContent).toContain("Cannot clear notification: Not allowed");
+    expect(container.textContent).not.toContain("result is uncertain");
+    expect(container.textContent).toContain("Something failed");
+    expect(toastForeground).toHaveBeenCalledWith(
+      "Cannot clear notification: Not allowed",
+      "error",
+      false,
+    );
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  }
+});
+
+it("requires confirmation to clear shared history and preserves pending inputs", async () => {
+  let entries = [entry];
+  let resolveRefresh!: (response: Response) => void;
+  let historyRequests = 0;
+  const posts: unknown[] = [];
+  const record = vi.spyOn(notificationDelivery, "record").mockImplementation(() => {});
+  const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        if (typeof init.body !== "string") throw new Error("Missing notification action");
+        posts.push(JSON.parse(init.body));
+        entries = [];
+        return Promise.resolve(Response.json({ ok: true }));
+      }
+      if (url.endsWith("/pending")) return Promise.resolve(Response.json([input]));
+      if (url.endsWith("/status")) return Promise.resolve(Response.json({ writeFailures: 0 }));
+      if (historyRequests++ > 0)
+        return new Promise<Response>((complete) => {
+          resolveRefresh = complete;
+        });
+      return Promise.resolve(Response.json({ entries }));
+    }),
+  );
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<NotificationArea connection="connected" />));
+    await act(async () => button("Notifications (1 pending)").click());
+    await act(async () => button("Clear all").click());
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("everyone");
+    expect(posts).toEqual([]);
+    await act(async () => button("Cancel").click());
+    expect(posts).toEqual([]);
+    await act(async () => button("Clear all").click());
+    const confirm = button("Clear shared history");
+    confirm.focus();
+    await act(async () => confirm.click());
+    expect(posts).toEqual([{ type: "clear" }]);
+    expect(document.activeElement).toBe(container.querySelector("#notification-heading"));
+    await act(async () => resolveRefresh(Response.json({ entries })));
+    expect(document.activeElement).toBe(container.querySelector("#notification-heading"));
+    expect(container.textContent).toContain("Pending question");
+    expect(container.textContent).not.toContain("Something failed");
+    expect(toastForeground).toHaveBeenCalledWith("Notification history cleared.", "success");
+    expect(record).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    record.mockRestore();
+    focused.mockRestore();
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  }
+});
