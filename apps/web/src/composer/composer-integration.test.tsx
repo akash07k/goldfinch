@@ -322,3 +322,308 @@ it("preserves keyboard highlighting when refreshed command results arrive", asyn
   expect(editor.value).toBe("/fish ");
 });
 
+it("accepts the highlighted suggestion after a caret-only refresh", async () => {
+  const commands = [
+    { name: "fixture", source: "extension" as const },
+    { name: "fish", source: "extension" as const },
+  ];
+  let finish!: (value: Awaited<ReturnType<typeof loadSessionCommands>>) => void;
+  vi.mocked(loadSessionCommands).mockResolvedValueOnce({ sessionId: "session", commands });
+  const editor = await render();
+  await input(editor, "/fi");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("/fish"));
+  await key(editor, "ArrowDown");
+  vi.mocked(loadSessionCommands).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+  await act(async () => {
+    editor.setSelectionRange(2, 2);
+    document.dispatchEvent(new Event("selectionchange", { bubbles: true }));
+  });
+  expect(
+    document.getElementById(editor.getAttribute("aria-activedescendant") ?? "")?.textContent,
+  ).toBe("/fish");
+  await key(editor, "Tab");
+  expect(editor.value).toBe("/fish i");
+  await act(async () => finish({ sessionId: "session", commands }));
+  expect(editor.getAttribute("aria-expanded")).not.toBe("true");
+});
+
+it("removes retained suggestions when refreshed command results are empty", async () => {
+  let finish!: (value: Awaited<ReturnType<typeof loadSessionCommands>>) => void;
+  const editor = await render();
+  await input(editor, "/fi");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("/fixture"));
+  vi.mocked(loadSessionCommands).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+  await input(editor, "/fix");
+  await act(async () => finish({ sessionId: "session", commands: [] }));
+  expect(editor.getAttribute("aria-expanded")).not.toBe("true");
+  expect(document.body.textContent).not.toContain("/fixture");
+  const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+  await act(async () => editor.dispatchEvent(tab));
+  expect(tab.defaultPrevented).toBe(false);
+  expect(editor.value).toBe("/fix");
+});
+
+it("names a skill suggestion without its command prefix and inserts the full command", async () => {
+  vi.mocked(loadSessionCommands).mockResolvedValue({
+    sessionId: "session",
+    commands: [{ name: "skill:fixture", source: "skill", description: "A skill" }],
+  });
+  const editor = await render();
+  await input(editor, "/fi");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("/skill:fixture"));
+  const option = document.querySelector('[role="option"]');
+  expect(option?.getAttribute("aria-label")).toBe("fixture, skill — A skill");
+  await key(editor, "Tab");
+  expect(editor.value).toBe("/skill:fixture ");
+});
+
+it("ignores superseded and dismissed refreshes after the popup has opened", async () => {
+  let finishOld!: (value: Awaited<ReturnType<typeof loadSessionCommands>>) => void;
+  let finishNew!: (value: Awaited<ReturnType<typeof loadSessionCommands>>) => void;
+  const editor = await render();
+  await input(editor, "/fi");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("/fixture"));
+  vi.mocked(loadSessionCommands)
+    .mockReturnValueOnce(new Promise((resolve) => (finishOld = resolve)))
+    .mockReturnValueOnce(new Promise((resolve) => (finishNew = resolve)));
+
+  await input(editor, "/fix");
+  await input(editor, "/not");
+  await act(async () =>
+    finishOld({ sessionId: "session", commands: [{ name: "fixture", source: "extension" }] }),
+  );
+  expect(editor.getAttribute("aria-expanded")).toBe("true");
+  expect(document.body.textContent).not.toContain("/fixture");
+  await key(editor, "Escape");
+  await act(async () =>
+    finishNew({ sessionId: "session", commands: [{ name: "notable", source: "extension" }] }),
+  );
+  expect(editor.getAttribute("aria-expanded")).not.toBe("true");
+  expect(document.body.textContent).not.toContain("/notable");
+  expect(editor.value).toBe("/not");
+});
+
+it("closes a refreshing popup and reports a completion failure", async () => {
+  let fail!: (reason: Error) => void;
+  const editor = await render();
+  await input(editor, "/fi");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("/fixture"));
+  vi.mocked(loadSessionCommands).mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+  await input(editor, "/fix");
+  await act(async () => fail(new Error("Cannot load commands")));
+  expect(editor.getAttribute("aria-expanded")).not.toBe("true");
+  expect(container.textContent).toContain("Cannot load suggestions: Cannot load commands");
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(editor.value).toBe("/fix");
+});
+
+it("closes a refreshing popup if the caret changes before results arrive", async () => {
+  let finish!: (value: Awaited<ReturnType<typeof loadSessionCommands>>) => void;
+  const editor = await render();
+  await input(editor, "/fi");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("/fixture"));
+  vi.mocked(loadSessionCommands).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+  await input(editor, "/fix");
+  await act(async () => editor.setSelectionRange(1, 1));
+  await act(async () =>
+    finish({ sessionId: "session", commands: [{ name: "fixture", source: "extension" }] }),
+  );
+  expect(editor.getAttribute("aria-expanded")).not.toBe("true");
+  expect(document.body.textContent).not.toContain("/fixture");
+});
+
+it("preserves multiline keys and repeated Escape without clearing the draft", async () => {
+  const editor = await render();
+  await input(editor, "/fi");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("/fixture"));
+  for (const keyName of ["Home", "End", "Enter"]) {
+    const event = new KeyboardEvent("keydown", {
+      key: keyName,
+      bubbles: true,
+      cancelable: true,
+      shiftKey: keyName === "Enter",
+    });
+    await act(async () => editor.dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(false);
+    expect(editor.value).toBe("/fi");
+  }
+  await key(editor, "Escape");
+  await key(editor, "Escape");
+  expect(editor.value).toBe("/fi");
+  expect(sendConversation).not.toHaveBeenCalled();
+});
+
+it("discards a pending response after changing sessions or caret", async () => {
+  let finish!: (value: Awaited<ReturnType<typeof loadSessionPaths>>) => void;
+  vi.mocked(loadSessionPaths).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+  const editor = await render();
+  await input(editor, "@old");
+  await render("enter", { ...session, sessionId: "other" });
+  editor.setSelectionRange(1, 1);
+  await act(async () => finish(pathResult("old.txt")));
+  expect(document.body.textContent).not.toContain("old.txt");
+});
+
+it("completes a quoted path at the caret without replacing surrounding lines", async () => {
+  vi.mocked(loadSessionPaths).mockResolvedValue(pathResult("my folder/note.txt"));
+  const editor = await render();
+  const draft = 'before\nRead @"my folder/no" after';
+  await input(editor, draft, draft.indexOf('" after'));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("my folder/note.txt"));
+  await key(editor, "Tab");
+  expect(editor.value).toBe('before\nRead @"my folder/note.txt"  after');
+  expect(editor.value.slice(editor.selectionStart)).toBe(" after");
+});
+
+it("applies extension argument suggestions and supports pointer selection", async () => {
+  vi.mocked(loadCommandArguments).mockResolvedValue([
+    { value: "choice", label: "Choice", description: "An option" },
+  ]);
+  const editor = await render();
+  await input(editor, "/fixture ch");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("An option"));
+  const option = [...document.querySelectorAll('[role="option"]')].find((item) =>
+    item.textContent?.includes("Choice"),
+  );
+  if (!(option instanceof HTMLElement)) throw new Error("Missing suggestion");
+  await act(async () => option.click());
+  expect(editor.value).toBe("/fixture choice");
+  expect(document.activeElement).toBe(editor);
+});
+
+it("keeps Enter as newline in Ctrl+Enter mode when there are no matches", async () => {
+  const editor = await render("ctrl-enter");
+  await input(editor, "/not-a-match");
+  await vi.waitFor(() => expect(loadSessionCommands).toHaveBeenCalled());
+  const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  await act(async () => editor.dispatchEvent(enter));
+  expect(enter.defaultPrevented).toBe(false);
+  expect(sendConversation).not.toHaveBeenCalled();
+  await key(editor, "Enter", { ctrlKey: true });
+  expect(sendConversation).toHaveBeenCalledWith({ sessionId: "session", text: "/not-a-match" });
+});
+
+it("does not accept a suggestion during IME composition", async () => {
+  const editor = await render();
+  await input(editor, "/fi");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("/fixture"));
+  await act(async () =>
+    editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })),
+  );
+  await key(editor, "Enter", { isComposing: true });
+  await key(editor, "q", { ctrlKey: true });
+  expect(editor.value).toBe("/fi");
+  expect(sendConversation).not.toHaveBeenCalled();
+  await act(async () =>
+    editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })),
+  );
+  await vi.waitFor(() => expect(document.body.textContent).toContain("/fixture"));
+});
+
+it("keeps vertical movement between lines while suggestions are open", async () => {
+  vi.mocked(loadSessionPaths).mockResolvedValue(pathResult("file.txt"));
+  const editor = await render();
+  const draft = "before\n@fi\nafter";
+  await input(editor, draft, draft.indexOf("\nafter"));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("file.txt"));
+  for (const keyName of ["ArrowUp", "ArrowDown"]) {
+    const event = new KeyboardEvent("keydown", {
+      key: keyName,
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => editor.dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(false);
+  }
+});
+
+it("preserves wrapped-line and modified arrow navigation while suggestions are open", async () => {
+  const editor = await render();
+  await input(editor, "/fi");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("/fixture"));
+  vi.mocked(hasVisualLine).mockReturnValue(true);
+  for (const options of [{}, { shiftKey: true }]) {
+    const event = new KeyboardEvent("keydown", {
+      key: "ArrowUp",
+      bubbles: true,
+      cancelable: true,
+      ...options,
+    });
+    await act(async () => editor.dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(false);
+  }
+});
+
+it("dismisses a pending suggestion request on Escape", async () => {
+  let finish!: (value: Awaited<ReturnType<typeof loadSessionPaths>>) => void;
+  vi.mocked(loadSessionPaths).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+  const editor = await render();
+  await input(editor, "@old");
+  await key(editor, "Escape");
+  await act(async () => finish(pathResult("old.txt")));
+  expect(document.body.textContent).not.toContain("old.txt");
+  expect(editor.value).toBe("@old");
+});
+
+it("discards suggestions after a caret-only change", async () => {
+  let finish!: (value: Awaited<ReturnType<typeof loadSessionPaths>>) => void;
+  vi.mocked(loadSessionPaths).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+  const editor = await render();
+  await input(editor, "@old");
+  await act(async () => editor.setSelectionRange(1, 1));
+  await act(async () => finish(pathResult("old.txt")));
+  expect(document.body.textContent).not.toContain("old.txt");
+});
+
+it("keeps normal Tab navigation with no matching suggestion", async () => {
+  const editor = await render();
+  await input(editor, "/no-match");
+  await vi.waitFor(() => expect(loadSessionCommands).toHaveBeenCalled());
+  const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+  await act(async () => editor.dispatchEvent(tab));
+  expect(tab.defaultPrevented).toBe(false);
+  expect(editor.value).toBe("/no-match");
+});
+
+it("sends typed text from the Send button while a suggestion is open", async () => {
+  const editor = await render();
+  await input(editor, "/fi");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("/fixture"));
+  const button = [...container.querySelectorAll("button")].find(
+    (item) => item.textContent === "Send",
+  );
+  if (!button) throw new Error("Missing send button");
+  await act(async () => button.click());
+  expect(sendConversation).toHaveBeenCalledWith({ sessionId: "session", text: "/fi" });
+});
+
+it("accepts the suggestion highlighted by keyboard navigation", async () => {
+  const editor = await render();
+  await input(editor, "/");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("/fixture"));
+  expect(editor.getAttribute("aria-autocomplete")).toBe("list");
+  expect(
+    document.getElementById(editor.getAttribute("aria-activedescendant") ?? "")?.textContent,
+  ).toBe("/tree");
+  const arrow = new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true });
+  await act(async () => editor.dispatchEvent(arrow));
+  expect(
+    document.getElementById(editor.getAttribute("aria-activedescendant") ?? "")?.textContent,
+  ).toBe("/fixture");
+  await key(editor, "Tab");
+  expect(editor.value).toBe("/fixture ");
+});
+
+it("queues a follow-up only after accepting the highlighted suggestion", async () => {
+  const editor = await render("enter", { ...session, idle: false, canSend: true });
+  await input(editor, "/fi");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("/fixture"));
+  await key(editor, "q", { ctrlKey: true });
+  expect(sendConversation).not.toHaveBeenCalled();
+  await key(editor, "q", { ctrlKey: true });
+  expect(sendConversation).toHaveBeenCalledWith({
+    sessionId: "session",
+    text: "/fixture ",
+    mode: "followUp",
+  });
+});
