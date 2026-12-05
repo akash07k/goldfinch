@@ -2,7 +2,8 @@
 
 Modern generation AI companion
 
-The first conversation uses existing Pi configuration and its shared model catalog. If a selected llama.cpp model is
+The first conversation uses existing Pi configuration and its shared model
+catalog. If a selected llama.cpp model is
 missing, startup refreshes its configured router's catalog, unless Pi is
 offline. From conversation recovery or the llama.cpp provider in Provider
 management, choose **Manage llama.cpp models** to check the configured router
@@ -827,3 +828,136 @@ There is no automatic regenerate action: history cannot reliably reconstruct
 every original input and attachment. If you navigate and resend manually,
 reattach what is needed and expect tools to run again.
 
+## Portable package
+
+The portable package targets Windows x64 and requires the Microsoft Edge
+WebView2 Runtime and the x64 Microsoft Visual C++ v14 Redistributable. The
+package does not install these prerequisites. WebView2 is included with
+Windows 11 and is often present on Windows 10, but check or install it if
+needed from [Microsoft's WebView2 download page](https://developer.microsoft.com/microsoft-edge/webview2/).
+Install or update the [x64 Visual C++ Redistributable](https://aka.ms/vc14/vc_redist.x64.exe)
+to a version at least as recent as the MSVC build tools used for the package.
+These runtimes are serviced separately from the portable Goldfinch files.
+
+Run `dist\portable\Goldfinch\Goldfinch.exe`. The package does not use a
+development server or a Bun executable from PATH. Its main contents are:
+
+```text
+Goldfinch.exe       native shell and embedded frontend and startup pages
+backend.exe         compiled Bun backend sidecar
+app\manifest.json   payload compatibility and version information
+app\backend\sounds\ bundled sounds
+pi\                 bundled Pi resources and provider
+photon\             image-processing WASM
+LICENSE             Goldfinch license
+CREDITS.md          Pi license notice
+portable            selects adjacent portable data
+data\               settings and logs, created on use
+```
+
+The window close button and Alt+F4 hide the window. Use the tray menu to
+show it or to quit. A second launch in the same Windows session shows the
+existing instance instead of starting another backend.
+
+Local Windows processes in the same session and at a compatible integrity
+level can request the same graceful Quit by finding the window marked
+`Goldfinch.Desktop.OwnerWindow` and posting the registered
+`Goldfinch.Desktop.Quit` message. This message is not authenticated. Posting
+it only queues a request; wait for the Goldfinch process to exit before
+replacing files.
+
+### Replace an application payload
+
+Quit Goldfinch completely and back up `data` before replacing application
+files. Use a complete matching package rather than mixing files from different
+builds, and keep the existing `data` directory. Shared Pi configuration,
+credentials, and sessions remain in their existing configured locations.
+Compatibility checks cannot detect every missing or incompatible file.
+
+### Velopack updates
+
+The Velopack portable package has separate **Check for updates**,
+**Download update**, and **Install and restart** actions in Settings. Each
+action must be chosen explicitly. Checks and downloads use GitHub Releases
+from the public Goldfinch repository and do not require GitHub CLI or a GitHub
+account. GitHub may rate-limit unauthenticated requests. The regular,
+non-Velopack portable package does not support these updates. Update assets
+are unsigned, so they do not provide independent publisher authentication.
+
+Save or discard Settings changes before installing. Installation follows the
+normal Quit prompts and checks for other processes using the same package.
+If the check or updater launch fails, restart the backend, resolve the reported
+problem, and retry. The process check cannot prevent another instance from
+starting after the check.
+
+If an update cannot recover, quit Goldfinch and back up the existing package
+and its `data` directory. Extract a complete Velopack portable ZIP into a new
+directory, copy the backed-up `data` directory beside its `current` directory,
+and launch the new `Goldfinch.exe`. Keep the backup until the replacement is
+working. Shared Pi configuration, credentials, and sessions remain in their
+existing locations.
+
+### Sound themes
+
+Finch is the default bundled sound theme. The theme selector also offers
+built-in sounds and named folders in `sounds` under the backend's data
+directory. Remote frontends use the selected backend's themes.
+For the standard portable package this is `data\sounds` beside `Goldfinch.exe`.
+In a Velopack portable layout, it is `data\sounds` beside `current`, outside
+the replaceable application directory. Without a portable marker, it is
+`%LOCALAPPDATA%\dev.goldfinch.desktop\sounds`.
+
+Create a folder such as `sounds\My theme` and add any of these files:
+
+```text
+submission.wav
+thinking.wav
+tool-start.wav
+tool-finish.wav
+queue.wav
+completion.wav
+stop.wav
+error.wav
+input.wav
+generation.wav
+```
+
+Use uncompressed PCM WAV files with one or two channels and 8-bit or 16-bit
+samples. Quit and restart Goldfinch after changing theme folders or files.
+Select the theme in Settings under Speech and sound, then save that section.
+Files you omit use built-in sounds; if the selected folder is missing,
+Goldfinch reports it and uses built-in sounds. An invalid or unplayable file
+is reported instead of being treated as played. The generation sound repeats while
+the selected session generates and pauses when Goldfinch is not foregrounded.
+In Settings, set the pause after each playback to 0–20,000 milliseconds; zero
+loops continuously. The pause setting appears when generation sound is enabled.
+A custom folder with the same name as a bundled theme replaces that theme;
+its missing files use built-in sounds, not files from the bundled theme.
+
+## Settings and diagnostics
+
+With the `portable` marker present, Goldfinch stores `settings.toml` and
+`logs` in the adjacent `data` directory. In a Velopack portable layout, its
+`.portable` marker selects `data` beside `current`, not inside it. Without a
+portable marker, the runtime uses the local app-data directory for
+`dev.goldfinch.desktop`; this does not provide an installer.
+
+Each run has a directory under `logs` with `native.log` and, once backend
+logging starts, `backend.log`. The application retains the current owned run and up to
+nine previous owned runs. Use the Open logs control to find the directory.
+The diagnostics page can save the debug-logging preference and open the
+settings file. Manual edits to settings take effect after a full Quit and
+relaunch, not a tray hide. An externally changed settings file is reported
+on save rather than silently overwritten.
+
+Backend diagnostic entries use fixed failure categories and agent or extension
+outcomes; debug logging also records selected lifecycle and queue transitions.
+Frontend failures include a fixed exception category and, when available, an
+app-source or bundle category and line number. These entries do not include
+conversation content, filesystem paths, or raw exception messages.
+
+Startup errors offer relevant recovery actions, including Retry and Quit.
+An unexpected backend exit does not automatically restart it. If an external
+logs or settings window opens behind Goldfinch, use Alt+Tab to reach it.
+Native log initialization errors are reported, but later native log write
+failures may not be visible in the interface.
