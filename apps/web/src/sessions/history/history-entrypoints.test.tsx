@@ -271,3 +271,272 @@ it("does not override focus moved after canceling draft replacement", async () =
   }
 });
 
+it("edits the latest user entry with Ctrl+Up after confirming the draft", async () => {
+  await render();
+  editor().focus();
+  const event = await shortcut({ altKey: false, shiftKey: false, ctrlKey: true });
+  expect(event.defaultPrevented).toBe(true);
+  expect(document.body.textContent).toContain("Replace your unsent text");
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  expect(document.getElementById(dialog.getAttribute("aria-labelledby")!)?.textContent).toBe(
+    "Replace your unsent text with historical text?",
+  );
+  expect(announceForeground).not.toHaveBeenCalledWith(
+    expect.stringContaining("Replace your unsent text with historical text?"),
+  );
+  expect(document.querySelector('[role="tree"]')).toBeNull();
+  await button("Replace text");
+  expect(navigateSessionHistory).toHaveBeenCalledWith({
+    sessionId: "session",
+    targetId: "question",
+    expectedLeafId: "answer",
+  });
+  expect(editor().value).toBe("Earlier");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.activeElement).toBe(editor());
+});
+
+it("does not stop or change a draft when Ctrl+Up confirmation is canceled", async () => {
+  await render({ ...ready, activity: "streaming", idle: false, canSend: true });
+  await shortcut({ altKey: false, shiftKey: false, ctrlKey: true });
+  await button("Cancel");
+  expect(editor().value).toBe("unsent draft");
+  expect(stopConversationForHistory).not.toHaveBeenCalled();
+  expect(navigateSessionHistory).not.toHaveBeenCalled();
+});
+
+it("reports when there is no user message to edit", async () => {
+  vi.mocked(loadSessionHistory).mockResolvedValue({
+    sessionId: "session",
+    leafId: null,
+    latestUserMessageId: null,
+    entries: [],
+  });
+  await render();
+  await shortcut({ altKey: false, shiftKey: false, ctrlKey: true });
+  expect(announceForeground).toHaveBeenCalledWith("There is no user message to edit.");
+  expect(navigateSessionHistory).not.toHaveBeenCalled();
+});
+
+it("reports a user entry that is already the current leaf without replacing the draft", async () => {
+  vi.mocked(loadSessionHistory).mockResolvedValue({ ...history, leafId: "question" });
+  await render();
+  await shortcut({ altKey: false, shiftKey: false, ctrlKey: true });
+  expect(announceForeground).toHaveBeenCalledWith("This is the current history position.");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(editor().value).toBe("unsent draft");
+  expect(navigateSessionHistory).not.toHaveBeenCalled();
+});
+
+it("ignores Ctrl+Up while composing, repeating, modified, or outside the editor", async () => {
+  await render();
+  const keys = { altKey: false, shiftKey: false, ctrlKey: true };
+  await shortcut({ ...keys, isComposing: true });
+  await shortcut({ ...keys, repeat: true });
+  await shortcut({ ...keys, shiftKey: true });
+  await act(async () =>
+    editor().dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })),
+  );
+  await shortcut(keys);
+  await act(async () =>
+    editor().dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })),
+  );
+  const other = document.createElement("input");
+  document.body.append(other);
+  try {
+    await act(async () =>
+      other.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowUp", ctrlKey: true, bubbles: true }),
+      ),
+    );
+    expect(loadSessionHistory).not.toHaveBeenCalled();
+  } finally {
+    other.remove();
+  }
+});
+
+it("keeps recalled queue text when Ctrl+Up stops an active response", async () => {
+  const streaming: Session = { ...ready, activity: "streaming", idle: false, canSend: true };
+  vi.mocked(stopConversationForHistory).mockResolvedValue({
+    ok: true,
+    stopped: true,
+    recallId: "receipt",
+  });
+  let release!: () => void;
+  vi.mocked(acknowledgeQueueRecall).mockReturnValue(new Promise((resolve) => (release = resolve)));
+  await render(streaming);
+  await shortcut({ altKey: false, shiftKey: false, ctrlKey: true });
+  await button("Replace text");
+  await render({
+    ...streaming,
+    activity: "idle",
+    idle: true,
+    recalls: [{ id: "receipt", steering: ["queued"], followUp: [], uncertain: false }],
+  });
+  expect(navigateSessionHistory).not.toHaveBeenCalled();
+  await act(async () => release());
+  expect(navigateSessionHistory).toHaveBeenCalledWith({
+    sessionId: "session",
+    targetId: "question",
+    expectedLeafId: "answer",
+  });
+  expect(editor().value).toBe("queued\n\nunsent draft");
+});
+
+it("does not navigate when the latest user entry changes after Stop", async () => {
+  const updated: SessionHistory = {
+    ...history,
+    leafId: "new",
+    latestUserMessageId: "new",
+    entries: [
+      ...history.entries,
+      {
+        id: "new",
+        parentId: "answer",
+        label: "user: New",
+        restoresText: true,
+        searchText: "user New",
+        filters: ["default", "no-tools", "user-only", "all"],
+      },
+    ],
+  };
+  vi.mocked(loadSessionHistory)
+    .mockResolvedValueOnce(history)
+    .mockResolvedValueOnce(history)
+    .mockResolvedValueOnce(updated);
+  vi.mocked(stopConversationForHistory).mockResolvedValue({ ok: true, stopped: true });
+  await render({ ...ready, activity: "streaming", idle: false, canSend: true });
+  await shortcut({ altKey: false, shiftKey: false, ctrlKey: true });
+  await button("Replace text");
+  expect(navigateSessionHistory).not.toHaveBeenCalled();
+  expect(editor().value).toBe("unsent draft");
+  expect(toastForeground).toHaveBeenCalledWith(
+    expect.stringMatching(/History changed.*Work was stopped/),
+    "error",
+  );
+});
+
+it("does not navigate when the session changes while shortcut history loads", async () => {
+  let release!: (result: SessionHistory) => void;
+  vi.mocked(loadSessionHistory).mockReturnValue(new Promise((resolve) => (release = resolve)));
+  await render();
+  await shortcut({ altKey: false, shiftKey: false, ctrlKey: true });
+  await render({ ...ready, sessionId: "other", sessionFile: "C:\\other.jsonl" });
+  await act(async () => release(history));
+  expect(navigateSessionHistory).not.toHaveBeenCalled();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+it("does not open a duplicate tree for repeat, IME, or another modal", async () => {
+  await render();
+  await shortcut({ repeat: true });
+  await shortcut({ isComposing: true });
+  const modal = document.createElement("div");
+  modal.setAttribute("role", "dialog");
+  document.body.append(modal);
+  await shortcut();
+  modal.remove();
+  expect(loadSessionHistory).not.toHaveBeenCalled();
+  await shortcut();
+  await shortcut({ repeat: true });
+  expect(loadSessionHistory).toHaveBeenCalledOnce();
+});
+
+it("consumes /tree without sending it or stopping active work", async () => {
+  await render({ ...ready, activity: "streaming", idle: false, canSend: true });
+  await edit("/tree");
+  await act(async () =>
+    editor().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+  );
+  expect(loadSessionHistory).toHaveBeenCalledWith("session");
+  expect(editor().value).toBe("");
+  expect(sendConversation).not.toHaveBeenCalled();
+  expect(stopConversationForHistory).not.toHaveBeenCalled();
+});
+
+it("waits for the Stop receipt to be applied and saved before changing history", async () => {
+  const streaming: Session = { ...ready, activity: "streaming", idle: false, canSend: true };
+  vi.mocked(stopConversationForHistory).mockResolvedValue({
+    ok: true,
+    stopped: true,
+    recallId: "receipt",
+  });
+  let release!: () => void;
+  vi.mocked(acknowledgeQueueRecall).mockReturnValue(new Promise((resolve) => (release = resolve)));
+  await render(streaming);
+  await shortcut();
+  const item = document.querySelector<HTMLElement>("#history-question");
+  if (!item) throw new Error("Missing history entry");
+  await act(async () =>
+    item.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+  );
+  await button("Replace text");
+  expect(navigateSessionHistory).not.toHaveBeenCalled();
+  await render({
+    ...streaming,
+    activity: "idle",
+    idle: true,
+    recalls: [{ id: "receipt", steering: ["queued"], followUp: [], uncertain: false }],
+  });
+  expect(editor().value).toBe("queued\n\nunsent draft");
+  expect(navigateSessionHistory).not.toHaveBeenCalled();
+  await act(async () => release());
+  expect(navigateSessionHistory).toHaveBeenCalledWith({
+    sessionId: "session",
+    targetId: "question",
+    expectedLeafId: "answer",
+  });
+  expect(editor().value).toBe("queued\n\nunsent draft");
+});
+
+it("preserves recalled text when its event arrives before the Stop response", async () => {
+  const streaming: Session = { ...ready, activity: "streaming", idle: false, canSend: true };
+  let finishStop!: (result: Awaited<ReturnType<typeof stopConversationForHistory>>) => void;
+  vi.mocked(stopConversationForHistory).mockReturnValue(
+    new Promise((resolve) => (finishStop = resolve)),
+  );
+  await render(streaming);
+  await shortcut();
+  const item = document.querySelector<HTMLElement>("#history-question")!;
+  await act(async () =>
+    item.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+  );
+  await button("Replace text");
+  await render({
+    ...streaming,
+    recalls: [{ id: "receipt", steering: ["queued"], followUp: [], uncertain: false }],
+  });
+  expect(acknowledgeQueueRecall).toHaveBeenCalledWith("session", "receipt");
+  expect(navigateSessionHistory).not.toHaveBeenCalled();
+  await act(async () => finishStop({ ok: true, stopped: true, recallId: "receipt" }));
+  expect(navigateSessionHistory).toHaveBeenCalledOnce();
+  expect(editor().value).toBe("queued\n\nunsent draft");
+});
+
+it("leaves an uncertain Stop recall available for review without navigating", async () => {
+  const streaming: Session = { ...ready, activity: "streaming", idle: false, canSend: true };
+  let failStop!: (failure: Error) => void;
+  vi.mocked(stopConversationForHistory).mockReturnValue(
+    new Promise((_, reject) => (failStop = reject)),
+  );
+  await render(streaming);
+  await shortcut();
+  const item = document.querySelector<HTMLElement>("#history-question")!;
+  await act(async () =>
+    item.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+  );
+  await button("Replace text");
+  await render({
+    ...streaming,
+    activity: "idle",
+    idle: true,
+    recalls: [{ id: "receipt", steering: ["queued"], followUp: [], uncertain: true }],
+  });
+  await act(async () => failStop(new Error("Queue clearing was uncertain")));
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("uncertain");
+  expect(navigateSessionHistory).not.toHaveBeenCalled();
+  expect(acknowledgeQueueRecall).not.toHaveBeenCalled();
+  await button("Close");
+  expect(container?.textContent).toContain("may still be queued or delivered");
+  expect(editor().value).toBe("unsent draft");
+});
