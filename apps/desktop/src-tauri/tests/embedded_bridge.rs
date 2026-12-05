@@ -1,0 +1,410 @@
+#![cfg(windows)]
+
+use std::{
+    fs,
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+use app_lib::{
+    bootstrap::{self, Bootstrap},
+    desktop_startup::allow_navigation,
+    frontend,
+    session_owner::try_acquire,
+    startup_state::StartupPhase,
+};
+use tauri::{Manager, WebviewWindowBuilder, utils::config::AppDirectoriesOverride};
+
+#[path = "common/cleanup.rs"]
+mod cleanup;
+mod common;
+#[path = "common/isolated.rs"]
+mod isolated;
+
+const ROOT: &str = "GOLDFINCH_EMBEDDED_BRIDGE_TEST_ROOT";
+
+#[test]
+#[ignore = "requires a Tauri context built with the staged frontend assets"]
+fn embedded_frontend_connects_and_recovers() {
+    if let Some(root) = std::env::var_os(ROOT) {
+        let root = PathBuf::from(root);
+        let owner = format!("Local\\goldfinch-embedded-test-{}", std::process::id());
+        let _owner = try_acquire(&owner).unwrap().unwrap();
+        let mut context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+        assert!(
+            context
+                .assets()
+                .iter()
+                .any(|(path, _)| path == "/index.html")
+        );
+        context.config_mut().app.app_directories_override =
+            Some(AppDirectoriesOverride::Root(root.join("tauri")));
+        let config = &mut context.config_mut().app.windows[0];
+        config.visible = false;
+        config.focus = false;
+        config.create = false;
+        config.data_directory = Some(root.join("webview"));
+        let config = config.clone();
+        tauri::Builder::default()
+            .any_thread()
+            .manage(Bootstrap::new(owner))
+            .plugin(frontend::plugin())
+            .invoke_handler(tauri::generate_handler![
+                bootstrap::bootstrap_initialize,
+                bootstrap::bootstrap_snapshot,
+                bootstrap::bootstrap_open_frontend,
+                bootstrap::bootstrap_retry,
+                bootstrap::bootstrap_quit,
+                bootstrap::bootstrap_draft_quit_reply,
+                bootstrap::bootstrap_cancel_quit,
+                bootstrap::bootstrap_open_logs,
+                bootstrap::bootstrap_open_settings,
+            ])
+            .setup(move |app| {
+                let handle = app.handle().clone();
+                let navigation_handle = handle.clone();
+                let block_frontend = Arc::new(AtomicBool::new(true));
+                let blocked_frontend = Arc::clone(&block_frontend);
+                let frontend_attempted = Arc::new(AtomicBool::new(false));
+                let attempted = Arc::clone(&frontend_attempted);
+                let block_bootstrap = Arc::new(AtomicBool::new(false));
+                let blocked_bootstrap = Arc::clone(&block_bootstrap);
+                let window = WebviewWindowBuilder::from_config(app, &config)?
+                    .on_navigation(move |url| {
+                        if url.path() == "/index.html" && blocked_frontend.load(Ordering::SeqCst) {
+                            attempted.store(true, Ordering::SeqCst);
+                            return false;
+                        }
+                        if url.path() == "/bootstrap.html" && blocked_bootstrap.load(Ordering::SeqCst) {
+                            return false;
+                        }
+                        allow_navigation(&navigation_handle, url)
+                    })
+                    .build()?;
+                thread::spawn(move || {
+                    let deadline = Instant::now() + Duration::from_secs(40);
+                    let snapshot = || handle.state::<Bootstrap>().snapshot().unwrap();
+                    let wait = |description: &str, condition: &dyn Fn() -> bool| {
+                        while !condition() {
+                            if let Ok(url) = window.url()
+                                && let Some(reason) = url
+                                    .fragment()
+                                    .filter(|fragment| fragment.starts_with("proof-failed:"))
+                            {
+                                panic!("Embedded frontend fixture failed: {reason}");
+                            }
+                            assert!(Instant::now() < deadline, "Timed out waiting for {description}");
+                            thread::sleep(Duration::from_millis(20));
+                        }
+                    };
+                    wait("blocked initial navigation", &|| {
+                        snapshot().phase == StartupPhase::Ready
+                            && frontend_attempted.load(Ordering::SeqCst)
+                    });
+                    frontend::allow_origin(&handle, "http://tauri.localhost").unwrap();
+                    window.eval(
+                        r#"window.__TAURI__.core.invoke("plugin:desktop|action", { action: "probe" }).then(
+                            () => location.hash = "proof-failed:bootstrap-authorized",
+                            error => location.hash = String(error).includes("frontend document is no longer active")
+                                ? "bootstrap-denied"
+                                : `proof-failed:${encodeURIComponent(String(error))}`,
+                        );"#,
+                    ).unwrap();
+                    wait("native command denial on bootstrap", &|| {
+                        window.url().is_ok_and(|url| url.fragment() == Some("bootstrap-denied"))
+                    });
+                    fs::write(root.join("stop-backend"), b"stop").unwrap();
+                    wait("bootstrap error after blocked navigation", &|| {
+                        let state = snapshot();
+                        state.phase == StartupPhase::Error && state.retry_allowed
+                    });
+                    window.eval(
+                        r#"const observeFailure = setInterval(() => {
+                            const heading = document.getElementById("heading");
+                            const retry = document.getElementById("retry");
+                            if (heading?.textContent === "Goldfinch needs attention" && !retry.disabled) {
+                                clearInterval(observeFailure);
+                                location.hash = "error-seen";
+                            }
+                        }, 20);"#,
+                    ).unwrap();
+                    wait("bootstrap failure surface", &|| {
+                        window.url().is_ok_and(|url| url.fragment() == Some("error-seen"))
+                    });
+                    block_frontend.store(false, Ordering::SeqCst);
+                    window.show().unwrap();
+                    window.set_focus().unwrap();
+                    bootstrap::retry(handle.clone(), handle.state()).unwrap();
+                    let mut previous = None;
+                    for attempt in 0..2 {
+                        wait("the embedded frontend", &|| {
+                            let state = snapshot();
+                            state.phase == StartupPhase::Ready
+                                && state.endpoint != previous
+                                && window.url().is_ok_and(|url| url.path() == "/index.html")
+                        });
+                        previous = snapshot().endpoint;
+                        window
+                            .eval(
+                                r##"(async () => {
+                                    try {
+                                        for (let i = 0; i < 250 && !window.__TAURI__?.core; i++)
+                                            await new Promise(resolve => setTimeout(resolve, 20));
+                                        const root = document.getElementById("root");
+                                        for (let i = 0; i < 250 && !root?.childElementCount; i++)
+                                            await new Promise(resolve => setTimeout(resolve, 20));
+                                        if (!root?.childElementCount) throw new Error("The frontend did not render");
+                                        const invoke = window.__TAURI__.core.invoke;
+                                        await invoke("plugin:desktop|action", { action: "probe" });
+                                        const foreign = new Promise((resolve, reject) => {
+                                            const timer = setTimeout(() => reject(new Error("Foreign-origin probe timed out")), 3000);
+                                            window.addEventListener("message", event => {
+                                                if (event.data?.fixture !== "foreign") return;
+                                                clearTimeout(timer);
+                                                resolve(event.data.result);
+                                            }, { once: true });
+                                        });
+                                        const frame = document.createElement("iframe");
+                                        const content = `<script>
+                                            (async () => {
+                                                const invoke = window.__TAURI__?.core.invoke;
+                                                const result = invoke
+                                                    ? await invoke("plugin:desktop|action", { action: "probe" }).then(() => "allowed", () => "rejected")
+                                                    : "unavailable";
+                                                parent.postMessage({ fixture: "foreign", result }, "*");
+                                            })();
+                                        <\/script>`;
+                                        frame.src = `data:text/html,${encodeURIComponent(content)}`;
+                                        document.body.append(frame);
+                                        if (await foreign === "allowed") throw new Error("Foreign origin reached native actions");
+                                        const denied = await invoke("bootstrap_snapshot").then(
+                                            () => false,
+                                            error => String(error).includes("startup document is no longer active")
+                                        );
+                                        if (!denied) throw new Error("Bootstrap command was not rejected by the document guard");
+                                        const endpoint = new URLSearchParams(location.search).get("backend");
+                                        const response = await fetch(`${endpoint}/api/settings/debug`, {
+                                            method: "POST",
+                                            headers: { "content-type": "application/json" },
+                                            body: JSON.stringify({ debug: true }),
+                                        });
+                                        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                                        await new Promise((resolve, reject) => {
+                                            const source = new EventSource(`${endpoint}/api/events`);
+                                            const timer = setTimeout(() => {
+                                                source.close();
+                                                reject(new Error("Event stream timed out"));
+                                            }, 5000);
+                                            source.addEventListener("foundation-state", () => {
+                                                clearTimeout(timer);
+                                                source.close();
+                                                resolve();
+                                            });
+                                            source.addEventListener("error", () => {
+                                                clearTimeout(timer);
+                                                source.close();
+                                                reject(new Error("Event stream failed"));
+                                            });
+                                        });
+                                        async function waitFor(condition, message) {
+                                            for (let i = 0; i < 150; i++) {
+                                                if (condition()) return;
+                                                await new Promise(resolve => setTimeout(resolve, 20));
+                                            }
+                                            throw new Error(message);
+                                        }
+                                        const button = label => [...document.querySelectorAll("button")]
+                                            .find(item => item.textContent === label);
+                                        const enabled = item => item && !item.disabled
+                                            && item.getAttribute("aria-disabled") !== "true";
+                                        await waitFor(() => enabled(button("Settings")), "Settings action is unavailable");
+                                        button("Settings").click();
+                                        await waitFor(() => enabled(button("Open logs")), "Desktop actions are unavailable");
+                                        const checkbox = document.querySelector("#settings-debug");
+                                        const save = button("Save logging");
+                                        if (!checkbox || !save) throw new Error("Logging settings are missing");
+                                        const saved = () => [...document.querySelectorAll(
+                                            '[data-slot="toast-viewport"][aria-live="polite"] [data-slot="toast-title"]'
+                                        )].some(item => item.textContent === "Settings saved.");
+                                        await waitFor(() => document.visibilityState === "visible" && document.hasFocus(),
+                                            "The fixture window did not become foreground");
+                                        await waitFor(() => !checkbox.disabled, "Settings did not become available");
+                                        for (let i = 0; i < 2; i++) {
+                                            checkbox.click();
+                                            await waitFor(() => enabled(save) && !saved(), "Save did not become available");
+                                            save.click();
+                                            await waitFor(saved, "Saving did not expose a success Toast");
+                                            const close = document.querySelector('[data-slot="toast-close"]');
+                                            if (!close) throw new Error("The success Toast has no close control");
+                                            close.click();
+                                            await waitFor(() => !saved(), "The success Toast did not close");
+                                        }
+                                        let latest;
+                                        for (let i = 0; i < 150; i++) {
+                                            latest = await invoke("plugin:desktop|feedback_latest");
+                                            if (latest?.message === "Settings saved.") break;
+                                            await new Promise(resolve => setTimeout(resolve, 20));
+                                        }
+                                        if (latest?.message !== "Settings saved.")
+                                            throw new Error("The frontend toast was not recorded in native history");
+                                        const request = crypto.randomUUID();
+                                        const shared = new Promise((resolve, reject) => {
+                                            const timer = setTimeout(() => {
+                                                window.chrome.webview.removeEventListener("sharedbufferreceived", listener);
+                                                reject(new Error("Shared sequence timed out"));
+                                            }, 5000);
+                                            function listener(event) {
+                                                if (event.additionalData?.request !== request) return;
+                                                clearTimeout(timer);
+                                                window.chrome.webview.removeEventListener("sharedbufferreceived", listener);
+                                                resolve({ buffer: event.getBuffer(), document: event.additionalData.document });
+                                            }
+                                            window.chrome.webview.addEventListener("sharedbufferreceived", listener);
+                                        });
+                                        const [sequence] = await Promise.all([
+                                            shared,
+                                            invoke("plugin:desktop|feedback_share_sequence", { request }),
+                                        ]);
+                                        if (!(sequence.buffer instanceof ArrayBuffer) || sequence.buffer.byteLength !== 8)
+                                            throw new Error("Invalid shared sequence buffer");
+                                        const counter = new BigUint64Array(sequence.buffer);
+                                        const older = Atomics.add(counter, 0, 1n) + 1n;
+                                        const newer = Atomics.add(counter, 0, 1n) + 1n;
+                                        await invoke("plugin:desktop|feedback_remember_ordered", {
+                                            document: sequence.document, sequence: String(newer),
+                                            message: "Newer fixture announcement", details: null,
+                                        });
+                                        await invoke("plugin:desktop|feedback_remember_ordered", {
+                                            document: sequence.document, sequence: String(older),
+                                            message: "Older fixture announcement", details: null,
+                                        });
+                                        latest = await invoke("plugin:desktop|feedback_latest");
+                                        if (latest?.message !== "Newer fixture announcement")
+                                            throw new Error("An older WebView write replaced newer history");
+                                        location.hash = "embedded-proof-ok";
+                                    } catch (error) {
+                                        location.hash = `proof-failed:${encodeURIComponent(String(error))}`;
+                                    }
+                                })();"##,
+                            )
+                            .unwrap();
+                        wait("embedded native commands, HTTP and event stream", &|| {
+                            window
+                                .url()
+                                .is_ok_and(|url| url.fragment() == Some("embedded-proof-ok"))
+                        });
+                        if attempt == 0 {
+                            block_bootstrap.store(true, Ordering::SeqCst);
+                        }
+                        fs::write(root.join("stop-backend"), b"stop").unwrap();
+                        if attempt == 0 {
+                            wait("backend failure with blocked recovery", &|| {
+                                let state = snapshot();
+                                state.phase == StartupPhase::Error && state.retry_allowed
+                            });
+                            window.eval(
+                                r#"window.__TAURI__.core.invoke("plugin:desktop|action", {
+                                    action: "uncaught-error",
+                                    diagnostic: { classification: "type-error", location: "unknown", message: "private injected detail" }
+                                }).then(
+                                    () => location.hash = "proof-failed:invalid-diagnostic-accepted",
+                                    () => location.hash = "invalid-diagnostic-rejected",
+                                );"#,
+                            ).unwrap();
+                            wait("native diagnostic validation", &|| {
+                                window.url().is_ok_and(|url| url.fragment() == Some("invalid-diagnostic-rejected"))
+                            });
+                            window.eval(
+                                r#"window.dispatchEvent(new ErrorEvent("error", {
+                                    error: new TypeError("private diagnostic detail"),
+                                    filename: `${location.origin}/assets/private-file.js?secret=token`,
+                                    lineno: 123,
+                                }));"#,
+                            ).unwrap();
+                            let log = || {
+                                fs::read_dir(root.join("package").join("data").join("logs"))
+                                    .ok()
+                                    .and_then(|mut entries| entries.next())
+                                    .and_then(Result::ok)
+                                    .and_then(|entry| fs::read_to_string(entry.path().join("native.log")).ok())
+                                    .unwrap_or_default()
+                            };
+                            wait("frontend diagnostics after backend exit", &|| {
+                                log().contains("Frontend: uncaught error; classification=type-error; location=app-bundle; line=123")
+                            });
+                            for secret in ["private diagnostic detail", "private injected detail", "private-file.js", "secret=token"] {
+                                assert!(!log().contains(secret));
+                            }
+                            block_bootstrap.store(false, Ordering::SeqCst);
+                            window.navigate("http://tauri.localhost/bootstrap.html".parse().unwrap()).unwrap();
+                        }
+                        wait("bootstrap recovery after backend exit", &|| {
+                            let state = snapshot();
+                            state.phase == StartupPhase::Error
+                                && state.retry_allowed
+                                && window.url().is_ok_and(|url| url.path() == "/bootstrap.html")
+                        });
+                        if previous.is_some() && !root.join("retried").exists() {
+                            fs::write(root.join("retried"), b"yes").unwrap();
+                            bootstrap::retry(handle.clone(), handle.state()).unwrap();
+                        }
+                    }
+                    fs::write(root.join("finished"), b"yes").unwrap();
+                    handle.exit(0);
+                });
+                Ok(())
+            })
+            .run(context)
+            .unwrap();
+        return;
+    }
+
+    let root = isolated::root("goldfinch-embedded-bridge-test");
+    let version = common::prepare_payload(&root);
+    let package = root.join("package");
+    let backend = package.join("app").join("backend").join("main.js");
+    let script = fs::read_to_string(&backend).unwrap();
+    fs::write(
+        &backend,
+        common::block_backend_network(&format!(
+            r#"import {{ existsSync as testExists, unlinkSync as testUnlink }} from "node:fs";
+const testSignal = `${{process.env.GOLDFINCH_EMBEDDED_BRIDGE_TEST_ROOT}}/stop-backend`;
+setInterval(() => {{
+  if (testExists(testSignal)) {{ testUnlink(testSignal); process.exit(1); }}
+}}, 20).unref();
+{script}"#
+        )),
+    )
+    .unwrap();
+    common::compile_payload(&package);
+    fs::write(package.join("portable"), "").unwrap();
+    fs::write(
+        package.join("app").join("manifest.json"),
+        format!(
+            r#"{{"formatVersion":1,"nativeApiVersion":1,"appVersion":"test","bunVersion":"{version}"}}"#
+        ),
+    )
+    .unwrap();
+    let executable = package.join("embedded-test.exe");
+    fs::copy(std::env::current_exe().unwrap(), &executable).unwrap();
+    let environment = isolated::environment(&root);
+    let (status, output) = isolated::run_ignored_with_env(
+        &root,
+        &executable,
+        ROOT,
+        "embedded_frontend_connects_and_recovers",
+        Duration::from_secs(55),
+        &environment,
+    );
+    let finished = root.join("finished").is_file();
+    cleanup::cleanup(&root, &output);
+    assert!(
+        status.is_some_and(|status| status.success()) && finished,
+        "{output}"
+    );
+}
