@@ -1,0 +1,115 @@
+# Development
+
+Source is grouped by responsibility:
+
+- `apps\web\src` contains the interface, including composer, sessions,
+  transcript, settings and shared components.
+- `apps\backend\src` contains Pi integration, server routes, runtime and
+  storage. `main.ts` starts the desktop-owned backend; `standalone.ts` starts
+  the independently managed backend.
+- `apps\desktop\src-tauri\src` contains native lifecycle, backend control,
+  frontend commands, feedback and supporting modules. Rust module names
+  remain declared in `lib.rs`; Cargo integration tests stay in `tests`.
+- `packages\contracts\src` contains shared contracts, with `index.ts` as
+  the package entry point. `tools` contains portable packaging and the
+  source line-limit checker.
+
+Use Windows x64 with the WebView2 Runtime, Bun 1.4.5, Rust, Cargo and Clippy 1.100.0
+or newer, and the Visual Studio C++ build tools with the MSVC environment
+initialized.
+The portable builder requires Bun 1.4.5 exactly.
+
+The application version comes from `apps\desktop\src-tauri\Cargo.toml`.
+Tauri and the portable builder use that same version.
+Release desktop builds use Tauri's production protocol and remap common
+build paths in Rust and MSVC output. Inspect each release artifact for paths
+and other private data before distribution.
+
+From the repository root, install the locked dependencies:
+
+```text
+vp install --frozen-lockfile
+```
+
+Repeat the frozen-lockfile setup when dependency inputs change. Package builds
+require the installed workspace dependencies and locally available locked
+Cargo dependencies.
+
+Run these project tasks from the root:
+
+```text
+vp run --no-cache check
+vp run --no-cache test
+vp run --no-cache check:native
+vp run --no-cache build:portable
+```
+
+For project tasks, the global `vp` command uses the project's local Vite+
+toolchain. Without a global installation, run `bun install --frozen-lockfile`
+instead, then replace `vp` in the task commands with `bunx --no-install vp`.
+The `--no-cache` flag makes Vite+ execute the tasks instead
+of replaying cached results; Cargo still uses its own build cache.
+
+If native builds fail because Windows build tools cannot create files in a
+long build path, set `CARGO_TARGET_DIR` to a shorter absolute directory and
+rerun the command in the same shell.
+
+The portable build compiles the frontend, backend, and release shell and stages
+the package at
+`dist\portable\Goldfinch`.
+
+To build a Velopack portable ZIP and release packages instead, put Velopack
+CLI 1.2.161 on `PATH` and run `vp run build:velopack`. Output is written to
+`dist\velopack`; keep earlier release packages there for delta generation.
+The builder creates a fresh application payload and does not include data
+from an existing portable package. It does not publish a GitHub release.
+For a debug fixture, run:
+
+```text
+bun --no-install tools\portable\build.ts --debug --velopack
+```
+
+Its output is separate in `dist\debug-velopack`.
+
+The package builders compile the backend with the installed Bun runtime and
+stage Pi assets without the full production dependency tree. The
+Bun and Cargo build steps do not install packages or run dependency lifecycle
+scripts; Cargo builds offline. The Velopack CLI update check is disabled
+during packaging. If the builder reports missing or incompatible workspace dependencies,
+repeat the frozen-lockfile setup, then retry. If Cargo's offline build reports
+missing dependencies, `cargo fetch --locked` can populate its cache before
+retrying; fetching may use the network.
+
+The builder replaces all generated package files while preserving `data`.
+The package includes Goldfinch's `LICENSE` and `CREDITS.md`. Quit Goldfinch completely
+before rebuilding; closing the window only hides it to the tray.
+If replacement is interrupted, rebuild before using the package. Concurrent
+package builds are rejected. If a build reports a stale
+`dist\.goldfinch-build.lock`, first confirm that no package build is running,
+then remove that lock file and retry.
+
+Run `vp run cleanup` to remove Goldfinch's development build, test, and
+incremental artifacts. The next development build will take longer. Release
+builds and the portable package are not removed.
+
+### Debugging the interface
+
+WebView2 developer tools are available in debug builds, not the release
+portable package. Quit any running Goldfinch instance completely, then build
+from the repository root:
+
+```text
+vp run build:debug
+```
+
+Run `dist\debug\Goldfinch\Goldfinch.exe`. Press Ctrl+Shift+I to open
+DevTools, or choose Inspect from a standard WebView context menu. Goldfinch's
+custom session menus do not offer Inspect.
+
+The debug package has its own adjacent Goldfinch `data` directory, which the
+builder preserves. It uses the normal Pi configuration and sessions unless
+you select different Pi paths. It does not replace the release package.
+The debug shell does not open a console; use the logs described below for
+diagnostics.
+Quit Goldfinch from the tray before rebuilding or switching between debug
+and release packages; closing the window only hides it.
