@@ -298,3 +298,298 @@ it("defaults question presentation to dialog and saves an inline preference", as
   }
 });
 
+it("opens from Ctrl+, and returns focus, while respecting other modals", async () => {
+  const container = document.createElement("div");
+  const input = document.createElement("input");
+  document.body.append(container, input);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <SettingsDialog
+          settings={defaultSettings}
+          available
+          desktopAvailable
+          actions={actions()}
+          openFile={vi.fn()}
+        />,
+      ),
+    );
+    input.focus();
+    const shortcut = new KeyboardEvent("keydown", {
+      key: ",",
+      code: "Comma",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => input.dispatchEvent(shortcut));
+    expect(shortcut.defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Settings"));
+    expect(button("Save all").getAttribute("aria-disabled")).toBe("true");
+    expect(button("Save all").tabIndex).toBe(-1);
+    const repeat = new KeyboardEvent("keydown", {
+      key: ",",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => document.activeElement?.dispatchEvent(repeat));
+    expect(repeat.defaultPrevented).toBe(false);
+    await act(async () => button("Close").click());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(input);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    input.remove();
+  }
+});
+
+it("keeps edits on canceled close and discards only after confirmation", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <SettingsDialog
+          settings={defaultSettings}
+          available
+          desktopAvailable
+          actions={actions()}
+          openFile={vi.fn()}
+        />,
+      ),
+    );
+    await act(async () => button("Settings").click());
+    const field = document.querySelector<HTMLInputElement>("#settings-debug");
+    if (!field) throw new Error("Missing debug control");
+    await act(async () => field.click());
+    expect(button("Save all").getAttribute("aria-disabled")).toBe("false");
+    button("Close").focus();
+    await act(async () => button("Close").click());
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "Discard unsaved settings?",
+    );
+    expect(document.activeElement).toBe(button("Keep editing"));
+    await act(async () =>
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "c", altKey: true, bubbles: true, cancelable: true }),
+      ),
+    );
+    expect(document.activeElement).toBe(button("Close"));
+    expect(document.querySelector<HTMLInputElement>("#settings-debug")?.checked).toBe(true);
+    await act(async () => button("Close").click());
+    await act(async () => button("Discard changes").click());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(button("Settings"));
+    await act(async () => button("Settings").click());
+    expect(document.querySelector<HTMLInputElement>("#settings-debug")?.checked).toBe(false);
+    expect(button("Save all").getAttribute("aria-disabled")).toBe("true");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("keeps edits when Escape cancels the discard confirmation", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  async function escape() {
+    await act(async () =>
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      ),
+    );
+  }
+  try {
+    await act(async () =>
+      root.render(
+        <SettingsDialog
+          settings={defaultSettings}
+          available
+          desktopAvailable
+          actions={actions()}
+          openFile={vi.fn()}
+        />,
+      ),
+    );
+    await act(async () => button("Settings").click());
+    const field = document.querySelector<HTMLInputElement>("#settings-debug");
+    if (!field) throw new Error("Missing debug control");
+    await act(async () => {
+      field.focus();
+      field.click();
+    });
+    await escape();
+    expect(document.activeElement).toBe(button("Keep editing"));
+    await escape();
+    expect(document.activeElement).toBe(field);
+    expect(document.querySelector<HTMLInputElement>("#settings-debug")?.checked).toBe(true);
+    await escape();
+    await act(async () => button("Discard changes").click());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(button("Settings"));
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("identifies unsaved sections when Save all partly fails", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const save = vi.fn();
+  function Example() {
+    const [settings, setSettings] = useState<Settings>(defaultSettings);
+    const handlers: SettingsActions = {
+      ...actions(),
+      accessibility: async (action) => {
+        save(action.kind);
+        if (action.kind === "feedback") throw new Error("Settings changed externally.");
+        setSettings((current) => ({ ...current, reading: action.value }));
+      },
+    };
+    return (
+      <SettingsDialog
+        settings={settings}
+        available
+        desktopAvailable
+        actions={handlers}
+        openFile={vi.fn()}
+      />
+    );
+  }
+  try {
+    await act(async () => root.render(<Example />));
+    await act(async () => button("Settings").click());
+    const preview = document.querySelector<HTMLInputElement>("#preview-words");
+    const typing = document.querySelector<HTMLInputElement>("#typing-sound");
+    const select = document.querySelector<HTMLSelectElement>("#settings-send-key");
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+    if (!preview || !typing || !select || !descriptor?.set) throw new Error("Missing controls");
+    await act(async () => {
+      descriptor.set?.call(preview, "80");
+      preview.dispatchEvent(new Event("input", { bubbles: true }));
+      typing.click();
+      select.value = "ctrl-enter";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const saveAll = button("Save all");
+    saveAll.focus();
+    await act(async () => saveAll.click());
+    expect(document.body.textContent).toContain("Settings changed externally.");
+    expect(document.body.textContent).toContain("Unsaved: Speech and sound, Composer");
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(document.activeElement).toBe(saveAll);
+    expect(saveAll.getAttribute("aria-disabled")).toBe("false");
+    expect(document.querySelector<HTMLInputElement>("#typing-sound")?.checked).toBe(false);
+    expect(document.querySelector<HTMLSelectElement>("#settings-send-key")?.value).toBe(
+      "ctrl-enter",
+    );
+    expect(save.mock.calls).toEqual([["reading"], ["feedback"]]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it.each(["Save logging", "Save all"])(
+  "keeps focus on %s while saving and after it becomes unavailable",
+  async (name) => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const save = vi.fn();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    function Example() {
+      const [settings, setSettings] = useState<Settings>(defaultSettings);
+      return (
+        <SettingsDialog
+          settings={settings}
+          available
+          desktopAvailable
+          actions={{
+            ...actions(),
+            logging: async (debug) => {
+              save(debug);
+              await pending;
+              setSettings((current) => ({ ...current, logging: { ...current.logging, debug } }));
+              return "sent";
+            },
+          }}
+          openFile={vi.fn()}
+        />
+      );
+    }
+    try {
+      await act(async () => root.render(<Example />));
+      await act(async () => button("Settings").click());
+      const field = document.querySelector<HTMLInputElement>("#settings-debug");
+      if (!field) throw new Error("Missing debug control");
+      await act(async () => field.click());
+      const target = button(name);
+      target.focus();
+      await act(async () => target.click());
+      expect(document.activeElement).toBe(target);
+      expect(target.getAttribute("aria-disabled")).toBe("true");
+      expect(target.tabIndex).toBe(-1);
+      await act(async () => target.click());
+      expect(save).toHaveBeenCalledTimes(1);
+      await act(async () => finish());
+      expect(document.activeElement).toBe(target);
+      expect(target.getAttribute("aria-disabled")).toBe("true");
+      expect(target.tabIndex).toBe(-1);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  },
+);
+
+it("does not take focus back if the user moves it while a save is pending", async () => {
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <SettingsDialog
+          settings={defaultSettings}
+          available
+          desktopAvailable
+          actions={{
+            ...actions(),
+            logging: async () => {
+              await pending;
+              return "sent";
+            },
+          }}
+          openFile={vi.fn()}
+        />,
+      ),
+    );
+    await act(async () => button("Settings").click());
+    const field = document.querySelector<HTMLInputElement>("#settings-debug");
+    if (!field) throw new Error("Missing debug control");
+    await act(async () => field.click());
+    button("Save logging").focus();
+    await act(async () => button("Save logging").click());
+    button("Open logs").focus();
+    await act(async () => finish());
+    expect(document.activeElement).toBe(button("Open logs"));
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
