@@ -295,3 +295,320 @@ it.each(["removed", "dialog", "session"] as const)(
   },
 );
 
+it("announces an absent message in an empty session", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<Transcript messages={[]} />));
+    await act(async () => press(container, "1"));
+    expect(announceForeground).toHaveBeenLastCalledWith("No message in that slot.");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it.each([
+  [
+    { previewMode: "full", previewWordLimit: 2 } as const,
+    "Assistant. one two three a. Thinking included.",
+  ],
+  [{ previewWordLimit: 4 }, "Assistant. one two three a. Thinking included."],
+  [
+    { previewWordLimit: 2, announceWordCount: false },
+    "Assistant. one two, 2 words remaining. Thinking included.",
+  ],
+])("respects preview and word-count settings", async (reading, expected) => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<Transcript messages={[message("a")]} reading={reading} />));
+    await act(async () => press(container, "1"));
+    expect(announceForeground).toHaveBeenLastCalledWith(expected);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("announces relative or clock time in previews without changing heading timestamps", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const now = 1_700_000_000_000;
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  const items = [
+    message("missing"),
+    { ...message("past"), timestamp: now - 180_000 },
+    { ...message("future"), timestamp: now + 120_000 },
+  ];
+  try {
+    await act(async () => root.render(<Transcript messages={items} />));
+    const heading = container.querySelector<HTMLElement>('[data-message-heading="past"]');
+    const headingText = heading?.textContent;
+    await act(async () => press(container, "2"));
+    expect(announceForeground).toHaveBeenLastCalledWith(
+      "Assistant, 3 minutes ago. one two three past. Thinking included.",
+    );
+    await act(async () => press(container, "1"));
+    expect(announceForeground).toHaveBeenLastCalledWith(
+      "Assistant, in 2 minutes. one two three future. Thinking included.",
+    );
+    await act(async () =>
+      root.render(
+        <Transcript
+          messages={items}
+          reading={{
+            previewTime: "clock",
+            previewClockWithRelative: true,
+            previewClockExcludeRecent: true,
+          }}
+        />,
+      ),
+    );
+    await act(async () => press(container, "2"));
+    expect(announceForeground).toHaveBeenLastCalledWith(
+      `Assistant, ${messageTime(items[1].timestamp!)}. one two three past. Thinking included.`,
+    );
+    expect(heading?.textContent).toBe(headingText);
+    await act(async () => press(container, "3"));
+    expect(announceForeground).toHaveBeenLastCalledWith(
+      "Assistant. one two three missing. Thinking included.",
+    );
+  } finally {
+    clock.mockRestore();
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it.each([
+  [-300_000, false, 1, true, "5 minutes ago"],
+  [-3_599_999, true, 1, false, "59 minutes ago"],
+  [-3_600_000, true, 1, true, "1 hour ago"],
+  [-5_399_999, true, 1.5, false, "1 hour, 29 minutes ago"],
+  [-5_400_000, true, 1.5, true, "1 hour, 30 minutes ago"],
+  [-7_140_000, true, 1, true, "1 hour, 59 minutes ago"],
+  [60_000, true, 1, true, "in 1 minute"],
+] as const)(
+  "announces optional local time for age %i with exclusion %s",
+  async (offset, exclude, hours, includeClock, time) => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const now = 1_700_000_000_000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    const item = { ...message("a"), timestamp: now + offset };
+    try {
+      await act(async () =>
+        root.render(
+          <Transcript
+            messages={[item]}
+            reading={{
+              previewClockWithRelative: true,
+              previewClockExcludeRecent: exclude,
+              previewClockRecentHours: hours,
+            }}
+          />,
+        ),
+      );
+      await act(async () => press(container, "1"));
+      expect(announceForeground).toHaveBeenLastCalledWith(
+        `Assistant, ${time}${includeClock ? `, ${messageTime(item.timestamp)}` : ""}. one two three a. Thinking included.`,
+      );
+    } finally {
+      clock.mockRestore();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  },
+);
+
+it("uses the same instant for relative wording and the recent-time cutoff", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const now = 1_700_000_000_000;
+  const item = { ...message("a"), timestamp: now - 3_599_999 };
+  const clock = vi.spyOn(Date, "now");
+  try {
+    await act(async () =>
+      root.render(
+        <Transcript
+          messages={[item]}
+          reading={{ previewClockWithRelative: true, previewClockExcludeRecent: true }}
+        />,
+      ),
+    );
+    clock.mockReturnValueOnce(now).mockReturnValue(now + 1);
+    await act(async () => press(container, "1"));
+    expect(announceForeground).toHaveBeenLastCalledWith(
+      "Assistant, 59 minutes ago. one two three a. Thinking included.",
+    );
+  } finally {
+    clock.mockRestore();
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("navigates to the latest user and assistant headings and returns to the composer", async () => {
+  const container = document.createElement("div");
+  const editor = document.createElement("textarea");
+  editor.id = "conversation-draft";
+  document.body.append(container, editor);
+  const root = createRoot(container);
+  const user: TranscriptMessage = {
+    id: "user",
+    role: "user",
+    parts: [{ id: "user:0", type: "text", text: "Question", streaming: false }],
+  };
+  try {
+    await act(async () =>
+      root.render(<Transcript messages={[user, message("a"), message("b")]} loadSize={1} />),
+    );
+    editor.focus();
+    await act(async () => pressLetter(editor, "u"));
+    await advance();
+    expect((document.activeElement as HTMLElement).dataset.messageHeading).toBe("user");
+    await act(async () => pressLetter(document.activeElement as HTMLElement, "a"));
+    await advance();
+    expect((document.activeElement as HTMLElement).dataset.messageHeading).toBe("b");
+    await act(async () => pressLetter(document.activeElement as HTMLElement, "c"));
+    expect(document.activeElement).toBe(editor);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    editor.remove();
+  }
+});
+
+it("opens the latest reasoning in the latest assistant response", async () => {
+  const container = document.createElement("div");
+  const editor = document.createElement("textarea");
+  editor.id = "conversation-draft";
+  document.body.append(container, editor);
+  const root = createRoot(container);
+  const assistant = message("a");
+  assistant.parts.push({
+    id: "a:last",
+    type: "thinking",
+    text: "Latest reasoning",
+    streaming: false,
+  });
+  try {
+    await act(async () => root.render(<Transcript messages={[assistant]} />));
+    editor.focus();
+    await act(async () => pressLetter(editor, "r"));
+    await advance();
+    const trigger = container.querySelector<HTMLButtonElement>('[data-reasoning-trigger="a:last"]');
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger?.getAttribute("aria-expanded")).toBe("true");
+    expect(container.textContent).toContain("Latest reasoning");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    editor.remove();
+  }
+});
+
+it("reports missing navigation targets without moving focus", async () => {
+  const container = document.createElement("div");
+  const editor = document.createElement("textarea");
+  editor.id = "conversation-draft";
+  document.body.append(container, editor);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<Transcript messages={[message("a")]} />));
+    editor.focus();
+    await act(async () => pressLetter(editor, "u"));
+    expect(announceForeground).toHaveBeenLastCalledWith("No user message available.");
+    await act(async () =>
+      root.render(
+        <Transcript
+          messages={[
+            {
+              id: "x",
+              role: "assistant",
+              parts: [{ id: "x:0", type: "text", text: "Answer", streaming: false }],
+            },
+          ]}
+        />,
+      ),
+    );
+    await act(async () => pressLetter(editor, "r"));
+    expect(announceForeground).toHaveBeenLastCalledWith(
+      "No reasoning available in the latest assistant message.",
+    );
+    expect(document.activeElement).toBe(editor);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    editor.remove();
+  }
+});
+
+it("lets a newer explicit navigation command supersede a pending jump", async () => {
+  const container = document.createElement("div");
+  const editor = document.createElement("textarea");
+  editor.id = "conversation-draft";
+  document.body.append(container, editor);
+  const root = createRoot(container);
+  const user: TranscriptMessage = { id: "user", role: "user", parts: [] };
+  try {
+    await act(async () =>
+      root.render(<Transcript messages={[user, message("a"), message("b")]} loadSize={1} />),
+    );
+    editor.focus();
+    await act(async () => {
+      pressLetter(editor, "u");
+      pressLetter(editor, "a");
+    });
+
+    await advance();
+    expect((document.activeElement as HTMLElement).dataset.messageHeading).toBe("b");
+    expect(container.querySelector('[data-message-id="user"]')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    editor.remove();
+  }
+});
+
+it.each([
+  { key: "'", altKey: true },
+  { key: "1", code: "Digit1", ctrlKey: true },
+  { key: "1", code: "Digit1", altKey: true, shiftKey: true },
+])("cancels a pending message jump for session navigation: $key", async (shortcut) => {
+  const container = document.createElement("div");
+  const editor = document.createElement("textarea");
+  editor.id = "conversation-draft";
+  document.body.append(container, editor);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(<Transcript messages={["a", "b", "c"].map(message)} loadSize={1} />),
+    );
+    editor.focus();
+    await act(async () => {
+      press(editor, "3");
+      press(editor, "3");
+      const event = new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        ...shortcut,
+      });
+      event.preventDefault();
+      editor.dispatchEvent(event);
+    });
+    await advance();
+    expect(document.activeElement).toBe(editor);
+    expect(container.querySelector('[data-message-id="a"]')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    editor.remove();
+  }
+});
