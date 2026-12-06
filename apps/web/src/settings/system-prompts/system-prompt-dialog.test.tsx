@@ -262,3 +262,283 @@ it("loads project files for the selected session and protects drafts when it cha
   }
 });
 
+it("preserves the draft when saving succeeds but reloading the file fails", async () => {
+  vi.mocked(loadSystemPrompt)
+    .mockResolvedValueOnce({
+      scope: "global",
+      file: "replacement",
+      path: "SYSTEM.md",
+      revision: "a",
+      content: "",
+      linked: false,
+      activeTrusted: null,
+    })
+    .mockRejectedValueOnce(new Error("Cannot reload."));
+  vi.mocked(changeSystemPrompt).mockResolvedValue(undefined);
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  try {
+    await act(async () => root.render(<SystemPromptDialog available />));
+    await act(async () => button("Edit system prompts").click());
+    const text = document.querySelector<HTMLTextAreaElement>("#system-prompt-content");
+    if (!text) throw new Error("Missing prompt input");
+    await act(async () => {
+      Reflect.set(HTMLTextAreaElement.prototype, "value", "saved draft", text);
+      text.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("Save prompt").click());
+    expect(text.value).toBe("saved draft");
+    expect(button("Save prompt").disabled).toBe(true);
+    expect(document.body.textContent).toContain(
+      "The change succeeded, but the file could not be reloaded.",
+    );
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+  }
+});
+
+it("announces an explicitly reloaded prompt file", async () => {
+  vi.mocked(loadSystemPrompt).mockResolvedValue({
+    scope: "global",
+    file: "replacement",
+    path: "SYSTEM.md",
+    revision: "a",
+    content: "prompt",
+    linked: false,
+    activeTrusted: null,
+  });
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  try {
+    await act(async () => root.render(<SystemPromptDialog available />));
+    await act(async () => button("Edit system prompts").click());
+    vi.mocked(announceForeground).mockClear();
+    await act(async () => button("Reload file").click());
+    expect(announceForeground).toHaveBeenCalledExactlyOnceWith("Prompt file reloaded.");
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+  }
+});
+
+it("reports a prompt reload failure without announcing success", async () => {
+  vi.mocked(loadSystemPrompt)
+    .mockResolvedValueOnce({
+      scope: "global",
+      file: "replacement",
+      path: "SYSTEM.md",
+      revision: "a",
+      content: "prompt",
+      linked: false,
+      activeTrusted: null,
+    })
+    .mockRejectedValueOnce(new Error("Cannot reload prompt."));
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  try {
+    await act(async () => root.render(<SystemPromptDialog available />));
+    await act(async () => button("Edit system prompts").click());
+    vi.mocked(announceForeground).mockClear();
+    await act(async () => button("Reload file").click());
+    expect(announceForeground).not.toHaveBeenCalledWith("Prompt file reloaded.");
+    expect(toastForeground).toHaveBeenCalledWith("Cannot reload prompt.", "error");
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+  }
+});
+
+it.each(["button", "Escape"] as const)(
+  "closes a pending read with %s and ignores its late result after reopening",
+  async (method) => {
+    const pending: {
+      resolve: (value: Awaited<ReturnType<typeof loadSystemPrompt>>) => void;
+      reject: (error: Error) => void;
+    }[] = [];
+    vi.mocked(loadSystemPrompt).mockImplementation(
+      () => new Promise((resolve, reject) => pending.push({ resolve, reject })),
+    );
+    const element = document.createElement("div");
+    document.body.append(element);
+    const root = createRoot(element);
+    const snapshot = (content: string) => ({
+      scope: "global" as const,
+      file: "replacement" as const,
+      path: "SYSTEM.md",
+      revision: content,
+      content,
+      linked: false,
+      activeTrusted: null,
+    });
+    try {
+      await act(async () => root.render(<SystemPromptDialog available />));
+      await act(async () => button("Edit system prompts").click());
+      if (method === "button") {
+        expect(button("Close prompt editor").disabled).toBe(false);
+        await act(async () => button("Close prompt editor").click());
+      } else {
+        await act(async () =>
+          document.activeElement?.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+          ),
+        );
+      }
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      await act(async () => button("Edit system prompts").click());
+      expect(pending).toHaveLength(2);
+      if (method === "button") {
+        await act(async () => pending[0]!.resolve(snapshot("obsolete")));
+        expect(document.querySelector("#system-prompt-content")).toBeNull();
+        expect(document.body.textContent).toContain("Loading prompt file...");
+        await act(async () => pending[1]!.resolve(snapshot("current")));
+      } else {
+        await act(async () => pending[1]!.resolve(snapshot("current")));
+        await act(async () => pending[0]!.reject(new Error("Obsolete read failed")));
+        expect(toastForeground).not.toHaveBeenCalledWith("Obsolete read failed", "error");
+      }
+      expect(document.querySelector<HTMLTextAreaElement>("#system-prompt-content")?.value).toBe(
+        "current",
+      );
+    } finally {
+      await act(async () => root.unmount());
+      element.remove();
+    }
+  },
+);
+
+it("discards a pending project read when the selected conversation changes", async () => {
+  let finish!: (value: Awaited<ReturnType<typeof loadSystemPrompt>>) => void;
+  vi.mocked(loadSystemPrompt)
+    .mockResolvedValueOnce({
+      scope: "global",
+      file: "replacement",
+      path: "SYSTEM.md",
+      revision: "global",
+      content: "global prompt",
+      linked: false,
+      activeTrusted: null,
+    })
+    .mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  try {
+    await act(async () => root.render(<SystemPromptDialog available sessionId="first" />));
+    await act(async () => button("Edit system prompts").click());
+    const scope = document.querySelector<HTMLSelectElement>("#prompt-scope");
+    if (!scope) throw new Error("Missing scope selector");
+    await act(async () => {
+      scope.value = "project";
+      scope.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => root.render(<SystemPromptDialog available sessionId="second" />));
+    expect(document.body.textContent).toContain("The selected conversation changed.");
+    await act(async () =>
+      finish({
+        scope: "project",
+        sessionId: "first",
+        file: "replacement",
+        path: ".pi\\SYSTEM.md",
+        revision: "old",
+        content: "old project prompt",
+        linked: false,
+        activeTrusted: true,
+      }),
+    );
+    expect(document.querySelector<HTMLTextAreaElement>("#system-prompt-content")?.value).toBe(
+      "global prompt",
+    );
+    expect(scope.value).toBe("global");
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+  }
+});
+
+it("keeps the editor open while a save and its reload are pending", async () => {
+  let finishSave!: () => void;
+  let finishReload!: (value: Awaited<ReturnType<typeof loadSystemPrompt>>) => void;
+  const snapshot = {
+    scope: "global" as const,
+    file: "replacement" as const,
+    path: "SYSTEM.md",
+    revision: "a",
+    content: "",
+    linked: false,
+    activeTrusted: null,
+  };
+  vi.mocked(loadSystemPrompt)
+    .mockResolvedValueOnce(snapshot)
+    .mockImplementationOnce(() => new Promise((resolve) => (finishReload = resolve)));
+  vi.mocked(changeSystemPrompt).mockImplementation(
+    () => new Promise((resolve) => (finishSave = resolve)),
+  );
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  try {
+    await act(async () => root.render(<SystemPromptDialog available />));
+    await act(async () => button("Edit system prompts").click());
+    const text = document.querySelector<HTMLTextAreaElement>("#system-prompt-content");
+    if (!text) throw new Error("Missing prompt input");
+    await act(async () => {
+      Reflect.set(HTMLTextAreaElement.prototype, "value", "draft", text);
+      text.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("Save prompt").click());
+    expect(button("Close prompt editor").disabled).toBe(true);
+    await act(async () =>
+      text.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      ),
+    );
+    expect(document.querySelector('[role="dialog"]')).toBeTruthy();
+    await act(async () => finishSave());
+    expect(button("Close prompt editor").disabled).toBe(true);
+    await act(async () => finishReload({ ...snapshot, revision: "b", content: "draft" }));
+    expect(button("Close prompt editor").disabled).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+  }
+});
+
+it("ignores a read interrupted by disconnection and allows a retry", async () => {
+  const pending: ((value: Awaited<ReturnType<typeof loadSystemPrompt>>) => void)[] = [];
+  vi.mocked(loadSystemPrompt).mockImplementation(
+    () => new Promise((resolve) => pending.push(resolve)),
+  );
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  const snapshot = {
+    scope: "global" as const,
+    file: "replacement" as const,
+    path: "SYSTEM.md",
+    revision: "a",
+    content: "current",
+    linked: false,
+    activeTrusted: null,
+  };
+  try {
+    await act(async () => root.render(<SystemPromptDialog available />));
+    await act(async () => button("Edit system prompts").click());
+    await act(async () => root.render(<SystemPromptDialog available={false} />));
+    expect(document.body.textContent).toContain("Connection changed.");
+    await act(async () => root.render(<SystemPromptDialog available />));
+    await act(async () => button("Retry").click());
+    await act(async () => pending[0]!({ ...snapshot, content: "old" }));
+    expect(document.querySelector("#system-prompt-content")).toBeNull();
+    await act(async () => pending[1]!(snapshot));
+    expect(document.querySelector<HTMLTextAreaElement>("#system-prompt-content")?.value).toBe(
+      "current",
+    );
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+  }
+});
