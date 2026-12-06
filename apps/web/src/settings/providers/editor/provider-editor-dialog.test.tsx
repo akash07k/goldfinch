@@ -301,3 +301,284 @@ it.each(["stays", "moves"])("respects focus during a delayed editor retry (%s)",
   }
 });
 
+it("retains an editor draft while another provider authentication is active", async () => {
+  vi.useFakeTimers();
+  const setup: ProviderSetupState = {
+    providers: [
+      { id: "local", name: "Local", status: { configured: true }, methods: [] },
+      { id: "other", name: "Other", status: { configured: false }, methods: [] },
+    ],
+    flow: null,
+  };
+  vi.mocked(loadProviderSetup).mockImplementation(async () => structuredClone(setup));
+  vi.mocked(loadProviderEditor).mockResolvedValue({
+    revision: "rev",
+    config: {
+      providers: {
+        local: { name: "Local", baseUrl: "http://localhost:1234", api: "openai-completions" },
+      },
+    },
+    models: [],
+    registeredProviders: ["local", "other"],
+  });
+
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  try {
+    await act(async () => root.render(<ProviderSetupDialog />));
+    await act(async () => button("Provider management").click());
+    await act(async () => button("Add provider").click());
+    const select = document.querySelector<HTMLSelectElement>("#provider-selection");
+    if (!select) throw new Error("Missing provider selector");
+    await act(async () => {
+      select.value = "local";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => button("Edit providers and models").click());
+    await act(async () => button("Edit provider definition").click());
+    const input = document.querySelector<HTMLInputElement>("#provider-editor-name");
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+    if (!input || !descriptor?.set) throw new Error("Missing provider name");
+    await act(async () => {
+      descriptor.set!.call(input, "Draft");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    setup.flow = {
+      id: "flow",
+      provider: "other",
+      operation: "oauth",
+      status: "working",
+      notices: [],
+    };
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(document.querySelector<HTMLInputElement>("#provider-editor-name")?.value).toBe("Draft");
+    expect(button("Save provider").disabled).toBe(true);
+    expect(document.body.textContent).toContain("authentication operation is active");
+    expect(button("Cancel sign-in")).toBeTruthy();
+    setup.flow.status = "canceled";
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(document.querySelector<HTMLInputElement>("#provider-editor-name")?.value).toBe("Draft");
+    expect(button("Save provider").disabled).toBe(false);
+    await act(async () => button("Cancel").click());
+    await act(async () => button("Discard draft").click());
+    setup.flow.status = "working";
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    await act(async () => button("Back to provider setup").click());
+    expect(document.activeElement).toBe(button("Cancel sign-in"));
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  }
+});
+
+it("uses Escape to return one editor view and Close to guard an edited draft", async () => {
+  vi.mocked(loadProviderSetup).mockResolvedValue({
+    providers: [{ id: "local", name: "Local", status: { configured: true }, methods: [] }],
+    flow: null,
+  });
+  vi.mocked(loadProviderEditor).mockResolvedValue({
+    revision: "rev",
+    config: { providers: { local: { name: "Local" } } },
+    models: [],
+    registeredProviders: ["local"],
+  });
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  try {
+    await act(async () => root.render(<ProviderSetupDialog />));
+    await act(async () => button("Provider management").click());
+    await act(async () => button("Add provider").click());
+    const select = document.querySelector<HTMLSelectElement>("#provider-selection");
+    if (!select) throw new Error("Missing provider selector");
+    await act(async () => {
+      select.value = "local";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => button("Edit providers and models").click());
+    await act(async () => button("Edit provider definition").click());
+    const input = document.querySelector<HTMLInputElement>("#provider-editor-name");
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+    if (!input || !descriptor?.set) throw new Error("Missing provider name");
+    input.focus();
+    await act(async () =>
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      ),
+    );
+    expect(document.body.textContent).toContain("Provider and model configuration");
+    expect(document.querySelector('[aria-label="Provider configuration editor"]')).toBeTruthy();
+    expect(document.activeElement).toBe(button("Edit provider definition"));
+    await act(async () => button("Edit provider definition").click());
+    const draft = document.querySelector<HTMLInputElement>("#provider-editor-name");
+    if (!draft) throw new Error("Missing reopened editor");
+    await act(async () => {
+      descriptor.set?.call(draft, "Draft");
+      draft.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("Close").click());
+    expect(document.body.textContent).toContain("Discard the unsaved draft?");
+    button("Keep editing").focus();
+    await act(async () =>
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "c", altKey: true, bubbles: true, cancelable: true }),
+      ),
+    );
+    expect(document.body.textContent).not.toContain("Discard the unsaved draft?");
+    expect(draft.value).toBe("Draft");
+    draft.focus();
+    await act(async () =>
+      draft.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      ),
+    );
+    expect(document.body.textContent).toContain("Discard the unsaved draft?");
+    await act(async () => button("Keep editing").click());
+    expect(draft.value).toBe("Draft");
+    draft.focus();
+    await act(async () =>
+      draft.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      ),
+    );
+    await act(async () => button("Discard draft").click());
+    await act(async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    expect(document.activeElement).toBe(button("Edit provider definition"));
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+    vi.clearAllMocks();
+  }
+});
+
+it.each(["Close", "Escape"])(
+  "confirms an edited draft before %s cancels sign-in and retains it on failure",
+  async (dismissal) => {
+    vi.useFakeTimers();
+    const setup: ProviderSetupState = {
+      providers: [{ id: "local", name: "Local", status: { configured: true }, methods: [] }],
+      flow: null,
+    };
+    let deferNextLoad = false;
+    let releaseStaleLoad: (() => void) | undefined;
+    vi.mocked(loadProviderSetup).mockImplementation(async () => {
+      const snapshot = structuredClone(setup);
+      if (deferNextLoad) {
+        deferNextLoad = false;
+        await new Promise<void>((resolve) => {
+          releaseStaleLoad = resolve;
+        });
+      }
+      return snapshot;
+    });
+    vi.mocked(loadProviderEditor).mockResolvedValue({
+      revision: "rev",
+      config: { providers: { local: { name: "Local" } } },
+      models: [],
+      registeredProviders: ["local"],
+    });
+    let fail = true;
+    let race = false;
+    vi.mocked(sendProviderAction).mockImplementation(async (action) => {
+      if (action.type === "cancel" && fail) {
+        fail = false;
+        throw new Error("offline");
+      }
+      if (action.type === "cancel" && setup.flow) {
+        setup.flow.status = "canceled";
+        if (race) {
+          race = false;
+          deferNextLoad = true;
+        }
+        return structuredClone(setup.flow);
+      }
+    });
+    const element = document.createElement("div");
+    document.body.append(element);
+    const root = createRoot(element);
+    async function dismiss() {
+      if (dismissal === "Close") await act(async () => button("Close").click());
+      else
+        await act(async () =>
+          document.activeElement?.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+          ),
+        );
+    }
+    try {
+      await act(async () => root.render(<ProviderSetupDialog />));
+      await act(async () => button("Provider management").click());
+      await act(async () => button("Add provider").click());
+      const select = document.querySelector<HTMLSelectElement>("#provider-selection");
+      if (!select) throw new Error("Missing provider selector");
+      await act(async () => {
+        select.value = "local";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await act(async () => button("Edit providers and models").click());
+      await act(async () => button("Edit provider definition").click());
+      const input = document.querySelector<HTMLInputElement>("#provider-editor-name");
+      const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+      if (!input || !descriptor?.set) throw new Error("Missing provider name");
+      await act(async () => {
+        descriptor.set?.call(input, "Draft");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      setup.flow = {
+        id: "active",
+        provider: "local",
+        operation: "oauth",
+        status: "working",
+        notices: [],
+      };
+      await act(async () => vi.advanceTimersByTimeAsync(1000));
+      input.focus();
+      await dismiss();
+      expect(document.body.textContent).toContain("Discard the unsaved draft?");
+      await act(async () => button("Keep editing").click());
+      expect(
+        vi.mocked(sendProviderAction).mock.calls.some(([action]) => action.type === "cancel"),
+      ).toBe(false);
+      expect(input.value).toBe("Draft");
+      await dismiss();
+      await act(async () => button("Discard draft").click());
+      expect(document.body.textContent).toContain("could not be completed");
+      expect(input.value).toBe("Draft");
+      expect(document.querySelector('[aria-label="Provider configuration editor"]')).toBeTruthy();
+      race = true;
+      await dismiss();
+      await act(async () => button("Discard draft").click());
+      if (!releaseStaleLoad) throw new Error("Missing delayed cancellation refresh");
+      setup.flow = {
+        id: "new-flow",
+        provider: "local",
+        operation: "oauth",
+        status: "working",
+        notices: [],
+      };
+      await act(async () => vi.advanceTimersByTimeAsync(1000));
+      await act(async () => releaseStaleLoad?.());
+      expect(document.querySelector('[aria-label="Provider configuration editor"]')).toBeTruthy();
+      expect(input.value).toBe("Draft");
+      expect(document.body.textContent).toContain("could not be completed");
+      await dismiss();
+      await act(async () => button("Discard draft").click());
+      expect(sendProviderAction).toHaveBeenCalledWith({
+        type: "cancel",
+        id: "new-flow",
+        waitForCompletion: true,
+      });
+      expect(document.querySelector('[aria-label="Provider configuration editor"]')).toBeNull();
+      expect(document.querySelector('[role="dialog"]')).toBeTruthy();
+    } finally {
+      await act(async () => root.unmount());
+      element.remove();
+      vi.mocked(sendProviderAction).mockResolvedValue(undefined);
+      vi.useRealTimers();
+      vi.clearAllMocks();
+    }
+  },
+);
