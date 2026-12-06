@@ -1,0 +1,297 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vite-plus/test";
+import { announceForeground } from "../feedback/foreground-announcement";
+import { messageTime } from "../message-time";
+import { Transcript } from "./transcript";
+import { transcriptMessages, type TranscriptMessage } from "./data/transcript-messages";
+
+vi.mock("../feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+afterEach(() => vi.clearAllMocks());
+
+function message(id: string): TranscriptMessage {
+  return {
+    id,
+    role: "assistant",
+    parts: [
+      { id: `${id}:0`, type: "thinking", text: "private reasoning", streaming: false },
+      { id: `${id}:1`, type: "text", text: `one two three ${id}`, streaming: false },
+    ],
+  };
+}
+
+function press(target: HTMLElement, digit: string) {
+  target.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      altKey: true,
+      key: digit,
+      code: `Digit${digit}`,
+    }),
+  );
+}
+
+function pressLetter(target: HTMLElement, key: string) {
+  target.dispatchEvent(
+    new KeyboardEvent("keydown", { bubbles: true, cancelable: true, altKey: true, key }),
+  );
+}
+
+it("navigates separate response groups after a queued user message is delivered", async () => {
+  const container = document.createElement("div");
+  const editor = document.createElement("textarea");
+  editor.id = "conversation-draft";
+  document.body.append(container, editor);
+  const root = createRoot(container);
+  const entry = (id: string, role: string, text: string) => ({
+    id,
+    entry: {
+      type: "message",
+      message: { role, content: role === "user" ? text : [{ type: "text", text }] },
+    },
+  });
+  const messages = transcriptMessages({
+    sessionId: "session",
+    entries: [
+      entry("user-one", "user", "First"),
+      entry("assistant-one", "assistant", "First response"),
+      entry("user-queued", "user", "Queued follow-up"),
+      entry("assistant-two", "assistant", "Second response"),
+    ],
+  });
+  try {
+    await act(async () => root.render(<Transcript messages={messages} />));
+    editor.focus();
+    await act(async () => pressLetter(editor, "u"));
+    expect((document.activeElement as HTMLElement).dataset.messageHeading).toBe("user-queued");
+    await act(async () => pressLetter(editor, "a"));
+    expect((document.activeElement as HTMLElement).dataset.messageHeading).toBe("assistant-two");
+    await act(async () => {
+      press(editor, "3");
+      press(editor, "3");
+    });
+    await advance();
+    expect((document.activeElement as HTMLElement).dataset.messageHeading).toBe("assistant-one");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    editor.remove();
+  }
+});
+
+async function advance() {
+  for (let index = 0; index < 5; index++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+  }
+}
+
+it("previews the selected message and returns to that identity after the ordering changes", async () => {
+  const container = document.createElement("div");
+  const editor = document.createElement("textarea");
+  editor.id = "conversation-draft";
+  document.body.append(container, editor);
+  const root = createRoot(container);
+  const messages = ["a", "b", "c", "d", "e"].map(message);
+  const reading = { previewWordLimit: 2, transcriptLoadSize: 1 };
+  try {
+    await act(async () =>
+      root.render(<Transcript messages={messages} loadSize={1} reading={reading} />),
+    );
+    editor.focus();
+    await act(async () => press(editor, "4"));
+    expect(announceForeground).toHaveBeenLastCalledWith(
+      "Assistant, 4 words. one two, 2 words remaining. Thinking included.",
+    );
+    await act(async () =>
+      root.render(
+        <Transcript messages={[...messages, message("new")]} loadSize={1} reading={reading} />,
+      ),
+    );
+    await act(async () => press(editor, "4"));
+    await advance();
+    expect((document.activeElement as HTMLElement).dataset.messageHeading).toBe("b");
+    expect(
+      [...container.querySelectorAll<HTMLElement>("[data-message-id]")].map(
+        (item) => item.dataset.messageId,
+      ),
+    ).toEqual(["b", "c", "d", "e", "new"]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    editor.remove();
+  }
+});
+
+it("cancels a pending jump when a newer preview or a focus change supersedes it", async () => {
+  const container = document.createElement("div");
+  const editor = document.createElement("textarea");
+  editor.id = "conversation-draft";
+  const other = document.createElement("button");
+  document.body.append(container, editor, other);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(<Transcript messages={["a", "b", "c"].map(message)} loadSize={1} />),
+    );
+    editor.focus();
+    await act(async () => {
+      press(editor, "3");
+      press(editor, "3");
+      press(editor, "1");
+    });
+    await advance();
+    expect(document.activeElement).toBe(editor);
+    expect(announceForeground).toHaveBeenLastCalledWith(
+      "Assistant. one two three c. Thinking included.",
+    );
+    await act(async () => {
+      press(editor, "3");
+      press(editor, "3");
+      other.focus();
+    });
+    await advance();
+    expect(document.activeElement).toBe(other);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    editor.remove();
+    other.remove();
+  }
+});
+
+it("refocuses a heading already focused and reports an absent slot", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<Transcript messages={[message("a")]} />));
+    const heading = container.querySelector<HTMLElement>('[data-message-heading="a"]');
+    if (!heading) throw new Error("Missing message heading");
+    heading.focus();
+    const blur = vi.spyOn(heading, "blur");
+    await act(async () => {
+      press(heading, "1");
+      press(heading, "1");
+    });
+
+    await advance();
+    expect(blur).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(heading);
+    await act(async () => press(heading, "2"));
+    expect(announceForeground).toHaveBeenLastCalledWith("No message in that slot.");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it.each(["focus", "dialog", "background", "removed", "superseded"] as const)(
+  "cancels a delayed return to an already-focused heading on %s",
+  async (change) => {
+    vi.useFakeTimers();
+    const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const container = document.createElement("div");
+    const other = document.createElement("button");
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    document.body.append(container, other);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<Transcript messages={[message("a")]} />));
+      const heading = container.querySelector<HTMLElement>('[data-message-heading="a"]')!;
+      heading.focus();
+      await act(async () => {
+        press(heading, "1");
+        press(heading, "1");
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(25));
+      expect(document.activeElement).not.toBe(heading);
+      await act(async () => {
+        if (change === "focus") other.focus();
+        if (change === "dialog") document.body.append(dialog);
+        if (change === "background") foreground.mockReturnValue(false);
+        if (change === "removed") root.render(<Transcript messages={[]} />);
+        if (change === "superseded") press(document.body, "1");
+        await vi.advanceTimersByTimeAsync(150);
+      });
+      expect(document.activeElement).not.toBe(heading);
+      if (change === "focus") expect(document.activeElement).toBe(other);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      other.remove();
+      dialog.remove();
+      foreground.mockRestore();
+      vi.useRealTimers();
+    }
+  },
+);
+
+it.each(["removed", "dialog", "session"] as const)(
+  "does not jump after the target, dialog, or session changes: %s",
+  async (scenario) => {
+    const container = document.createElement("div");
+    const editor = document.createElement("textarea");
+    editor.id = "conversation-draft";
+    document.body.append(container, editor);
+    const root = createRoot(container);
+    const messages = ["a", "b", "c"].map(message);
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    const frames = new Map<number, FrameRequestCallback>();
+    let frameId = 0;
+    let restoreFrames = () => {};
+    try {
+      await act(async () => root.render(<Transcript key="one" messages={messages} loadSize={1} />));
+      const request = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+        frames.set(++frameId, callback);
+        return frameId;
+      });
+      const cancel = vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+        frames.delete(id);
+      });
+      restoreFrames = () => {
+        request.mockRestore();
+        cancel.mockRestore();
+      };
+      editor.focus();
+      await act(async () => {
+        press(editor, "3");
+        press(editor, "3");
+      });
+      if (scenario === "dialog") document.body.append(dialog);
+      if (scenario !== "dialog")
+        await act(async () =>
+          root.render(
+            <Transcript
+              key={scenario === "session" ? "two" : "one"}
+              messages={scenario === "removed" ? messages.slice(1) : messages}
+              loadSize={1}
+            />,
+          ),
+        );
+      await act(async () => {
+        const scheduled = [...frames.values()];
+        frames.clear();
+        scheduled.forEach((callback) => callback(performance.now()));
+      });
+      expect(document.activeElement).toBe(editor);
+      if (scenario === "removed")
+        expect(announceForeground).toHaveBeenLastCalledWith(
+          "The selected message is no longer available.",
+        );
+    } finally {
+      dialog.remove();
+      await act(async () => root.unmount());
+      restoreFrames();
+      container.remove();
+      editor.remove();
+    }
+  },
+);
+
