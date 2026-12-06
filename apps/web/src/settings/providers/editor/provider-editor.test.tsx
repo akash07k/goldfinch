@@ -318,3 +318,288 @@ it("retains a provider draft after an external-edit conflict", async () => {
   }
 });
 
+it("returns to the opener after save and reload when focus remains in the editor", async () => {
+  let finishLoad!: (value: typeof state) => void;
+  vi.mocked(sendProviderEdit).mockResolvedValueOnce(undefined);
+  vi.mocked(loadProviderEditor)
+    .mockResolvedValueOnce(state)
+    .mockReturnValueOnce(
+      new Promise<typeof state>((resolve) => {
+        finishLoad = resolve;
+      }),
+    );
+  const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  try {
+    await act(async () =>
+      root.render(
+        <ProviderEditor
+          provider="local"
+          storedCredential={false}
+          blocked={false}
+          changed={() => {}}
+          close={() => {}}
+        />,
+      ),
+    );
+    await act(async () => button(element, "Edit provider definition").click());
+    const form = element.querySelector("form");
+    const input = element.querySelector<HTMLInputElement>("#provider-editor-name");
+    if (!form || !input) throw new Error("Missing editor form");
+    input.focus();
+    await act(async () =>
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    );
+    expect(document.activeElement).toBe(button(element, "Save provider"));
+    await act(async () => finishLoad(state));
+    expect(document.activeElement).toBe(button(element, "Edit provider definition"));
+  } finally {
+    await act(async () => root.unmount());
+    focused.mockRestore();
+    element.remove();
+    vi.clearAllMocks();
+  }
+});
+
+it.each([
+  ["provider", "Edit provider definition", "#provider-editor-name", "Save provider"],
+  ["model", "Add model manually", "#model-editor-id", "Save model"],
+])(
+  "locks the %s draft during save and retains it after failure",
+  async (_kind, open, selector, saveLabel) => {
+    let rejectSave!: (reason: Error) => void;
+    vi.mocked(sendProviderEdit).mockReturnValueOnce(
+      new Promise<void>((_, reject) => {
+        rejectSave = reject;
+      }),
+    );
+    vi.mocked(loadProviderEditor).mockResolvedValue(state);
+    const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const element = document.createElement("div");
+    document.body.append(element);
+    const root = createRoot(element);
+    try {
+      await act(async () =>
+        root.render(
+          <ProviderEditor
+            provider="local"
+            storedCredential={false}
+            blocked={false}
+            changed={() => {}}
+            close={() => {}}
+          />,
+        ),
+      );
+      await act(async () => button(element, open).click());
+      const input = element.querySelector<HTMLInputElement>(selector);
+      const form = element.querySelector("form");
+      const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+      if (!input || !form || !descriptor?.set) throw new Error("Missing editor form");
+      await act(async () => {
+        descriptor.set?.call(input, "Draft");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      input.focus();
+      await act(async () =>
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+      );
+      for (const field of form.querySelectorAll("input, select, textarea"))
+        expect(field.matches(":disabled")).toBe(true);
+      expect(document.activeElement).toBe(button(element, saveLabel));
+      await act(async () => rejectSave(new Error("offline")));
+      expect(input.value).toBe("Draft");
+      expect(input.matches(":disabled")).toBe(false);
+      expect(element.textContent).toContain("Cannot save provider configuration.");
+    } finally {
+      await act(async () => root.unmount());
+      focused.mockRestore();
+      element.remove();
+      vi.clearAllMocks();
+    }
+  },
+);
+
+it.each([
+  ["provider", "Edit provider definition", "#provider-editor-name"],
+  ["model", "Add model manually", "#model-editor-id"],
+])("does not steal focus after a delayed %s save", async (_kind, open, selector) => {
+  let finishSave!: () => void;
+  vi.mocked(sendProviderEdit).mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      finishSave = resolve;
+    }),
+  );
+  vi.mocked(loadProviderEditor).mockResolvedValue(state);
+  const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const outside = document.createElement("button");
+  outside.textContent = "Close";
+  const element = document.createElement("div");
+  document.body.append(outside, element);
+  const root = createRoot(element);
+  try {
+    await act(async () =>
+      root.render(
+        <ProviderEditor
+          provider="local"
+          storedCredential={false}
+          blocked={false}
+          changed={() => {}}
+          close={() => {}}
+        />,
+      ),
+    );
+    await act(async () => button(element, open).click());
+    const input = element.querySelector<HTMLInputElement>(selector);
+    const form = element.querySelector("form");
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+    if (!input || !form || !descriptor?.set) throw new Error("Missing editor form");
+    await act(async () => {
+      descriptor.set?.call(input, "Draft");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () =>
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    );
+    outside.focus();
+    await act(async () => finishSave());
+    expect(element.textContent).toContain("Provider and model configuration");
+    expect(document.activeElement).toBe(outside);
+  } finally {
+    await act(async () => root.unmount());
+    focused.mockRestore();
+    outside.remove();
+    element.remove();
+    vi.clearAllMocks();
+  }
+});
+
+it.each([
+  ["provider", "Edit provider definition", "#provider-editor-name", "Original"],
+  ["model", "Add model manually", "#model-editor-id", ""],
+])("confirms before discarding an edited %s draft", async (_kind, open, selector, original) => {
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  vi.mocked(loadProviderEditor).mockResolvedValue(state);
+  try {
+    await act(async () =>
+      root.render(
+        <ProviderEditor
+          provider="local"
+          storedCredential
+          blocked={false}
+          changed={() => {}}
+          close={() => {}}
+        />,
+      ),
+    );
+    await act(async () => button(element, open).click());
+    let input = element.querySelector<HTMLInputElement>(selector);
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+    if (!input || !descriptor?.set) throw new Error("Missing editor field");
+    const edit = async (value: string) =>
+      act(async () => {
+        descriptor.set?.call(input, value);
+        input?.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    await edit("Draft");
+    input.focus();
+    await act(async () => button(element, "Cancel").click());
+    expect(document.body.textContent).toContain("Discard the unsaved draft?");
+    await act(async () => button(document.body, "Keep editing").click());
+    expect(input.value).toBe("Draft");
+    expect(document.activeElement).toBe(input);
+    await act(async () => button(element, "Cancel").click());
+    await act(async () => button(document.body, "Discard draft").click());
+    expect(element.textContent).toContain("Provider and model configuration");
+    expect(document.activeElement).toBe(button(element, open));
+    await act(async () => button(element, open).click());
+    input = element.querySelector<HTMLInputElement>(selector);
+    if (!input) throw new Error("Missing reopened editor field");
+    await edit("Draft");
+    await edit(original);
+    await act(async () => button(element, "Cancel").click());
+    expect(document.body.textContent).not.toContain("Discard the unsaved draft?");
+    expect(element.textContent).toContain("Provider and model configuration");
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+    vi.clearAllMocks();
+  }
+});
+
+it("requires confirmation and keeps the separate credential by default", async () => {
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  const changed = vi.fn();
+  vi.mocked(loadProviderEditor).mockResolvedValue(state);
+  vi.mocked(sendProviderEdit).mockResolvedValueOnce(undefined);
+  try {
+    await act(async () =>
+      root.render(
+        <ProviderEditor
+          provider="local"
+          storedCredential
+          blocked={false}
+          changed={changed}
+          close={() => {}}
+        />,
+      ),
+    );
+    await act(async () => button(element, "Remove provider definition").click());
+    const checkbox = element.querySelector<HTMLInputElement>("#remove-provider-credential");
+    if (!checkbox) throw new Error("Missing credential option");
+    expect(checkbox.checked).toBe(false);
+    expect(element.textContent).toContain("does not revoke it remotely");
+    expect(element.textContent).toContain("conversations may still refer");
+    await act(async () => button(element, "Confirm removal").click());
+    expect(sendProviderEdit).toHaveBeenCalledWith({
+      type: "remove-provider",
+      revision: "rev",
+      provider: "local",
+      removeCredential: false,
+    });
+    expect(changed).toHaveBeenCalledWith("local");
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+  }
+});
+
+it("removes the stored credential only when explicitly selected", async () => {
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  vi.mocked(loadProviderEditor).mockResolvedValue(state);
+  vi.mocked(sendProviderEdit).mockResolvedValueOnce(undefined);
+  try {
+    await act(async () =>
+      root.render(
+        <ProviderEditor
+          provider="local"
+          storedCredential
+          blocked={false}
+          changed={() => {}}
+          close={() => {}}
+        />,
+      ),
+    );
+    await act(async () => button(element, "Remove provider definition").click());
+    const checkbox = element.querySelector<HTMLInputElement>("#remove-provider-credential");
+    if (!checkbox) throw new Error("Missing credential option");
+    await act(async () => checkbox.click());
+    await act(async () => button(element, "Confirm removal").click());
+    expect(sendProviderEdit).toHaveBeenLastCalledWith({
+      type: "remove-provider",
+      revision: "rev",
+      provider: "local",
+      removeCredential: true,
+    });
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+  }
+});
