@@ -4,11 +4,13 @@ use std::net::TcpStream;
 
 fn post_deletion(endpoint: &str, value: &serde_json::Value) -> (String, serde_json::Value) {
     let body = value.to_string();
-    let host = endpoint.strip_prefix("http://").unwrap();
-    let mut connection = TcpStream::connect(host).unwrap();
+    let host = endpoint
+        .strip_prefix("http://")
+        .expect("backend endpoint must use HTTP");
+    let mut connection = TcpStream::connect(host).expect("connect to backend for deletion");
     connection
         .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
+        .expect("set deletion response timeout");
     write!(
         connection,
         concat!(
@@ -20,11 +22,20 @@ fn post_deletion(endpoint: &str, value: &serde_json::Value) -> (String, serde_js
         body.len(),
         body
     )
-    .unwrap();
+    .expect("send deletion request");
     let mut response = String::new();
-    connection.read_to_string(&mut response).unwrap();
-    let status = response.lines().next().unwrap().to_owned();
-    let value = serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+    connection
+        .read_to_string(&mut response)
+        .expect("read deletion response");
+    let status = response
+        .lines()
+        .next()
+        .expect("deletion response must have a status")
+        .to_owned();
+    let (_, body) = response
+        .split_once("\r\n\r\n")
+        .expect("deletion response must have headers and a body");
+    let value = serde_json::from_str(body).expect("deletion response body must be valid JSON");
     (status, value)
 }
 

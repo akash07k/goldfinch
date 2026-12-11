@@ -1,19 +1,16 @@
 use std::{fs, path::Path};
 
-pub fn write(path: &Path, root: &Path) {
+pub(super) fn write(path: &Path, root: &Path) {
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..")
         .join("backend")
         .join("src")
         .canonicalize()
-        .unwrap();
+        .expect("backend source directory must exist");
     let import = |path: &Path| {
-        path.to_str()
-            .unwrap()
-            .strip_prefix(r"\\?\")
-            .unwrap_or(path.to_str().unwrap())
-            .to_owned()
+        let value = path.to_str().expect("backend source path must be UTF-8");
+        value.strip_prefix(r"\\?\").unwrap_or(value).to_owned()
     };
     fs::write(
         path,
@@ -46,13 +43,31 @@ await channel.close();"#,
             owner = import(&source.join("control").join("session-owner.ts")),
             owned = import(&source.join("runtime").join("owned.ts")),
             startup = import(&source.join("runtime").join("startup.ts")),
-            waiting = root.join("waiting").to_str().unwrap(),
-            release = root.join("release").to_str().unwrap(),
-            canceled = root.join("canceled").to_str().unwrap(),
-            stall_cancel = root.join("stall-cancel").to_str().unwrap(),
-            cancel_waiting = root.join("cancel-waiting").to_str().unwrap(),
-            cancel_release = root.join("cancel-release").to_str().unwrap(),
+            waiting = root
+                .join("waiting")
+                .to_str()
+                .expect("waiting path must be UTF-8"),
+            release = root
+                .join("release")
+                .to_str()
+                .expect("release path must be UTF-8"),
+            canceled = root
+                .join("canceled")
+                .to_str()
+                .expect("canceled path must be UTF-8"),
+            stall_cancel = root
+                .join("stall-cancel")
+                .to_str()
+                .expect("stall path must be UTF-8"),
+            cancel_waiting = root
+                .join("cancel-waiting")
+                .to_str()
+                .expect("cancel waiting path must be UTF-8"),
+            cancel_release = root
+                .join("cancel-release")
+                .to_str()
+                .expect("cancel release path must be UTF-8"),
         ),
     )
-    .unwrap();
+    .expect("write delayed backend fixture");
 }

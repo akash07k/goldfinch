@@ -10,7 +10,10 @@ impl Log for Capture {
 
     fn log(&self, record: &Record<'_>) {
         if self.enabled(record.metadata()) && record.target() == "goldfinch::backend" {
-            self.0.lock().unwrap().push(record.args().to_string());
+            self.0
+                .lock()
+                .expect("log capture mutex must not be poisoned")
+                .push(record.args().to_string());
         }
     }
 

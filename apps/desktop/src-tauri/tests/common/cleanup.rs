@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub fn cleanup(root: &Path, output: &str) {
+pub(super) fn cleanup(root: &Path, output: &str) {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         match fs::remove_dir_all(root) {
