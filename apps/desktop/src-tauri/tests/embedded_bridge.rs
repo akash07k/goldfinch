@@ -3,7 +3,7 @@
 
 use std::{
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -177,21 +177,7 @@ fn embedded_frontend_connects_and_recovers() {
         let root = PathBuf::from(root);
         let owner = format!("Local\\goldfinch-embedded-test-{}", std::process::id());
         let _owner = try_acquire(&owner).unwrap().unwrap();
-        let mut context: tauri::Context<tauri::Wry> = tauri::generate_context!();
-        assert!(
-            context
-                .assets()
-                .iter()
-                .any(|(path, _)| path == "/index.html")
-        );
-        context.config_mut().app.app_directories_override =
-            Some(AppDirectoriesOverride::Root(root.join("tauri")));
-        let config = &mut context.config_mut().app.windows[0];
-        config.visible = false;
-        config.focus = false;
-        config.create = false;
-        config.data_directory = Some(root.join("webview"));
-        let config = config.clone();
+        let (context, config) = embedded_context(&root);
         tauri::Builder::default()
             .any_thread()
             .manage(Bootstrap::new(owner))
@@ -222,7 +208,9 @@ fn embedded_frontend_connects_and_recovers() {
                             attempted.store(true, Ordering::SeqCst);
                             return false;
                         }
-                        if url.path() == "/bootstrap.html" && blocked_bootstrap.load(Ordering::SeqCst) {
+                        if url.path() == "/bootstrap.html"
+                            && blocked_bootstrap.load(Ordering::SeqCst)
+                        {
                             return false;
                         }
                         allow_navigation(&navigation_handle, url)
@@ -232,56 +220,16 @@ fn embedded_frontend_connects_and_recovers() {
                     let deadline = Instant::now() + Duration::from_secs(40);
                     let snapshot = || handle.state::<Bootstrap>().snapshot().unwrap();
                     let wait = |description: &str, condition: &dyn Fn() -> bool| {
-                        while !condition() {
-                            if let Ok(url) = window.url()
-                                && let Some(reason) = url
-                                    .fragment()
-                                    .filter(|fragment| fragment.starts_with("proof-failed:"))
-                            {
-                                panic!("Embedded frontend fixture failed: {reason}");
-                            }
-                            assert!(Instant::now() < deadline, "Timed out waiting for {description}");
-                            thread::sleep(Duration::from_millis(20));
-                        }
+                        wait_for(&window, deadline, description, condition);
                     };
-                    wait("blocked initial navigation", &|| {
-                        snapshot().phase == StartupPhase::Ready
-                            && frontend_attempted.load(Ordering::SeqCst)
-                    });
-                    frontend::allow_origin(&handle, "http://tauri.localhost").unwrap();
-                    window.eval(
-                        r#"window.__TAURI__.core.invoke("plugin:desktop|action", { action: "probe" }).then(
-                            () => location.hash = "proof-failed:bootstrap-authorized",
-                            error => location.hash = String(error).includes("frontend document is no longer active")
-                                ? "bootstrap-denied"
-                                : `proof-failed:${encodeURIComponent(String(error))}`,
-                        );"#,
-                    ).unwrap();
-                    wait("native command denial on bootstrap", &|| {
-                        window.url().is_ok_and(|url| url.fragment() == Some("bootstrap-denied"))
-                    });
-                    fs::write(root.join("stop-backend"), b"stop").unwrap();
-                    wait("bootstrap error after blocked navigation", &|| {
-                        let state = snapshot();
-                        state.phase == StartupPhase::Error && state.retry_allowed
-                    });
-                    window.eval(
-                        r#"const observeFailure = setInterval(() => {
-                            const heading = document.getElementById("heading");
-                            const retry = document.getElementById("retry");
-                            if (heading?.textContent === "Goldfinch needs attention" && !retry.disabled) {
-                                clearInterval(observeFailure);
-                                location.hash = "error-seen";
-                            }
-                        }, 20);"#,
-                    ).unwrap();
-                    wait("bootstrap failure surface", &|| {
-                        window.url().is_ok_and(|url| url.fragment() == Some("error-seen"))
-                    });
-                    block_frontend.store(false, Ordering::SeqCst);
-                    window.show().unwrap();
-                    window.set_focus().unwrap();
-                    bootstrap::retry(handle.clone(), handle.state()).unwrap();
+                    prepare_embedded_recovery(
+                        &root,
+                        &handle,
+                        &window,
+                        &frontend_attempted,
+                        &block_frontend,
+                        &wait,
+                    );
                     let mut previous = None;
                     for attempt in 0..2 {
                         wait("the embedded frontend", &|| {
@@ -291,16 +239,7 @@ fn embedded_frontend_connects_and_recovers() {
                                 && window.url().is_ok_and(|url| url.path() == "/index.html")
                         });
                         previous = snapshot().endpoint;
-                        window
-                            .eval(
-                                EMBEDDED_PROOF_SCRIPT,
-                            )
-                            .unwrap();
-                        wait("embedded native commands, HTTP and event stream", &|| {
-                            window
-                                .url()
-                                .is_ok_and(|url| url.fragment() == Some("embedded-proof-ok"))
-                        });
+                        verify_embedded_proof(&window, &wait);
                         if attempt == 0 {
                             block_bootstrap.store(true, Ordering::SeqCst);
                         }
@@ -310,48 +249,14 @@ fn embedded_frontend_connects_and_recovers() {
                                 let state = snapshot();
                                 state.phase == StartupPhase::Error && state.retry_allowed
                             });
-                            window.eval(
-                                r#"window.__TAURI__.core.invoke("plugin:desktop|action", {
-                                    action: "uncaught-error",
-                                    diagnostic: { classification: "type-error", location: "unknown", message: "private injected detail" }
-                                }).then(
-                                    () => location.hash = "proof-failed:invalid-diagnostic-accepted",
-                                    () => location.hash = "invalid-diagnostic-rejected",
-                                );"#,
-                            ).unwrap();
-                            wait("native diagnostic validation", &|| {
-                                window.url().is_ok_and(|url| url.fragment() == Some("invalid-diagnostic-rejected"))
-                            });
-                            window.eval(
-                                r#"window.dispatchEvent(new ErrorEvent("error", {
-                                    error: new TypeError("private diagnostic detail"),
-                                    filename: `${location.origin}/assets/private-file.js?secret=token`,
-                                    lineno: 123,
-                                }));"#,
-                            ).unwrap();
-                            let log = || {
-                                fs::read_dir(root.join("package").join("data").join("logs"))
-                                    .ok()
-                                    .and_then(|mut entries| entries.next())
-                                    .and_then(Result::ok)
-                                    .and_then(|entry| fs::read_to_string(entry.path().join("native.log")).ok())
-                                    .unwrap_or_default()
-                            };
-                            wait("frontend diagnostics after backend exit", &|| {
-                                log().contains("Frontend: uncaught error; classification=type-error; location=app-bundle; line=123")
-                            });
-                            for secret in ["private diagnostic detail", "private injected detail", "private-file.js", "secret=token"] {
-                                assert!(!log().contains(secret));
-                            }
-                            block_bootstrap.store(false, Ordering::SeqCst);
-                            window.navigate("http://tauri.localhost/bootstrap.html".parse().unwrap()).unwrap();
+                            check_failed_frontend_diagnostics(
+                                &root,
+                                &window,
+                                &block_bootstrap,
+                                &wait,
+                            );
                         }
-                        wait("bootstrap recovery after backend exit", &|| {
-                            let state = snapshot();
-                            state.phase == StartupPhase::Error
-                                && state.retry_allowed
-                                && window.url().is_ok_and(|url| url.path() == "/bootstrap.html")
-                        });
+                        wait_for_bootstrap_recovery(&handle, &window, &wait);
                         if previous.is_some() && !root.join("retried").exists() {
                             fs::write(root.join("retried"), b"yes").unwrap();
                             bootstrap::retry(handle.clone(), handle.state()).unwrap();
@@ -367,11 +272,212 @@ fn embedded_frontend_connects_and_recovers() {
         return;
     }
 
+    run_embedded_bridge_fixture();
+}
+
+fn embedded_context(
+    root: &Path,
+) -> (
+    tauri::Context<tauri::Wry>,
+    tauri::utils::config::WindowConfig,
+) {
+    let mut context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+    assert!(
+        context
+            .assets()
+            .iter()
+            .any(|(path, _)| path == "/index.html"),
+        "staged frontend must be embedded"
+    );
+    context.config_mut().app.app_directories_override =
+        Some(AppDirectoriesOverride::Root(root.join("tauri")));
+    let config = &mut context.config_mut().app.windows[0];
+    config.visible = false;
+    config.focus = false;
+    config.create = false;
+    config.data_directory = Some(root.join("webview"));
+    let config = config.clone();
+    (context, config)
+}
+
+fn verify_embedded_proof(window: &tauri::WebviewWindow, wait: &impl Fn(&str, &dyn Fn() -> bool)) {
+    window
+        .eval(EMBEDDED_PROOF_SCRIPT)
+        .expect("run embedded frontend proof");
+    wait("embedded native commands, HTTP and event stream", &|| {
+        window
+            .url()
+            .is_ok_and(|url| url.fragment() == Some("embedded-proof-ok"))
+    });
+}
+
+fn wait_for_bootstrap_recovery(
+    handle: &tauri::AppHandle,
+    window: &tauri::WebviewWindow,
+    wait: &impl Fn(&str, &dyn Fn() -> bool),
+) {
+    wait("bootstrap recovery after backend exit", &|| {
+        let state = handle
+            .state::<Bootstrap>()
+            .snapshot()
+            .expect("read bootstrap state");
+        state.phase == StartupPhase::Error
+            && state.retry_allowed
+            && window
+                .url()
+                .is_ok_and(|url| url.path() == "/bootstrap.html")
+    });
+}
+
+fn wait_for(
+    window: &tauri::WebviewWindow,
+    deadline: Instant,
+    description: &str,
+    condition: &dyn Fn() -> bool,
+) {
+    while !condition() {
+        if let Ok(url) = window.url()
+            && let Some(reason) = url
+                .fragment()
+                .filter(|fragment| fragment.starts_with("proof-failed:"))
+        {
+            panic!("Embedded frontend fixture failed: {reason}");
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Timed out waiting for {description}"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn prepare_embedded_recovery(
+    root: &Path,
+    handle: &tauri::AppHandle,
+    window: &tauri::WebviewWindow,
+    frontend_attempted: &AtomicBool,
+    block_frontend: &AtomicBool,
+    wait: &impl Fn(&str, &dyn Fn() -> bool),
+) {
+    let snapshot = || {
+        handle
+            .state::<Bootstrap>()
+            .snapshot()
+            .expect("read bootstrap state")
+    };
+    wait("blocked initial navigation", &|| {
+        snapshot().phase == StartupPhase::Ready && frontend_attempted.load(Ordering::SeqCst)
+    });
+    frontend::allow_origin(handle, "http://tauri.localhost").expect("allow frontend origin");
+    window
+        .eval(
+            r#"window.__TAURI__.core.invoke("plugin:desktop|action", { action: "probe" }).then(
+            () => location.hash = "proof-failed:bootstrap-authorized",
+            error => location.hash = String(error).includes("frontend document is no longer active")
+                ? "bootstrap-denied"
+                : `proof-failed:${encodeURIComponent(String(error))}`,
+        );"#,
+        )
+        .expect("probe bootstrap command isolation");
+    wait("native command denial on bootstrap", &|| {
+        window
+            .url()
+            .is_ok_and(|url| url.fragment() == Some("bootstrap-denied"))
+    });
+    fs::write(root.join("stop-backend"), b"stop").expect("signal backend stop");
+    wait("bootstrap error after blocked navigation", &|| {
+        let state = snapshot();
+        state.phase == StartupPhase::Error && state.retry_allowed
+    });
+    window
+        .eval(
+            r#"const observeFailure = setInterval(() => {
+            const heading = document.getElementById("heading");
+            const retry = document.getElementById("retry");
+            if (heading?.textContent === "Goldfinch needs attention" && !retry.disabled) {
+                clearInterval(observeFailure);
+                location.hash = "error-seen";
+            }
+        }, 20);"#,
+        )
+        .expect("observe bootstrap failure");
+    wait("bootstrap failure surface", &|| {
+        window
+            .url()
+            .is_ok_and(|url| url.fragment() == Some("error-seen"))
+    });
+    block_frontend.store(false, Ordering::SeqCst);
+    window.show().expect("show embedded test window");
+    window.set_focus().expect("focus embedded test window");
+    bootstrap::retry(handle.clone(), handle.state()).expect("retry embedded frontend");
+}
+
+fn check_failed_frontend_diagnostics(
+    root: &Path,
+    window: &tauri::WebviewWindow,
+    block_bootstrap: &AtomicBool,
+    wait: &impl Fn(&str, &dyn Fn() -> bool),
+) {
+    window.eval(
+        r#"window.__TAURI__.core.invoke("plugin:desktop|action", {
+            action: "uncaught-error",
+            diagnostic: { classification: "type-error", location: "unknown", message: "private injected detail" }
+        }).then(
+            () => location.hash = "proof-failed:invalid-diagnostic-accepted",
+            () => location.hash = "invalid-diagnostic-rejected",
+        );"#,
+    ).expect("submit invalid frontend diagnostic");
+    wait("native diagnostic validation", &|| {
+        window
+            .url()
+            .is_ok_and(|url| url.fragment() == Some("invalid-diagnostic-rejected"))
+    });
+    window
+        .eval(
+            r#"window.dispatchEvent(new ErrorEvent("error", {
+            error: new TypeError("private diagnostic detail"),
+            filename: `${location.origin}/assets/private-file.js?secret=token`,
+            lineno: 123,
+        }));"#,
+        )
+        .expect("trigger frontend diagnostic");
+    let log = || {
+        fs::read_dir(root.join("package").join("data").join("logs"))
+            .ok()
+            .and_then(|mut entries| entries.next())
+            .and_then(Result::ok)
+            .and_then(|entry| fs::read_to_string(entry.path().join("native.log")).ok())
+            .unwrap_or_default()
+    };
+    wait("frontend diagnostics after backend exit", &|| {
+        log().contains(
+            "Frontend: uncaught error; classification=type-error; location=app-bundle; line=123",
+        )
+    });
+    for secret in [
+        "private diagnostic detail",
+        "private injected detail",
+        "private-file.js",
+        "secret=token",
+    ] {
+        assert!(!log().contains(secret), "frontend log leaked {secret}");
+    }
+    block_bootstrap.store(false, Ordering::SeqCst);
+    window
+        .navigate(
+            "http://tauri.localhost/bootstrap.html"
+                .parse()
+                .expect("valid bootstrap URL"),
+        )
+        .expect("navigate back to bootstrap");
+}
+
+fn run_embedded_bridge_fixture() {
     let root = isolated::root("goldfinch-embedded-bridge-test");
     let version = common::prepare_payload(&root);
     let package = root.join("package");
     let backend = package.join("app").join("backend").join("main.js");
-    let script = fs::read_to_string(&backend).unwrap();
+    let script = fs::read_to_string(&backend).expect("read test backend");
     fs::write(
         &backend,
         common::block_backend_network(&format!(
@@ -383,18 +489,22 @@ setInterval(() => {{
 {script}"#
         )),
     )
-    .unwrap();
+    .expect("write interruptible test backend");
     common::compile_payload(&package);
-    fs::write(package.join("portable"), "").unwrap();
+    fs::write(package.join("portable"), "").expect("mark test package portable");
     fs::write(
         package.join("app").join("manifest.json"),
         format!(
             r#"{{"formatVersion":1,"nativeApiVersion":1,"appVersion":"test","bunVersion":"{version}"}}"#
         ),
     )
-    .unwrap();
+    .expect("write test manifest");
     let executable = package.join("embedded-test.exe");
-    fs::copy(std::env::current_exe().unwrap(), &executable).unwrap();
+    fs::copy(
+        std::env::current_exe().expect("locate current test executable"),
+        &executable,
+    )
+    .expect("copy embedded bridge test executable");
     let environment = isolated::environment(&root);
     let (status, output) = isolated::run_ignored_with_env(
         &root,
