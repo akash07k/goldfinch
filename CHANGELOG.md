@@ -5,6 +5,11 @@ Unreleased describe changes that have not yet been published.
 
 ## Unreleased
 
+- Upgrade the Pi integration to 1.9.1 and update project dependencies.
+- Restore the local desktop's last session and start reasoning disclosures collapsed.
+- Correct input-answer announcements and pause waiting reminders while a question is open.
+- Start the default generation sound every two seconds at half its former amplitude.
+
 ## 0.1.0
 
 - Prepare the initial 0.1.0 portable desktop and standalone backend release.

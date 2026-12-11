@@ -188,6 +188,11 @@ conversation. Separate browser tabs or windows have separate drafts. The
 backend does not synchronize drafts between devices or recover old
 backend-stored drafts; old data files are not automatically deleted.
 
+When the local desktop reopens, it restores its saved selection when available.
+If there is no current or saved selection, it tries the most recently visited
+local session. Opening still requires any applicable workspace trust and
+reports failures.
+
 Drafts can be restored while local storage and the frontend's identity remain
 available. **Review saved local drafts** appears when saved text exists for
 the current backend in this browser storage. Use it to inspect, copy, or
@@ -595,6 +600,8 @@ Either frontend viewing the session can answer a pending question; only the
 first accepted answer takes effect. Pending questions and unfinished answers
 are not restored after quitting or a crash. Recorded answers remain in
 session history. Goldfinch warns before quitting with pending questions.
+Repeated waiting-for-input announcements pause while the question is open and
+resume if it closes unanswered.
 
 Timed extension dialogs show the remaining time by default. In Settings under
 Speech and sound, turn the countdown off or change the warning times; the
@@ -810,10 +817,13 @@ Open the history tree from the session menu, with `/tree`, or with
 Alt+Shift+Up. Selecting a history point uses Pi's navigation and extension
 hooks. Search and filters can narrow the tree; a filtered-out current position
 is shown separately. The initial filter follows Pi's `treeFilterMode`;
-changing it in the dialog does not change the saved preference. Reasoning
-initially follows Pi's `hideThinkingBlock` preference and can be opened or
-closed independently. Focus an entry and choose **Edit label** to add or change
-a label, or clear the field to remove it. Labels require a saved session.
+changing it in the dialog does not change the saved preference. Reasoning in
+the transcript starts collapsed and can be opened or closed independently.
+In Settings under Reading and navigation, **Follow Pi's configured reasoning
+visibility** instead follows Pi's explicit `hideThinkingBlock` setting. If Pi
+does not specify it, reasoning still starts collapsed. Focus an entry and
+choose **Edit label** to add or change a label, or clear the field to remove it.
+Labels require a saved session.
 Optional branch summarization may send conversation content to the selected
 model provider and can be canceled.
 
