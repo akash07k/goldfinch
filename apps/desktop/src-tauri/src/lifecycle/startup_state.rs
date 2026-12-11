@@ -5,30 +5,46 @@ use std::{
 
 use serde::Serialize;
 
+/// Phase exposed to the desktop frontend for a backend attempt.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[non_exhaustive]
 #[serde(rename_all = "kebab-case")]
 pub enum StartupPhase {
+    /// The backend is starting or has not yet been started.
     Starting,
+    /// The backend attempt failed.
     Error,
+    /// The backend is ready.
     Ready,
+    /// Backend shutdown is in progress.
     Stopping,
+    /// Backend shutdown failed or timed out.
     ShutdownError,
+    /// Backend shutdown completed.
     Stopped,
 }
 
-#[derive(Clone, Serialize)]
+/// Frontend-visible snapshot of the backend lifecycle.
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartupSnapshot {
+    /// Current lifecycle phase.
     pub phase: StartupPhase,
+    /// Current status or error message, if present.
     pub message: Option<String>,
+    /// Active nonfatal warnings.
     pub warnings: Vec<String>,
+    /// Backend endpoint when available.
     pub endpoint: Option<String>,
+    /// Whether a new backend attempt may be started.
     pub retry_allowed: bool,
+    /// Current logs path, if known.
     pub logs_path: Option<String>,
+    /// Current settings path, if known.
     pub settings_path: Option<String>,
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 enum Lifecycle {
     #[default]
     Idle,
@@ -42,7 +58,8 @@ enum Lifecycle {
     Stopped,
 }
 
-#[derive(Default)]
+/// Mutable state for a backend attempt and its shutdown.
+#[derive(Debug, Default)]
 pub struct StartupState {
     lifecycle: Lifecycle,
     install_after_shutdown: bool,
@@ -55,6 +72,7 @@ pub struct StartupState {
 }
 
 impl StartupState {
+    /// Returns the current frontend-visible state and warnings.
     pub fn snapshot(&self) -> StartupSnapshot {
         let phase = match self.lifecycle {
             Lifecycle::Idle | Lifecycle::Starting => StartupPhase::Starting,
@@ -89,6 +107,11 @@ impl StartupState {
         }
     }
 
+    /// Begins a new backend attempt after any previous attempt has finished.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if another attempt is still active.
     pub fn begin(&mut self) -> io::Result<()> {
         if !matches!(
             self.lifecycle,
@@ -104,11 +127,17 @@ impl StartupState {
         Ok(())
     }
 
+    /// Updates the paths displayed to the frontend.
     pub fn paths(&mut self, logs: Option<String>, settings: Option<String>) {
         self.logs_path = logs;
         self.settings_path = settings;
     }
 
+    /// Marks a starting backend ready, unless shutdown has already begun.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if readiness arrives outside an active startup.
     pub fn ready(&mut self, endpoint: String) -> io::Result<()> {
         if matches!(self.lifecycle, Lifecycle::Stopping(_)) {
             return Ok(());
@@ -123,6 +152,11 @@ impl StartupState {
         Ok(())
     }
 
+    /// Begins or retries shutdown and reports whether a pending update is preserved.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if no backend attempt can be stopped.
     pub fn stopping(&mut self) -> io::Result<bool> {
         if !matches!(
             self.lifecycle,
@@ -140,6 +174,11 @@ impl StartupState {
         Ok(preserve_update)
     }
 
+    /// Begins shutdown in preparation for installing an update.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the backend is not ready to install an update.
     pub fn stopping_for_update(&mut self) -> io::Result<()> {
         if !matches!(self.lifecycle, Lifecycle::Ready) {
             return Err(io::Error::other(
@@ -151,6 +190,11 @@ impl StartupState {
         Ok(())
     }
 
+    /// Begins forced shutdown after a failed cleanup.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if cleanup has not failed.
     pub fn force_stopping(&mut self) -> io::Result<()> {
         if !matches!(
             self.lifecycle,
@@ -171,6 +215,9 @@ impl StartupState {
         self.endpoint = None;
     }
 
+    /// Records a shutdown timeout once its elapsed time reaches `timeout`.
+    ///
+    /// Returns whether the state changed.
     pub fn shutdown_timed_out(&mut self, timeout: Duration) -> bool {
         if !matches!(self.lifecycle, Lifecycle::Stopping(since) if since.elapsed() >= timeout) {
             return false;
@@ -182,6 +229,9 @@ impl StartupState {
         true
     }
 
+    /// Records a shutdown failure while the backend is stopping.
+    ///
+    /// Returns whether the state changed.
     pub fn shutdown_failed(&mut self, message: String) -> bool {
         if !matches!(
             self.lifecycle,
@@ -197,6 +247,11 @@ impl StartupState {
         true
     }
 
+    /// Cancels a failed shutdown while waiting for the backend to exit.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if no failed shutdown can be canceled.
     pub fn cancel_shutdown(&mut self) -> io::Result<()> {
         if !matches!(
             self.lifecycle,
@@ -212,6 +267,7 @@ impl StartupState {
         Ok(())
     }
 
+    /// Records a backend failure and clears its endpoint.
     pub fn fail(&mut self, message: String) {
         self.install_after_shutdown = false;
         self.lifecycle = match self.lifecycle {
@@ -227,12 +283,18 @@ impl StartupState {
         self.endpoint = None;
     }
 
+    /// Adds a nonfatal warning unless it is already present.
     pub fn warn(&mut self, message: String) {
         if !self.warnings.contains(&message) {
             self.warnings.push(message);
         }
     }
 
+    /// Updates the warning describing local network access and any error.
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "The public method mirrors the backend control message's active field."
+    )]
     pub fn set_local_network_status(&mut self, active: bool, error: Option<String>) {
         self.local_network_warning = match (active, error) {
             (true, Some(error)) => Some(format!("Local network access is enabled. {error}")),
@@ -242,10 +304,12 @@ impl StartupState {
         };
     }
 
+    /// Removes warnings matching the given message.
     pub fn clear_warning(&mut self, message: &str) {
         self.warnings.retain(|warning| warning != message);
     }
 
+    /// Clears warnings associated with native speech availability or failure.
     pub fn clear_native_speech_warnings(&mut self) {
         self.warnings.retain(|warning| {
             warning != "No supported screen reader is available."
@@ -253,6 +317,7 @@ impl StartupState {
         });
     }
 
+    /// Finishes an attempt that did not complete normal shutdown.
     pub fn finish(&mut self) {
         self.local_network_warning = None;
         self.install_after_shutdown = false;
@@ -269,6 +334,7 @@ impl StartupState {
         self.lifecycle = Lifecycle::Failed;
     }
 
+    /// Marks normal shutdown complete.
     pub fn finish_shutdown(&mut self) {
         self.local_network_warning = None;
         self.lifecycle = Lifecycle::Stopped;
@@ -276,6 +342,7 @@ impl StartupState {
         self.endpoint = None;
     }
 
+    /// Reports whether a pending shutdown may finish.
     pub fn shutdown_can_finish(&self) -> bool {
         matches!(
             self.lifecycle,
@@ -283,6 +350,7 @@ impl StartupState {
         )
     }
 
+    /// Takes the pending update-install flag after shutdown completes.
     pub fn take_update_after_shutdown(&mut self) -> bool {
         if !matches!(self.lifecycle, Lifecycle::Stopped) {
             return false;
