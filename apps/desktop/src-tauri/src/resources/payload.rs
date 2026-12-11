@@ -13,19 +13,35 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Manifest {
-    format_version: u32,
-    native_api_version: u32,
-    app_version: String,
-    bun_version: String,
+    #[serde(rename = "formatVersion")]
+    format: u32,
+    #[serde(rename = "nativeApiVersion")]
+    native_api: u32,
+    #[serde(rename = "appVersion")]
+    app: String,
+    #[serde(rename = "bunVersion")]
+    bun: String,
 }
 
+/// Paths and versions from a validated bundled application payload.
+#[derive(Debug)]
 pub struct Payload {
+    /// Path to the bundled backend executable.
     pub backend: PathBuf,
+    /// Path to the bundled Pi resources.
     pub pi_resources: PathBuf,
+    /// Application version declared by the manifest.
     pub app_version: String,
+    /// Bun version declared by the manifest.
     pub bun_version: String,
 }
 
+/// Validates the payload manifest and required files under the given roots.
+///
+/// # Errors
+///
+/// Returns an error if a root is relative, the manifest is invalid or
+/// unsupported, or any required file is missing or inaccessible.
 pub fn inspect(package_root: &Path, resource_root: &Path) -> io::Result<Payload> {
     if !package_root.is_absolute() || !resource_root.is_absolute() {
         return Err(io::Error::new(
@@ -50,10 +66,10 @@ pub fn inspect(package_root: &Path, resource_root: &Path) -> io::Result<Payload>
             format!("Invalid app manifest {}: {error}", manifest_path.display()),
         )
     })?;
-    if manifest.format_version != 1
-        || manifest.native_api_version != 1
-        || manifest.app_version.trim().is_empty()
-        || manifest.bun_version.trim().is_empty()
+    if manifest.format != 1
+        || manifest.native_api != 1
+        || manifest.app.trim().is_empty()
+        || manifest.bun.trim().is_empty()
     {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -79,11 +95,21 @@ pub fn inspect(package_root: &Path, resource_root: &Path) -> io::Result<Payload>
     Ok(Payload {
         backend,
         pi_resources,
-        app_version: manifest.app_version,
-        bun_version: manifest.bun_version,
+        app_version: manifest.app,
+        bun_version: manifest.bun,
     })
 }
 
+/// Checks the bundled Bun version against the manifest within `timeout`.
+///
+/// # Errors
+///
+/// Returns an error for invalid inputs, process or output failures, timeout,
+/// malformed output, or a version mismatch.
+///
+/// # Panics
+///
+/// Panics if a spawned process does not provide the stdout pipe requested here.
 pub fn check_runtime_version(bun: &Path, expected: &str, timeout: Duration) -> io::Result<()> {
     if !bun.is_absolute() || expected.trim().is_empty() {
         return Err(io::Error::new(
@@ -110,7 +136,7 @@ pub fn check_runtime_version(bun: &Path, expected: &str, timeout: Duration) -> i
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
+        command.creation_flags(0x0800_0000);
     }
     let mut child = command.spawn().map_err(|error| {
         io::Error::new(
