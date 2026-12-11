@@ -26,6 +26,7 @@ impl TestWindow {
     fn new(title: &str) -> Self {
         let class: Vec<u16> = "STATIC".encode_utf16().chain([0]).collect();
         let title: Vec<u16> = title.encode_utf16().chain([0]).collect();
+        // SAFETY: Both strings are null-terminated and the optional handles are null.
         let window = unsafe {
             CreateWindowExW(
                 0,
@@ -42,14 +43,15 @@ impl TestWindow {
                 ptr::null(),
             )
         };
-        assert!(!window.is_null());
-        Self(window as isize)
+        assert!(!window.is_null(), "create dialog-lookup window");
+        Self(window.expose_provenance().cast_signed())
     }
 }
 
 impl Drop for TestWindow {
     fn drop(&mut self) {
-        unsafe { DestroyWindow(self.0 as _) };
+        // SAFETY: The window was created on this thread and is destroyed once here.
+        unsafe { DestroyWindow(ptr::with_exposed_provenance_mut(self.0.cast_unsigned())) };
     }
 }
 
@@ -103,9 +105,10 @@ fn finds_own_window_when_another_process_has_the_same_title() {
         thread::sleep(Duration::from_millis(20));
     };
     let observation = child_id.map(|_| {
+        // SAFETY: The handle identifies our live window; no position or size is read from pointers.
         let positioned = unsafe {
             SetWindowPos(
-                own.0 as _,
+                ptr::with_exposed_provenance_mut(own.0.cast_unsigned()),
                 HWND_BOTTOM,
                 0,
                 0,
@@ -115,17 +118,16 @@ fn finds_own_window_when_another_process_has_the_same_title() {
             )
         };
         let wide: Vec<u16> = title.encode_utf16().chain([0]).collect();
+        // SAFETY: The title is null-terminated and the optional class pointer is null.
         let first = unsafe { FindWindowW(ptr::null(), wide.as_ptr()) };
         let mut first_process = 0;
-        unsafe { GetWindowThreadProcessId(first, &mut first_process) };
+        // SAFETY: The output points to writable process-ID storage.
+        unsafe { GetWindowThreadProcessId(first, &raw mut first_process) };
         (positioned, first_process, dialog::find_own_window(&title))
     });
     let finished = fs::write(root.join("done"), b"done");
     let outcome = child.join();
-    let output = outcome
-        .as_ref()
-        .map(|(_, output)| output.as_str())
-        .unwrap_or("");
+    let output = outcome.as_ref().map_or("", |(_, output)| output.as_str());
     cleanup::cleanup(&root, output);
 
     let (status, output) = outcome.expect("Dialog fixture thread failed");
