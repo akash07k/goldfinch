@@ -66,12 +66,6 @@ export type {
   PiSettingsValue,
 } from "./settings/pi-settings.js";
 export {
-  questionResponseSchema,
-  questionSchema,
-  questionToolParameters,
-} from "./conversation/questions.js";
-export type { Question, QuestionResponse } from "./conversation/questions.js";
-export {
   questionFormAnswerSchema,
   questionFormFieldSchema,
   questionFormOptions,

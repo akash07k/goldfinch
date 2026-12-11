@@ -181,7 +181,7 @@ export function InputRequests({
   const questions = forms.filter((request) => request.sessionId === session?.sessionId);
   const questionOpen =
     questionPresentation === "modal" && questions.some((request) => request.id === openQuestion);
-  const extension = session?.inputs.find((request) => request.method !== "question");
+  const extension = session?.inputs[0];
 
   useLayoutEffect(() => {
     if (!questionOpen || !session?.sessionId || !openQuestion || !onQuestionDialogChange) return;
@@ -423,7 +423,6 @@ export function InputRequests({
           if (removedWhileAnswering.current.delete(request.id)) reportRemoval(request.id);
           reportAnswerFailure(message, message, request.id);
         };
-        if (request.method === "question") throw new Error("Unsupported question request format.");
         return (
           <PendingRequest
             key={request.id}

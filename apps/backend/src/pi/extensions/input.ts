@@ -10,14 +10,12 @@ import {
 type RequestDetails<T = InputRequest> = T extends InputRequest
   ? Omit<T, "id" | "sessionId" | "expiresAt">
   : never;
-type QuestionDetails = Extract<RequestDetails, { method: "question" }>;
-type OtherDetails = Exclude<RequestDetails, QuestionDetails>;
 type PendingValue = Exclude<InputResponse["value"], null> | undefined;
 
 export function createInputRequests(
   sessionId: string,
   onChange: () => void,
-  canAsk: (details: OtherDetails) => boolean = () => true,
+  canAsk: (details: RequestDetails) => boolean = () => true,
 ) {
   let closed = false;
   const pending = new Map<
@@ -25,7 +23,7 @@ export function createInputRequests(
     { request: InputRequest; finish: (value: PendingValue) => void }
   >();
 
-  function askAny(details: OtherDetails, options?: ExtensionUIDialogOptions) {
+  function askAny(details: RequestDetails, options?: ExtensionUIDialogOptions) {
     if (closed || !canAsk(details) || options?.signal?.aborted) return Promise.resolve(undefined);
     const request = validateInputRequest({
       ...details,
@@ -50,12 +48,6 @@ export function createInputRequests(
     });
   }
 
-  async function ask(details: OtherDetails, options?: ExtensionUIDialogOptions) {
-    const value = await askAny(details, options);
-    if (typeof value === "object") throw new Error("Invalid input response.");
-    return value;
-  }
-
   function respond(responseSessionId: string, id: string, value: InputResponse["value"]) {
     const item = pending.get(id);
     if (responseSessionId !== sessionId || !item) {
@@ -74,8 +66,7 @@ export function createInputRequests(
           typeof value !== "boolean" &&
           value !== "trust-session" &&
           value !== "deny-session" &&
-          !(value === "trust-parent" && request.parent)) ||
-        typeof value === "object")
+          !(value === "trust-parent" && request.parent)))
     ) {
       throw new Error("Response does not match the input request.");
     }
@@ -87,7 +78,7 @@ export function createInputRequests(
   }
 
   return {
-    ask,
+    ask: askAny,
     respond,
     cancelAll,
     pending: () => [...pending.values()].map(({ request }) => request),

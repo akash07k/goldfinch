@@ -230,10 +230,7 @@ export function SessionStatus({
           if (
             activity === "waiting" &&
             question?.sessionId === current.sessionId &&
-            (current.questions?.some((input) => input.id === question.id) ||
-              current.inputs.some(
-                (input) => input.method === "question" && input.id === question.id,
-              ))
+            current.questions?.some((input) => input.id === question.id)
           ) {
             schedule(interval);
             return;

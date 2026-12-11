@@ -24,8 +24,10 @@ describe("Pi input requests", () => {
     expect(() => requests.respond("other-session", pending.id, "a")).toThrow();
     expect(() => requests.respond("session-1", pending.id, "c")).toThrow();
     expect(() =>
-      requests.respond("session-1", pending.id, {
-        answers: [{ selected: [], custom: "a", comment: "", skipped: false }],
+      validateInputResponse({
+        sessionId: "session-1",
+        id: pending.id,
+        value: { answers: [{ selected: [], custom: "a", comment: "", skipped: false }] },
       }),
     ).toThrow();
     expect(requests.pending()).toEqual([pending]);
@@ -95,6 +97,15 @@ describe("Pi input requests", () => {
 
 describe("conversation contracts", () => {
   it("rejects malformed input responses, selections and events", () => {
+    expect(() =>
+      validateInputRequest({
+        sessionId: "s",
+        id: "q",
+        title: "Choose",
+        method: "question",
+        questions: [{ kind: "text", question: "Why?" }],
+      }),
+    ).toThrow();
     expect(() =>
       validateInputRequest({
         sessionId: "s",

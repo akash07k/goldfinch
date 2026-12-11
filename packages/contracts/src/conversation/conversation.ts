@@ -1,7 +1,6 @@
 import { Type, type Static } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 import { attachmentSchema } from "./attachment.js";
-import { questionResponseSchema, questionSchema } from "./questions.js";
 import { questionFormRequestSchema } from "./question-form.js";
 
 const identity = {
@@ -51,21 +50,13 @@ export const inputRequestSchema = Type.Union([
     },
     { additionalProperties: false },
   ),
-  Type.Object(
-    {
-      ...identity,
-      method: Type.Literal("question"),
-      questions: Type.Array(questionSchema, { minItems: 1 }),
-    },
-    { additionalProperties: false },
-  ),
 ]);
 
 export const inputResponseSchema = Type.Object(
   {
     sessionId: Type.String({ minLength: 1 }),
     id: Type.String({ minLength: 1 }),
-    value: Type.Union([Type.String(), Type.Boolean(), Type.Null(), questionResponseSchema]),
+    value: Type.Union([Type.String(), Type.Boolean(), Type.Null()]),
   },
   { additionalProperties: false },
 );

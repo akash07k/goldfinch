@@ -46,11 +46,7 @@ export function SessionTranscript({
       loadSize={reading?.transcriptLoadSize}
       reading={reading}
       inlineQuestionsRef={inlineQuestionsRef}
-      hasInlineQuestions={
-        questionPresentation === "inline" &&
-        (Boolean(session.questions?.length) ||
-          session.inputs.some((input) => input.method === "question"))
-      }
+      hasInlineQuestions={questionPresentation === "inline" && Boolean(session.questions?.length)}
       onCopyError={reportCopyError}
     />
   );
