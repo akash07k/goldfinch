@@ -42,6 +42,37 @@ const session: NonNullable<ConversationState["session"]> = {
   entries: [],
 };
 
+it("displays and searches Pi model labels and prioritizes lower ranks", async () => {
+  const cached = { provider: "local", id: "cache", name: "Shared", label: "hf cache", rank: 2 };
+  const preset = { provider: "local", id: "preset", name: "Shared", label: "preset", rank: 0 };
+  vi.mocked(loadModels).mockResolvedValue({ all: [cached, preset], scoped: [] });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<SessionModels session={session} connected />));
+    const search = input("session-model");
+    await press(search, { key: "l", ctrlKey: true });
+    let items = [...document.querySelectorAll('[role="option"]')];
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Shared (local/preset) — preset",
+      "Shared (local/cache) — hf cache",
+    ]);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+        search,
+        "hf cache",
+      );
+      search.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
+    });
+    items = [...document.querySelectorAll('[role="option"]')];
+    expect(items.map((item) => item.textContent)).toEqual(["Shared (local/cache) — hf cache"]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 function button(text: string) {
   const found = [...document.querySelectorAll("button")].find((item) =>
     item.textContent?.includes(text),

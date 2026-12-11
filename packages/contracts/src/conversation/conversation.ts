@@ -183,7 +183,13 @@ export const thinkingSelectionSchema = Type.Object(
 );
 
 const modelChoice = Type.Object(
-  { provider: Type.String(), id: Type.String(), name: Type.String() },
+  {
+    provider: Type.String(),
+    id: Type.String(),
+    name: Type.String(),
+    label: Type.Optional(Type.String()),
+    rank: Type.Optional(Type.Number()),
+  },
   { additionalProperties: false },
 );
 

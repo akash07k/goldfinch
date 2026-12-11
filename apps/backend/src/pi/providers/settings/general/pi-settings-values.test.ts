@@ -5,6 +5,17 @@ function snapshot(settings: Record<string, unknown>) {
   return { settings, contents: JSON.stringify(settings) };
 }
 
+it("reports Pi's codemode defaults and respects configured values", () => {
+  const empty = snapshot({});
+  expect(
+    resolvePiSetting("codemode.inlineBudget", undefined, empty, undefined, true).effective,
+  ).toMatchObject({ source: "built-in", value: 0 });
+  const configured = snapshot({ codemode: { inlineBudget: 3000 } });
+  expect(
+    resolvePiSetting("codemode.inlineBudget", undefined, configured, undefined, true).effective,
+  ).toMatchObject({ source: "global", value: 3000 });
+});
+
 it("resolves per-model compaction independently of the ordinary project limit", () => {
   const global = snapshot({
     compaction: { reserveTokens: 100, modelOverrides: { "local/a": { reserveTokens: 30 } } },

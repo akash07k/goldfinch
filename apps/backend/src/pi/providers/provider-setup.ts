@@ -86,10 +86,6 @@ export function createProviderSetup(
       throw new LlamaRecoveryError(
         "The llama.cpp provider is unavailable. Enable it in Pi settings.",
       );
-    if (!runtime.getProviderAuthStatus("llama.cpp").configured)
-      throw new LlamaRecoveryError(
-        "Configure the llama.cpp provider before contacting its router.",
-      );
     const auth = await runtime.getAuth("llama.cpp");
     const endpoint = auth?.env?.LLAMA_BASE_URL?.trim();
     if (!endpoint) throw new LlamaRecoveryError("The llama.cpp server URL is not configured.");
@@ -117,11 +113,7 @@ export function createProviderSetup(
     const timeout = AbortSignal.timeout(15_000);
     const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
     combined.throwIfAborted();
-    if (
-      process.env.PI_OFFLINE !== undefined ||
-      !runtime.getRegisteredNativeProvider("llama.cpp") ||
-      !runtime.getProviderAuthStatus("llama.cpp").configured
-    )
+    if (process.env.PI_OFFLINE !== undefined || !runtime.getRegisteredNativeProvider("llama.cpp"))
       throw new Error("The llama.cpp provider is unavailable or Pi is offline.");
     const auth = await waitForAbort(runtime.getAuth("llama.cpp"), combined);
     combined.throwIfAborted();

@@ -1,6 +1,6 @@
 # Credits
 
-Goldfinch includes [Pi](https://github.com/earendil-works/pi), version 1.8.0.
+Goldfinch includes [Pi](https://github.com/earendil-works/pi), version 1.9.1.
 Pi is licensed under the MIT License:
 
 ```text

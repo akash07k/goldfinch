@@ -122,6 +122,8 @@ export function conversationModels(
       provider: model.provider,
       id: model.id,
       name: model.name,
+      ...(model.label === undefined ? {} : { label: model.label }),
+      ...(model.rank === undefined ? {} : { rank: model.rank }),
     });
     return { all: all.map(choice), scoped: session.scopedModels.map(({ model }) => choice(model)) };
   }

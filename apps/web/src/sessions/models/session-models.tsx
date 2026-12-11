@@ -8,6 +8,7 @@ import {
   type Ref,
 } from "react";
 import type { ConversationState, ThinkingSelection } from "contracts";
+import { fuzzyFilter } from "@earendil-works/pi-tui/dist/fuzzy.js";
 import { Button } from "@/components/ui/button";
 import {
   Combobox,
@@ -46,7 +47,7 @@ export type SessionControls = {
 };
 
 function modelLabel(model: Model) {
-  return `${model.name || model.id} (${model.provider}/${model.id})`;
+  return `${model.name || model.id} (${model.provider}/${model.id})${model.label ? ` — ${model.label}` : ""}`;
 }
 
 function EmptyNotice({ message, open }: { message: string; open: boolean }) {
@@ -116,8 +117,21 @@ export function SessionModels({
       items.push(model);
       providers.set(model.provider, items);
     }
-    return [...providers].map(([value, items]) => ({ value, items }));
-  }, [catalog, scope]);
+    const query = modelSearch === selectedModelLabel ? "" : (modelSearch ?? "");
+    return [...providers]
+      .map(([value, models]) => {
+        const sorted = models.toSorted((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
+        const items = fuzzyFilter(
+          sorted,
+          query,
+          (model) =>
+            `${model.provider} ${model.provider}/${model.id} ${model.name} ${model.label ?? ""}`,
+          (model) => (model.rank ?? 0) * 5,
+        );
+        return { value, items };
+      })
+      .filter(({ items }) => items.length > 0);
+  }, [catalog, scope, modelSearch, selectedModelLabel]);
 
   const changeOpen = useCallback(
     (next: boolean) => {
@@ -321,6 +335,7 @@ export function SessionModels({
     <div>
       <Combobox
         items={groups}
+        filteredItems={groups}
         value={session.model ?? null}
         inputValue={open ? (modelSearch ?? selectedModelLabel) : selectedModelLabel}
         onInputValueChange={setModelSearch}

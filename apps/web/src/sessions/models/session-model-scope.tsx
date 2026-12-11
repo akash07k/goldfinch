@@ -180,7 +180,7 @@ export function SessionModelScope({
               <FieldGroup data-slot="checkbox-group" className="max-h-80 overflow-y-auto">
                 {scope.catalog.all.map((model, index) => {
                   if (
-                    !`${model.name} ${model.provider}/${model.id}`
+                    !`${model.name} ${model.provider}/${model.id} ${model.label ?? ""}`
                       .toLowerCase()
                       .includes(search.toLowerCase().trim())
                   )
@@ -205,6 +205,7 @@ export function SessionModelScope({
                       />
                       <FieldLabel htmlFor={`scope-model-${index}`}>
                         {model.name || model.id} ({model.provider}/{model.id})
+                        {model.label ? ` — ${model.label}` : ""}
                       </FieldLabel>
                     </Field>
                   );

@@ -68,6 +68,16 @@ it("sets and removes an API key through Pi without exposing the secret in state"
   await f.setup.close();
 });
 
+it("offers Pi's Google AI Ultra sign-in", async () => {
+  const f = await setup();
+  try {
+    const provider = f.setup.providers().find((item) => item.id === "google-ai-ultra");
+    expect(provider?.methods).toContainEqual(expect.objectContaining({ type: "oauth" }));
+  } finally {
+    await f.setup.close();
+  }
+});
+
 it("cancels a pending login and rejects stale answers", async () => {
   const f = await setup();
   const id = f.setup.login("anthropic", "api_key");
@@ -307,6 +317,41 @@ it("accepts Pi's optional llama.cpp key using an isolated local server", async (
       type: "api_key",
       env: { LLAMA_BASE_URL: `http://127.0.0.1:${server.port}` },
     });
+  } finally {
+    await f.setup.close();
+    await server.stop(true);
+  }
+});
+
+it("refreshes the llama.cpp catalog when configured only through environment variables", async () => {
+  const f = await setup();
+  const requests: string[] = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      if (request.headers.get("authorization") !== "Bearer fixture-key")
+        return new Response("Unauthorized", { status: 401 });
+      requests.push(new URL(request.url).pathname);
+      return Response.json({ data: [] });
+    },
+  });
+  try {
+    allowFixtureOrigin(server.url);
+    delete process.env.PI_OFFLINE;
+    process.env.LLAMA_BASE_URL = `http://127.0.0.1:${server.port}`;
+    process.env.LLAMA_API_KEY = "fixture-key";
+    const path = join(
+      dirname(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"))),
+      "extensions",
+      "llama",
+      "provider.js",
+    );
+    f.runtime.registerNativeProvider(await loadLlamaProvider(path));
+    f.setup.llamaRecovery.start({ type: "list" });
+    await waitFor(() => (f.setup.llamaRecovery.snapshot().status === "ready" ? true : undefined));
+    await f.setup.refreshLlama();
+    expect(requests).toContain("/models");
   } finally {
     await f.setup.close();
     await server.stop(true);

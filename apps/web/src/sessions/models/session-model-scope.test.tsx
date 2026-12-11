@@ -137,6 +137,7 @@ it("filters models without losing the order or selection", async () => {
     provider: "fixture",
     id,
     name: id,
+    ...(id === "two" ? { label: "hf cache" } : {}),
   }));
   vi.mocked(loadModels).mockResolvedValue({ all, scoped: [all[2]!, all[0]!] });
   vi.mocked(setModelScope).mockResolvedValue(undefined);
@@ -157,7 +158,7 @@ it("filters models without losing the order or selection", async () => {
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
         search,
-        "two",
+        "hf cache",
       );
       search.dispatchEvent(new Event("input", { bubbles: true }));
     });

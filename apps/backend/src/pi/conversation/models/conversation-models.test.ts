@@ -14,6 +14,38 @@ import { cleanupFixtures, fixture, loadFaux } from "../../test-fixture";
 
 afterEach(cleanupFixtures);
 
+it("preserves Pi model labels and ranks in the validated catalog", async () => {
+  const { root, cwd, agentDir } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  const manager = SessionManager.create(cwd, join(root, "first"));
+  const original = piSession.startPiSession;
+  const start = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
+    const result = await original(options);
+    if (result) {
+      const available = await result.session.modelRuntime.getAvailable();
+      const model = available[0];
+      if (!model) throw new Error("Missing fixture model");
+      const ranked = { ...model, label: "preset", rank: 2 };
+      spyOn(result.session.modelRuntime, "getAvailable").mockResolvedValue([ranked]);
+      result.session.setScopedModels([{ model: ranked }]);
+    }
+    return result;
+  });
+  const conversation = createConversation(
+    () => {},
+    () => {},
+  );
+  try {
+    expect(await conversation.open(manager)).toBe(true);
+    const catalog = validateModelCatalog(await conversation.catalog(manager.getSessionId()));
+    expect(catalog.all[0]).toMatchObject({ label: "preset", rank: 2 });
+    expect(catalog.scoped[0]).toMatchObject({ label: "preset", rank: 2 });
+  } finally {
+    await conversation.close();
+    start.mockRestore();
+  }
+});
+
 it("refreshes retained session catalogs without interrupting an active response", async () => {
   const { root, cwd, agentDir } = await fixture();
   new ProjectTrustStore(agentDir).set(cwd, true);

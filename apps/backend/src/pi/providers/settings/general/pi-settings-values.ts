@@ -124,10 +124,10 @@ function fallback(manager: SettingsManager, field: PiSettingsField): PiSettingsV
     case "modelThinkingLevels":
       return "medium";
     case "codemode.mode":
-      // Pi 1.7 does not expose its codemode defaults through SettingsManager.
+      // Pi does not expose its codemode defaults through SettingsManager.
       return "on";
     case "codemode.inlineBudget":
-      return 3000;
+      return 0;
     default:
       return null;
   }
