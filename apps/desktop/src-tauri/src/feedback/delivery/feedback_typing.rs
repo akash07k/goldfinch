@@ -22,6 +22,14 @@ fn report_typing_notice(state: &Mutex<StartupState>, notice: TypingNotice) {
 }
 
 impl FeedbackDelivery {
+    /// Applies a generation-sound intent from the active feedback connection.
+    ///
+    /// Older or repeated sequences are ignored.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid sequence or pause, an inactive connection,
+    /// or a failure to update sound playback or determine window focus.
     pub fn typing(
         &self,
         connection: u64,
@@ -48,6 +56,11 @@ impl FeedbackDelivery {
         self.update_typing(state.typing_theme.as_ref(), foreground)
     }
 
+    /// Restores the current generation-sound intent when the window gains focus.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if focus cannot be determined or playback cannot be updated.
     pub fn focus_gained(
         &self,
         foreground: impl FnOnce() -> io::Result<bool>,

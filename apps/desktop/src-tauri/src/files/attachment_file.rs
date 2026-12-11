@@ -1,14 +1,19 @@
 use serde::Serialize;
 use std::{fs, path::Path};
 
-#[derive(Serialize)]
+/// Attachment metadata returned to the frontend.
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AttachmentFile {
+    /// Original path supplied for the attachment.
     pub path: String,
+    /// File size in bytes when it can be represented safely by the frontend.
     pub size: Option<u64>,
+    /// Metadata error when the size is unavailable.
     pub size_error: Option<String>,
 }
 
+/// Describes the file at `path`, retaining the path if metadata lookup fails.
 pub fn describe(path: String) -> AttachmentFile {
     let result = fs::metadata(Path::new(&path)).and_then(|metadata| {
         if metadata.is_file() && metadata.len() > 9_007_199_254_740_991 {

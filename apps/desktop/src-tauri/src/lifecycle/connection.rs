@@ -1,16 +1,27 @@
 use serde::{Deserialize, Serialize};
 
+/// Backend selected for the desktop application.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[non_exhaustive]
 #[serde(tag = "mode", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Connection {
+    /// Start and connect to the local backend.
     #[default]
     Local,
+    /// Connect to a separately hosted backend.
     Remote {
+        /// HTTP or HTTPS address of the remote backend.
         endpoint: String,
     },
 }
 
 impl Connection {
+    /// Validates and normalizes a selected connection.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a remote endpoint is not an HTTP or HTTPS URL with
+    /// a host, or contains credentials, a query, or a fragment.
     pub fn validate(self) -> Result<Self, String> {
         let Self::Remote { endpoint } = self else {
             return Ok(self);
