@@ -21,6 +21,55 @@ mod cleanup;
 #[path = "common/isolated.rs"]
 mod isolated;
 
+fn drive_quit_dialog() -> (u16, bool, bool) {
+    let title: Vec<u16> = "Quit Goldfinch?".encode_utf16().chain([0]).collect();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        // SAFETY: The title is null-terminated and the optional class pointer is null.
+        let dialog = unsafe { FindWindowW(ptr::null(), title.as_ptr()) };
+        let mut pid = 0;
+        // SAFETY: The output points to writable process-ID storage.
+        let thread_id = unsafe { GetWindowThreadProcessId(dialog, &raw mut pid) };
+        if !dialog.is_null() && pid == std::process::id() {
+            // SAFETY: The message has no pointer arguments and targets the observed dialog.
+            let default = unsafe { SendMessageW(dialog, DM_GETDEFID, 0, 0) };
+            let default_id = u16::try_from(default.cast_unsigned() & 0xffff)
+                .expect("masked default button ID must fit in u16");
+            // SAFETY: The dialog handle and button identifier are passed by value.
+            let cancel = unsafe { GetDlgItem(dialog, IDCANCEL) };
+            let focus_deadline = Instant::now() + Duration::from_secs(2);
+            let focused_cancel = loop {
+                let mut info = GUITHREADINFO {
+                    cbSize: u32::try_from(size_of::<GUITHREADINFO>())
+                        .expect("GUI thread info size must fit in u32"),
+                    ..Default::default()
+                };
+                // SAFETY: The structure has the required size and is writable.
+                let has_info = unsafe { GetGUIThreadInfo(thread_id, &raw mut info) } != 0;
+                if has_info && !cancel.is_null() && info.hwndFocus == cancel {
+                    break true;
+                }
+                if Instant::now() >= focus_deadline {
+                    break false;
+                }
+                thread::sleep(Duration::from_millis(20));
+            };
+            // SAFETY: This posts a command without pointers to the observed dialog.
+            let posted = unsafe {
+                PostMessageW(
+                    dialog,
+                    WM_COMMAND,
+                    usize::try_from(IDCANCEL).expect("cancel command ID must fit in usize"),
+                    0,
+                )
+            } != 0;
+            return (default_id, focused_cancel, posted);
+        }
+        assert!(Instant::now() < deadline, "Quit dialog did not appear");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
 #[test]
 fn hidden_window_confirmation_defaults_to_cancel() {
     const ROOT: &str = "GOLDFINCH_QUIT_DIALOG_TEST_ROOT";
@@ -41,43 +90,7 @@ fn hidden_window_confirmation_defaults_to_cancel() {
                 WebviewWindowBuilder::from_config(app, &config)?.build()?;
                 let handle = app.handle().clone();
                 thread::spawn(move || {
-                    let driver = thread::spawn(|| {
-                        let title: Vec<u16> = "Quit Goldfinch?".encode_utf16().chain([0]).collect();
-                        let deadline = Instant::now() + Duration::from_secs(10);
-                        loop {
-                            let dialog = unsafe { FindWindowW(ptr::null(), title.as_ptr()) };
-                            let mut pid = 0;
-                            let thread_id = unsafe { GetWindowThreadProcessId(dialog, &mut pid) };
-                            if !dialog.is_null() && pid == std::process::id() {
-                                let default_id = unsafe { SendMessageW(dialog, DM_GETDEFID, 0, 0) }
-                                    as u32
-                                    & 0xffff;
-                                let cancel = unsafe { GetDlgItem(dialog, IDCANCEL) };
-                                let focus_deadline = Instant::now() + Duration::from_secs(2);
-                                let focused_cancel = loop {
-                                    let mut info = GUITHREADINFO {
-                                        cbSize: size_of::<GUITHREADINFO>() as u32,
-                                        ..Default::default()
-                                    };
-                                    let has_info =
-                                        unsafe { GetGUIThreadInfo(thread_id, &mut info) } != 0;
-                                    if has_info && !cancel.is_null() && info.hwndFocus == cancel {
-                                        break true;
-                                    }
-                                    if Instant::now() >= focus_deadline {
-                                        break false;
-                                    }
-                                    thread::sleep(Duration::from_millis(20));
-                                };
-                                let posted = unsafe {
-                                    PostMessageW(dialog, WM_COMMAND, IDCANCEL as usize, 0)
-                                } != 0;
-                                return (default_id, focused_cancel, posted);
-                            }
-                            assert!(Instant::now() < deadline, "Quit dialog did not appear");
-                            thread::sleep(Duration::from_millis(20));
-                        }
-                    });
+                    let driver = thread::spawn(drive_quit_dialog);
                     let confirmed = confirm_active_quit(
                         &handle,
                         &[QuitSession {
