@@ -34,6 +34,7 @@ fn finds_only_a_marked_window_owned_by_the_process() {
     );
     assert!(find(&marker).unwrap().is_none());
     let class: Vec<u16> = "STATIC".encode_utf16().chain([0]).collect();
+    // SAFETY: Both strings are null-terminated and the optional handles are null.
     let window = unsafe {
         CreateWindowExW(
             0,
@@ -51,23 +52,26 @@ fn finds_only_a_marked_window_owned_by_the_process() {
         )
     };
     assert!(!window.is_null());
-    mark(window as isize, &marker).unwrap();
-    assert_eq!(find(&marker).unwrap(), Some(window as isize));
+    let handle = window.expose_provenance().cast_signed();
+    mark(handle, &marker).unwrap();
+    assert_eq!(find(&marker).unwrap(), Some(handle));
     let wide_marker: Vec<u16> = marker.encode_utf16().chain([0]).collect();
-    assert_ne!(
-        unsafe {
-            SetPropW(
-                window,
-                wide_marker.as_ptr(),
-                (std::process::id() as usize + 1) as *mut _,
-            )
-        },
-        0
-    );
+    let wrong_pid = usize::try_from(std::process::id()).unwrap() + 1;
+    // SAFETY: The window and null-terminated marker are live; the property is an opaque value.
+    let changed = unsafe {
+        SetPropW(
+            window,
+            wide_marker.as_ptr(),
+            ptr::without_provenance_mut(wrong_pid),
+        )
+    };
+    assert_ne!(changed, 0);
     assert!(find(&marker).unwrap().is_none());
-    unmark(window as isize, &marker).unwrap();
+    unmark(handle, &marker).unwrap();
     assert!(find(&marker).unwrap().is_none());
-    assert_ne!(unsafe { DestroyWindow(window) }, 0);
+    // SAFETY: The window was created on this thread and has not been destroyed.
+    let destroyed = unsafe { DestroyWindow(window) };
+    assert_ne!(destroyed, 0);
 }
 
 #[test]
@@ -93,9 +97,12 @@ fn removes_the_marker_before_native_window_destruction_finishes() {
         data: usize,
     ) -> LRESULT {
         if message == WM_NCDESTROY {
-            let probe = unsafe { &mut *(data as *mut Probe) };
+            // SAFETY: The subclass stores the live probe pointer until synchronous destruction.
+            let probe = unsafe { &mut *ptr::with_exposed_provenance_mut::<Probe>(data) };
+            // SAFETY: The window and probe's null-terminated marker are live during the callback.
             probe.removed = unsafe { GetPropW(window, probe.marker.as_ptr()) }.is_null();
         }
+        // SAFETY: Forward the subclass callback's original message and parameters.
         unsafe { DefSubclassProc(window, message, wparam, lparam) }
     }
 
@@ -105,6 +112,7 @@ fn removes_the_marker_before_native_window_destruction_finishes() {
         removed: false,
     };
     let class: Vec<u16> = "STATIC".encode_utf16().chain([0]).collect();
+    // SAFETY: Both strings are null-terminated and the optional handles are null.
     let window = unsafe {
         CreateWindowExW(
             0,
@@ -122,12 +130,12 @@ fn removes_the_marker_before_native_window_destruction_finishes() {
         )
     };
     assert!(!window.is_null());
-    assert_ne!(
-        unsafe { SetWindowSubclass(window, Some(observe), 1, &mut probe as *mut Probe as usize) },
-        0
-    );
+    let probe_data = (&raw mut probe).expose_provenance();
+    // SAFETY: The window belongs to this thread and the probe outlives window destruction.
+    let installed = unsafe { SetWindowSubclass(window, Some(observe), 1, probe_data) };
+    assert_ne!(installed, 0);
     let other_thread_marker = marker.clone();
-    let handle = window as isize;
+    let handle = window.expose_provenance().cast_signed();
     assert!(
         std::thread::spawn(move || mark_until_destroyed(
             handle,
@@ -140,9 +148,11 @@ fn removes_the_marker_before_native_window_destruction_finishes() {
         .is_err()
     );
     assert!(find(&marker).unwrap().is_none());
-    mark_until_destroyed(window as isize, &marker, || {}, || {}).unwrap();
-    assert_eq!(find(&marker).unwrap(), Some(window as isize));
-    assert_ne!(unsafe { DestroyWindow(window) }, 0);
+    mark_until_destroyed(handle, &marker, || {}, || {}).unwrap();
+    assert_eq!(find(&marker).unwrap(), Some(handle));
+    // SAFETY: The window belongs to this thread and the callback's probe is still live.
+    let destroyed = unsafe { DestroyWindow(window) };
+    assert_ne!(destroyed, 0);
     assert!(probe.removed);
 }
 
