@@ -35,7 +35,7 @@ function builtin(context: AudioContext, cue: Cue) {
     } else {
       sample = Math.sin((2 * Math.PI * frequencies[cue] * index) / rate);
     }
-    samples[index] = (sample * envelope * 7_000) / 32_768;
+    samples[index] = (sample * envelope * (cue === "generation" ? 3_500 : 7_000)) / 32_768;
   }
   return buffer;
 }
@@ -85,7 +85,7 @@ export function createRemoteSoundPlayer(report: (message: string) => void, block
       await ctx.resume();
       if (ctx.state !== "running") throw new Error("Audio is still blocked by the browser.");
     },
-    async play(cue: Cue, theme: string, signal?: AbortSignal) {
+    async play(cue: Cue, theme: string, signal?: AbortSignal, onStarted?: () => void) {
       if (signal?.aborted) return;
       const owner = captureRequestOwner();
       const current = revision;
@@ -133,6 +133,7 @@ export function createRemoteSoundPlayer(report: (message: string) => void, block
         signal?.addEventListener("abort", stop, { once: true });
         try {
           source.start();
+          onStarted?.();
         } catch (error) {
           signal?.removeEventListener("abort", stop);
           source.disconnect();

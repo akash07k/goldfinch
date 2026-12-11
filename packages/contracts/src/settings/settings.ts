@@ -129,7 +129,7 @@ export const defaultFeedbackSettings = {
   periodicStatus: true,
   periodicIntervalSeconds: 5,
   typingSound: true,
-  generationSoundPauseMs: 0,
+  generationSoundPauseMs: undefined as number | undefined,
   inputCountdown: true,
   inputWarningSeconds: [60, 10] as number[],
   soundOrder: "sound-first",

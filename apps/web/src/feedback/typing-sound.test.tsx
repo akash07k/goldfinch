@@ -67,7 +67,11 @@ it("sends selected streaming intent independently of browser focus", async () =>
   try {
     await f.render(session);
     expect(f.commands()).toHaveLength(1);
-    expect(f.commands()[0]).toMatchObject({ connection: "2", theme: "finch", pauseMs: 0 });
+    expect(f.commands()[0]).toMatchObject({
+      connection: "2",
+      theme: "finch",
+      pauseMs: undefined,
+    });
     await f.render({ ...session, sessionId: "two" });
     expect(f.commands().map((command) => command.theme)).toEqual(["finch", null, "finch"]);
     expect(BigInt(f.commands()[1]!.sequence as string)).toBeLessThan(

@@ -50,7 +50,7 @@ struct FeedbackState {
     coordinator: FeedbackCoordinator,
     channel: Option<(u64, Channel<FeedbackOffer>)>,
     typing_sequence: u64,
-    typing_theme: Option<(String, u32)>,
+    typing_theme: Option<(String, Option<u32>)>,
     session_names: session_names::SessionNames,
 }
 

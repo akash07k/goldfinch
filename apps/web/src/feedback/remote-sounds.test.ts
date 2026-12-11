@@ -99,6 +99,23 @@ it("uses the built-in cue only for a missing theme or cue and reports missing th
   player.close();
 });
 
+it("halves every built-in generation sample", async () => {
+  vi.stubGlobal("AudioContext", FakeAudioContext);
+  http.request.mockResolvedValue({ data: null });
+  const player = createRemoteSoundPlayer(vi.fn(), vi.fn());
+  await player.play("generation", "");
+  const { samples } = FakeAudioContext.current.started[0] as { samples: Float32Array };
+  let noise = 0x1234_5678;
+  for (let index = 0; index < samples.length; index++) {
+    noise = (Math.imul(noise, 1_664_525) + 1_013_904_223) >>> 0;
+    const signed = ((noise >>> 16) << 16) >> 16;
+    const envelope = Math.min(Math.min(index, samples.length - 1 - index) / 180, 1);
+    const original = (signed / 32_767) * (1 - index / samples.length) ** 3 * envelope * 7_000;
+    expect(Math.abs(samples[index]! * 32_768 * 2 - original)).toBeLessThanOrEqual(1);
+  }
+  player.close();
+});
+
 it("offers recovery for blocked audio and plays after an explicit enable", async () => {
   FakeAudioContext.initialState = "suspended";
   vi.stubGlobal("AudioContext", FakeAudioContext);

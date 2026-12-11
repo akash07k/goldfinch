@@ -929,8 +929,10 @@ Files you omit use built-in sounds; if the selected folder is missing,
 Goldfinch reports it and uses built-in sounds. An invalid or unplayable file
 is reported instead of being treated as played. The generation sound repeats while
 the selected session generates and pauses when Goldfinch is not foregrounded.
-In Settings, set the pause after each playback to 0–20,000 milliseconds; zero
-loops continuously. The pause setting appears when generation sound is enabled.
+By default, the sound starts every two seconds, or as soon as a longer clip
+finishes. Leave the pause field empty for this cadence. To set a fixed pause
+after each playback instead, enter 0–20,000 milliseconds; zero loops
+continuously. The pause setting appears when generation sound is enabled.
 A custom folder with the same name as a bundled theme replaces that theme;
 its missing files use built-in sounds, not files from the bundled theme.
 

@@ -206,13 +206,11 @@ pub(super) fn feedback_typing(
     pause_ms: Option<u32>,
 ) -> Result<(), String> {
     authorize(&bootstrap, &window, &scope)?;
-    bootstrap.feedback().typing(
-        id(connection)?,
-        id(sequence)?,
-        theme,
-        pause_ms.unwrap_or(0),
-        || foreground(&window),
-    )
+    bootstrap
+        .feedback()
+        .typing(id(connection)?, id(sequence)?, theme, pause_ms, || {
+            foreground(&window)
+        })
 }
 
 #[tauri::command]

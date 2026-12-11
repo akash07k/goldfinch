@@ -65,7 +65,7 @@ describe("settings contract", () => {
     expect(feedback.typingSound).toBe(true);
     expect(feedback.inputCountdown).toBe(true);
     expect(feedback.inputWarningSeconds).toEqual([60, 10]);
-    expect(feedback.generationSoundPauseMs).toBe(0);
+    expect(feedback.generationSoundPauseMs).toBeUndefined();
     const savedPause = { typingSound: false, generationSoundPauseMs: 20_000 };
     expect(resolveFeedbackSettings(savedPause)).toMatchObject(savedPause);
     expect(Value.Check(settingsSchema, { ...defaultSettings, feedback: savedPause })).toBe(true);

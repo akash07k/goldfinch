@@ -97,7 +97,7 @@ export function useRemoteGenerationSound(
   player: RemoteSoundPlayer | undefined,
   enabled: boolean,
   theme: string,
-  pauseMs: number,
+  pauseMs: number | undefined,
   revision: number,
   report: (message: string) => void,
 ) {
@@ -117,8 +117,14 @@ export function useRemoteGenerationSound(
       active = current;
       const play = async () => {
         try {
-          await player.play("generation", theme, current.signal);
-          if (!current.signal.aborted) timer = setTimeout(() => void play(), pauseMs);
+          let started = performance.now();
+          await player.play("generation", theme, current.signal, () => {
+            started = performance.now();
+          });
+          if (!current.signal.aborted) {
+            const delay = pauseMs ?? Math.max(0, 2_000 - (performance.now() - started));
+            timer = setTimeout(() => void play(), delay);
+          }
         } catch (error) {
           if (!current.signal.aborted) {
             active = undefined;

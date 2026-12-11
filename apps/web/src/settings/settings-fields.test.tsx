@@ -217,7 +217,7 @@ it("shows the pause only while enabled and preserves and describes invalid hidde
     const toggle = container.querySelector<HTMLInputElement>("#typing-sound")!;
     const pause = container.querySelector<HTMLInputElement>("#generation-sound-pause")!;
     const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!;
-    expect(pause.value).toBe("0");
+    expect(pause.value).toBe("");
     await act(async () => {
       descriptor.set!.call(pause, "350");
       pause.dispatchEvent(new Event("input", { bubbles: true }));
@@ -229,7 +229,7 @@ it("shows the pause only while enabled and preserves and describes invalid hidde
     const visible = container.querySelector<HTMLInputElement>("#generation-sound-pause")!;
     expect(visible.value).toBe("350");
     await act(async () => {
-      descriptor.set!.call(visible, "");
+      descriptor.set!.call(visible, "20001");
       visible.dispatchEvent(new Event("input", { bubbles: true }));
     });
     expect(visible.getAttribute("aria-invalid")).toBe("true");

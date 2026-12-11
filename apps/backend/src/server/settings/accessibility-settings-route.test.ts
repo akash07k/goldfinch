@@ -307,6 +307,16 @@ it("connects the frontend client to real settings storage and preserves external
     };
     expect((await saveAccessibility({ kind: "reading", value: reading })).reading).toEqual(reading);
     expect((await loadSettings(root)).settings.reading).toEqual(reading);
+    const automatic = { typingSound: false };
+    expect((await saveAccessibility({ kind: "feedback", value: automatic })).feedback).toEqual(
+      automatic,
+    );
+    expect((await loadSettings(root)).settings.feedback).toEqual(automatic);
+    const continuous = { typingSound: true, generationSoundPauseMs: 0 };
+    expect((await saveAccessibility({ kind: "feedback", value: continuous })).feedback).toEqual(
+      continuous,
+    );
+    expect((await loadSettings(root)).settings.feedback).toEqual(continuous);
     const feedback = { typingSound: false, generationSoundPauseMs: 20_000 };
     expect((await saveAccessibility({ kind: "feedback", value: feedback })).feedback).toEqual(
       feedback,

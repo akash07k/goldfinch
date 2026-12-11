@@ -49,7 +49,7 @@ impl std::fmt::Debug for TypingWave {
 }
 
 impl TypingWave {
-    /// Opens and starts a looping wave with the requested pause.
+    /// Opens and starts a looping wave with the requested pause or default cadence.
     ///
     /// # Errors
     ///
@@ -58,8 +58,8 @@ impl TypingWave {
     /// # Panics
     ///
     /// Panics if the newly constructed playback unexpectedly lacks its header.
-    pub fn start(wave: &[u8], pause_ms: u32) -> Result<Self, String> {
-        if pause_ms > MAX_PAUSE_MS {
+    pub fn start(wave: &[u8], pause_ms: Option<u32>) -> Result<Self, String> {
+        if pause_ms.is_some_and(|pause| pause > MAX_PAUSE_MS) {
             return Err("Generation sound pause must be at most 20000 milliseconds.".into());
         }
         let pcm = parse_wave(wave).map_err(|error| error.to_string())?;
@@ -73,7 +73,13 @@ impl TypingWave {
             wBitsPerSample: pcm.bits_per_sample,
             cbSize: 0,
         };
-        let frames = (u64::from(pcm.sample_rate) * u64::from(pause_ms) + 500) / 1000;
+        let frames = match pause_ms {
+            Some(pause) => (u64::from(pcm.sample_rate) * u64::from(pause) + 500) / 1000,
+            None => (u64::from(pcm.sample_rate) * 2).saturating_sub(
+                u64::try_from(pcm.data.len() / usize::from(alignment))
+                    .map_err(|_| "Generation sound is too large.")?,
+            ),
+        };
         let silence = frames * u64::from(alignment);
         if silence > MAX_SILENCE_BYTES {
             return Err("Generation sound pause requires too much audio memory.".into());
@@ -263,13 +269,33 @@ mod tests {
         call("close")
     }
 
+    fn check_default_cadence(wave: &[u8]) {
+        let bundled = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "\\sounds\\finch\\generation.wav"
+        ));
+        for clip in [wave, bundled.as_slice()] {
+            let pcm = parse_wave(clip).unwrap();
+            let mut playback = TypingWave::start(clip, None).unwrap();
+            let data = playback.data.as_deref().unwrap();
+            let alignment = usize::from(pcm.channels * pcm.bits_per_sample / 8);
+            assert_eq!(
+                data.len(),
+                usize::try_from(pcm.sample_rate).unwrap() * 2 * alignment
+            );
+            assert_eq!(&data[..pcm.data.len()], pcm.data);
+            playback.stop().unwrap();
+            mem::take(&mut FAKE.lock().unwrap().calls);
+        }
+    }
+
     #[test]
     fn owns_and_releases_the_audio_buffer_across_success_and_failures() {
-        assert!(TypingWave::start(b"not a wave", 0).is_err());
+        assert!(TypingWave::start(b"not a wave", Some(0)).is_err());
         assert_eq!(FAKE.lock().unwrap().calls, Vec::<&str>::new());
         let wave = SoundCue::Typing.builtin();
         {
-            let mut playback = TypingWave::start(&wave, 0).unwrap();
+            let mut playback = TypingWave::start(&wave, Some(0)).unwrap();
             assert_eq!(
                 playback.data.as_deref().unwrap(),
                 parse_wave(&wave).unwrap().data
@@ -280,8 +306,9 @@ mod tests {
             mem::take(&mut FAKE.lock().unwrap().calls),
             ["open", "prepare", "write", "reset", "unprepare", "close"]
         );
+        check_default_cadence(&wave);
         {
-            let mut playback = TypingWave::start(&wave, 200).unwrap();
+            let mut playback = TypingWave::start(&wave, Some(200)).unwrap();
             let original = parse_wave(&wave).unwrap().data;
             let data = playback.data.as_deref().unwrap();
             assert_eq!(&data[..original.len()], original);
@@ -296,7 +323,7 @@ mod tests {
             eight_bit[32..34].copy_from_slice(&1u16.to_le_bytes());
             eight_bit[34..36].copy_from_slice(&8u16.to_le_bytes());
             let original_len = parse_wave(&eight_bit).unwrap().data.len();
-            let mut playback = TypingWave::start(&eight_bit, 200).unwrap();
+            let mut playback = TypingWave::start(&eight_bit, Some(200)).unwrap();
             let data = playback.data.as_deref().unwrap();
             assert_eq!(data.len() - original_len, 4_410);
             assert!(data[original_len..].iter().all(|sample| *sample == 128));
@@ -306,22 +333,22 @@ mod tests {
         let mut high_rate = wave.to_vec();
         high_rate[24..28].copy_from_slice(&1_000_000u32.to_le_bytes());
         high_rate[28..32].copy_from_slice(&2_000_000u32.to_le_bytes());
-        assert!(TypingWave::start(&high_rate, 20_000).is_err());
-        assert!(TypingWave::start(&wave, 20_001).is_err());
+        assert!(TypingWave::start(&high_rate, Some(20_000)).is_err());
+        assert!(TypingWave::start(&wave, Some(20_001)).is_err());
         assert_eq!(FAKE.lock().unwrap().calls, Vec::<&str>::new());
         FAKE.lock().unwrap().fail_once = Some("prepare");
-        assert!(TypingWave::start(&wave, 0).is_err());
+        assert!(TypingWave::start(&wave, Some(0)).is_err());
         assert_eq!(
             mem::take(&mut FAKE.lock().unwrap().calls),
             ["open", "prepare", "close"]
         );
         FAKE.lock().unwrap().fail_once = Some("write");
-        assert!(TypingWave::start(&wave, 0).is_err());
+        assert!(TypingWave::start(&wave, Some(0)).is_err());
         assert_eq!(
             mem::take(&mut FAKE.lock().unwrap().calls),
             ["open", "prepare", "write", "unprepare", "close"]
         );
-        let mut playback = TypingWave::start(&wave, 0).unwrap();
+        let mut playback = TypingWave::start(&wave, Some(0)).unwrap();
         FAKE.lock().unwrap().fail_once = Some("reset");
         assert!(playback.stop().is_err());
         drop(playback);
@@ -337,7 +364,7 @@ mod tests {
                 "close"
             ]
         );
-        let mut playback = TypingWave::start(&wave, 0).unwrap();
+        let mut playback = TypingWave::start(&wave, Some(0)).unwrap();
         FAKE.lock().unwrap().fail_once = Some("unprepare");
         assert!(playback.stop().is_err());
         drop(playback);

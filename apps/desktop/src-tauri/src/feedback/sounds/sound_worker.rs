@@ -113,12 +113,17 @@ impl SoundCue {
             } else {
                 (TAU * frequency * f32::from(index) / f32::from(rate)).sin()
             };
+            let amplitude = if self == Self::Typing {
+                3_500.0
+            } else {
+                7_000.0
+            };
             #[expect(
                 clippy::as_conversions,
                 clippy::cast_possible_truncation,
                 reason = "PCM synthesis intentionally truncates a bounded float to a 16-bit sample"
             )]
-            let sample = (sample * envelope * 7_000.0) as i16;
+            let sample = (sample * envelope * amplitude) as i16;
             wave.extend_from_slice(&sample.to_le_bytes());
         }
         wave.into()
@@ -274,6 +279,35 @@ mod tests {
         }
         for (index, wave) in waves.iter().enumerate() {
             assert!(waves[..index].iter().all(|other| other != wave));
+        }
+    }
+
+    #[test]
+    fn generation_fallback_halves_the_original_pcm_samples() {
+        let wave = SoundCue::Typing.builtin();
+        let pcm = crate::sound_wave::parse_wave(&wave).unwrap();
+        let count = u16::try_from(pcm.data.len() / 2).unwrap();
+        let mut noise = 0x1234_5678u32;
+        for (index, bytes) in (0..count).zip(pcm.data.as_chunks::<2>().0) {
+            noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let noise_bytes = noise.to_le_bytes();
+            let noise_sample = f32::from(i16::from_le_bytes([noise_bytes[2], noise_bytes[3]]))
+                / f32::from(i16::MAX);
+            let envelope = (f32::from(index.min(count - 1 - index)) / 180.0).min(1.0);
+            #[expect(
+                clippy::as_conversions,
+                clippy::cast_possible_truncation,
+                reason = "Reproduces the original bounded PCM synthesis."
+            )]
+            let original = (noise_sample
+                * (1.0 - f32::from(index) / f32::from(count)).powi(3)
+                * envelope
+                * 7_000.0) as i16;
+            let actual = i16::from_le_bytes([bytes[0], bytes[1]]);
+            assert!(
+                (i32::from(actual) * 2 - i32::from(original)).abs() <= 1,
+                "sample {index}"
+            );
         }
     }
 

@@ -18,10 +18,16 @@ describe("feedback settings draft", () => {
     expect(draft.periodicIntervalSeconds).toBe("");
   });
 
-  it.each(["", " ", "-1", "1.5", "20001"])("rejects invalid pause %j", (pause) => {
+  it.each(["-1", "1.5", "20001"])("rejects invalid pause %j", (pause) => {
     const result = parseFeedbackDraft({ ...feedbackDraft(), generationSoundPauseMs: pause });
     expect(result.value).toBeUndefined();
     expect(result.errors.generationSoundPauseMs).toContain("whole number");
+  });
+
+  it("preserves automatic cadence when the pause field is blank", () => {
+    const draft = feedbackDraft();
+    expect(draft.generationSoundPauseMs).toBe("");
+    expect(parseFeedbackDraft(draft).value?.generationSoundPauseMs).toBeUndefined();
   });
 
   it.each([0, 20_000])("accepts and preserves pause %i", (pause) => {

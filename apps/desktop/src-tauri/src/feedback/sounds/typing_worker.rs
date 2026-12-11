@@ -13,7 +13,7 @@ use crate::typing_wave::TypingWave;
 struct Request {
     revision: u64,
     wave: Option<Arc<[u8]>>,
-    pause_ms: u32,
+    pause_ms: Option<u32>,
 }
 
 /// Background worker that coordinates generation-sound playback.
@@ -47,7 +47,7 @@ impl TypingWorker {
     }
 
     pub(crate) fn start_with<T: 'static>(
-        start: impl FnMut(&[u8], u32) -> Result<T, String> + Send + 'static,
+        start: impl FnMut(&[u8], Option<u32>) -> Result<T, String> + Send + 'static,
         stop: impl FnMut(&mut T) -> Result<(), String> + Send + 'static,
         report: impl Fn(TypingNotice) + Send + 'static,
     ) -> io::Result<Self> {
@@ -67,7 +67,7 @@ impl TypingWorker {
     /// # Errors
     ///
     /// Returns an error if the revision is exhausted or the worker is unavailable.
-    pub fn set(&self, wave: Option<Arc<[u8]>>, pause_ms: u32) -> io::Result<()> {
+    pub fn set(&self, wave: Option<Arc<[u8]>>, pause_ms: Option<u32>) -> io::Result<()> {
         let revision = self
             .revision
             .try_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
@@ -87,7 +87,7 @@ impl TypingWorker {
 
 impl Drop for TypingWorker {
     fn drop(&mut self) {
-        if let Err(error) = self.set(None, 0) {
+        if let Err(error) = self.set(None, None) {
             log::error!("Cannot stop generation sound: {error}");
         }
     }
@@ -137,7 +137,7 @@ fn stop_playback<T>(
 fn run<T>(
     receiver: Receiver<Request>,
     revision: &AtomicU64,
-    mut start: impl FnMut(&[u8], u32) -> Result<T, String>,
+    mut start: impl FnMut(&[u8], Option<u32>) -> Result<T, String>,
     mut stop: impl FnMut(&mut T) -> Result<(), String>,
     report: impl Fn(TypingNotice),
 ) {
@@ -220,14 +220,14 @@ mod tests {
             .send(Request {
                 revision: 1,
                 wave: Some(Arc::from([1])),
-                pause_ms: 0,
+                pause_ms: Some(0),
             })
             .unwrap();
         sender
             .send(Request {
                 revision: 2,
                 wave: Some(Arc::from([2])),
-                pause_ms: 0,
+                pause_ms: Some(0),
             })
             .unwrap();
         let (started, observed) = mpsc::channel();
@@ -257,7 +257,7 @@ mod tests {
             .send(Request {
                 revision: 3,
                 wave: None,
-                pause_ms: 0,
+                pause_ms: Some(0),
             })
             .unwrap();
         release.send(()).unwrap();
@@ -301,7 +301,7 @@ mod tests {
             .send(Request {
                 revision: 1,
                 wave: Some(Arc::from([1])),
-                pause_ms: 0,
+                pause_ms: Some(0),
             })
             .unwrap();
         assert_eq!(received.recv().unwrap(), "start 1");
@@ -309,7 +309,7 @@ mod tests {
             .send(Request {
                 revision: 1,
                 wave: Some(Arc::from([2])),
-                pause_ms: 0,
+                pause_ms: Some(0),
             })
             .unwrap();
         assert_eq!(received.recv().unwrap(), "stop");
@@ -322,7 +322,7 @@ mod tests {
             .send(Request {
                 revision: 1,
                 wave: Some(Arc::from([3])),
-                pause_ms: 0,
+                pause_ms: Some(0),
             })
             .unwrap();
         assert_eq!(received.recv().unwrap(), "stop");
@@ -373,7 +373,7 @@ mod tests {
             .send(Request {
                 revision: 1,
                 wave: Some(Arc::from([1])),
-                pause_ms: 0,
+                pause_ms: Some(0),
             })
             .unwrap();
         assert_eq!(received.recv().unwrap(), "start 1");
@@ -381,7 +381,7 @@ mod tests {
             .send(Request {
                 revision: 1,
                 wave: Some(Arc::from([2])),
-                pause_ms: 0,
+                pause_ms: Some(0),
             })
             .unwrap();
         assert_eq!(received.recv().unwrap(), "stop");
@@ -394,7 +394,7 @@ mod tests {
             .send(Request {
                 revision: 1,
                 wave: Some(Arc::from([3])),
-                pause_ms: 0,
+                pause_ms: Some(0),
             })
             .unwrap();
         assert_eq!(

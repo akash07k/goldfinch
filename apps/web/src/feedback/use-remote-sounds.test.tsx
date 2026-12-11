@@ -307,6 +307,67 @@ it("keeps keyboard focus meaningful when sound playback is enabled", async () =>
   }
 });
 
+it("starts the default generation sound two seconds apart including playback", async () => {
+  vi.useFakeTimers();
+  const audio = player();
+  const starts: number[] = [];
+  vi.mocked(audio.play).mockImplementation(async (_cue, _theme, _signal, onStarted) => {
+    if (starts.length === 0) await new Promise<void>((resolve) => setTimeout(resolve, 200));
+    onStarted?.();
+    starts.push(performance.now());
+    await new Promise<void>((resolve) => setTimeout(resolve, 480));
+  });
+  function Example() {
+    useRemoteGenerationSound(audio, true, "finch", undefined, 0, vi.fn());
+    return null;
+  }
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<Example />));
+    await act(async () => vi.advanceTimersByTimeAsync(4_201));
+    expect(starts).toEqual([200, 2_200, 4_200]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it.each([
+  [0, 481],
+  [300, 780],
+])("waits %i ms after the sound ends when explicitly configured", async (pause, interval) => {
+  vi.useFakeTimers();
+  const audio = player();
+  const starts: number[] = [];
+  vi.mocked(audio.play).mockImplementation(async (_cue, _theme, _signal, onStarted) => {
+    onStarted?.();
+    starts.push(performance.now());
+    await new Promise<void>((resolve) => setTimeout(resolve, 480));
+  });
+  const report = vi.fn();
+  function Example() {
+    useRemoteGenerationSound(audio, true, "custom", pause, 0, report);
+    return null;
+  }
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<Example />));
+    await act(async () => vi.advanceTimersByTimeAsync(interval * 2 + 1));
+    expect(starts).toEqual([0, interval, interval * 2]);
+    expect(audio.play).toHaveBeenCalledWith(
+      "generation",
+      "custom",
+      expect.any(AbortSignal),
+      expect.any(Function),
+    );
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 it("plays generation only in the foreground and stops it on blur and disable", async () => {
   vi.useFakeTimers();
   const audio = player();

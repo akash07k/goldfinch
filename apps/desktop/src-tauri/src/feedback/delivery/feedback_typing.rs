@@ -35,13 +35,13 @@ impl FeedbackDelivery {
         connection: u64,
         sequence: u64,
         theme: Option<&str>,
-        pause_ms: u32,
+        pause_ms: Option<u32>,
         foreground: impl FnOnce() -> io::Result<bool>,
     ) -> Result<(), String> {
         if sequence == 0 {
             return Err("Invalid generation sound sequence.".into());
         }
-        if pause_ms > MAX_PAUSE_MS {
+        if pause_ms.is_some_and(|pause| pause > MAX_PAUSE_MS) {
             return Err("Generation sound pause must be at most 20000 milliseconds.".into());
         }
         let mut state = self.lock().map_err(|error| error.to_string())?;
@@ -71,7 +71,7 @@ impl FeedbackDelivery {
 
     fn update_typing(
         &self,
-        intent: Option<&(String, u32)>,
+        intent: Option<&(String, Option<u32>)>,
         foreground: impl FnOnce() -> io::Result<bool>,
     ) -> Result<(), String> {
         let Some((theme, pause_ms)) = intent else {
@@ -125,7 +125,7 @@ impl FeedbackDelivery {
             .lock()
             .map_err(|_| io::Error::other("Generation sound worker is unavailable"))?;
         if let Some(worker) = worker.as_ref() {
-            worker.set(None, 0)?;
+            worker.set(None, None)?;
         }
         Ok(())
     }
@@ -184,7 +184,7 @@ mod tests {
         *delivery.typing.lock().unwrap() = Some(
             TypingWorker::start_with(
                 move |_, pause| {
-                    started.send(format!("start {pause}")).unwrap();
+                    started.send(format!("start {pause:?}")).unwrap();
                     Ok(())
                 },
                 move |()| {
@@ -201,38 +201,48 @@ mod tests {
             .parse()
             .unwrap();
         delivery
-            .typing(connection, 1, Some(""), 300, || Ok(true))
+            .typing(connection, 1, Some(""), None, || Ok(true))
             .unwrap();
-        assert_eq!(received.recv().unwrap(), "start 300");
+        assert_eq!(received.recv().unwrap(), "start None");
+        delivery.focus_lost().unwrap();
+        assert_eq!(received.recv().unwrap(), "stop");
+        delivery.focus_gained(|| Ok(true)).unwrap();
+        assert_eq!(received.recv().unwrap(), "start None");
+        delivery.focus_lost().unwrap();
+        assert_eq!(received.recv().unwrap(), "stop");
+        delivery
+            .typing(connection, 2, Some(""), Some(300), || Ok(true))
+            .unwrap();
+        assert_eq!(received.recv().unwrap(), "start Some(300)");
         assert!(
             delivery
-                .typing(connection, 2, Some(""), MAX_PAUSE_MS + 1, || Ok(true))
+                .typing(connection, 3, Some(""), Some(MAX_PAUSE_MS + 1), || Ok(true))
                 .is_err()
         );
         delivery
-            .typing(connection, 2, Some(""), 400, || Ok(true))
+            .typing(connection, 3, Some(""), Some(400), || Ok(true))
             .unwrap();
         assert_eq!(received.recv().unwrap(), "stop");
-        assert_eq!(received.recv().unwrap(), "start 400");
+        assert_eq!(received.recv().unwrap(), "start Some(400)");
         delivery.focus_lost().unwrap();
         assert_eq!(received.recv().unwrap(), "stop");
         delivery.focus_gained(|| Ok(true)).unwrap();
-        assert_eq!(received.recv().unwrap(), "start 400");
+        assert_eq!(received.recv().unwrap(), "start Some(400)");
         delivery.focus_lost().unwrap();
         assert_eq!(received.recv().unwrap(), "stop");
         delivery
-            .typing(connection, 3, None, 0, || Ok(false))
+            .typing(connection, 4, None, Some(0), || Ok(false))
             .unwrap();
         delivery
-            .typing(connection, 2, Some(""), 0, || Ok(true))
+            .typing(connection, 3, Some(""), Some(0), || Ok(true))
             .unwrap();
         delivery.focus_gained(|| Ok(true)).unwrap();
         delivery
-            .typing(connection, 4, Some(""), 500, || Ok(false))
+            .typing(connection, 5, Some(""), Some(500), || Ok(false))
             .unwrap();
         delivery.focus_gained(|| Ok(false)).unwrap();
         delivery.focus_gained(|| Ok(true)).unwrap();
-        assert_eq!(received.recv().unwrap(), "start 500");
+        assert_eq!(received.recv().unwrap(), "start Some(500)");
         delivery.focus_lost().unwrap();
         assert_eq!(received.recv().unwrap(), "stop");
         let next: u64 = delivery
@@ -242,12 +252,14 @@ mod tests {
             .unwrap();
         assert!(
             delivery
-                .typing(connection, 5, Some(""), 0, || Ok(true))
+                .typing(connection, 6, Some(""), Some(0), || Ok(true))
                 .is_err()
         );
         delivery.focus_gained(|| Ok(true)).unwrap();
-        delivery.typing(next, 1, Some(""), 0, || Ok(true)).unwrap();
-        assert_eq!(received.recv().unwrap(), "start 0");
+        delivery
+            .typing(next, 1, Some(""), Some(0), || Ok(true))
+            .unwrap();
+        assert_eq!(received.recv().unwrap(), "start Some(0)");
         delivery.disconnect(next).unwrap();
         assert_eq!(received.recv().unwrap(), "stop");
         delivery.focus_gained(|| Ok(true)).unwrap();

@@ -167,7 +167,7 @@ export function FeedbackFields({
           />
           <FieldDescription id="generation-sound-pause-description">
             {errors.generationSoundPauseMs ??
-              "The pause starts after each sound ends. Zero plays continuously."}
+              "Leave empty to start the sound every two seconds. A number pauses after each sound ends; zero plays continuously."}
           </FieldDescription>
         </Field>
       ) : null}

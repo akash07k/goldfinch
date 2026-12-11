@@ -17,7 +17,7 @@ export function useTypingSound(
   sessionId: string | undefined,
   enabled: boolean,
   theme: string,
-  pauseMs: number,
+  pauseMs: number | undefined,
   report: (message: string) => void,
 ) {
   const latest = useRef({ connection, sessionId, report, sequence: "" });
