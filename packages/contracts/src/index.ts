@@ -74,16 +74,25 @@ export type { Question, QuestionResponse } from "./conversation/questions.js";
 export {
   questionFormAnswerSchema,
   questionFormFieldSchema,
+  questionFormRequestSchema,
   questionFormResponseSchema,
   questionFormSchema,
+  questionFormSubmissionResultSchema,
+  questionFormSubmissionSchema,
   validateQuestionForm,
+  validateQuestionFormRequest,
   validateQuestionFormResponse,
+  validateQuestionFormSubmission,
+  validateQuestionFormSubmissionResult,
 } from "./conversation/question-form.js";
 export type {
   QuestionForm,
   QuestionFormAnswer,
   QuestionFormField,
+  QuestionFormRequest,
   QuestionFormResponse,
+  QuestionFormSubmission,
+  QuestionFormSubmissionResult,
 } from "./conversation/question-form.js";
 export {
   backendControlSchema,

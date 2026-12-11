@@ -1,5 +1,11 @@
 import { expect, it } from "vite-plus/test";
-import { validateQuestionForm, validateQuestionFormResponse } from "./question-form.js";
+import {
+  validateQuestionForm,
+  validateQuestionFormRequest,
+  validateQuestionFormResponse,
+  validateQuestionFormSubmission,
+  validateQuestionFormSubmissionResult,
+} from "./question-form.js";
 
 it("preserves host-shaped fields, labels, defaults, and extensions", () => {
   const form = {
@@ -144,4 +150,28 @@ it("preserves multiple unlisted defaults in permissive multi-select fields", () 
     answers: { tags: { kind: "multi", values: ["first", "second"], custom: "third" } },
   };
   expect(validateQuestionFormResponse(form, response)).toEqual(response);
+});
+
+it("preserves request and submission identities and explicit outcomes", () => {
+  const form = { message: "Choose", requestedSchema: { properties: {} } };
+  const request = {
+    method: "question-form" as const,
+    id: "request",
+    sessionId: "session",
+    toolCallId: "tool-call",
+    form,
+  };
+  const submission = {
+    sessionId: "session",
+    id: "request",
+    submissionId: "submission",
+    response: { outcome: "answered" as const, answers: {} },
+  };
+  expect(validateQuestionFormRequest(request)).toEqual(request);
+  expect(validateQuestionFormSubmission(submission)).toEqual(submission);
+  for (const status of ["accepted", "settled", "interrupted", "unknown"] as const) {
+    expect(validateQuestionFormSubmissionResult({ status })).toEqual({ status });
+  }
+  expect(() => validateQuestionFormSubmission({ ...submission, submissionId: "" })).toThrow();
+  expect(() => validateQuestionFormSubmissionResult({ status: "expired" })).toThrow();
 });

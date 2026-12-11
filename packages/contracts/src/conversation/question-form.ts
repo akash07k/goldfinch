@@ -155,10 +155,46 @@ export const questionFormResponseSchema = Type.Union([
   ),
 ]);
 
+export const questionFormRequestSchema = Type.Object(
+  {
+    method: Type.Literal("question-form"),
+    id: Type.String({ minLength: 1 }),
+    sessionId: Type.String({ minLength: 1 }),
+    toolCallId: Type.String({ minLength: 1 }),
+    form: questionFormSchema,
+  },
+  objectOptions,
+);
+
+export const questionFormSubmissionSchema = Type.Object(
+  {
+    sessionId: Type.String({ minLength: 1 }),
+    id: Type.String({ minLength: 1 }),
+    submissionId: Type.String({ minLength: 1 }),
+    response: questionFormResponseSchema,
+  },
+  objectOptions,
+);
+
+export const questionFormSubmissionResultSchema = Type.Object(
+  {
+    status: Type.Union([
+      Type.Literal("accepted"),
+      Type.Literal("settled"),
+      Type.Literal("interrupted"),
+      Type.Literal("unknown"),
+    ]),
+  },
+  objectOptions,
+);
+
 export type QuestionFormField = Static<typeof questionFormFieldSchema>;
 export type QuestionForm = Static<typeof questionFormSchema>;
 export type QuestionFormAnswer = Static<typeof questionFormAnswerSchema>;
 export type QuestionFormResponse = Static<typeof questionFormResponseSchema>;
+export type QuestionFormRequest = Static<typeof questionFormRequestSchema>;
+export type QuestionFormSubmission = Static<typeof questionFormSubmissionSchema>;
+export type QuestionFormSubmissionResult = Static<typeof questionFormSubmissionResultSchema>;
 
 function optionValues(field: QuestionFormField): string[] | undefined {
   if ("enum" in field) return field.enum;
@@ -188,6 +224,25 @@ export function validateQuestionForm(value: unknown): QuestionForm {
         throw new Error("Question option metadata must match distinct option values.");
     }
   }
+  return value;
+}
+
+export function validateQuestionFormRequest(value: unknown): QuestionFormRequest {
+  if (!Value.Check(questionFormRequestSchema, value))
+    throw new Error("Invalid question form request.");
+  validateQuestionForm(value.form);
+  return value;
+}
+
+export function validateQuestionFormSubmission(value: unknown): QuestionFormSubmission {
+  if (!Value.Check(questionFormSubmissionSchema, value))
+    throw new Error("Invalid question form submission.");
+  return value;
+}
+
+export function validateQuestionFormSubmissionResult(value: unknown): QuestionFormSubmissionResult {
+  if (!Value.Check(questionFormSubmissionResultSchema, value))
+    throw new Error("Invalid question form submission result.");
   return value;
 }
 
