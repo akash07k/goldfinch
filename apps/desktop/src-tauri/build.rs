@@ -1,3 +1,5 @@
+//! Configures the Tauri desktop plugin and Windows linker settings.
+
 fn main() {
     tauri_build::try_build(tauri_build::Attributes::new().plugin(
         "desktop",

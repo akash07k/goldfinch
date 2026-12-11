@@ -1,3 +1,5 @@
+//! Starts the desktop application and initializes Velopack on Windows.
+
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 fn main() {
