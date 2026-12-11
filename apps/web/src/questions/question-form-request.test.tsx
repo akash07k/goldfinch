@@ -264,3 +264,95 @@ it("keeps a deferred answer when switching from modal to inline presentation", a
     vi.resetAllMocks();
   }
 });
+
+it.each(["modal", "inline"] as const)(
+  "retains reviewed answers and retry identity in %s presentation",
+  async (presentation) => {
+    const request = validateQuestionFormRequest({
+      method: "question-form",
+      id: "request",
+      sessionId: "session",
+      toolCallId: "tool",
+      form: {
+        message: "Choose",
+        requestedSchema: {
+          properties: {
+            enabled: { type: "boolean", default: false },
+            note: { type: "string" },
+            optional: { type: "string" },
+          },
+        },
+      },
+    });
+    const send = vi.mocked(submitQuestionForm);
+    send.mockReset();
+    send.mockRejectedValueOnce(new Error("Connection lost")).mockResolvedValueOnce("accepted");
+    const container = document.body.appendChild(document.createElement("div"));
+    const target = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    const button = (text: string) => {
+      const found = [...document.querySelectorAll("button")].find(
+        (item) => item.textContent === text,
+      );
+      if (!found) throw new Error(`Missing button: ${text}`);
+      return found;
+    };
+    try {
+      await act(async () =>
+        root.render(
+          <QuestionFormRequestView
+            request={request}
+            foreground
+            connected
+            presentation={presentation}
+            inlineTarget={target}
+            open
+            returnFocus={createRef<HTMLElement>()}
+            onHeading={() => {}}
+            onClose={() => {}}
+            onAnswerStart={() => {}}
+            onAnswerOutcome={() => {}}
+            onAnswerFailure={() => {}}
+          />,
+        ),
+      );
+      const field = [...document.querySelectorAll("fieldset")]
+        .find((item) => item.querySelector("legend")?.textContent === "note")
+        ?.querySelector("textarea");
+      if (!field) throw new Error("Missing answer field");
+      await act(async () => {
+        Reflect.set(HTMLTextAreaElement.prototype, "value", "Draft", field);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => button("Review answers").click());
+      expect(document.body.textContent).toContain("Draft");
+      await act(async () =>
+        button("Edit answers").dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+        ),
+      );
+      const restored = [...document.querySelectorAll("fieldset")]
+        .find((item) => item.querySelector("legend")?.textContent === "note")
+        ?.querySelector("textarea");
+      expect(restored?.value).toBe("Draft");
+      await act(async () => button("Submit answers").click());
+      await act(async () => button("Submit with skips").click());
+      expect(document.body.textContent).toContain("The submission outcome may be unknown.");
+      expect(send.mock.calls[0]?.[0].response).toEqual({
+        outcome: "answered",
+        answers: {
+          enabled: { kind: "value", value: false },
+          note: { kind: "value", value: "Draft" },
+          optional: { kind: "skipped" },
+        },
+      });
+      await act(async () => button("Retry submission").click());
+      expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      target.remove();
+      vi.resetAllMocks();
+    }
+  },
+);
