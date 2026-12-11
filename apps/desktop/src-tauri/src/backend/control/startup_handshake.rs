@@ -16,7 +16,10 @@ enum Phase {
 
 /// Action produced by a valid backend control message.
 #[derive(Debug, PartialEq)]
-#[non_exhaustive]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "The existing public enum must remain exhaustively matchable."
+)]
 pub enum HandshakeAction {
     /// Send the start request after the backend acquires ownership.
     SendStart,

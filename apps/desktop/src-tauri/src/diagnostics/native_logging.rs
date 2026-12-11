@@ -13,7 +13,10 @@ const TRUNCATED: &str = " [log entry truncated]";
 
 /// The initial setting for debug log messages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "The existing public enum must remain exhaustively matchable."
+)]
 pub enum DebugLogging {
     /// Include debug messages.
     Enabled,

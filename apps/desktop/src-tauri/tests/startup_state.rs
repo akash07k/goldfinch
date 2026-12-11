@@ -2,6 +2,19 @@ use app_lib::startup_state::{StartupPhase, StartupState};
 use std::time::Duration;
 
 #[test]
+fn downstream_code_can_exhaustively_match_startup_phases() {
+    fn is_terminal(phase: StartupPhase) -> bool {
+        match phase {
+            StartupPhase::Starting | StartupPhase::Ready | StartupPhase::Stopping => false,
+            StartupPhase::Error | StartupPhase::ShutdownError | StartupPhase::Stopped => true,
+        }
+    }
+
+    assert!(!is_terminal(StartupPhase::Ready));
+    assert!(is_terminal(StartupPhase::Stopped));
+}
+
+#[test]
 fn local_network_warning_tracks_exposure_and_failures() {
     let mut state = StartupState::default();
     state.begin().unwrap();

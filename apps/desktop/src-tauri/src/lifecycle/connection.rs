@@ -2,7 +2,10 @@ use serde::{Deserialize, Serialize};
 
 /// Backend selected for the desktop application.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[non_exhaustive]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "The existing public enum must remain exhaustively matchable."
+)]
 #[serde(tag = "mode", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Connection {
     /// Start and connect to the local backend.

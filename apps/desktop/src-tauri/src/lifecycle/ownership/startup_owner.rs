@@ -15,7 +15,10 @@ pub const WINDOW_MARKER: &str = "Goldfinch.Desktop.OwnerWindow";
 
 /// Result of selecting the desktop instance responsible for startup.
 #[derive(Debug)]
-#[non_exhaustive]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "The existing public enum must remain exhaustively matchable."
+)]
 pub enum StartupOwner {
     /// The caller created and retains the ownership marker.
     Owner(SessionOwner),

@@ -29,7 +29,10 @@ impl fmt::Debug for Updates {
 
 /// Result of checking for a portable update.
 #[derive(Debug, Serialize)]
-#[non_exhaustive]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "The existing public enum must remain exhaustively matchable."
+)]
 #[serde(tag = "status", rename_all = "kebab-case")]
 pub enum CheckResult {
     /// No newer version is available.

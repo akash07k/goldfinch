@@ -18,7 +18,10 @@ use windows::{
 
 /// Outcome of an attempt to deliver native screen-reader speech.
 #[derive(Debug, PartialEq, Eq)]
-#[non_exhaustive]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "The existing public enum must remain exhaustively matchable."
+)]
 pub enum SpeechDelivery {
     /// A screen reader accepted the speech request.
     Delivered {

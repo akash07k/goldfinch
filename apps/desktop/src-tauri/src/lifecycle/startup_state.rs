@@ -7,7 +7,10 @@ use serde::Serialize;
 
 /// Phase exposed to the desktop frontend for a backend attempt.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
-#[non_exhaustive]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "The existing public enum must remain exhaustively matchable."
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum StartupPhase {
     /// The backend is starting or has not yet been started.

@@ -25,7 +25,10 @@ pub struct TypingWorker {
 
 /// A playback failure or the resolution of a previously reported failure.
 #[derive(Debug, PartialEq, Eq)]
-#[non_exhaustive]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "The existing public enum must remain exhaustively matchable."
+)]
 pub enum TypingNotice {
     /// Playback failed with this message.
     Failed(String),

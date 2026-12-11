@@ -6,7 +6,10 @@ use crate::feedback_coordinator::{ConversationFeedback, FeedbackKind};
 
 /// Messages sent by the backend over the control channel.
 #[derive(Debug, Deserialize, PartialEq)]
-#[non_exhaustive]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "The existing public enum must remain exhaustively matchable."
+)]
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum BackendControl {
     /// The backend has acquired its ownership marker.
@@ -127,7 +130,10 @@ pub struct QuitOmitted {
 
 /// Status of unsaved drafts during quit preparation.
 #[derive(Debug, Deserialize, PartialEq)]
-#[non_exhaustive]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "The existing public enum must remain exhaustively matchable."
+)]
 #[serde(tag = "status", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum QuitDraftState {
     /// Draft information is available.
@@ -160,7 +166,10 @@ pub struct QuitState {
 
 /// Result of reserving a session deletion.
 #[derive(Debug, Deserialize, PartialEq)]
-#[non_exhaustive]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "The existing public enum must remain exhaustively matchable."
+)]
 #[serde(tag = "status", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum BeginDeletionResult {
     /// Deletion was reserved.
@@ -177,7 +186,10 @@ pub enum BeginDeletionResult {
 
 /// Result of finishing a session deletion.
 #[derive(Debug, Deserialize, PartialEq)]
-#[non_exhaustive]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "The existing public enum must remain exhaustively matchable."
+)]
 #[serde(tag = "status", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum FinishDeletionResult {
     /// The deletion reservation was finished.
@@ -191,7 +203,10 @@ pub enum FinishDeletionResult {
 
 /// Category of a backend startup failure.
 #[derive(Debug, Deserialize, PartialEq)]
-#[non_exhaustive]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "The existing public enum must remain exhaustively matchable."
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum StartupFailureKind {
     /// Settings are invalid.
@@ -208,7 +223,10 @@ pub enum StartupFailureKind {
 
 /// Messages sent by the desktop parent to the backend.
 #[derive(Debug, Serialize)]
-#[non_exhaustive]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "The existing public enum must remain exhaustively matchable."
+)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum ParentControl<'a> {
     /// Start the backend with the supplied paths and version.

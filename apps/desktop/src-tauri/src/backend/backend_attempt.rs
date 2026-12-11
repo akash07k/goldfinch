@@ -47,7 +47,10 @@ pub struct BackendLaunch {
 
 /// Event observed while starting or supervising a backend.
 #[derive(Debug)]
-#[non_exhaustive]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "The existing public enum must remain exhaustively matchable."
+)]
 pub enum BackendEvent {
     /// Backend debug logging setting.
     LogLevel(bool),
