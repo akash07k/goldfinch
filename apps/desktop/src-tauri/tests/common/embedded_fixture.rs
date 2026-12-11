@@ -27,12 +27,15 @@ impl Assets<Wry> for FixtureAssets {
     }
 }
 
-pub fn use_frontend(context: &mut Context<Wry>, package: &Path) {
+pub(crate) fn use_frontend(context: &mut Context<Wry>, package: &Path) {
     let mut assets: BTreeMap<String, Vec<u8>> = context
         .assets()
         .iter()
         .map(|(key, _)| {
-            let value = context.assets().get(&key.as_ref().into()).unwrap();
+            let value = context
+                .assets()
+                .get(&key.as_ref().into())
+                .expect("iterated embedded asset must exist");
             (key.into_owned(), value.into_owned())
         })
         .collect();
@@ -42,21 +45,30 @@ pub fn use_frontend(context: &mut Context<Wry>, package: &Path) {
 }
 
 fn add_directory(assets: &mut BTreeMap<String, Vec<u8>>, root: &Path, directory: &Path) {
-    for entry in fs::read_dir(directory).unwrap() {
-        let entry = entry.unwrap();
+    for entry in fs::read_dir(directory).expect("read test frontend directory") {
+        let entry = entry.expect("read test frontend entry");
         let path = entry.path();
-        if entry.file_type().unwrap().is_dir() {
+        if entry
+            .file_type()
+            .expect("read test frontend entry type")
+            .is_dir()
+        {
             add_directory(assets, root, &path);
         } else {
             let key = format!(
                 "/{}",
                 path.strip_prefix(root)
-                    .unwrap()
+                    .expect("test frontend entry is under the frontend root")
                     .to_str()
-                    .unwrap()
+                    .expect("test frontend asset path is UTF-8")
                     .replace('\\', "/")
             );
-            assert!(assets.insert(key, fs::read(path).unwrap()).is_none());
+            assert!(
+                assets
+                    .insert(key, fs::read(path).expect("read test frontend asset"))
+                    .is_none(),
+                "test frontend asset must not duplicate an embedded asset"
+            );
         }
     }
 }

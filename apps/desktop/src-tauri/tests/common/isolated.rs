@@ -12,34 +12,46 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-pub fn root(label: &str) -> PathBuf {
+pub(crate) fn root(label: &str) -> PathBuf {
     root_in(&std::env::temp_dir(), label)
 }
 
-pub fn root_in(parent: &Path, label: &str) -> PathBuf {
+pub(crate) fn root_in(parent: &Path, label: &str) -> PathBuf {
     let path = parent.join(format!(
         "{label}-{}-{}",
         std::process::id(),
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .unwrap()
+            .expect("system clock must be after the Unix epoch")
             .as_nanos()
     ));
-    fs::create_dir(&path).unwrap();
+    fs::create_dir(&path).expect("create isolated test root");
     path
 }
 
-pub fn environment(root: &Path) -> Vec<(&'static str, OsString)> {
+pub(crate) fn environment(root: &Path) -> Vec<(&'static str, OsString)> {
     let home = root.join("home");
     let agent = home.join("agent");
     let temp = root.join("temp");
-    fs::create_dir_all(&agent).unwrap();
-    fs::create_dir_all(&temp).unwrap();
+    fs::create_dir_all(&agent).expect("create isolated agent directory");
+    fs::create_dir_all(&temp).expect("create isolated temporary directory");
     vec![
-        ("PATH", std::env::var_os("PATH").unwrap()),
-        ("SYSTEMROOT", std::env::var_os("SYSTEMROOT").unwrap()),
-        ("SYSTEMDRIVE", std::env::var_os("SYSTEMDRIVE").unwrap()),
-        ("WINDIR", std::env::var_os("WINDIR").unwrap()),
+        (
+            "PATH",
+            std::env::var_os("PATH").expect("PATH is required on Windows"),
+        ),
+        (
+            "SYSTEMROOT",
+            std::env::var_os("SYSTEMROOT").expect("SYSTEMROOT is required on Windows"),
+        ),
+        (
+            "SYSTEMDRIVE",
+            std::env::var_os("SYSTEMDRIVE").expect("SYSTEMDRIVE is required on Windows"),
+        ),
+        (
+            "WINDIR",
+            std::env::var_os("WINDIR").expect("WINDIR is required on Windows"),
+        ),
         ("HOME", home.clone().into_os_string()),
         ("USERPROFILE", home.clone().into_os_string()),
         ("APPDATA", home.clone().into_os_string()),
@@ -52,7 +64,7 @@ pub fn environment(root: &Path) -> Vec<(&'static str, OsString)> {
     ]
 }
 
-pub fn run(
+pub(crate) fn run(
     root: &Path,
     executable: &Path,
     root_env: &str,
@@ -62,7 +74,7 @@ pub fn run(
     run_with_env(root, executable, root_env, test, timeout, None)
 }
 
-pub fn run_with_env(
+pub(crate) fn run_with_env(
     root: &Path,
     executable: &Path,
     root_env: &str,
@@ -77,11 +89,11 @@ pub fn run_with_env(
         test,
         timeout,
         environment,
-        false,
+        TestMode::Normal,
     )
 }
 
-pub fn run_ignored_with_env(
+pub(crate) fn run_ignored_with_env(
     root: &Path,
     executable: &Path,
     root_env: &str,
@@ -96,8 +108,14 @@ pub fn run_ignored_with_env(
         test,
         timeout,
         Some(environment),
-        true,
+        TestMode::Ignored,
     )
+}
+
+#[derive(Clone, Copy)]
+enum TestMode {
+    Normal,
+    Ignored,
 }
 
 fn run_test(
@@ -107,10 +125,10 @@ fn run_test(
     test: &str,
     timeout: Duration,
     environment: Option<&[(&str, OsString)]>,
-    ignored: bool,
+    mode: TestMode,
 ) -> (Option<ExitStatus>, String) {
     let output_path = root.join("child-output.txt");
-    let output = fs::File::create(&output_path).unwrap();
+    let output = fs::File::create(&output_path).expect("create child test output");
     let mut command = Command::new(executable);
     if let Some(environment) = environment {
         command
@@ -120,23 +138,31 @@ fn run_test(
     }
     let mut child = command
         .args(["--exact", test, "--nocapture"])
-        .args(if ignored { &["--ignored"][..] } else { &[] })
+        .args(match mode {
+            TestMode::Normal => &[][..],
+            TestMode::Ignored => &["--ignored"][..],
+        })
         .env(root_env, root)
-        .stdout(Stdio::from(output.try_clone().unwrap()))
+        .stdout(Stdio::from(
+            output.try_clone().expect("clone child output file"),
+        ))
         .stderr(Stdio::from(output))
         .spawn()
-        .unwrap();
+        .expect("spawn isolated test process");
     let deadline = Instant::now() + timeout;
     let status = loop {
-        if let Some(status) = child.try_wait().unwrap() {
+        if let Some(status) = child.try_wait().expect("check isolated child status") {
             break Some(status);
         }
         if Instant::now() >= deadline {
-            child.kill().unwrap();
-            child.wait().unwrap();
+            child.kill().expect("stop timed-out isolated child");
+            child.wait().expect("reap timed-out isolated child");
             break None;
         }
         thread::sleep(Duration::from_millis(50));
     };
-    (status, fs::read_to_string(output_path).unwrap())
+    (
+        status,
+        fs::read_to_string(output_path).expect("read isolated child output"),
+    )
 }
