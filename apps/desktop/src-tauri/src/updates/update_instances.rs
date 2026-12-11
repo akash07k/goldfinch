@@ -21,6 +21,11 @@ use windows_sys::Win32::{
     },
 };
 
+/// Checks whether another process is using this portable installation.
+///
+/// # Errors
+///
+/// Returns an error when another process is found or process inspection fails.
 pub fn ensure_no_other_instance(package_root: &Path) -> io::Result<()> {
     let executables = [
         package_root.join("Goldfinch.exe"),
@@ -43,6 +48,7 @@ fn same_path(left: &Path, right: &Path) -> io::Result<bool> {
         .map_err(|_| io::Error::other("Process path is too long to compare"))?;
     let right_len = i32::try_from(right.len())
         .map_err(|_| io::Error::other("Package path is too long to compare"))?;
+    // SAFETY: Both pointers remain valid for their checked lengths during the call.
     let result =
         unsafe { CompareStringOrdinal(left.as_ptr(), left_len, right.as_ptr(), right_len, 1) };
     if result == 0 {
@@ -53,25 +59,30 @@ fn same_path(left: &Path, right: &Path) -> io::Result<bool> {
 }
 
 fn process_path(pid: u32) -> io::Result<PathBuf> {
+    // SAFETY: The process ID and access flags are passed by value.
     let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
     if handle.is_null() {
         return Err(io::Error::last_os_error());
     }
+    // SAFETY: A successful OpenProcess returns a new owned handle.
     let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
     let mut buffer = vec![0u16; 32768];
-    let mut len = buffer.len() as u32;
+    let mut len = u32::try_from(buffer.len())
+        .map_err(|_| io::Error::other("Process path buffer is too large"))?;
+    // SAFETY: The owned process handle is live and the buffer has len writable UTF-16 units.
     if unsafe {
         QueryFullProcessImageNameW(
             std::os::windows::io::AsRawHandle::as_raw_handle(&handle),
             0,
             buffer.as_mut_ptr(),
-            &mut len,
+            &raw mut len,
         )
     } == 0
     {
         return Err(io::Error::last_os_error());
     }
-    Ok(PathBuf::from(OsString::from_wide(&buffer[..len as usize])))
+    let len = usize::try_from(len).map_err(|_| io::Error::other("Process path is too long"))?;
+    Ok(PathBuf::from(OsString::from_wide(&buffer[..len])))
 }
 
 fn find_process(paths: &[PathBuf], exclude_pid: u32) -> io::Result<Option<u32>> {
@@ -86,21 +97,29 @@ fn find_process(paths: &[PathBuf], exclude_pid: u32) -> io::Result<Option<u32>> 
             })
         })
         .collect::<io::Result<Vec<_>>>()?;
+    // SAFETY: The process snapshot flags and process ID are passed by value.
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
     if snapshot == INVALID_HANDLE_VALUE {
         return Err(io::Error::last_os_error());
     }
+    // SAFETY: A successful snapshot call returns a new owned handle.
     let snapshot = unsafe { OwnedHandle::from_raw_handle(snapshot) };
     let handle = std::os::windows::io::AsRawHandle::as_raw_handle(&snapshot);
     let mut entry = PROCESSENTRY32W {
-        dwSize: size_of::<PROCESSENTRY32W>() as u32,
+        dwSize: u32::try_from(size_of::<PROCESSENTRY32W>())
+            .map_err(|_| io::Error::other("Process entry structure is too large"))?,
         ..Default::default()
     };
-    let mut has_entry = unsafe { Process32FirstW(handle, &mut entry) };
+    // SAFETY: The snapshot handle is live and entry has the required size and writable storage.
+    let mut has_entry = unsafe { Process32FirstW(handle, &raw mut entry) };
     loop {
         if has_entry == 0 {
             let error = io::Error::last_os_error();
-            return if error.raw_os_error() == Some(ERROR_NO_MORE_FILES as i32) {
+            return if error
+                .raw_os_error()
+                .and_then(|code| u32::try_from(code).ok())
+                == Some(ERROR_NO_MORE_FILES)
+            {
                 Ok(None)
             } else {
                 Err(error)
@@ -128,7 +147,8 @@ fn find_process(paths: &[PathBuf], exclude_pid: u32) -> io::Result<Option<u32>> 
                 }
             }
         }
-        has_entry = unsafe { Process32NextW(handle, &mut entry) };
+        // SAFETY: The live snapshot and initialized entry remain valid throughout enumeration.
+        has_entry = unsafe { Process32NextW(handle, &raw mut entry) };
     }
 }
 
