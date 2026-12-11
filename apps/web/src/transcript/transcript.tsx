@@ -127,7 +127,13 @@ function Reasoning({
 function Tool({ part, context }: { part: ToolPart; context: string }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const question = readQuestionHistory(part.name, part.arguments, part.result, part.outcome);
+  const question = readQuestionHistory(
+    part.name,
+    part.arguments,
+    part.result,
+    part.outcome,
+    part.callId,
+  );
   if (question) return <QuestionHistory {...question} />;
   const label =
     part.outcome === "running"

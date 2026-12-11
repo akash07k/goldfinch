@@ -9,87 +9,42 @@ import { readQuestionHistory } from "./question-history-data";
 vi.mock("../feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-it("renders recorded answers from a restored Pi transcript as read-only history", async () => {
-  const questions = [
-    {
-      kind: "multiple",
-      question: "Choose",
-      context: "Context",
-      options: [{ label: "A", description: "About A", recommended: true }, { label: "B" }],
-    },
-    { kind: "text", question: "Explain" },
-  ];
-  const result = {
-    status: "answered",
-    questions,
-    answers: [
-      { selected: ["A", "B"], custom: "Other", comment: "Note", skipped: false },
-      { selected: [], custom: "", comment: "", skipped: true },
-    ],
-  };
-  const entries = [
-    {
-      id: "assistant",
-      entry: {
-        type: "message",
-        message: {
-          role: "assistant",
-          content: [
-            {
-              type: "toolCall",
-              id: "call",
-              name: "ask_user",
-              arguments: { title: "Questions", questions },
-            },
-          ],
-        },
+const form = {
+  message: "Questions",
+  requestedSchema: {
+    properties: {
+      choice: {
+        type: "string",
+        title: "Choose",
+        description: "Context",
+        oneOf: [{ const: "a", title: "A" }],
+        optionMetadata: [{ value: "a", description: "About A", recommended: true }],
+        allowComment: true,
       },
+      enabled: { type: "boolean", title: "Enabled" },
+      count: { type: "integer", title: "Count" },
+      note: { type: "string", title: "Explain" },
     },
-    {
-      id: "result",
-      entry: {
-        type: "message",
-        message: {
-          role: "toolResult",
-          toolCallId: "call",
-          isError: false,
-          content: [{ type: "text", text: JSON.stringify(result) }],
-        },
-      },
+  },
+};
+const result = {
+  requestId: "request",
+  toolCallId: "call",
+  submissionId: "submission",
+  provenance: { kind: "user" },
+  response: {
+    outcome: "answered",
+    answers: {
+      choice: { kind: "selected", value: "a", comment: "Note" },
+      enabled: { kind: "value", value: false },
+      count: { kind: "value", value: 0 },
+      note: { kind: "skipped" },
     },
-  ];
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  try {
-    const restored = JSON.parse(JSON.stringify(entries));
-    await act(async () =>
-      root.render(
-        <Transcript messages={transcriptMessages({ sessionId: "s", entries: restored })} />,
-      ),
-    );
-    const history = container.querySelector('[aria-label="Recorded questions: Questions"]');
-    expect(history?.textContent).toContain("Question 1 of 2: Choose");
-    expect(history?.textContent).toContain("A (Recommended): About A");
-    expect(history?.textContent).toContain("Selected: A, B");
-    expect(history?.textContent).toContain("Custom answer: Other");
-    expect(history?.textContent).toContain("Comment: Note");
-    expect(history?.textContent).toContain("Question 2 of 2: Explain");
-    expect(history?.textContent).toContain("Skipped");
-    expect(history?.querySelector("input, textarea, select")).toBeNull();
-  } finally {
-    await act(async () => root.unmount());
-    container.remove();
-  }
-});
+  },
+};
 
-it("does not present malformed or unrecorded results as answers", async () => {
-  const params = { title: "Question", questions: [{ kind: "text", question: "Why?" }] };
-  expect(readQuestionHistory("ask_user", params, undefined, "unknown")).toBeUndefined();
-  expect(
-    readQuestionHistory("ask_user", params, "The question was canceled or interrupted.", "success"),
-  ).toMatchObject({ request: { questions: params.questions } });
-  const messages = transcriptMessages({
+function transcript(output: string) {
+  return transcriptMessages({
     sessionId: "s",
     entries: [
       {
@@ -98,7 +53,7 @@ it("does not present malformed or unrecorded results as answers", async () => {
           type: "message",
           message: {
             role: "assistant",
-            content: [{ type: "toolCall", id: "call", name: "ask_user", arguments: params }],
+            content: [{ type: "toolCall", id: "call", name: "ask_user", arguments: form }],
           },
         },
       },
@@ -110,17 +65,62 @@ it("does not present malformed or unrecorded results as answers", async () => {
             role: "toolResult",
             toolCallId: "call",
             isError: false,
-            content: [{ type: "text", text: "Not a Goldfinch result" }],
+            content: [{ type: "text", text: output }],
           },
         },
       },
     ],
   });
+}
+
+it("renders recorded keyed answers as read-only history", async () => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   try {
-    await act(async () => root.render(<Transcript messages={messages} />));
+    await act(async () =>
+      root.render(<Transcript messages={transcript(JSON.stringify(result))} />),
+    );
+    const history = container.querySelector('[aria-label="Recorded questions: Questions"]');
+    expect(history?.textContent).toContain("Context");
+    expect(history?.textContent).toContain("A (Recommended): About A");
+    expect(history?.textContent).toContain("Answer: A");
+    expect(history?.textContent).toContain("Comment: Note");
+    expect(history?.textContent).toContain("Answer: false");
+    expect(history?.textContent).toContain("Answer: 0");
+    expect(history?.textContent).toContain("Skipped");
+    expect(history?.querySelector("input, textarea, select")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("distinguishes interruption and rejects malformed or unrecorded results", async () => {
+  expect(readQuestionHistory("ask_user", form, undefined, "unknown", "call")).toBeUndefined();
+  expect(
+    readQuestionHistory("ask_user", form, JSON.stringify(result), "success", "other"),
+  ).toBeUndefined();
+  expect(
+    readQuestionHistory(
+      "ask_user",
+      form,
+      JSON.stringify({
+        requestId: "request",
+        toolCallId: "call",
+        response: { outcome: "interrupted" },
+      }),
+      "success",
+      "call",
+    )?.response,
+  ).toEqual({ outcome: "interrupted" });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(<Transcript messages={transcript("Not a question result")} />),
+    );
     expect(container.querySelector('[aria-label^="Recorded questions:"]')).toBeNull();
     expect(container.textContent).toContain("Completed: ask_user");
   } finally {

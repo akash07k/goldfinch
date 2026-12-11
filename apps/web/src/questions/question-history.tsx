@@ -1,22 +1,23 @@
+import { questionFormOptions } from "contracts";
+import { questionAnswerText } from "./question-answer-text";
 import type { QuestionHistoryData } from "./question-history-data";
 
-export function QuestionHistory({ request, answers }: QuestionHistoryData) {
+export function QuestionHistory({ form, response }: QuestionHistoryData) {
   return (
-    <section aria-label={`Recorded questions: ${request.title}`}>
-      <h3>{request.title}</h3>
-      {!answers && <p>Canceled or interrupted.</p>}
-      {request.questions.map((question, index) => {
-        const answer = answers?.[index];
+    <section aria-label={`Recorded questions: ${form.message}`}>
+      <h3>{form.message}</h3>
+      {response.outcome !== "answered" && <p>Outcome: {response.outcome}</p>}
+      {Object.entries(form.requestedSchema.properties).map(([name, field]) => {
+        const answer = response.outcome === "answered" ? response.answers[name] : undefined;
+        const options = questionFormOptions(field);
         return (
-          <section key={index}>
-            <h4>
-              Question {index + 1} of {request.questions.length}: {question.question}
-            </h4>
-            {question.context && <p>{question.context}</p>}
-            {question.kind !== "text" && (
+          <section key={name}>
+            <h4>{field.title || name || "Question"}</h4>
+            {field.description && <p>{field.description}</p>}
+            {options && (
               <ul>
-                {question.options.map((option) => (
-                  <li key={option.label}>
+                {options.map((option) => (
+                  <li key={option.value}>
                     {option.label}
                     {option.recommended ? " (Recommended)" : ""}
                     {option.description ? `: ${option.description}` : ""}
@@ -24,10 +25,10 @@ export function QuestionHistory({ request, answers }: QuestionHistoryData) {
                 ))}
               </ul>
             )}
-            {answer?.selected.length ? <p>Selected: {answer.selected.join(", ")}</p> : null}
-            {answer?.custom.trim() ? <p>Custom answer: {answer.custom}</p> : null}
-            {answer?.comment.trim() ? <p>Comment: {answer.comment}</p> : null}
-            {answer?.skipped && <p>Skipped</p>}
+            {answer && <p>Answer: {questionAnswerText(field, answer)}</p>}
+            {answer && "comment" in answer && answer.comment !== undefined && (
+              <p>Comment: {answer.comment}</p>
+            )}
           </section>
         );
       })}
