@@ -35,6 +35,11 @@ mod embedded_fixture;
 mod isolated;
 
 #[tauri::command]
+#[expect(
+    clippy::fn_params_excessive_bools,
+    clippy::needless_pass_by_value,
+    reason = "The Tauri command receives owned handles and individual frontend fields"
+)]
 fn observe_bootstrap(
     app: AppHandle,
     heading: String,
@@ -42,10 +47,11 @@ fn observe_bootstrap(
     retry_enabled: bool,
     logs_enabled: bool,
 ) {
-    let root = std::env::var_os("GOLDFINCH_BOOTSTRAP_TEST_ROOT").unwrap();
+    let root =
+        std::env::var_os("GOLDFINCH_BOOTSTRAP_TEST_ROOT").expect("bootstrap test root must be set");
     let result = serde_json::json!({
-        "heading": heading,
-        "details": details,
+        "heading": serde_json::Value::String(heading),
+        "details": serde_json::Value::String(details),
         "retryEnabled": retry_enabled,
         "logsEnabled": logs_enabled,
     });
@@ -53,29 +59,37 @@ fn observe_bootstrap(
         std::path::PathBuf::from(root).join("observed.json"),
         result.to_string(),
     )
-    .unwrap();
+    .expect("write bootstrap observation");
     app.exit(0);
 }
 
 #[tauri::command]
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "The Tauri command receives individual frontend fields"
+)]
 fn observe_shutdown(heading: String, retry_visible: bool, cancel_visible: bool) {
-    let root = PathBuf::from(std::env::var_os("GOLDFINCH_TRAY_TEST_ROOT").unwrap());
+    let root = PathBuf::from(
+        std::env::var_os("GOLDFINCH_TRAY_TEST_ROOT").expect("tray test root must be set"),
+    );
     fs::write(
         root.join("shutdown-ui.json"),
         serde_json::json!({
-            "heading": heading,
+            "heading": serde_json::Value::String(heading),
             "retryVisible": retry_visible,
             "cancelVisible": cancel_visible,
         })
         .to_string(),
     )
-    .unwrap();
+    .expect("write shutdown observation");
 }
 
 #[tauri::command]
 fn observe_draft(draft: String) {
-    let root = PathBuf::from(std::env::var_os("GOLDFINCH_TRAY_TEST_ROOT").unwrap());
-    fs::write(root.join("observed-draft"), draft).unwrap();
+    let root = PathBuf::from(
+        std::env::var_os("GOLDFINCH_TRAY_TEST_ROOT").expect("tray test root must be set"),
+    );
+    fs::write(root.join("observed-draft"), draft).expect("write draft observation");
 }
 
 #[test]
@@ -228,7 +242,7 @@ fn finish_owner_test() {
     let root = isolated::root("goldfinch-tauri-test");
     let (status, output) = isolated::run(
         &root,
-        &std::env::current_exe().unwrap(),
+        &std::env::current_exe().expect("locate current test executable"),
         ROOT,
         "tauri_creates_and_marks_a_hidden_owner_window",
         Duration::from_secs(30),
