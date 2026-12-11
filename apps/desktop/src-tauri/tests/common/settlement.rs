@@ -86,8 +86,7 @@ location.hash = "ready";
         );
         let canceled = root.join("canceled").exists();
         let owner_released = fs::read_to_string(root.join("owner"))
-            .ok()
-            .is_some_and(|owner| try_acquire(&owner).unwrap().is_some());
+            .is_ok_and(|owner| try_acquire(&owner).unwrap().is_some());
         cleanup::cleanup(&root, &output);
         assert!(status.is_some_and(|status| status.success()), "{output}");
         assert!(force || canceled, "Quit was not canceled: {output}");

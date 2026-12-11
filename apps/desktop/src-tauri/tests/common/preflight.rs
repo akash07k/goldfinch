@@ -266,8 +266,7 @@ export default (pi) => pi.on("input", async (_event, ctx) => {
         let canceled = root.join("canceled").is_file();
         let accepted = root.join("accepted").is_file();
         let owner_released = fs::read_to_string(root.join("owner"))
-            .ok()
-            .is_some_and(|owner| try_acquire(&owner).unwrap().is_some());
+            .is_ok_and(|owner| try_acquire(&owner).unwrap().is_some());
         cleanup::cleanup(&root, &output);
         assert!(status.is_some_and(|status| status.success()), "{output}");
         assert!(if accept { accepted } else { canceled }, "{output}");

@@ -40,53 +40,66 @@ mod remote_switch;
 mod settlement;
 
 fn post(endpoint: &str, path: &str, body: &str) -> String {
-    let address: SocketAddr = endpoint.trim_start_matches("http://").parse().unwrap();
-    let mut stream = TcpStream::connect(address).unwrap();
+    let address: SocketAddr = endpoint
+        .trim_start_matches("http://")
+        .parse()
+        .expect("backend endpoint must contain a socket address");
+    let mut stream = TcpStream::connect(address).expect("connect to backend");
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
+        .expect("set backend response timeout");
     write!(
         stream,
         "POST {path} HTTP/1.1\r\nHost: {address}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )
-    .unwrap();
+    .expect("send backend request");
     let mut response = String::new();
-    stream.read_to_string(&mut response).unwrap();
+    stream
+        .read_to_string(&mut response)
+        .expect("read backend response");
     response
 }
 
 fn get(endpoint: &str, path: &str) -> String {
-    let address: SocketAddr = endpoint.trim_start_matches("http://").parse().unwrap();
-    let mut stream = TcpStream::connect(address).unwrap();
+    let address: SocketAddr = endpoint
+        .trim_start_matches("http://")
+        .parse()
+        .expect("backend endpoint must contain a socket address");
+    let mut stream = TcpStream::connect(address).expect("connect to backend");
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
+        .expect("set backend response timeout");
     write!(
         stream,
         "GET {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n"
     )
-    .unwrap();
+    .expect("send backend request");
     let mut response = String::new();
-    stream.read_to_string(&mut response).unwrap();
+    stream
+        .read_to_string(&mut response)
+        .expect("read backend response");
     response
 }
 
 fn wait_for_input(endpoint: &str, session_id: &str) {
-    let address: SocketAddr = endpoint.trim_start_matches("http://").parse().unwrap();
-    let mut stream = TcpStream::connect(address).unwrap();
+    let address: SocketAddr = endpoint
+        .trim_start_matches("http://")
+        .parse()
+        .expect("backend endpoint must contain a socket address");
+    let mut stream = TcpStream::connect(address).expect("connect to backend events");
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
+        .expect("set backend event timeout");
     write!(
         stream,
         "GET /api/events HTTP/1.1\r\nHost: {address}\r\n\r\n"
     )
-    .unwrap();
+    .expect("subscribe to backend events");
     let mut data = Vec::new();
     let mut chunk = [0; 4096];
     loop {
-        let count = stream.read(&mut chunk).unwrap();
+        let count = stream.read(&mut chunk).expect("read backend events");
         assert_ne!(count, 0, "The event stream ended before the trust request");
         data.extend_from_slice(&chunk[..count]);
         let found = String::from_utf8_lossy(&data)
@@ -127,10 +140,11 @@ fn wait_for_dialog() -> isize {
 }
 
 fn answer_dialog(dialog: isize, choice: i32) {
-    assert_ne!(
-        unsafe { PostMessageW(dialog as _, WM_COMMAND, choice as usize, 0) },
-        0
-    );
+    let window = std::ptr::with_exposed_provenance_mut(dialog.cast_unsigned());
+    let choice = usize::try_from(choice).expect("dialog button IDs are non-negative");
+    // SAFETY: The dialog handle is opaque and WM_COMMAND carries only a numeric button ID.
+    let posted = unsafe { PostMessageW(window, WM_COMMAND, choice, 0) };
+    assert_ne!(posted, 0, "could not post a response to the dialog");
 }
 
 fn run_test_desktop(
@@ -139,16 +153,20 @@ fn run_test_desktop(
     marker: &str,
     exercise: impl FnOnce(AppHandle) + Send + 'static,
 ) {
-    unsafe {
-        std::env::set_var("HOME", root.join("home"));
-        std::env::set_var("USERPROFILE", root.join("home"));
-        std::env::set_var("PI_CODING_AGENT_DIR", root.join("home").join("agent"));
-        std::env::set_var("PI_OFFLINE", "1");
-    }
+    // SAFETY: Environment mutation is safe on Windows, even with multiple threads.
+    unsafe { std::env::set_var("HOME", root.join("home")) };
+    // SAFETY: Environment mutation is safe on Windows, even with multiple threads.
+    unsafe { std::env::set_var("USERPROFILE", root.join("home")) };
+    // SAFETY: Environment mutation is safe on Windows, even with multiple threads.
+    unsafe { std::env::set_var("PI_CODING_AGENT_DIR", root.join("home").join("agent")) };
+    // SAFETY: Environment mutation is safe on Windows, even with multiple threads.
+    unsafe { std::env::set_var("PI_OFFLINE", "1") };
     let owner_name = format!("Local\\goldfinch-{label}-test-{}", std::process::id());
     let marker = format!("Goldfinch.{marker}Test.{}", std::process::id());
-    let _owner = try_acquire(&owner_name).unwrap().unwrap();
-    fs::write(root.join("owner"), &owner_name).unwrap();
+    let _owner = try_acquire(&owner_name)
+        .expect("acquire test owner mutex")
+        .expect("test owner mutex must be available");
+    fs::write(root.join("owner"), &owner_name).expect("write test owner name");
     let mut context = tauri::generate_context!();
     embedded_fixture::use_frontend(&mut context, &root.join("package"));
     context.set_default_window_icon(Some(tauri::image::Image::new_owned(
@@ -164,7 +182,6 @@ fn run_test_desktop(
     config.create = false;
     config.data_directory = Some(root.join("webview"));
     let config = config.clone();
-    eprintln!("{label}: starting desktop event loop");
     tauri::Builder::default()
         .any_thread()
         .manage(Bootstrap::new(owner_name))
@@ -182,29 +199,31 @@ fn run_test_desktop(
         ])
         .on_window_event(close_to_tray)
         .setup(move |app| {
-            eprintln!("{marker}: creating owner window");
             create_owner_window(app, &config, &marker)?;
-            eprintln!("{marker}: creating tray");
             create_tray(app)?;
-            eprintln!("{marker}: starting exercise");
             let handle = app.handle().clone();
             thread::spawn(move || exercise(handle));
             Ok(())
         })
         .run(context)
-        .unwrap();
+        .expect("run test desktop");
 }
 
 fn ready_endpoint(handle: &AppHandle, deadline: Instant) -> String {
     loop {
-        let state = handle.state::<Bootstrap>().snapshot().unwrap();
-        let window = handle.get_webview_window("main").unwrap();
+        let state = handle
+            .state::<Bootstrap>()
+            .snapshot()
+            .expect("read bootstrap state");
+        let window = handle
+            .get_webview_window("main")
+            .expect("main test window must exist");
         if state.phase == StartupPhase::Ready
             && window
                 .url()
                 .is_ok_and(|url| url.fragment() == Some("ready"))
         {
-            return state.endpoint.unwrap();
+            return state.endpoint.expect("ready backend must have an endpoint");
         }
         assert_ne!(state.phase, StartupPhase::Error, "{:?}", state.message);
         assert!(
