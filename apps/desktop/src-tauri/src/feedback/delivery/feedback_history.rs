@@ -51,7 +51,7 @@ impl FeedbackDelivery {
         {
             let rendered = state
                 .session_names
-                .render(delivery, self.remote_selected()?);
+                .render(delivery, self.connection_location()?);
             let shortened = rendered.foreground_message.as_ref() == Some(&announcement.message);
             if !shortened {
                 announcement.message = rendered.message;

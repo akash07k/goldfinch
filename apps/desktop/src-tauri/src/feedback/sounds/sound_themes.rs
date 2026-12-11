@@ -4,17 +4,29 @@ use crate::{sound_wave::validate_wave, sound_worker::SoundCue};
 
 type Theme = HashMap<SoundCue, Result<Arc<[u8]>, String>>;
 
-#[derive(Default)]
+/// Snapshot of bundled and user-supplied sound themes.
+#[derive(Debug, Default)]
 pub struct SoundThemes {
     themes: HashMap<String, Theme>,
 }
 
+/// Sound bytes and any warning produced while selecting a cue.
+#[derive(Debug)]
 pub struct SoundSelection {
+    /// Validated sound data or the built-in cue.
     pub wave: Arc<[u8]>,
+    /// Explanation when an unavailable theme falls back to built-in sounds.
     pub warning: Option<String>,
 }
 
 impl SoundThemes {
+    /// Loads bundled and custom themes, with custom themes replacing bundled names.
+    ///
+    /// Invalid individual sound files are retained as selection errors.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if theme directories cannot be read or a theme name is not Unicode.
     pub fn discover(data_root: &Path, bundled_sounds: &Path) -> io::Result<Self> {
         let mut themes = HashMap::new();
         for directory in [bundled_sounds.to_path_buf(), data_root.join("sounds")] {
@@ -69,6 +81,11 @@ impl SoundThemes {
         Ok(Self { themes })
     }
 
+    /// Selects a cue from a theme, falling back to built-in sounds where needed.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the selected custom cue could not be read or validated.
     pub fn select(&self, theme: &str, cue: SoundCue) -> Result<SoundSelection, String> {
         if theme.is_empty() {
             return Ok(SoundSelection {

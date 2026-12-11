@@ -319,7 +319,7 @@ impl FeedbackDelivery {
             Some(
                 state
                     .session_names
-                    .render(&delivery, self.remote_selected()?),
+                    .render(&delivery, self.connection_location()?),
             )
         } else {
             None

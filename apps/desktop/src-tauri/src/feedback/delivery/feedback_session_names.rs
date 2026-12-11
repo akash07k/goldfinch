@@ -2,6 +2,12 @@ use std::{collections::HashMap, io};
 
 use super::{ConversationFeedback, Delivery, FeedbackDelivery};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ConnectionLocation {
+    Local,
+    Remote,
+}
+
 #[derive(Default)]
 pub(super) struct SessionNames {
     generation: u64,
@@ -13,7 +19,11 @@ impl SessionNames {
         self.generation
     }
 
-    pub(super) fn render(&self, delivery: &Delivery, remote: bool) -> ConversationFeedback {
+    pub(super) fn render(
+        &self,
+        delivery: &Delivery,
+        location: ConnectionLocation,
+    ) -> ConversationFeedback {
         let mut feedback = delivery.feedback.clone();
         if let (Some(id), Some(original), Some(generation)) = (
             feedback.session_id.as_ref(),
@@ -34,7 +44,7 @@ impl SessionNames {
                 feedback.message = format!("Session {name}: {remainder}");
             }
         }
-        if remote {
+        if location == ConnectionLocation::Remote {
             feedback.message = format!("Local: {}", feedback.message);
             feedback.foreground_message = None;
         }
@@ -43,10 +53,13 @@ impl SessionNames {
 }
 
 impl FeedbackDelivery {
-    pub(super) fn remote_selected(&self) -> io::Result<bool> {
+    pub(super) fn connection_location(&self) -> io::Result<ConnectionLocation> {
         self.remote_endpoint
             .lock()
-            .map(|endpoint| endpoint.is_some())
+            .map(|endpoint| match endpoint.as_ref() {
+                Some(_) => ConnectionLocation::Remote,
+                None => ConnectionLocation::Local,
+            })
             .map_err(|_| io::Error::other("The desktop connection is unavailable"))
     }
 
@@ -54,9 +67,14 @@ impl FeedbackDelivery {
         let state = self.lock()?;
         Ok(state
             .session_names
-            .render(delivery, self.remote_selected()?))
+            .render(delivery, self.connection_location()?))
     }
 
+    /// Clears session names and advances the generation for subsequent feedback.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the feedback state is unavailable or the generation is exhausted.
     pub fn reset_session_names(&self) -> io::Result<()> {
         let mut state = self.lock()?;
         state.session_names.generation = state
@@ -68,6 +86,11 @@ impl FeedbackDelivery {
         Ok(())
     }
 
+    /// Updates or removes the display name for a session in the current generation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the feedback state is unavailable.
     pub fn update_session_name(&self, session_id: String, name: Option<String>) -> io::Result<()> {
         let mut state = self.lock()?;
         if let Some(name) = name {
