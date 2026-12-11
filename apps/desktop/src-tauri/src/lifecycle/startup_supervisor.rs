@@ -3,46 +3,25 @@ use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
-        mpsc::{Receiver, Sender, TryRecvError},
+        mpsc::{Receiver, TryRecvError},
     },
     thread,
     time::Duration,
 };
 
+#[path = "startup_supervisor_command.rs"]
+mod command;
 #[path = "startup_supervisor_support.rs"]
 mod support;
+pub use command::RuntimeCommand;
 use support::{PendingDeletion, PendingQuit, fail, lock, next_request_id, set_failure};
 
 use crate::{
     backend_attempt::{BackendAttempt, BackendEvent},
-    control_message::{BackendControl, BeginDeletionResult, FinishDeletionResult, QuitState},
+    control_message::{BackendControl, BeginDeletionResult, FinishDeletionResult},
     feedback_coordinator::ConversationFeedback,
     startup_state::{StartupPhase, StartupState},
 };
-
-pub enum RuntimeCommand {
-    Shutdown,
-    ForceQuit,
-    CheckQuit(Sender<io::Result<QuitState>>),
-    CancelQuit(Sender<io::Result<()>>),
-    BeginDeletion {
-        id: String,
-        cwd: String,
-        session_file: String,
-        session_id: String,
-        token: Option<String>,
-        reply: Sender<io::Result<String>>,
-    },
-    AbandonDeletion {
-        id: String,
-        confirmed: bool,
-    },
-    FinishDeletion {
-        token: String,
-        deleted: bool,
-        reply: Sender<io::Result<()>>,
-    },
-}
 
 #[expect(
     clippy::too_many_arguments,
