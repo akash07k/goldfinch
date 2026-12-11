@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { createQuestionLifecycle } from "./question-lifecycle";
+import { createQuestionLifecycle, type AcceptedQuestion } from "./question-lifecycle";
 
 const identity = { sessionId: "session", requestId: "request", toolCallId: "tool-call" };
 const user = { kind: "user" } as const;
@@ -146,4 +146,33 @@ it("allows retry after a failed settlement without claiming acceptance", async (
   expect(await lifecycle.submit(identity, "submission", answer, user)).toBe("accepted");
   expect(await completion).toEqual(answer);
   expect(writes).toBe(2);
+});
+
+it("restores accepted retry identity without reopening the question", async () => {
+  let saved: AcceptedQuestion | undefined;
+  const first = createQuestionLifecycle(async (record) => {
+    saved = record;
+  });
+  const completion = first.open(identity, form);
+  expect(await first.submit(identity, "submission", answer, user)).toBe("accepted");
+  await completion;
+  if (!saved) throw new Error("Expected an accepted response.");
+  const reopened = createQuestionLifecycle(async () => {
+    throw new Error("A retry must not persist another response.");
+  });
+  reopened.restore(saved);
+  expect(await reopened.submit(identity, "submission", structuredClone(answer), user)).toBe(
+    "accepted",
+  );
+  expect(await reopened.submit(identity, "other", answer, user)).toBe("settled");
+  expect(
+    await failureOf(reopened.submit(identity, "submission", { outcome: "declined" }, user)),
+  ).toBeInstanceOf(Error);
+  expect(
+    await failureOf(
+      reopened.submit({ ...identity, toolCallId: "other" }, "submission", answer, user),
+    ),
+  ).toBeInstanceOf(Error);
+  expect(() => reopened.restore(saved!)).toThrow();
+  expect(() => reopened.open(identity, form)).toThrow();
 });

@@ -59,6 +59,33 @@ export function createQuestionLifecycle(persist: (accepted: AcceptedQuestion) =>
     return completion.promise;
   }
 
+  function restore(input: AcceptedQuestion): void {
+    const record = structuredClone(input);
+    if (!record.sessionId || !record.requestId || !record.toolCallId || !record.submissionId)
+      throw new Error("Question submission identity is incomplete.");
+    if (requests.has(record.requestId) || submissions.has(record.submissionId))
+      throw new Error("Question recovery identity is already in use.");
+    const form = validateQuestionForm(record.form);
+    const response = validateQuestionFormResponse(form, record.response);
+    const identity = {
+      sessionId: record.sessionId,
+      requestId: record.requestId,
+      toolCallId: record.toolCallId,
+    };
+    requests.set(identity.requestId, {
+      identity,
+      form,
+      state: { status: "accepted" },
+      finish: () => {},
+    });
+    submissions.set(record.submissionId, {
+      identity,
+      response,
+      provenance: record.provenance,
+      attempt: Promise.resolve("accepted"),
+    });
+  }
+
   async function submit(
     identity: QuestionIdentity,
     submissionId: string,
@@ -131,5 +158,5 @@ export function createQuestionLifecycle(persist: (accepted: AcceptedQuestion) =>
     return request.state.status === "accepted" ? "settled" : "interrupted";
   }
 
-  return { open, submit, interrupt };
+  return { open, restore, submit, interrupt };
 }
