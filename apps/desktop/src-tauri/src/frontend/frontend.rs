@@ -32,6 +32,7 @@ mod proxy_sign_in;
 #[path = "session_file_frontend.rs"]
 mod session_file_frontend;
 
+/// Creates the desktop frontend command plugin.
 pub fn plugin() -> TauriPlugin<tauri::Wry> {
     Builder::new("desktop")
         .invoke_handler(tauri::generate_handler![
@@ -71,6 +72,11 @@ pub(crate) fn reset_feedback_sequence() {
     feedback_frontend_sequence::reset();
 }
 
+/// Adds desktop command capabilities for the specified origin.
+///
+/// # Errors
+///
+/// Returns an error if Tauri cannot register the capability.
 pub fn allow_origin(app: &AppHandle, origin: &str) -> tauri::Result<()> {
     app.add_capability(capability(origin))
 }
@@ -242,6 +248,10 @@ async fn clipboard_files(
 }
 
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned state, window, and scope command arguments."
+)]
 fn begin_deletion_decision(
     bootstrap: State<'_, Bootstrap>,
     window: tauri::WebviewWindow,
@@ -258,15 +268,19 @@ fn begin_deletion_decision(
 }
 
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned state, window, and scope command arguments."
+)]
 fn end_deletion_decision(
     bootstrap: State<'_, Bootstrap>,
     window: tauri::WebviewWindow,
     scope: CommandScope<String>,
-    decision_id: String,
+    decision_id: &str,
 ) -> Result<(), String> {
     authorize_frontend(&bootstrap.snapshot()?, &window, scope.allows())?;
     bootstrap
-        .end_deletion_decision(&decision_id)
+        .end_deletion_decision(decision_id)
         .map_err(|error| error.to_string())
 }
 
@@ -300,7 +314,12 @@ async fn recycle_session(
     desktop_startup::show_main(&app)
         .map_err(|error| format!("Cannot show the deletion warning: {error}"))?;
     authorize_document(&window, scope.allows())?;
-    let owner = window.hwnd().map_err(|error| error.to_string())?.0 as isize;
+    let owner = window
+        .hwnd()
+        .map_err(|error| error.to_string())?
+        .0
+        .addr()
+        .cast_signed();
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = guard;
         let prepared = token.is_some();
@@ -343,24 +362,32 @@ fn finish_recycling(
 }
 
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned state, window, and scope command arguments."
+)]
 fn quit_draft_reply(
     bootstrap: State<'_, Bootstrap>,
     window: tauri::WebviewWindow,
     scope: CommandScope<String>,
-    request_id: String,
+    request_id: &str,
     error: Option<String>,
     attachments: Option<Vec<crate::draft_quit::AttachmentDraft>>,
     local_drafts: Option<u32>,
 ) -> Result<(), String> {
     authorize_frontend(&bootstrap.snapshot()?, &window, scope.allows())?;
     bootstrap.draft_quit_reply(
-        &request_id,
+        request_id,
         error,
         attachments.unwrap_or_default(),
         local_drafts,
     )
 }
 
+#[expect(
+    clippy::rc_buffer,
+    reason = "Tauri command scopes supply Arc<String> values."
+)]
 fn authorize(snapshot: &StartupSnapshot, origins: &[std::sync::Arc<String>]) -> Result<(), String> {
     if snapshot.phase == StartupPhase::Ready
         && snapshot.endpoint.as_ref().is_some_and(|endpoint| {
@@ -375,6 +402,10 @@ fn authorize(snapshot: &StartupSnapshot, origins: &[std::sync::Arc<String>]) -> 
     }
 }
 
+#[expect(
+    clippy::rc_buffer,
+    reason = "Tauri command scopes supply Arc<String> values."
+)]
 fn authorize_document(
     window: &tauri::WebviewWindow,
     origins: &[std::sync::Arc<String>],
@@ -383,6 +414,10 @@ fn authorize_document(
     authorize_url(&url, origins)
 }
 
+#[expect(
+    clippy::rc_buffer,
+    reason = "Tauri command scopes supply Arc<String> values."
+)]
 fn authorize_frontend(
     snapshot: &StartupSnapshot,
     window: &tauri::WebviewWindow,
@@ -392,6 +427,10 @@ fn authorize_frontend(
     authorize_frontend_url(snapshot, &url, origins, None)
 }
 
+#[expect(
+    clippy::rc_buffer,
+    reason = "Tauri command scopes supply Arc<String> values."
+)]
 fn reauthorize_frontend(
     snapshot: &StartupSnapshot,
     window: &tauri::WebviewWindow,
@@ -402,6 +441,10 @@ fn reauthorize_frontend(
     authorize_frontend_url(snapshot, &url, origins, original.endpoint.as_deref())
 }
 
+#[expect(
+    clippy::rc_buffer,
+    reason = "Tauri command scopes supply Arc<String> values."
+)]
 fn authorize_frontend_url(
     snapshot: &StartupSnapshot,
     url: &tauri::Url,
@@ -424,6 +467,10 @@ fn authorize_frontend_url(
     Ok(())
 }
 
+#[expect(
+    clippy::rc_buffer,
+    reason = "Tauri command scopes supply Arc<String> values."
+)]
 fn authorize_url(url: &tauri::Url, origins: &[std::sync::Arc<String>]) -> Result<(), String> {
     let origin = url.origin().ascii_serialization();
     if origins.iter().any(|allowed| allowed.as_str() == origin)
@@ -482,20 +529,21 @@ async fn open_browser_task_manager(
 ) -> Result<(), String> {
     authorize_frontend(&bootstrap.snapshot()?, &window, scope.allows())?;
     let hwnd = window.hwnd().map_err(|error| error.to_string())?.0;
+    // SAFETY: GetForegroundWindow takes no arguments; its handle is only compared.
     if window.label() != "main" || !std::ptr::eq(unsafe { GetForegroundWindow() }, hwnd) {
         return Err("Browser task manager is available only in the foreground main window.".into());
     }
     let (sender, mut receiver) = tauri::async_runtime::channel(1);
     window
         .with_webview(move |webview| {
-            let result = unsafe {
-                webview
-                    .controller()
-                    .CoreWebView2()
-                    .and_then(|view| view.cast::<ICoreWebView2_6>())
-                    .and_then(|view| view.OpenTaskManagerWindow())
-            }
-            .map_err(|error| format!("Cannot open browser task manager: {error}"));
+            // SAFETY: Tauri provides a live controller on the WebView event-loop thread.
+            let result = unsafe { webview.controller().CoreWebView2() }
+                .and_then(|view| view.cast::<ICoreWebView2_6>())
+                .and_then(|view| {
+                    // SAFETY: The cast verified the interface, and it remains on the WebView thread.
+                    unsafe { view.OpenTaskManagerWindow() }
+                })
+                .map_err(|error| format!("Cannot open browser task manager: {error}"));
             if let Err(error) = sender.try_send(result) {
                 log::warn!("Cannot report browser task manager result: {error}");
             }
@@ -508,18 +556,22 @@ async fn open_browser_task_manager(
 }
 
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned window and scope command arguments."
+)]
 fn action(
     bootstrap: State<'_, Bootstrap>,
     window: tauri::WebviewWindow,
     scope: CommandScope<String>,
-    action: String,
+    action: &str,
     diagnostic: Option<frontend_diagnostics::FrontendDiagnostic>,
 ) -> Result<Option<Vec<String>>, String> {
     if scope.allows().is_empty() {
         return Err("The frontend origin is not authorized.".into());
     }
     let snapshot = bootstrap.snapshot()?;
-    if matches!(action.as_str(), "uncaught-error" | "unhandled-rejection") {
+    if matches!(action, "uncaught-error" | "unhandled-rejection") {
         authorize_document(&window, scope.allows())?;
         if snapshot.phase == StartupPhase::Ready {
             authorize_frontend(&snapshot, &window, scope.allows())?;
@@ -533,13 +585,14 @@ fn action(
         return Ok(None);
     }
     authorize_frontend(&snapshot, &window, scope.allows())?;
-    match action.as_str() {
+    match action {
         "probe" => Ok(None),
         "status" => Ok(Some(snapshot.warnings)),
         "open-logs" => open_path(snapshot.logs_path, "logs").map(|()| None),
         "open-settings" => open_path(snapshot.settings_path, "settings file").map(|()| None),
         "quit" => {
             let hwnd = window.hwnd().map_err(|error| error.to_string())?.0;
+            // SAFETY: GetForegroundWindow takes no arguments; its handle is only compared.
             if window.label() != "main" || !std::ptr::eq(unsafe { GetForegroundWindow() }, hwnd) {
                 return Err(
                     "Quit shortcut is available only in the foreground main window.".into(),
