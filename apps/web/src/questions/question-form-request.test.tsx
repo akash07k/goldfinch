@@ -196,3 +196,71 @@ it("keeps a disconnected answer editable until submission becomes available", as
     vi.resetAllMocks();
   }
 });
+
+it("keeps a deferred answer when switching from modal to inline presentation", async () => {
+  const request = validateQuestionFormRequest({
+    method: "question-form",
+    id: "request",
+    sessionId: "session",
+    toolCallId: "tool",
+    form: {
+      message: "Choose",
+      requestedSchema: { properties: { note: { type: "string" } } },
+    },
+  });
+  vi.mocked(submitQuestionForm).mockResolvedValue("accepted");
+  const close = vi.fn();
+  const container = document.body.appendChild(document.createElement("div"));
+  const target = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const returnFocus = createRef<HTMLElement>();
+  const render = (presentation: "modal" | "inline", open: boolean) =>
+    root.render(
+      <QuestionFormRequestView
+        request={request}
+        foreground
+        connected
+        presentation={presentation}
+        inlineTarget={target}
+        open={open}
+        returnFocus={returnFocus}
+        onHeading={() => {}}
+        onClose={close}
+        onAnswerStart={() => {}}
+        onAnswerOutcome={() => {}}
+        onAnswerFailure={() => {}}
+      />,
+    );
+  const button = (text: string) => {
+    const found = [...document.querySelectorAll("button")].find(
+      (item) => item.textContent === text,
+    );
+    if (!found) throw new Error(`Missing button: ${text}`);
+    return found;
+  };
+  try {
+    await act(async () => render("modal", true));
+    const field = document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea');
+    if (!field) throw new Error("Missing answer field");
+    await act(async () => {
+      Reflect.set(HTMLTextAreaElement.prototype, "value", "Draft", field);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("Handle later").click());
+    expect(close).toHaveBeenCalledOnce();
+    await act(async () => render("modal", false));
+    await act(async () => render("inline", false));
+    expect(target.querySelector("textarea")?.value).toBe("Draft");
+    await act(async () => button("Submit answers").click());
+    expect(submitQuestionForm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        response: { outcome: "answered", answers: { note: { kind: "value", value: "Draft" } } },
+      }),
+    );
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    target.remove();
+    vi.resetAllMocks();
+  }
+});
