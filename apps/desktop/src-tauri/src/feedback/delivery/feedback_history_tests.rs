@@ -1,5 +1,8 @@
+use super::super::{SpeechWorker, speech_tests};
 use super::*;
+use crate::startup_state::StartupState;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
     System::Memory::{
