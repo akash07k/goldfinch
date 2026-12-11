@@ -8,14 +8,27 @@ use crate::{
     window_owner,
 };
 
+/// Name of the per-session ownership marker used by the desktop application.
 pub const OWNER_NAME: &str = "Local\\Goldfinch.Desktop.Owner";
+/// Marker identifying the window owned by the active desktop instance.
 pub const WINDOW_MARKER: &str = "Goldfinch.Desktop.OwnerWindow";
 
+/// Result of selecting the desktop instance responsible for startup.
+#[derive(Debug)]
+#[non_exhaustive]
 pub enum StartupOwner {
+    /// The caller created and retains the ownership marker.
     Owner(SessionOwner),
+    /// Another instance owns the marker and has this window handle.
     Existing(isize),
 }
 
+/// Acquires ownership or finds the existing owner's window before `timeout`.
+///
+/// # Errors
+///
+/// Returns an error if ownership or window discovery fails, the timeout cannot
+/// be represented, or the existing owner's window does not appear in time.
 pub fn acquire(owner_name: &str, marker: &str, timeout: Duration) -> io::Result<StartupOwner> {
     let deadline = Instant::now()
         .checked_add(timeout)
