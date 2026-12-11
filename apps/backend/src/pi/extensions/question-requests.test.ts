@@ -2,6 +2,7 @@ import { afterEach, expect, it } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { validateQuestionForm } from "contracts";
 import { createQuestionJournal } from "./question-journal";
 import { createQuestionRequests } from "./question-requests";
@@ -82,6 +83,50 @@ it("preserves accepted answers and bound retry identity across restart", async (
   expect(
     await failureOf(reopened.submit({ ...submission, sessionId: "other" }, user)),
   ).toBeInstanceOf(Error);
+});
+
+it("recovers an acknowledged answer after the submitting process exits", async () => {
+  const root = await mkdtemp(join(tmpdir(), "goldfinch-question-process-"));
+  roots.push(root);
+  const child = Bun.spawn({
+    cmd: [
+      process.execPath,
+      "-e",
+      [
+        "const { createQuestionJournal } = await import(process.argv[2]);",
+        "const { createQuestionRequests } = await import(process.argv[3]);",
+        "const service = createQuestionRequests(createQuestionJournal(process.argv[1]), console.error);",
+        "const ready = Promise.withResolvers();",
+        'const form = { message: "Choose", requestedSchema: { properties: {} } };',
+        'const completion = service.ask("session", "tool-call", form, ready.resolve);',
+        "await ready.promise;",
+        'const request = service.pending("session")[0];',
+        'const submission = { sessionId: "session", id: request.id, submissionId: "submission", response: { outcome: "answered", answers: {} } };',
+        'const result = await service.submit(submission, { kind: "user" });',
+        'if (result.status !== "accepted") throw new Error("Answer was not accepted.");',
+        "await completion;",
+        "await new Promise((resolve) => process.stdout.write(JSON.stringify(submission), resolve));",
+        "process.exit(17);",
+      ].join(" "),
+      root,
+      pathToFileURL(join(import.meta.dir, "question-journal.ts")).href,
+      pathToFileURL(join(import.meta.dir, "question-requests.ts")).href,
+    ],
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [output, stderr, exitCode] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  expect({ exitCode, stderr }).toEqual({ exitCode: 17, stderr: "" });
+  const submission: unknown = JSON.parse(output);
+  const reopened = createQuestionRequests(createQuestionJournal(root), (error) => {
+    throw error;
+  });
+  expect(await reopened.submit(submission, user)).toEqual({ status: "accepted" });
+  expect((await reopened.recovery()).records).toHaveLength(1);
 });
 
 it("can retry recovery after a journal read failure", async () => {
