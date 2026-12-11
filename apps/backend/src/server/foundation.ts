@@ -21,6 +21,8 @@ import {
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { createConversation } from "../pi/conversation/conversation";
+import { createQuestionJournal } from "../pi/extensions/question-journal";
+import { createQuestionRequests } from "../pi/extensions/question-requests";
 import { configuredSessionDirectory, createSessionManager, samePath } from "../pi/sessions/manager";
 import { createSessionVisits } from "../pi/sessions/discovery/session-visits";
 import { createSessionDiscovery } from "./sessions/discovery/session-discovery";
@@ -130,6 +132,9 @@ export function createFoundationHandler(
     (error) => reportError(error, "conversation"),
     logger,
     () => getState().settings.providers?.automaticCatalogRefresh ?? true,
+    createQuestionRequests(createQuestionJournal(dataRoot), (error) =>
+      reportError(error, "conversation"),
+    ),
   );
   const views = createConversationViews(conversation, subscribers, canDeliverRemoteEvents);
   const providerSetup = createProviderSetupService(dataRoot, conversation.refreshProviderModels, {

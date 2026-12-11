@@ -21,6 +21,7 @@ import type { createConversation } from "../../pi/conversation/conversation";
 import { isErrorCode } from "../../storage/atomic-file";
 import { withEditorOrigin } from "../../pi/extensions/editor-origin";
 import { historyRoutes } from "./history-routes";
+import { questionRoutes } from "./question-routes";
 
 export function conversationRoutes(
   conversation: ReturnType<typeof createConversation>,
@@ -38,6 +39,8 @@ export function conversationRoutes(
       }
     });
   });
+
+  app.route("/", questionRoutes(conversation, reportError));
 
   app.post("/input", async (context) => {
     let response: ReturnType<typeof validateInputResponse>;
