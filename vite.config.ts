@@ -28,7 +28,7 @@ export default defineConfig({
       "check:native": [
         "cargo fmt --all --check",
         "cargo check -p goldfinch",
-        "cargo clippy --workspace --all-targets -- -D warnings",
+        "cargo clippy --workspace --all-targets --all-features -- -D warnings",
         "cargo test -p goldfinch",
         "cargo test -p goldfinch-line-limit",
       ],
