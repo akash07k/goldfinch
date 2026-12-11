@@ -93,6 +93,7 @@ export function createQuestionLifecycle(
     submissionId: string,
     input: unknown,
     provenance: QuestionProvenance,
+    authorize?: () => void,
   ): Promise<Outcome> {
     if (!submissionId) throw new Error("Question submission ID is required.");
     const previous = submissions.get(submissionId);
@@ -112,11 +113,15 @@ export function createQuestionLifecycle(
     if (request.state.status === "interrupted") return "interrupted";
     if (request.state.status === "settling") {
       await request.state.attempt;
-      return submit(identity, submissionId, input, provenance);
+      return submit(identity, submissionId, input, provenance, authorize);
     }
 
     const response = structuredClone(validateQuestionFormResponse(request.form, input));
     const origin = structuredClone(provenance);
+    if (origin.kind === "agent") {
+      if (!authorize) throw new Error("Agent response authorization is required.");
+      authorize();
+    }
     const accepted = {
       ...request.identity,
       submissionId,
@@ -209,5 +214,9 @@ export function createQuestionLifecycle(
     return request?.state.status === "accepted" ? structuredClone(request.state.record) : undefined;
   }
 
-  return { open, restore, submit, interrupt, accepted };
+  function isPending(identity: QuestionIdentity): boolean {
+    return find(identity)?.state.status === "pending";
+  }
+
+  return { open, restore, submit, interrupt, accepted, isPending };
 }

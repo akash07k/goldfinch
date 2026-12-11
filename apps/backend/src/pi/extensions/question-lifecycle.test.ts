@@ -113,6 +113,35 @@ it("interrupts pending requests without accepting late submissions", async () =>
   expect(writes).toBe(0);
 });
 
+it("consumes agent authorization only for a new accepted attempt", async () => {
+  let writes = 0;
+  const lifecycle = createQuestionLifecycle(async () => {
+    writes++;
+  });
+  const completion = lifecycle.open(identity, form);
+  const agent = { kind: "agent", sessionId: "destination" } as const;
+  expect(await failureOf(lifecycle.submit(identity, "submission", answer, agent))).toEqual(
+    new Error("Agent response authorization is required."),
+  );
+  expect(
+    await failureOf(
+      lifecycle.submit(identity, "submission", answer, agent, () => {
+        throw new Error("Authorization does not match.");
+      }),
+    ),
+  ).toEqual(new Error("Authorization does not match."));
+  expect(writes).toBe(0);
+  let uses = 0;
+  const authorize = () => {
+    if (++uses !== 1) throw new Error("Authorization already used.");
+  };
+  expect(await lifecycle.submit(identity, "submission", answer, agent, authorize)).toBe("accepted");
+  expect(await completion).toEqual(answer);
+  expect(await lifecycle.submit(identity, "submission", answer, agent, authorize)).toBe("accepted");
+  expect(uses).toBe(1);
+  expect(writes).toBe(1);
+});
+
 it("reports a failed settlement and applies a waiting interruption", async () => {
   const writing = Promise.withResolvers<void>();
   const entered = Promise.withResolvers<void>();

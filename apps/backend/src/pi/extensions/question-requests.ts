@@ -28,6 +28,7 @@ export function createQuestionRequests(journal: Journal, reportError: (error: Er
 
   const pending = new Map<string, QuestionFormRequest>();
   const identities = new Map<string, QuestionIdentity>();
+  const listeners = new Set<() => void>();
   const lifecycle = createQuestionLifecycle(async (record) => {
     try {
       const result = await journal.persist(record);
@@ -41,6 +42,11 @@ export function createQuestionRequests(journal: Journal, reportError: (error: Er
     }
   });
   let initializing: Promise<void> | undefined;
+
+  function changed(notify: () => void) {
+    notify();
+    for (const listener of listeners) listener();
+  }
 
   function initialize(): Promise<void> {
     initializing ??= (async () => {
@@ -97,7 +103,7 @@ export function createQuestionRequests(journal: Journal, reportError: (error: Er
       });
     };
     signal?.addEventListener("abort", interrupt, { once: true });
-    notify();
+    changed(notify);
     try {
       const response = await completion;
       const accepted = lifecycle.accepted(identity);
@@ -112,11 +118,11 @@ export function createQuestionRequests(journal: Journal, reportError: (error: Er
     } finally {
       signal?.removeEventListener("abort", interrupt);
       pending.delete(request.id);
-      notify();
+      changed(notify);
     }
   }
 
-  async function submit(input: unknown, provenance: QuestionProvenance) {
+  async function submit(input: unknown, provenance: QuestionProvenance, authorize?: () => void) {
     const submission = validateQuestionFormSubmission(input);
     if (submission.response.outcome === "interrupted")
       throw new Error("An interruption cannot be submitted as an answer.");
@@ -131,6 +137,7 @@ export function createQuestionRequests(journal: Journal, reportError: (error: Er
       submission.submissionId,
       submission.response,
       provenance,
+      authorize,
     );
     return { status };
   }
@@ -195,6 +202,17 @@ export function createQuestionRequests(journal: Journal, reportError: (error: Er
     recovery,
     dismissRecovery,
     restoreRecorded,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    getPending(sessionId: string, requestId: string) {
+      const request = pending.get(requestId);
+      const identity = identities.get(requestId);
+      return request?.sessionId === sessionId && identity && lifecycle.isPending(identity)
+        ? structuredClone(request)
+        : undefined;
+    },
     pending(sessionId: string) {
       return [...pending.values()]
         .filter((request) => request.sessionId === sessionId)
