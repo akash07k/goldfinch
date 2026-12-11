@@ -54,6 +54,9 @@ it("validates fields, reviews labeled defaults, and confirms skipped answers", a
   };
   try {
     await act(async () => root.render(<Example />));
+    const region = container.querySelector("section[aria-labelledby]");
+    expect(region?.getAttribute("aria-labelledby")).toBe(region?.querySelector("h2")?.id);
+    expect(region?.querySelectorAll("fieldset")).toHaveLength(3);
     await act(async () => button("Review answers").click());
     expect(container.textContent).toContain("A required field cannot be skipped.");
     expect(submit).not.toHaveBeenCalled();
@@ -71,6 +74,9 @@ it("validates fields, reviews labeled defaults, and confirms skipped answers", a
     expect(container.textContent).toContain("(Empty value)");
     expect(container.textContent).toContain("Skipped");
     expect(document.activeElement?.textContent).toBe("Review your answers before submitting.");
+    await act(async () => button("Edit answers").click());
+    expect(container.querySelector<HTMLInputElement>('input[type="radio"]')?.checked).toBe(true);
+    await act(async () => button("Review answers").click());
     await act(async () => button("Submit answers").click());
     expect(submit).not.toHaveBeenCalled();
     expect(document.activeElement?.textContent).toBe("Go back");
