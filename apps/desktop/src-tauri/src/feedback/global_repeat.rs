@@ -20,16 +20,17 @@ use windows_sys::Win32::{
     },
 };
 
-const REPEAT_ID: i32 = 0x4746;
+const REPEAT_ID: u16 = 0x4746;
 const REPEAT_TIMEOUT: Duration = Duration::from_secs(3);
 type Repeat = Arc<dyn Fn() + Send + Sync>;
 
-#[derive(Default)]
+/// Coordinates a single outstanding repeat request with the frontend.
+#[derive(Debug, Default)]
 pub struct RepeatSync {
     state: Mutex<RepeatState>,
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct RepeatState {
     next: u64,
     pending: Option<(u64, Sender<()>)>,
@@ -75,15 +76,24 @@ impl RepeatSync {
         Ok(false)
     }
 
+    /// Completes an active repeat request when delivery succeeds.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request is stale, delivery fails, or the requester disconnected.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the active request unexpectedly disappears while the state is locked.
     pub fn respond(&self, id: u64, deliver: impl FnOnce() -> io::Result<bool>) -> io::Result<bool> {
         let mut state = self
             .state
             .lock()
             .map_err(|_| io::Error::other("Repeat coordination is unavailable"))?;
-        if !state
+        if state
             .pending
             .as_ref()
-            .is_some_and(|(current, _)| *current == id)
+            .is_none_or(|(current, _)| *current != id)
         {
             return Err(io::Error::other("The repeat request is no longer active"));
         }
@@ -98,6 +108,11 @@ impl RepeatSync {
     }
 }
 
+/// Requests the latest announcement from the frontend without blocking the caller.
+///
+/// # Errors
+///
+/// Returns an error if coordination, thread creation, or uncertainty reporting fails.
 pub fn request(
     app: &AppHandle,
     sync: Arc<RepeatSync>,
@@ -163,27 +178,41 @@ pub fn request(
     Ok(())
 }
 
+/// Registers the repeat shortcut and attaches its handler to the window.
+///
+/// # Errors
+///
+/// Returns an error if the window is unavailable or shortcut registration fails.
 pub fn register(window: isize, repeat: impl Fn() + Send + Sync + 'static) -> io::Result<()> {
-    let window = window as HWND;
+    let window: HWND = std::ptr::with_exposed_provenance_mut(window.cast_unsigned());
+    // SAFETY: IsWindow checks the handle without dereferencing application memory.
     if window.is_null() || unsafe { IsWindow(window) } == 0 {
         return Err(io::Error::other("The main window is unavailable"));
     }
+    // SAFETY: The validated window handle and hotkey parameters are passed by value.
     if unsafe {
         RegisterHotKey(
             window,
-            REPEAT_ID,
+            i32::from(REPEAT_ID),
             MOD_ALT | MOD_CONTROL | MOD_NOREPEAT,
-            VK_F9 as u32,
+            u32::from(VK_F9),
         )
     } == 0
     {
         return Err(io::Error::last_os_error());
     }
     let repeat: Box<Repeat> = Box::new(Arc::new(repeat));
-    let data = Box::into_raw(repeat) as usize;
+    let data = Box::into_raw(repeat).expose_provenance();
+    // SAFETY: data identifies the boxed callback until the subclass is removed.
     if unsafe { SetWindowSubclass(window, Some(handle), data, data) } == 0 {
-        unsafe { drop(Box::from_raw(data as *mut Repeat)) };
-        if unsafe { UnregisterHotKey(window, REPEAT_ID) } == 0 {
+        // SAFETY: Installation failed, so ownership of the callback remains here.
+        unsafe {
+            drop(Box::from_raw(
+                std::ptr::with_exposed_provenance_mut::<Repeat>(data),
+            ));
+        }
+        // SAFETY: This hotkey was registered above on the same window.
+        if unsafe { UnregisterHotKey(window, i32::from(REPEAT_ID)) } == 0 {
             return Err(io::Error::other(format!(
                 "Cannot install the repeat shortcut handler or unregister it: {}",
                 io::Error::last_os_error()
@@ -204,24 +233,33 @@ unsafe extern "system" fn handle(
     id: usize,
     data: usize,
 ) -> LRESULT {
-    if message == WM_HOTKEY && wparam == REPEAT_ID as usize {
-        let repeat = Arc::clone(unsafe { &*(data as *const Repeat) });
+    if message == WM_HOTKEY && wparam == usize::from(REPEAT_ID) {
+        // SAFETY: A successful subclass installation keeps this boxed callback alive.
+        let repeat = Arc::clone(unsafe { &*std::ptr::with_exposed_provenance::<Repeat>(data) });
         repeat();
         return 0;
     }
     if message == WM_NCDESTROY {
-        if unsafe { UnregisterHotKey(window, REPEAT_ID) } == 0 {
+        // SAFETY: The shortcut belongs to this window and its ID was registered above.
+        if unsafe { UnregisterHotKey(window, i32::from(REPEAT_ID)) } == 0 {
             log::error!(
                 "Cannot unregister the repeat shortcut: {}",
                 io::Error::last_os_error()
             );
         }
+        // SAFETY: Windows invokes this callback with the installed window and subclass ID.
         if unsafe { RemoveWindowSubclass(window, Some(handle), id) } != 0 {
-            unsafe { drop(Box::from_raw(data as *mut Repeat)) };
+            // SAFETY: Successful removal transfers the boxed callback back to this handler once.
+            unsafe {
+                drop(Box::from_raw(
+                    std::ptr::with_exposed_provenance_mut::<Repeat>(data),
+                ));
+            }
         } else {
             log::error!("Cannot remove the repeat shortcut handler");
         }
     }
+    // SAFETY: These are the window message parameters supplied by the subclass dispatcher.
     unsafe { DefSubclassProc(window, message, wparam, lparam) }
 }
 
