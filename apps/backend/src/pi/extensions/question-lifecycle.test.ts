@@ -48,6 +48,7 @@ it("settles once and returns the same outcome to an identical retry", async () =
   expect(records[0]).toMatchObject({
     ...identity,
     submissionId: "submission",
+    form,
     response: answer,
     provenance: user,
   });

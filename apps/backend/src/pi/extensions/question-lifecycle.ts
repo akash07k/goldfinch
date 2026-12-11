@@ -6,10 +6,11 @@ import {
   type QuestionFormResponse,
 } from "contracts";
 
-type QuestionIdentity = { sessionId: string; requestId: string; toolCallId: string };
-type QuestionProvenance = { kind: "user" } | { kind: "agent"; sessionId: string };
-type AcceptedQuestion = QuestionIdentity & {
+export type QuestionIdentity = { sessionId: string; requestId: string; toolCallId: string };
+export type QuestionProvenance = { kind: "user" } | { kind: "agent"; sessionId: string };
+export type AcceptedQuestion = QuestionIdentity & {
   submissionId: string;
+  form: QuestionForm;
   response: QuestionFormResponse;
   provenance: QuestionProvenance;
 };
@@ -87,7 +88,13 @@ export function createQuestionLifecycle(persist: (accepted: AcceptedQuestion) =>
 
     const response = structuredClone(validateQuestionFormResponse(request.form, input));
     const origin = structuredClone(provenance);
-    const accepted = { ...request.identity, submissionId, response, provenance: origin };
+    const accepted = {
+      ...request.identity,
+      submissionId,
+      form: request.form,
+      response,
+      provenance: origin,
+    };
     const attempt = Promise.resolve().then(async (): Promise<Outcome> => {
       try {
         await persist(accepted);
