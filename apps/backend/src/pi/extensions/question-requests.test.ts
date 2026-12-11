@@ -117,6 +117,123 @@ it("waits for settlement before resolving a competing interruption", async () =>
   expect((await completion).response).toEqual(response);
 });
 
+it("does not open a question after its session stops while storage initializes", async () => {
+  const journal = await fixture();
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const service = createQuestionRequests(
+    {
+      ...journal,
+      async list() {
+        entered.resolve();
+        await release.promise;
+        return journal.list();
+      },
+    },
+    (error) => {
+      throw error;
+    },
+  );
+  let allowed = true;
+  const completion = service.ask(
+    "session",
+    "tool-call",
+    form,
+    () => {
+      throw new Error("An interrupted question should not be published.");
+    },
+    undefined,
+    () => allowed,
+  );
+  await entered.promise;
+  allowed = false;
+  await service.interruptSession("session");
+  release.resolve();
+  expect((await completion).response).toEqual({ outcome: "interrupted" });
+  expect(service.pending("session")).toEqual([]);
+});
+
+it("waits for settling answers when interrupting one session", async () => {
+  const journal = await fixture();
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const service = createQuestionRequests(
+    {
+      ...journal,
+      async persist(record) {
+        entered.resolve();
+        await release.promise;
+        return journal.persist(record);
+      },
+    },
+    (error) => {
+      throw error;
+    },
+  );
+  const ready = Promise.withResolvers<void>();
+  const completion = service.ask("session", "tool-call", form, ready.resolve);
+  await ready.promise;
+  const otherReady = Promise.withResolvers<void>();
+  const other = service.ask("other", "other-tool", form, otherReady.resolve);
+  await otherReady.promise;
+  const request = service.pending("session")[0];
+  if (!request) throw new Error("Expected a pending question.");
+  const submission = service.submit(
+    { sessionId: "session", id: request.id, submissionId: "submission", response },
+    user,
+  );
+  await entered.promise;
+  let stopped = false;
+  const interruption = service.interruptSession("session").then(() => {
+    stopped = true;
+  });
+  await Promise.resolve();
+  expect(stopped).toBe(false);
+  release.resolve();
+  expect(await submission).toEqual({ status: "accepted" });
+  await interruption;
+  expect((await completion).response).toEqual(response);
+  expect(service.pending("other")).toHaveLength(1);
+  await service.interruptSession("other");
+  expect((await other).response).toEqual({ outcome: "interrupted" });
+});
+
+it("reports a failed settlement to a competing session interruption", async () => {
+  const journal = await fixture();
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const service = createQuestionRequests(
+    {
+      ...journal,
+      async persist() {
+        entered.resolve();
+        await release.promise;
+        throw new Error("Cannot write answer.");
+      },
+    },
+    (error) => {
+      throw error;
+    },
+  );
+  const ready = Promise.withResolvers<void>();
+  const completion = service.ask("session", "tool-call", form, ready.resolve);
+  await ready.promise;
+  const request = service.pending("session")[0];
+  if (!request) throw new Error("Expected a pending question.");
+  const submission = failureOf(
+    service.submit(
+      { sessionId: "session", id: request.id, submissionId: "submission", response },
+      user,
+    ),
+  );
+  await entered.promise;
+  const interruption = failureOf(service.interruptSession("session"));
+  release.resolve();
+  expect(await submission).toEqual(new Error("Cannot write answer."));
+  expect(await interruption).toEqual(new Error("Cannot write answer."));
+  expect((await completion).response).toEqual({ outcome: "interrupted" });
+});
+
 it("keeps failed settlements pending and rejects late responses after interruption", async () => {
   const journal = await fixture();
   const service = createQuestionRequests(

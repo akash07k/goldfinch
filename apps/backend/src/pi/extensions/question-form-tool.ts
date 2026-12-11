@@ -8,6 +8,7 @@ export function createQuestionFormTool(
   questions: ReturnType<typeof createQuestionRequests>,
   sessionId: string,
   notify: () => void,
+  canAsk: () => boolean = () => true,
 ) {
   return defineTool<typeof questionFormSchema, QuestionResult>({
     name: "ask_user",
@@ -22,6 +23,7 @@ export function createQuestionFormTool(
         validateQuestionForm(params),
         notify,
         signal,
+        canAsk,
       );
       return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
     },

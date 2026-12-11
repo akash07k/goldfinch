@@ -62,6 +62,7 @@ export function createQuestionRequests(journal: Journal, reportError: (error: Er
     form: QuestionForm,
     notify: () => void,
     signal?: AbortSignal,
+    canAsk: () => boolean = () => true,
   ): Promise<{
     requestId: string;
     toolCallId: string;
@@ -80,7 +81,7 @@ export function createQuestionRequests(journal: Journal, reportError: (error: Er
     );
     const identity = { sessionId, requestId: request.id, toolCallId };
     await initialize();
-    if (signal?.aborted)
+    if (signal?.aborted || !canAsk())
       return { requestId: request.id, toolCallId, response: { outcome: "interrupted" } };
     const completion = lifecycle.open(identity, request.form);
     identities.set(request.id, identity);
@@ -136,10 +137,23 @@ export function createQuestionRequests(journal: Journal, reportError: (error: Er
     return lifecycle.interrupt(identity);
   }
 
+  async function interruptSession(sessionId: string) {
+    const active = [...pending.values()].filter((request) => request.sessionId === sessionId);
+    const results = await Promise.allSettled(
+      active.map((request) => interrupt(sessionId, request.id)),
+    );
+    const errors = results.flatMap((result) =>
+      result.status === "rejected" ? [result.reason] : [],
+    );
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) throw new AggregateError(errors, "Cannot interrupt questions");
+  }
+
   return {
     ask,
     submit,
     interrupt,
+    interruptSession,
     pending(sessionId: string) {
       return [...pending.values()]
         .filter((request) => request.sessionId === sessionId)
