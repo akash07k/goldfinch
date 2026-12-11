@@ -15,6 +15,7 @@ use windows::{
     },
     core::{HRESULT, PCWSTR},
 };
+use windows_legacy as windows;
 
 /// The result of a Windows shell deletion.
 #[expect(
@@ -54,7 +55,7 @@ type DeleteResult = Rc<RefCell<Option<(HRESULT, Option<IShellItem>)>>>;
     reason = "The Windows implement macro generates these COM interface conversions"
 )]
 mod delete_sink {
-    use super::{DeleteResult, HRESULT, IFileOperationProgressSink, IShellItem, PCWSTR};
+    use super::{DeleteResult, HRESULT, IFileOperationProgressSink, IShellItem, PCWSTR, windows};
     use windows::Win32::UI::Shell::IFileOperationProgressSink_Impl;
     use windows::core::{Ref, implement};
 
@@ -327,7 +328,7 @@ mod tests {
         fs, ptr,
         time::{SystemTime, UNIX_EPOCH},
     };
-    use windows::Win32::UI::Shell::FOF_NOCONFIRMATION;
+    use windows_legacy::Win32::UI::Shell::FOF_NOCONFIRMATION;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
     };

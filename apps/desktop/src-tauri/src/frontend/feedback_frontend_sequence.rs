@@ -92,7 +92,7 @@ pub(super) async fn feedback_share_sequence(
                     // SAFETY: The live environment creates a new buffer of the requested size.
                     let buffer = unsafe { environment.CreateSharedBuffer(size) }
                         .map_err(|error| error.to_string())?;
-                    let mut handle = windows::Win32::Foundation::HANDLE::default();
+                    let mut handle = windows_legacy::Win32::Foundation::HANDLE::default();
                     // SAFETY: The buffer is live and handle is writable output storage.
                     unsafe { buffer.FileMappingHandle(&raw mut handle) }
                         .map_err(|error| error.to_string())?;

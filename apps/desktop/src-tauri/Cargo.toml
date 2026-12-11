@@ -32,17 +32,23 @@ tauri-plugin-log = "2"
 
 [target.'cfg(windows)'.dependencies]
 prismer = { version = "=0.1.7", features = ["static"] }
-sha2 = "0.11.1"
+sha2 = "0.11.3"
 velopack = "=1.2.161"
 webview2-com = "=0.39.1"
-windows = { version = "0.62.2", features = [
+windows = { version = "0.101.0", features = [
   "Win32_Foundation",
   "Win32_System_Com",
   "Win32_System_LibraryLoader",
   "Win32_UI_Shell",
 ] }
+# WebView2 and the apartment-bound shell callback use the 0.62 COM bindings.
 windows-core = "0.62.2"
-windows-sys = { version = "0.61.2", features = [
+windows-legacy = { package = "windows", version = "0.62.2", features = [
+  "Win32_Foundation",
+  "Win32_System_Com",
+  "Win32_UI_Shell",
+] }
+windows-sys = { version = "0.101.0", features = [
   "Win32_Foundation",
   "Win32_Globalization",
   "Win32_Media_Audio",
