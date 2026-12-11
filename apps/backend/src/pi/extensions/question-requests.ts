@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import {
   validateQuestionFormRequest,
   validateQuestionFormSubmission,
@@ -166,6 +167,26 @@ export function createQuestionRequests(journal: Journal, reportError: (error: Er
     return { status: await journal.dismiss(record) };
   }
 
+  async function restoreRecorded(input: unknown) {
+    const record = validateQuestionRecoveryRecord(input);
+    await initialize();
+    const identity = {
+      sessionId: record.sessionId,
+      requestId: record.requestId,
+      toolCallId: record.toolCallId,
+    };
+    const existing = lifecycle.accepted(identity);
+    if (existing) {
+      if (!isDeepStrictEqual(existing, record))
+        throw new Error("Recorded question answer differs.");
+      return;
+    }
+    if (identities.has(identity.requestId))
+      throw new Error("Recorded question identity is in use.");
+    lifecycle.restore(record);
+    identities.set(identity.requestId, identity);
+  }
+
   return {
     ask,
     submit,
@@ -173,6 +194,7 @@ export function createQuestionRequests(journal: Journal, reportError: (error: Er
     interruptSession,
     recovery,
     dismissRecovery,
+    restoreRecorded,
     pending(sessionId: string) {
       return [...pending.values()]
         .filter((request) => request.sessionId === sessionId)

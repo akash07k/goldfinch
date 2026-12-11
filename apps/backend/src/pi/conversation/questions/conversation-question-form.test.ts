@@ -7,6 +7,7 @@ import { createQuestionRequests } from "../../extensions/question-requests";
 import * as piSession from "../../sessions/session";
 import { cleanupFixtures, fixture, loadFaux } from "../../test-fixture";
 import { createConversation } from "../conversation";
+import { restoreRecordedQuestions } from "./question-recorded-history";
 
 afterEach(cleanupFixtures);
 
@@ -137,6 +138,56 @@ it.each(["answer", "stop", "close"] as const)(
             }),
           }),
         );
+        const saved = (await journal.list()).records[0];
+        if (!saved) throw new Error("Missing saved answer.");
+        await conversation.close();
+        expect(await journal.dismiss(saved)).toBe("removed");
+        const sessionFile = manager.getSessionFile();
+        if (!sessionFile) throw new Error("Missing session file.");
+        const tampered = SessionManager.open(sessionFile, undefined, cwd);
+        const toolResult = tampered
+          .getEntries()
+          .find(
+            (entry) =>
+              entry.type === "message" &&
+              entry.message.role === "toolResult" &&
+              entry.message.toolName === "ask_user",
+          );
+        if (
+          !toolResult ||
+          toolResult.type !== "message" ||
+          toolResult.message.role !== "toolResult"
+        )
+          throw new Error("Missing question result.");
+        toolResult.message.toolCallId = "different-call";
+        const rejected = createQuestionRequests(journal, (error) => failures.push(error));
+        const rejectedErrors: Error[] = [];
+        await restoreRecordedQuestions(tampered, rejected, (error) => rejectedErrors.push(error));
+        expect(rejectedErrors).toHaveLength(1);
+        expect(await rejected.submit(submission, { kind: "user" })).toEqual({ status: "unknown" });
+
+        const reopenedRequests = createQuestionRequests(journal, (error) => failures.push(error));
+        const reopened = createConversation(
+          () => {},
+          (error) => failures.push(error),
+          undefined,
+          undefined,
+          reopenedRequests,
+        );
+        try {
+          expect(await reopened.open(SessionManager.open(sessionFile, undefined, cwd))).toBe(true);
+          expect(await reopenedRequests.submit(submission, { kind: "user" })).toEqual({
+            status: "accepted",
+          });
+          expect(
+            await reopenedRequests.submit(
+              { ...submission, submissionId: "another" },
+              { kind: "user" },
+            ),
+          ).toEqual({ status: "settled" });
+        } finally {
+          await reopened.close();
+        }
       }
       expect(failures).toEqual([]);
     } finally {

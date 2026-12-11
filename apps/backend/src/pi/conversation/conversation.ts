@@ -10,6 +10,7 @@ import { createInputRequests } from "../extensions/input";
 import type { createQuestionRequests } from "../extensions/question-requests";
 import { attachQuestionSession } from "./questions/conversation-question-session";
 import { questionActions } from "./questions/question-actions";
+import { restoreRecordedQuestions } from "./questions/question-recorded-history";
 import { createTranscript } from "./messaging/transcript";
 import {
   assertRetainedHistory,
@@ -272,6 +273,7 @@ export function createConversation(
       try {
         await options?.prepareDestination?.();
         if (options?.prepareDestination) assertAdmission();
+        if (questions) await restoreRecordedQuestions(manager, questions, reportError);
         const { startPiSession } = await import("../sessions/session");
         const result = await startPiSession({
           sessionManager: manager,
