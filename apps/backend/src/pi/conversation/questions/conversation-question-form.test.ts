@@ -144,27 +144,46 @@ it.each(["answer", "stop", "close"] as const)(
         expect(await journal.dismiss(saved)).toBe("removed");
         const sessionFile = manager.getSessionFile();
         if (!sessionFile) throw new Error("Missing session file.");
-        const tampered = SessionManager.open(sessionFile, undefined, cwd);
-        const toolResult = tampered
-          .getEntries()
-          .find(
-            (entry) =>
-              entry.type === "message" &&
-              entry.message.role === "toolResult" &&
-              entry.message.toolName === "ask_user",
-          );
-        if (
-          !toolResult ||
-          toolResult.type !== "message" ||
-          toolResult.message.role !== "toolResult"
-        )
-          throw new Error("Missing question result.");
-        toolResult.message.toolCallId = "different-call";
-        const rejected = createQuestionRequests(journal, (error) => failures.push(error));
-        const rejectedErrors: Error[] = [];
-        await restoreRecordedQuestions(tampered, rejected, (error) => rejectedErrors.push(error));
-        expect(rejectedErrors).toHaveLength(1);
-        expect(await rejected.submit(submission, { kind: "user" })).toEqual({ status: "unknown" });
+        for (const mismatch of ["tool-call", "answer", "form"] as const) {
+          const tampered = SessionManager.open(sessionFile, undefined, cwd);
+          const toolResult = tampered
+            .getEntries()
+            .find(
+              (entry) =>
+                entry.type === "message" &&
+                entry.message.role === "toolResult" &&
+                entry.message.toolName === "ask_user",
+            );
+          if (
+            !toolResult ||
+            toolResult.type !== "message" ||
+            toolResult.message.role !== "toolResult"
+          )
+            throw new Error("Missing question result.");
+          if (mismatch === "tool-call") toolResult.message.toolCallId = "different-call";
+          if (mismatch === "answer") toolResult.message.content = [{ type: "text", text: "{}" }];
+          if (mismatch === "form") {
+            const assistant = tampered
+              .getEntries()
+              .find((entry) => entry.type === "message" && entry.message.role === "assistant");
+            if (
+              !assistant ||
+              assistant.type !== "message" ||
+              assistant.message.role !== "assistant"
+            )
+              throw new Error("Missing assistant message.");
+            const call = assistant.message.content.find((part) => part.type === "toolCall");
+            if (!call || call.type !== "toolCall") throw new Error("Missing tool call.");
+            call.arguments = { message: "Another question", requestedSchema: { properties: {} } };
+          }
+          const rejected = createQuestionRequests(journal, (error) => failures.push(error));
+          const rejectedErrors: Error[] = [];
+          await restoreRecordedQuestions(tampered, rejected, (error) => rejectedErrors.push(error));
+          expect(rejectedErrors).toHaveLength(1);
+          expect(await rejected.submit(submission, { kind: "user" })).toEqual({
+            status: "unknown",
+          });
+        }
 
         const reopenedRequests = createQuestionRequests(journal, (error) => failures.push(error));
         const reopened = createConversation(

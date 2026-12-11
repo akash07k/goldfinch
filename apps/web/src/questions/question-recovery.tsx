@@ -129,6 +129,10 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
               ) : (
                 <p>Outcome: {record.response.outcome}</p>
               )}
+              <details>
+                <summary>Show exact response</summary>
+                <pre>{JSON.stringify(record.response, null, 2)}</pre>
+              </details>
               <Button type="button" disabled={busy} onClick={() => void copy(record)}>
                 Copy answer
               </Button>

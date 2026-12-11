@@ -64,6 +64,9 @@ it("offers explicit review, copying, and dismissal of an unavailable session ans
     expect(details.textContent).toContain("Tool call: tool-call");
     expect(details.textContent).toContain("Dark blue");
     expect(details.textContent).toContain("false");
+    expect(details.querySelector("pre")?.textContent).toBe(
+      JSON.stringify(record.response, null, 2),
+    );
     await act(async () => button("Copy answer").click());
     expect(writeClipboardText).toHaveBeenCalledWith(JSON.stringify(record.response, null, 2));
     await act(async () => button("Dismiss saved answer").click());
