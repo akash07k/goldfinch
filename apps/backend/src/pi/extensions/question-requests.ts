@@ -1,0 +1,133 @@
+import { randomUUID } from "node:crypto";
+import {
+  validateQuestionFormRequest,
+  validateQuestionFormSubmission,
+  type QuestionForm,
+  type QuestionFormRequest,
+  type QuestionFormResponse,
+} from "contracts";
+import { QuestionJournalConflict, type createQuestionJournal } from "./question-journal";
+import {
+  createQuestionLifecycle,
+  type QuestionIdentity,
+  type QuestionProvenance,
+} from "./question-lifecycle";
+
+type Journal = ReturnType<typeof createQuestionJournal>;
+
+export function createQuestionRequests(journal: Journal, reportError: (error: Error) => void) {
+  function report(error: Error) {
+    try {
+      reportError(error);
+    } catch {
+      process.emitWarning("Cannot report a question journal failure.");
+    }
+  }
+
+  const pending = new Map<string, QuestionFormRequest>();
+  const identities = new Map<string, QuestionIdentity>();
+  const lifecycle = createQuestionLifecycle(async (record) => {
+    try {
+      const result = await journal.persist(record);
+      if (result.cleanupError) report(result.cleanupError);
+    } catch (error) {
+      if (error instanceof QuestionJournalConflict) {
+        if (error.cleanupError) report(error.cleanupError);
+        return error.accepted();
+      }
+      throw error;
+    }
+  });
+  let initializing: Promise<void> | undefined;
+
+  function initialize(): Promise<void> {
+    initializing ??= (async () => {
+      const { records, errors } = await journal.list();
+      for (const error of errors) report(error);
+      for (const record of records) {
+        lifecycle.restore(record);
+        identities.set(record.requestId, {
+          sessionId: record.sessionId,
+          requestId: record.requestId,
+          toolCallId: record.toolCallId,
+        });
+      }
+    })();
+    return initializing;
+  }
+
+  async function ask(
+    sessionId: string,
+    toolCallId: string,
+    form: QuestionForm,
+    notify: () => void,
+    signal?: AbortSignal,
+  ): Promise<QuestionFormResponse> {
+    await initialize();
+    if (signal?.aborted) return { outcome: "interrupted" };
+    const request = structuredClone(
+      validateQuestionFormRequest({
+        method: "question-form",
+        id: randomUUID(),
+        sessionId,
+        toolCallId,
+        form,
+      }),
+    );
+    const identity = { sessionId, requestId: request.id, toolCallId };
+    const completion = lifecycle.open(identity, request.form);
+    identities.set(request.id, identity);
+    pending.set(request.id, request);
+    const interrupt = () => {
+      void lifecycle.interrupt(identity).catch((error: unknown) => {
+        report(error instanceof Error ? error : new Error(String(error)));
+      });
+    };
+    signal?.addEventListener("abort", interrupt, { once: true });
+    notify();
+    try {
+      return await completion;
+    } finally {
+      signal?.removeEventListener("abort", interrupt);
+      pending.delete(request.id);
+      notify();
+    }
+  }
+
+  async function submit(input: unknown, provenance: QuestionProvenance) {
+    const submission = validateQuestionFormSubmission(input);
+    if (submission.response.outcome === "interrupted")
+      throw new Error("An interruption cannot be submitted as an answer.");
+    await initialize();
+    const known = identities.get(submission.id);
+    const identity =
+      known?.sessionId === submission.sessionId
+        ? known
+        : { sessionId: submission.sessionId, requestId: submission.id, toolCallId: "" };
+    const status = await lifecycle.submit(
+      identity,
+      submission.submissionId,
+      submission.response,
+      provenance,
+    );
+    return { status };
+  }
+
+  async function interrupt(sessionId: string, requestId: string) {
+    await initialize();
+    const identity = identities.get(requestId);
+    if (!identity || identity.sessionId !== sessionId) return "unknown";
+    return lifecycle.interrupt(identity);
+  }
+
+  return {
+    ask,
+    submit,
+    interrupt,
+    pending(sessionId: string) {
+      return [...pending.values()]
+        .filter((request) => request.sessionId === sessionId)
+        .map((request) => structuredClone(request));
+    },
+  };
+}

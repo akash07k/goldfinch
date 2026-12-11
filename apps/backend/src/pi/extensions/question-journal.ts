@@ -6,6 +6,22 @@ import { validateQuestionForm, validateQuestionFormResponse } from "contracts";
 import { isErrorCode, readUtf8 } from "../../storage/atomic-file";
 import type { AcceptedQuestion, QuestionIdentity, QuestionProvenance } from "./question-lifecycle";
 
+export class QuestionJournalConflict extends Error {
+  readonly #record: AcceptedQuestion;
+
+  constructor(
+    record: AcceptedQuestion,
+    readonly cleanupError?: Error,
+  ) {
+    super("Question already has a different accepted response.");
+    this.#record = record;
+  }
+
+  accepted(): AcceptedQuestion {
+    return structuredClone(this.#record);
+  }
+}
+
 function recordName(identity: QuestionIdentity) {
   const digest = createHash("sha256")
     .update(JSON.stringify([identity.sessionId, identity.requestId]))
@@ -117,8 +133,8 @@ export function createQuestionJournal(dataRoot: string) {
         await link(temporary, destination);
       } catch (error) {
         if (!isErrorCode(error, "EEXIST")) throw error;
-        if (!isDeepStrictEqual(await read(name), record))
-          throw new Error("Question already has a different accepted response.");
+        const existing = await read(name);
+        if (!isDeepStrictEqual(existing, record)) throw new QuestionJournalConflict(existing);
       }
       published = true;
     } catch (error) {
@@ -126,11 +142,17 @@ export function createQuestionJournal(dataRoot: string) {
         try {
           await unlink(temporary);
         } catch (cleanupError) {
-          if (!isErrorCode(cleanupError, "ENOENT"))
+          if (!isErrorCode(cleanupError, "ENOENT")) {
+            if (error instanceof QuestionJournalConflict)
+              throw new QuestionJournalConflict(
+                error.accepted(),
+                new Error("Cannot clean up question journal entry.", { cause: cleanupError }),
+              );
             throw new AggregateError(
               [error, cleanupError],
               "Cannot write question journal record.",
             );
+          }
         }
       }
       throw error;

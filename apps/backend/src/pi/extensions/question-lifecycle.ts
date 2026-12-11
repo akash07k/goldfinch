@@ -35,7 +35,9 @@ type Submission = {
   attempt: Promise<Outcome>;
 };
 
-export function createQuestionLifecycle(persist: (accepted: AcceptedQuestion) => Promise<void>) {
+export function createQuestionLifecycle(
+  persist: (accepted: AcceptedQuestion) => Promise<void | AcceptedQuestion>,
+) {
   const requests = new Map<string, Request>();
   const submissions = new Map<string, Submission>();
 
@@ -123,12 +125,56 @@ export function createQuestionLifecycle(persist: (accepted: AcceptedQuestion) =>
       provenance: origin,
     };
     const attempt = Promise.resolve().then(async (): Promise<Outcome> => {
+      let existing: void | AcceptedQuestion;
       try {
-        await persist(accepted);
+        existing = await persist(accepted);
       } catch (error) {
         request.state = { status: "pending" };
         submissions.delete(submissionId);
         throw error;
+      }
+      if (existing) {
+        const restored = structuredClone(existing);
+        let savedResponse: QuestionFormResponse;
+        try {
+          if (
+            !isDeepStrictEqual(
+              {
+                sessionId: restored.sessionId,
+                requestId: restored.requestId,
+                toolCallId: restored.toolCallId,
+              },
+              request.identity,
+            ) ||
+            !isDeepStrictEqual(restored.form, request.form)
+          )
+            throw new Error("Accepted question identity does not match the pending request.");
+          const winner = submissions.get(restored.submissionId);
+          if (winner && restored.submissionId !== submissionId)
+            throw new Error("Accepted question submission identity is already in use.");
+          savedResponse = validateQuestionFormResponse(request.form, restored.response);
+        } catch (error) {
+          submissions.delete(submissionId);
+          request.state = { status: "interrupted" };
+          request.finish({ outcome: "interrupted" });
+          throw error;
+        }
+        const sameSubmission = restored.submissionId === submissionId;
+        const sameContent =
+          isDeepStrictEqual(savedResponse, response) &&
+          isDeepStrictEqual(restored.provenance, origin);
+        submissions.delete(submissionId);
+        submissions.set(restored.submissionId, {
+          identity: request.identity,
+          response: savedResponse,
+          provenance: restored.provenance,
+          attempt: Promise.resolve("accepted"),
+        });
+        request.state = { status: "accepted" };
+        request.finish(savedResponse);
+        if (sameSubmission && !sameContent)
+          throw new Error("Question submission ID is already bound to another response.");
+        return sameSubmission ? "accepted" : "settled";
       }
       request.state = { status: "accepted" };
       request.finish(response);

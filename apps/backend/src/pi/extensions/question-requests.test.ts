@@ -1,0 +1,232 @@
+import { afterEach, expect, it } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { validateQuestionForm } from "contracts";
+import { createQuestionJournal } from "./question-journal";
+import { createQuestionRequests } from "./question-requests";
+
+const roots: string[] = [];
+const form = validateQuestionForm({
+  message: "Choose",
+  requestedSchema: { properties: { choice: { type: "string", enum: ["a"] } } },
+});
+const response = {
+  outcome: "answered" as const,
+  answers: { choice: { kind: "selected" as const, value: "a" } },
+};
+const user = { kind: "user" } as const;
+
+function failureOf(value: Promise<unknown>): Promise<unknown> {
+  return value.then(
+    () => {
+      throw new Error("Expected rejection.");
+    },
+    (error: unknown) => error,
+  );
+}
+
+async function fixture() {
+  const root = await mkdtemp(join(tmpdir(), "goldfinch-question-requests-"));
+  roots.push(root);
+  return createQuestionJournal(root);
+}
+
+afterEach(async () => {
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+});
+
+it("preserves accepted answers and bound retry identity across restart", async () => {
+  const journal = await fixture();
+  const service = createQuestionRequests(journal, (error) => {
+    throw error;
+  });
+  const ready = Promise.withResolvers<void>();
+  const completion = service.ask("session", "tool-call", form, ready.resolve);
+  await ready.promise;
+  const request = service.pending("session")[0];
+  if (!request) throw new Error("Expected a pending question.");
+  const submission = {
+    sessionId: request.sessionId,
+    id: request.id,
+    submissionId: "submission",
+    response,
+  };
+  expect(await service.submit(submission, user)).toEqual({ status: "accepted" });
+  expect(await completion).toEqual(response);
+  expect(service.pending("session")).toEqual([]);
+  expect((await journal.list()).records[0]).toMatchObject({
+    sessionId: "session",
+    requestId: request.id,
+    toolCallId: "tool-call",
+    submissionId: "submission",
+    response,
+  });
+  const reopened = createQuestionRequests(journal, (error) => {
+    throw error;
+  });
+  expect(await reopened.submit(submission, user)).toEqual({ status: "accepted" });
+  expect(await reopened.submit({ ...submission, submissionId: "other" }, user)).toEqual({
+    status: "settled",
+  });
+  expect(
+    await failureOf(reopened.submit({ ...submission, response: { outcome: "declined" } }, user)),
+  ).toBeInstanceOf(Error);
+  expect(
+    await failureOf(reopened.submit({ ...submission, sessionId: "other" }, user)),
+  ).toBeInstanceOf(Error);
+});
+
+it("waits for settlement before resolving a competing interruption", async () => {
+  const journal = await fixture();
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const service = createQuestionRequests(
+    {
+      ...journal,
+      async persist(record) {
+        entered.resolve();
+        await release.promise;
+        return journal.persist(record);
+      },
+    },
+    (error) => {
+      throw error;
+    },
+  );
+  const ready = Promise.withResolvers<void>();
+  const completion = service.ask("session", "tool-call", form, ready.resolve);
+  await ready.promise;
+  const request = service.pending("session")[0];
+  if (!request) throw new Error("Expected a pending question.");
+  const submission = service.submit(
+    { sessionId: "session", id: request.id, submissionId: "submission", response },
+    user,
+  );
+  await entered.promise;
+  const interruption = service.interrupt("session", request.id);
+  release.resolve();
+  expect(await submission).toEqual({ status: "accepted" });
+  expect(await interruption).toBe("settled");
+  expect(await completion).toEqual(response);
+});
+
+it("keeps failed settlements pending and rejects late responses after interruption", async () => {
+  const journal = await fixture();
+  const service = createQuestionRequests(
+    {
+      ...journal,
+      async persist() {
+        throw new Error("Cannot write answer.");
+      },
+    },
+    (error) => {
+      throw error;
+    },
+  );
+  const ready = Promise.withResolvers<void>();
+  const completion = service.ask("session", "tool-call", form, ready.resolve);
+  await ready.promise;
+  const request = service.pending("session")[0];
+  if (!request) throw new Error("Expected a pending question.");
+  const submission = { sessionId: "session", id: request.id, submissionId: "submission", response };
+  expect(await failureOf(service.submit(submission, user))).toEqual(
+    new Error("Cannot write answer."),
+  );
+  expect(service.pending("session")).toHaveLength(1);
+  expect(await service.interrupt("session", request.id)).toBe("interrupted");
+  expect(await completion).toEqual({ outcome: "interrupted" });
+  expect(await service.submit(submission, user)).toEqual({ status: "interrupted" });
+  expect((await journal.list()).records).toEqual([]);
+});
+
+it("reconciles an answer published by another writer", async () => {
+  const journal = await fixture();
+  const service = createQuestionRequests(journal, (error) => {
+    throw error;
+  });
+  const ready = Promise.withResolvers<void>();
+  const completion = service.ask("session", "tool-call", form, ready.resolve);
+  await ready.promise;
+  const request = service.pending("session")[0];
+  if (!request) throw new Error("Expected a pending question.");
+  await journal.persist({
+    sessionId: "session",
+    requestId: request.id,
+    toolCallId: "tool-call",
+    submissionId: "winner",
+    form,
+    response,
+    provenance: user,
+  });
+  const losing = {
+    sessionId: "session",
+    id: request.id,
+    submissionId: "other",
+    response: { outcome: "declined" as const },
+  };
+  expect(await service.submit(losing, user)).toEqual({ status: "settled" });
+  expect(await completion).toEqual(response);
+  expect(await service.submit({ ...losing, submissionId: "winner", response }, user)).toEqual({
+    status: "accepted",
+  });
+});
+
+it("interrupts a pending request when a stored identity conflicts with its tool call", async () => {
+  const journal = await fixture();
+  const service = createQuestionRequests(journal, (error) => {
+    throw error;
+  });
+  const ready = Promise.withResolvers<void>();
+  const completion = service.ask("session", "tool-call", form, ready.resolve);
+  await ready.promise;
+  const request = service.pending("session")[0];
+  if (!request) throw new Error("Expected a pending question.");
+  await journal.persist({
+    sessionId: "session",
+    requestId: request.id,
+    toolCallId: "other-tool-call",
+    submissionId: "winner",
+    form,
+    response,
+    provenance: user,
+  });
+  const submission = {
+    sessionId: "session",
+    id: request.id,
+    submissionId: "other",
+    response,
+  };
+  expect(await failureOf(service.submit(submission, user))).toBeInstanceOf(Error);
+  expect(await completion).toEqual({ outcome: "interrupted" });
+  expect(await service.submit(submission, user)).toEqual({ status: "interrupted" });
+});
+
+it("reports cleanup failures without rejecting an already published answer", async () => {
+  const journal = await fixture();
+  const warnings: Error[] = [];
+  const service = createQuestionRequests(
+    {
+      ...journal,
+      async persist(record) {
+        await journal.persist(record);
+        return { cleanupError: new Error("Cannot clean up journal entry.") };
+      },
+    },
+    (error) => warnings.push(error),
+  );
+  const ready = Promise.withResolvers<void>();
+  const completion = service.ask("session", "tool-call", form, ready.resolve);
+  await ready.promise;
+  const request = service.pending("session")[0];
+  if (!request) throw new Error("Expected a pending question.");
+  expect(
+    await service.submit(
+      { sessionId: "session", id: request.id, submissionId: "submission", response },
+      user,
+    ),
+  ).toEqual({ status: "accepted" });
+  expect(await completion).toEqual(response);
+  expect(warnings).toEqual([new Error("Cannot clean up journal entry.")]);
+  expect((await journal.list()).records).toHaveLength(1);
+});
