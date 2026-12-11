@@ -20,7 +20,7 @@ mod quit;
 #[path = "startup_supervisor_support.rs"]
 mod support;
 pub use command::RuntimeCommand;
-use support::{PendingDeletion, PendingQuit, fail, lock, next_request_id};
+use support::{PendingQuit, fail, lock};
 
 use crate::{
     backend_attempt::{BackendAttempt, BackendEvent},
@@ -119,120 +119,47 @@ pub fn supervise(
                     session_id,
                     token,
                     reply,
-                }) => {
-                    if pending_deletion.is_some() || pending_quit.is_some() {
-                        let _ = reply.send(Err(io::Error::other(
-                            "Session deletion or Quit is already pending",
-                        )));
-                    } else {
-                        match attempt.begin_session_deletion(
-                            &id,
-                            &cwd,
-                            &session_file,
-                            &session_id,
-                            token.as_deref(),
-                        ) {
-                            Ok(()) => {
-                                pending_deletion = Some(PendingDeletion::Beginning {
-                                    id,
-                                    reply: Some(reply),
-                                })
-                            }
-                            Err(error) => {
-                                let _ = reply.send(Err(error));
-                            }
-                        }
-                    }
-                }
+                }) => deletion::begin(
+                    &mut attempt,
+                    &mut pending_deletion,
+                    pending_quit.as_ref(),
+                    deletion::Begin {
+                        id,
+                        cwd,
+                        session_file,
+                        session_id,
+                        token,
+                        reply,
+                    },
+                ),
                 Ok(RuntimeCommand::AbandonDeletion { id, confirmed }) => {
-                    match pending_deletion.take() {
-                        Some(PendingDeletion::Beginning { id: active, reply }) if id == active => {
-                            drop(reply);
-                            pending_deletion = Some(PendingDeletion::Beginning { id, reply: None });
-                        }
-                        Some(PendingDeletion::Active {
-                            id: active,
-                            token,
-                            cleanup_failed,
-                        }) if id == active => {
-                            if confirmed && cleanup_failed {
-                                continue;
-                            }
-                            let finish_id = next_request_id(&mut request_id);
-                            if let Err(error) =
-                                attempt.finish_session_deletion(&finish_id, &token, confirmed)
-                            {
-                                fail(
-                                    &state,
-                                    format!("Cannot release abandoned deletion: {error}"),
-                                    &notify_failure,
-                                )?;
-                                attempt.stop_after_error();
-                            } else {
-                                pending_deletion = Some(PendingDeletion::Finishing {
-                                    id: finish_id,
-                                    operation_id: id,
-                                    token,
-                                    confirmed,
-                                    reply: None,
-                                });
-                            }
-                        }
-                        Some(PendingDeletion::Finishing {
-                            id: finish_id,
-                            operation_id,
-                            token,
-                            confirmed: was_confirmed,
-                            reply,
-                        }) if id == operation_id => {
-                            drop(reply);
-                            pending_deletion = Some(PendingDeletion::Finishing {
-                                id: finish_id,
-                                operation_id,
-                                token,
-                                confirmed: was_confirmed || confirmed,
-                                reply: None,
-                            });
-                        }
-                        other => pending_deletion = other,
+                    if deletion::abandon(
+                        &mut attempt,
+                        &state,
+                        &mut pending_deletion,
+                        &mut request_id,
+                        &notify_failure,
+                        deletion::Abandon { id, confirmed },
+                    )?
+                    .is_break()
+                    {
+                        continue;
                     }
                 }
                 Ok(RuntimeCommand::FinishDeletion {
                     token,
                     deleted,
                     reply,
-                }) => match pending_deletion.take() {
-                    Some(PendingDeletion::Active {
-                        id: operation_id,
-                        token: active,
-                        cleanup_failed,
-                    }) if active == token => {
-                        let id = next_request_id(&mut request_id);
-                        match attempt.finish_session_deletion(&id, &token, deleted) {
-                            Ok(()) => {
-                                pending_deletion = Some(PendingDeletion::Finishing {
-                                    id,
-                                    operation_id,
-                                    token,
-                                    confirmed: deleted,
-                                    reply: Some(reply),
-                                })
-                            }
-                            Err(error) => {
-                                pending_deletion = Some(PendingDeletion::Active {
-                                    id: operation_id,
-                                    token,
-                                    cleanup_failed,
-                                });
-                                let _ = reply.send(Err(error));
-                            }
-                        }
-                    }
-                    other => {
-                        pending_deletion = other;
-                        let _ = reply.send(Err(io::Error::other("Invalid session deletion")));
-                    }
-                },
+                }) => deletion::finish(
+                    &mut attempt,
+                    &mut pending_deletion,
+                    &mut request_id,
+                    deletion::Finish {
+                        token,
+                        deleted,
+                        reply,
+                    },
+                ),
                 Err(TryRecvError::Empty | TryRecvError::Disconnected) => {}
             }
         }
