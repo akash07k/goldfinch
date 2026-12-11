@@ -20,7 +20,8 @@ use windows_sys::Win32::{
 
 struct OpenClipboardGuard;
 
-#[derive(Serialize)]
+/// A clipboard file and any digest needed for comparison with existing names.
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipboardFile {
     #[serde(flatten)]
@@ -31,6 +32,7 @@ pub struct ClipboardFile {
 
 impl Drop for OpenClipboardGuard {
     fn drop(&mut self) {
+        // SAFETY: This guard is created only after OpenClipboard succeeds on this thread.
         if unsafe { CloseClipboard() } == 0 {
             log::error!("Cannot close the clipboard: {}", io::Error::last_os_error());
         }
@@ -38,23 +40,28 @@ impl Drop for OpenClipboardGuard {
 }
 
 fn file_paths(drop: HDROP) -> Result<Vec<String>, String> {
+    // SAFETY: The caller supplies a live CF_HDROP handle while the clipboard is open.
     let count = unsafe { DragQueryFileW(drop, u32::MAX, ptr::null_mut(), 0) };
     if count == 0 {
         return Err("The clipboard file list is empty or invalid.".into());
     }
     let mut paths = Vec::new();
     for index in 0..count {
+        // SAFETY: The handle remains live and the null buffer requests the path length.
         let length = unsafe { DragQueryFileW(drop, index, ptr::null_mut(), 0) };
         if length == 0 || length >= 32767 {
             return Err("Cannot read a clipboard file path.".into());
         }
-        let mut path = vec![0u16; length as usize + 1];
+        let length_usize =
+            usize::try_from(length).map_err(|_| "Cannot read a clipboard file path.".to_owned())?;
+        let mut path = vec![0u16; length_usize + 1];
+        // SAFETY: The handle remains live and path has length + 1 writable UTF-16 units.
         let copied = unsafe { DragQueryFileW(drop, index, path.as_mut_ptr(), length + 1) };
         if copied != length {
             return Err("Cannot read a complete clipboard file path.".into());
         }
         paths.push(
-            String::from_utf16(&path[..length as usize])
+            String::from_utf16(&path[..length_usize])
                 .map_err(|_| "A clipboard file path is not valid Unicode.".to_owned())?,
         );
     }
@@ -62,12 +69,14 @@ fn file_paths(drop: HDROP) -> Result<Vec<String>, String> {
 }
 
 fn digest_file(path: &Path) -> io::Result<String> {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+
     let mut file = File::open(path)?;
     if !file.metadata()?.is_file() {
         return Err(io::Error::other("Not a file"));
     }
     let mut hash = Sha256::new();
-    let mut buffer = [0; 65536];
+    let mut buffer = vec![0; 65536];
     loop {
         let count = file.read(&mut buffer)?;
         if count == 0 {
@@ -75,11 +84,13 @@ fn digest_file(path: &Path) -> io::Result<String> {
         }
         hash.update(&buffer[..count]);
     }
-    Ok(hash
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect())
+    let digest = hash.finalize();
+    let mut result = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        result.push(char::from(HEX[usize::from(byte >> 4)]));
+        result.push(char::from(HEX[usize::from(byte & 0x0f)]));
+    }
+    Ok(result)
 }
 
 fn describe_files(paths: Vec<String>, names: &[String]) -> Vec<ClipboardFile> {
@@ -110,24 +121,35 @@ fn describe_files(paths: Vec<String>, names: &[String]) -> Vec<ClipboardFile> {
         .collect()
 }
 
+/// Reads clipboard file paths and hashes files whose names match existing entries.
+///
+/// # Errors
+///
+/// Returns an error if the clipboard changes or its file list cannot be read.
 pub fn files(names: &[String]) -> Result<Vec<ClipboardFile>, String> {
+    // SAFETY: Reading the clipboard sequence requires no pointers or owned handles.
     let sequence = unsafe { GetClipboardSequenceNumber() };
-    if unsafe { IsClipboardFormatAvailable(CF_HDROP as u32) } == 0 {
+    // SAFETY: The clipboard format identifier is passed by value.
+    if unsafe { IsClipboardFormatAvailable(u32::from(CF_HDROP)) } == 0 {
         return Ok(Vec::new());
     }
+    // SAFETY: A null owner associates the open clipboard with the current task.
     if unsafe { OpenClipboard(ptr::null_mut()) } == 0 {
         return Err(format!(
             "Cannot open the clipboard: {}",
             io::Error::last_os_error()
         ));
     }
-    let _clipboard = OpenClipboardGuard;
+    let clipboard = OpenClipboardGuard;
+    // SAFETY: The sequence and format queries take no pointers.
     if unsafe { GetClipboardSequenceNumber() } != sequence
-        || unsafe { IsClipboardFormatAvailable(CF_HDROP as u32) } == 0
+        // SAFETY: The clipboard format identifier is passed by value.
+        || unsafe { IsClipboardFormatAvailable(u32::from(CF_HDROP)) } == 0
     {
         return Err("The clipboard changed while pasting files.".into());
     }
-    let handle = unsafe { GetClipboardData(CF_HDROP as u32) };
+    // SAFETY: The clipboard is open and the requested format was checked above.
+    let handle = unsafe { GetClipboardData(u32::from(CF_HDROP)) };
     if handle.is_null() {
         return Err(format!(
             "Cannot read clipboard files: {}",
@@ -135,7 +157,7 @@ pub fn files(names: &[String]) -> Result<Vec<ClipboardFile>, String> {
         ));
     }
     let paths = file_paths(handle)?;
-    drop(_clipboard);
+    drop(clipboard);
     Ok(describe_files(paths, names))
 }
 
