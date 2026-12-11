@@ -13,16 +13,17 @@ use std::{
 mod command;
 #[path = "startup_supervisor_deletion.rs"]
 mod deletion;
+#[path = "startup_supervisor_exit.rs"]
+mod exit;
 #[path = "startup_supervisor_quit.rs"]
 mod quit;
 #[path = "startup_supervisor_support.rs"]
 mod support;
 pub use command::RuntimeCommand;
-use support::{PendingDeletion, PendingQuit, fail, lock, next_request_id, set_failure};
+use support::{PendingDeletion, PendingQuit, fail, lock, next_request_id};
 
 use crate::{
     backend_attempt::{BackendAttempt, BackendEvent},
-    control_message::BackendControl,
     feedback_coordinator::ConversationFeedback,
     startup_state::{StartupPhase, StartupState},
 };
@@ -324,99 +325,28 @@ pub fn supervise(
                 &id,
                 result,
             )?,
-            Ok(Some(BackendEvent::Failure(failure))) => match failure {
-                BackendControl::StartupFailure { message, path, .. } => {
-                    let message = match path {
-                        Some(path) => format!("{message}\n{path}"),
-                        None => message,
-                    };
-                    fail(&state, message, &notify_failure)?;
-                }
-                BackendControl::BackendFailure { message } => {
-                    let mut current = lock(&state)?;
-                    if current.snapshot().phase == StartupPhase::Ready {
-                        current.warn(message);
-                    } else {
-                        let stopping = set_failure(&mut current, message);
-                        drop(current);
-                        if stopping {
-                            notify_failure(true);
-                        }
-                        attempt.stop_after_error();
-                    }
-                }
-                _ => {
-                    fail(
-                        &state,
-                        "Invalid backend failure event".into(),
-                        &notify_failure,
-                    )?;
-                    attempt.stop_after_error();
-                }
-            },
+            Ok(Some(BackendEvent::Failure(failure))) => {
+                exit::failure(&mut attempt, &state, &notify_failure, failure)?;
+            }
             Ok(Some(BackendEvent::TimedOut { termination_error })) => {
-                let message = match termination_error {
-                    Some(error) => format!("Backend startup timed out. Cannot stop it: {error}"),
-                    None => "Backend startup timed out. The process was forcibly stopped.".into(),
-                };
-                let prior = lock(&state)?.snapshot();
-                if prior.phase == StartupPhase::Error {
-                    if let Some(detail) = prior.message {
-                        fail(&state, format!("{detail}\n{message}"), &notify_failure)?;
-                    } else {
-                        fail(&state, message, &notify_failure)?;
-                    }
-                } else {
-                    fail(&state, message, &notify_failure)?;
-                }
+                exit::timed_out(&state, &notify_failure, termination_error)?;
             }
             Ok(Some(BackendEvent::Exited {
                 status,
                 stderr_tail,
                 forced,
             })) => {
-                let mut state = lock(&state)?;
-                let phase = state.snapshot().phase;
-                let stopping = state.shutdown_can_finish();
-                if !attempt.shutdown_requested()
-                    || (!attempt.force_quit_requested() && !status.success())
-                {
-                    log::error!(target: "goldfinch::backend",
-                        "Backend exited unexpectedly phase={last_phase:?} code={:?}", status.code());
-                }
-                if phase != StartupPhase::Error
-                    && phase != StartupPhase::ShutdownError
-                    && !attempt.shutdown_requested()
-                {
-                    let detail = String::from_utf8_lossy(&stderr_tail);
-                    let detail = detail.trim();
-                    let message = if detail.is_empty() {
-                        format!("The backend exited unexpectedly ({status}).")
-                    } else {
-                        format!("The backend exited unexpectedly ({status}):\n{detail}")
-                    };
-                    state.fail(message);
-                } else if attempt.shutdown_requested()
-                    && !attempt.force_quit_requested()
-                    && (forced || !status.success())
-                {
-                    state.fail(format!(
-                        "Backend shutdown did not complete cleanly ({status})."
-                    ));
-                }
-                if stopping
-                    && (attempt.force_quit_requested()
-                        || (attempt.shutdown_requested() && status.success() && !forced))
-                {
-                    state.finish_shutdown();
-                } else {
-                    state.finish();
-                }
-                let failed_shutdown = stopping && state.snapshot().phase == StartupPhase::Error;
-                drop(state);
-                if failed_shutdown || phase == StartupPhase::Ready {
-                    notify_failure(failed_shutdown);
-                }
+                exit::exited(
+                    &attempt,
+                    &state,
+                    &notify_failure,
+                    last_phase,
+                    &exit::Exit {
+                        status,
+                        stderr_tail,
+                        forced,
+                    },
+                )?;
                 return Ok(());
             }
             Ok(None) => {}
@@ -443,6 +373,7 @@ pub fn supervise(
 
 #[cfg(test)]
 mod tests {
+    use super::support::set_failure;
     use super::*;
 
     #[test]
