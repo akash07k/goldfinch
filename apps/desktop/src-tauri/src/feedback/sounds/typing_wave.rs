@@ -183,7 +183,7 @@ impl Drop for TypingWave {
 
 #[cfg(test)]
 mod tests {
-    #![allow(non_snake_case)]
+    #![allow(non_snake_case, reason = "The fake functions mirror WinMM names")]
 
     use std::sync::Mutex;
 
@@ -213,7 +213,7 @@ mod tests {
         }
     }
 
-    pub unsafe fn waveOutOpen(
+    pub(super) unsafe fn waveOutOpen(
         device: *mut HWAVEOUT,
         _: u32,
         _: *const WAVEFORMATEX,
@@ -223,45 +223,50 @@ mod tests {
     ) -> u32 {
         let code = call("open");
         if code == 0 {
+            // SAFETY: The caller supplies writable device storage.
             unsafe { *device = ptr::without_provenance_mut(1) };
         }
         code
     }
 
-    pub unsafe fn waveOutPrepareHeader(_: HWAVEOUT, header: *mut WAVEHDR, _: u32) -> u32 {
-        assert_eq!(unsafe { (*header).dwFlags }, 0);
+    pub(super) unsafe fn waveOutPrepareHeader(_: HWAVEOUT, header: *mut WAVEHDR, _: u32) -> u32 {
+        // SAFETY: The caller supplies a live wave header.
+        let flags = unsafe { (*header).dwFlags };
+        assert_eq!(flags, 0);
         let code = call("prepare");
         if code == 0 {
+            // SAFETY: The caller supplies a live, writable wave header.
             unsafe { (*header).dwFlags |= WHDR_PREPARED };
         }
         code
     }
 
-    pub unsafe fn waveOutWrite(_: HWAVEOUT, header: *mut WAVEHDR, _: u32) -> u32 {
-        assert_eq!(
-            unsafe { (*header).dwFlags },
-            WHDR_PREPARED | WHDR_BEGINLOOP | WHDR_ENDLOOP
-        );
-        assert_eq!(unsafe { (*header).dwLoops }, u32::MAX);
+    pub(super) unsafe fn waveOutWrite(_: HWAVEOUT, header: *mut WAVEHDR, _: u32) -> u32 {
+        // SAFETY: The caller supplies a live wave header.
+        let flags = unsafe { (*header).dwFlags };
+        assert_eq!(flags, WHDR_PREPARED | WHDR_BEGINLOOP | WHDR_ENDLOOP);
+        // SAFETY: The caller supplies a live wave header.
+        let loops = unsafe { (*header).dwLoops };
+        assert_eq!(loops, u32::MAX);
         call("write")
     }
 
-    pub unsafe fn waveOutReset(_: HWAVEOUT) -> u32 {
+    pub(super) unsafe fn waveOutReset(_: HWAVEOUT) -> u32 {
         call("reset")
     }
 
-    pub unsafe fn waveOutUnprepareHeader(_: HWAVEOUT, _: *mut WAVEHDR, _: u32) -> u32 {
+    pub(super) unsafe fn waveOutUnprepareHeader(_: HWAVEOUT, _: *mut WAVEHDR, _: u32) -> u32 {
         call("unprepare")
     }
 
-    pub unsafe fn waveOutClose(_: HWAVEOUT) -> u32 {
+    pub(super) unsafe fn waveOutClose(_: HWAVEOUT) -> u32 {
         call("close")
     }
 
     #[test]
     fn owns_and_releases_the_audio_buffer_across_success_and_failures() {
         assert!(TypingWave::start(b"not a wave", 0).is_err());
-        assert!(FAKE.lock().unwrap().calls.is_empty());
+        assert_eq!(FAKE.lock().unwrap().calls, Vec::<&str>::new());
         let wave = SoundCue::Typing.builtin();
         {
             let mut playback = TypingWave::start(&wave, 0).unwrap();
@@ -303,7 +308,7 @@ mod tests {
         high_rate[28..32].copy_from_slice(&2_000_000u32.to_le_bytes());
         assert!(TypingWave::start(&high_rate, 20_000).is_err());
         assert!(TypingWave::start(&wave, 20_001).is_err());
-        assert!(FAKE.lock().unwrap().calls.is_empty());
+        assert_eq!(FAKE.lock().unwrap().calls, Vec::<&str>::new());
         FAKE.lock().unwrap().fail_once = Some("prepare");
         assert!(TypingWave::start(&wave, 0).is_err());
         assert_eq!(

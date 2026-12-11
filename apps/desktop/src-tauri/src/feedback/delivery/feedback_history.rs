@@ -5,7 +5,7 @@ use crate::feedback_sequence::SharedCounter;
 
 impl FeedbackDelivery {
     #[cfg(test)]
-    pub fn remember(
+    pub(crate) fn remember(
         &self,
         message: String,
         details: Option<AnnouncementDetails>,
@@ -90,7 +90,7 @@ impl FeedbackDelivery {
     }
 
     #[cfg(test)]
-    pub fn repeat_latest(&self) -> io::Result<()> {
+    pub(crate) fn repeat_latest(&self) -> io::Result<()> {
         let message = self.latest()?.map_or_else(
             || "No announcements yet.".into(),
             |announcement| announcement.message,

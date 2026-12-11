@@ -64,7 +64,7 @@ impl std::fmt::Debug for FeedbackDelivery {
 
 impl FeedbackDelivery {
     #[cfg(test)]
-    pub fn new(state: Arc<Mutex<StartupState>>) -> Self {
+    pub(crate) fn new(state: Arc<Mutex<StartupState>>) -> Self {
         Self::with_connection(state, Arc::new(Mutex::new(None)))
     }
 
