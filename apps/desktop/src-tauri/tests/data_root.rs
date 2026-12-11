@@ -19,12 +19,12 @@ impl Fixture {
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
-                .unwrap()
+                .expect("system clock must be after the Unix epoch")
                 .as_nanos(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         );
         let path = std::env::temp_dir().join(unique);
-        fs::create_dir(&path).unwrap();
+        fs::create_dir(&path).expect("create data-root fixture");
         Self(path)
     }
 
@@ -35,7 +35,7 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
+        fs::remove_dir_all(&self.0).expect("remove data-root fixture");
     }
 }
 

@@ -45,7 +45,7 @@ fn drains_both_child_streams_and_keeps_only_the_startup_tail() {
 fn discards_startup_capture_after_readiness() {
     let drains = OutputDrains::start(io::empty(), io::repeat(b'x').take(32 * 1024));
     drains.discard_startup_tail().unwrap();
-    assert!(drains.finish().unwrap().is_empty());
+    assert_eq!(drains.finish().unwrap(), Vec::<u8>::new());
 }
 
 #[test]

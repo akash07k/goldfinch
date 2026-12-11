@@ -18,14 +18,15 @@ impl Fixture {
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
-                .unwrap()
+                .expect("system clock must be after the Unix epoch")
                 .as_nanos(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        fs::create_dir(&root).unwrap();
-        fs::create_dir_all(root.join("app").join("backend")).unwrap();
-        fs::create_dir_all(root.join("pi").join("theme")).unwrap();
-        fs::create_dir_all(root.join("photon")).unwrap();
+        fs::create_dir(&root).expect("create payload fixture root");
+        fs::create_dir_all(root.join("app").join("backend"))
+            .expect("create payload backend directory");
+        fs::create_dir_all(root.join("pi").join("theme")).expect("create payload theme directory");
+        fs::create_dir_all(root.join("photon")).expect("create payload photon directory");
         for path in [
             "backend.exe",
             "pi\\llama-provider.js",
@@ -34,7 +35,7 @@ impl Fixture {
             "pi\\theme\\dark.json",
             "pi\\theme\\light.json",
         ] {
-            fs::write(root.join(path), b"fixture").unwrap();
+            fs::write(root.join(path), b"fixture").expect("write payload fixture asset");
         }
         let fixture = Self(root);
         fixture.manifest(
@@ -44,7 +45,8 @@ impl Fixture {
     }
 
     fn manifest(&self, contents: &str) {
-        fs::write(self.0.join("app").join("manifest.json"), contents).unwrap();
+        fs::write(self.0.join("app").join("manifest.json"), contents)
+            .expect("write payload fixture manifest");
     }
 
     fn path(&self) -> &Path {
@@ -54,7 +56,7 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
+        fs::remove_dir_all(&self.0).expect("remove payload fixture");
     }
 }
 
@@ -75,8 +77,7 @@ fn creates_distinct_fixtures_concurrently() {
             .map(|thread| thread.join().unwrap())
             .collect::<Vec<_>>()
     });
-    let paths: std::collections::HashSet<_> =
-        fixtures.iter().map(|fixture| fixture.path()).collect();
+    let paths: std::collections::HashSet<_> = fixtures.iter().map(Fixture::path).collect();
     assert_eq!(paths.len(), fixtures.len());
 }
 
@@ -115,9 +116,7 @@ fn rejects_incompatible_or_invalid_manifests() {
         "invalid JSON",
     ] {
         fixture.manifest(contents);
-        let error = inspect(fixture.path(), fixture.path())
-            .err()
-            .expect("manifest must fail");
+        let error = inspect(fixture.path(), fixture.path()).expect_err("manifest must fail");
         assert!(error.to_string().contains("manifest"), "{error}");
     }
 }
@@ -135,9 +134,7 @@ fn rejects_missing_or_non_file_required_assets() {
     ] {
         let path = fixture.path().join(&relative);
         fs::remove_file(&path).unwrap();
-        let error = inspect(fixture.path(), fixture.path())
-            .err()
-            .expect("missing asset must fail");
+        let error = inspect(fixture.path(), fixture.path()).expect_err("missing asset must fail");
         assert!(
             error.to_string().contains(&path.display().to_string()),
             "{error}"

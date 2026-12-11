@@ -35,7 +35,7 @@ fn local_network_warning_tracks_exposure_and_failures() {
         ["Local network access is enabled. Cannot stop listener"]
     );
     state.finish();
-    assert!(state.snapshot().warnings.is_empty());
+    assert_eq!(state.snapshot().warnings, Vec::<String>::new());
 }
 
 #[test]

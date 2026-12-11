@@ -23,7 +23,7 @@ mod isolated;
 fn wait_for(runtime: &DesktopRuntime, phase: StartupPhase) -> StartupSnapshot {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
-        let snapshot = runtime.snapshot().unwrap();
+        let snapshot = runtime.snapshot().expect("read desktop startup snapshot");
         if snapshot.phase == phase && (phase != StartupPhase::Error || snapshot.retry_allowed) {
             return snapshot;
         }

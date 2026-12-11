@@ -42,7 +42,10 @@ fn rejects_truncated_and_invalid_frames() {
         vec![0, 0],
         vec![0, 0, 0, 2, 1],
         vec![0, 0, 0, 0],
-        ((MAX_FRAME_SIZE + 1) as u32).to_be_bytes().to_vec(),
+        u32::try_from(MAX_FRAME_SIZE + 1)
+            .expect("maximum frame size must fit in u32")
+            .to_be_bytes()
+            .to_vec(),
         u32::MAX.to_be_bytes().to_vec(),
     ] {
         assert!(read_frame(&mut Cursor::new(bytes)).is_err());
