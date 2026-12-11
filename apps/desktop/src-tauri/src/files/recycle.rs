@@ -10,145 +10,179 @@ use windows::{
             COPYENGINE_E_USER_CANCELLED, COPYENGINE_S_DONT_PROCESS_CHILDREN,
             COPYENGINE_S_USER_IGNORED, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING,
             FOFX_EARLYFAILURE, FOFX_RECYCLEONDELETE, FileOperation, IFileOperation,
-            IFileOperationProgressSink, IFileOperationProgressSink_Impl, IShellItem,
-            SHCreateItemFromParsingName,
+            IFileOperationProgressSink, IShellItem, SHCreateItemFromParsingName,
         },
     },
-    core::{HRESULT, PCWSTR, Ref, implement},
+    core::{HRESULT, PCWSTR},
 };
 
+/// The result of a Windows shell deletion.
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "The existing public enum must remain exhaustively matchable"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RecycleOutcome {
+    /// The item was moved to the Recycle Bin.
     Recycled,
+    /// The item was permanently deleted.
     PermanentlyDeleted,
+    /// The operation was canceled or aborted.
     CanceledOrAborted,
 }
 
+/// Describes the deletion outcome and any associated warnings.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecycleReport {
+    /// The outcome reported by the shell.
     pub outcome: RecycleOutcome,
+    /// Additional shell warnings, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
+    /// An error from subsequent cleanup, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cleanup_error: Option<String>,
 }
 
 type DeleteResult = Rc<RefCell<Option<(HRESULT, Option<IShellItem>)>>>;
 
-#[implement(IFileOperationProgressSink)]
-struct DeleteSink {
-    result: DeleteResult,
+#[expect(
+    clippy::inline_always,
+    clippy::ref_as_ptr,
+    reason = "The Windows implement macro generates these COM interface conversions"
+)]
+mod delete_sink {
+    use super::{DeleteResult, HRESULT, IFileOperationProgressSink, IShellItem, PCWSTR};
+    use windows::Win32::UI::Shell::IFileOperationProgressSink_Impl;
+    use windows::core::{Ref, implement};
+
+    #[implement(IFileOperationProgressSink)]
+    pub(super) struct DeleteSink {
+        pub(super) result: DeleteResult,
+    }
+
+    impl IFileOperationProgressSink_Impl for DeleteSink_Impl {
+        fn StartOperations(&self) -> windows::core::Result<()> {
+            Ok(())
+        }
+        fn FinishOperations(&self, _: HRESULT) -> windows::core::Result<()> {
+            Ok(())
+        }
+        fn PreRenameItem(
+            &self,
+            _: u32,
+            _: Ref<'_, IShellItem>,
+            _: &PCWSTR,
+        ) -> windows::core::Result<()> {
+            Ok(())
+        }
+        fn PostRenameItem(
+            &self,
+            _: u32,
+            _: Ref<'_, IShellItem>,
+            _: &PCWSTR,
+            _: HRESULT,
+            _: Ref<'_, IShellItem>,
+        ) -> windows::core::Result<()> {
+            Ok(())
+        }
+        fn PreMoveItem(
+            &self,
+            _: u32,
+            _: Ref<'_, IShellItem>,
+            _: Ref<'_, IShellItem>,
+            _: &PCWSTR,
+        ) -> windows::core::Result<()> {
+            Ok(())
+        }
+        fn PostMoveItem(
+            &self,
+            _: u32,
+            _: Ref<'_, IShellItem>,
+            _: Ref<'_, IShellItem>,
+            _: &PCWSTR,
+            _: HRESULT,
+            _: Ref<'_, IShellItem>,
+        ) -> windows::core::Result<()> {
+            Ok(())
+        }
+        fn PreCopyItem(
+            &self,
+            _: u32,
+            _: Ref<'_, IShellItem>,
+            _: Ref<'_, IShellItem>,
+            _: &PCWSTR,
+        ) -> windows::core::Result<()> {
+            Ok(())
+        }
+        fn PostCopyItem(
+            &self,
+            _: u32,
+            _: Ref<'_, IShellItem>,
+            _: Ref<'_, IShellItem>,
+            _: &PCWSTR,
+            _: HRESULT,
+            _: Ref<'_, IShellItem>,
+        ) -> windows::core::Result<()> {
+            Ok(())
+        }
+        fn PreDeleteItem(&self, _: u32, _: Ref<'_, IShellItem>) -> windows::core::Result<()> {
+            Ok(())
+        }
+        fn PostDeleteItem(
+            &self,
+            _: u32,
+            _: Ref<'_, IShellItem>,
+            result: HRESULT,
+            recycled: Ref<'_, IShellItem>,
+        ) -> windows::core::Result<()> {
+            *self.result.borrow_mut() = Some((result, recycled.as_ref().cloned()));
+            Ok(())
+        }
+        fn PreNewItem(
+            &self,
+            _: u32,
+            _: Ref<'_, IShellItem>,
+            _: &PCWSTR,
+        ) -> windows::core::Result<()> {
+            Ok(())
+        }
+        fn PostNewItem(
+            &self,
+            _: u32,
+            _: Ref<'_, IShellItem>,
+            _: &PCWSTR,
+            _: &PCWSTR,
+            _: u32,
+            _: HRESULT,
+            _: Ref<'_, IShellItem>,
+        ) -> windows::core::Result<()> {
+            Ok(())
+        }
+        fn UpdateProgress(&self, _: u32, _: u32) -> windows::core::Result<()> {
+            Ok(())
+        }
+        fn ResetTimer(&self) -> windows::core::Result<()> {
+            Ok(())
+        }
+        fn PauseTimer(&self) -> windows::core::Result<()> {
+            Ok(())
+        }
+        fn ResumeTimer(&self) -> windows::core::Result<()> {
+            Ok(())
+        }
+    }
 }
 
-#[allow(non_snake_case)]
-impl IFileOperationProgressSink_Impl for DeleteSink_Impl {
-    fn StartOperations(&self) -> windows::core::Result<()> {
-        Ok(())
-    }
-    fn FinishOperations(&self, _: HRESULT) -> windows::core::Result<()> {
-        Ok(())
-    }
-    fn PreRenameItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR) -> windows::core::Result<()> {
-        Ok(())
-    }
-    fn PostRenameItem(
-        &self,
-        _: u32,
-        _: Ref<IShellItem>,
-        _: &PCWSTR,
-        _: HRESULT,
-        _: Ref<IShellItem>,
-    ) -> windows::core::Result<()> {
-        Ok(())
-    }
-    fn PreMoveItem(
-        &self,
-        _: u32,
-        _: Ref<IShellItem>,
-        _: Ref<IShellItem>,
-        _: &PCWSTR,
-    ) -> windows::core::Result<()> {
-        Ok(())
-    }
-    fn PostMoveItem(
-        &self,
-        _: u32,
-        _: Ref<IShellItem>,
-        _: Ref<IShellItem>,
-        _: &PCWSTR,
-        _: HRESULT,
-        _: Ref<IShellItem>,
-    ) -> windows::core::Result<()> {
-        Ok(())
-    }
-    fn PreCopyItem(
-        &self,
-        _: u32,
-        _: Ref<IShellItem>,
-        _: Ref<IShellItem>,
-        _: &PCWSTR,
-    ) -> windows::core::Result<()> {
-        Ok(())
-    }
-    fn PostCopyItem(
-        &self,
-        _: u32,
-        _: Ref<IShellItem>,
-        _: Ref<IShellItem>,
-        _: &PCWSTR,
-        _: HRESULT,
-        _: Ref<IShellItem>,
-    ) -> windows::core::Result<()> {
-        Ok(())
-    }
-    fn PreDeleteItem(&self, _: u32, _: Ref<IShellItem>) -> windows::core::Result<()> {
-        Ok(())
-    }
-    fn PostDeleteItem(
-        &self,
-        _: u32,
-        _: Ref<IShellItem>,
-        result: HRESULT,
-        recycled: Ref<IShellItem>,
-    ) -> windows::core::Result<()> {
-        *self.result.borrow_mut() = Some((result, recycled.as_ref().cloned()));
-        Ok(())
-    }
-    fn PreNewItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR) -> windows::core::Result<()> {
-        Ok(())
-    }
-    fn PostNewItem(
-        &self,
-        _: u32,
-        _: Ref<IShellItem>,
-        _: &PCWSTR,
-        _: &PCWSTR,
-        _: u32,
-        _: HRESULT,
-        _: Ref<IShellItem>,
-    ) -> windows::core::Result<()> {
-        Ok(())
-    }
-    fn UpdateProgress(&self, _: u32, _: u32) -> windows::core::Result<()> {
-        Ok(())
-    }
-    fn ResetTimer(&self) -> windows::core::Result<()> {
-        Ok(())
-    }
-    fn PauseTimer(&self) -> windows::core::Result<()> {
-        Ok(())
-    }
-    fn ResumeTimer(&self) -> windows::core::Result<()> {
-        Ok(())
-    }
-}
+use delete_sink::DeleteSink;
 
 struct Apartment;
 
 impl Apartment {
     fn initialize() -> windows::core::Result<Self> {
+        // SAFETY: Initialization is paired with CoUninitialize by this thread-local guard.
         unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
         Ok(Self)
     }
@@ -156,10 +190,16 @@ impl Apartment {
 
 impl Drop for Apartment {
     fn drop(&mut self) {
+        // SAFETY: This guard exists only after a successful initialization on this thread.
         unsafe { CoUninitialize() };
     }
 }
 
+/// Requests shell deletion of an absolute path using the supplied owner window.
+///
+/// # Errors
+///
+/// Returns an error for invalid input or when the shell cannot confirm the outcome.
 pub fn recycle(path: &Path, owner: isize) -> Result<RecycleReport, String> {
     if !path.is_absolute() || owner == 0 {
         return Err("An absolute session path and an owner window are required.".into());
@@ -180,8 +220,10 @@ fn recycle_in_apartment(
         if wide[..wide.len() - 1].contains(&0) {
             return Err("The session path contains a null character.".into());
         }
+        // SAFETY: The path is NUL-terminated, has no embedded NUL, and remains live for the call.
         let item: IShellItem = unsafe { SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None) }
             .map_err(|error| error.to_string())?;
+        // SAFETY: COM is initialized on this thread and FileOperation identifies the shell class.
         let operation: IFileOperation =
             unsafe { CoCreateInstance(&FileOperation, None, CLSCTX_ALL) }
                 .map_err(|error| error.to_string())?;
@@ -189,30 +231,33 @@ fn recycle_in_apartment(
             result: Rc::clone(&result),
         }
         .into();
+        let owner = HWND(std::ptr::with_exposed_provenance_mut(owner.cast_unsigned()));
+        // SAFETY: The COM interface is live and the window handle is passed as an opaque value.
+        unsafe { operation.SetOwnerWindow(owner) }.map_err(|error| error.to_string())?;
+        // SAFETY: The COM interface is live and the flags are valid shell operation flags.
         unsafe {
-            operation
-                .SetOwnerWindow(HWND(owner as _))
-                .and_then(|()| {
-                    operation.SetOperationFlags(
-                        FOFX_RECYCLEONDELETE
-                            | FOF_WANTNUKEWARNING
-                            | FOF_NOERRORUI
-                            | FOFX_EARLYFAILURE
-                            | FOF_SILENT,
-                    )
-                })
-                .and_then(|()| operation.DeleteItem(&item, &sink))
-                .map_err(|error| error.to_string())?;
-            let performed = operation.PerformOperations();
-            let aborted = operation.GetAnyOperationsAborted();
-            let aborted = aborted.map(|value| value.as_bool());
-            let outcome = result.borrow_mut().take();
-            let summary = outcome
-                .as_ref()
-                .map(|(status, recycled)| (*status, recycled.is_some()));
-            let classified = classify_outcome(performed, aborted, summary)?;
-            (classified, outcome.and_then(|(_, recycled)| recycled))
+            operation.SetOperationFlags(
+                FOFX_RECYCLEONDELETE
+                    | FOF_WANTNUKEWARNING
+                    | FOF_NOERRORUI
+                    | FOFX_EARLYFAILURE
+                    | FOF_SILENT,
+            )
         }
+        .map_err(|error| error.to_string())?;
+        // SAFETY: The item and sink remain alive throughout the queued operation.
+        unsafe { operation.DeleteItem(&item, &sink) }.map_err(|error| error.to_string())?;
+        // SAFETY: The operation and its queued item and callback are live on this COM apartment.
+        let performed = unsafe { operation.PerformOperations() };
+        // SAFETY: The operation remains live after PerformOperations returns.
+        let aborted = unsafe { operation.GetAnyOperationsAborted() };
+        let aborted = aborted.map(windows::core::BOOL::as_bool);
+        let outcome = result.borrow_mut().take();
+        let summary = outcome
+            .as_ref()
+            .map(|(status, recycled)| (*status, recycled.is_some()));
+        let classified = classify_outcome(performed, aborted, summary)?;
+        (classified, outcome.and_then(|(_, recycled)| recycled))
     };
     Ok(outcome)
 }
