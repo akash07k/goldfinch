@@ -162,6 +162,7 @@ export function QuestionFormPanel({
           <Button
             ref={back}
             type="button"
+            aria-keyshortcuts="Alt+C"
             disabled={submitting}
             aria-describedby={`${id}-confirmation`}
             onClick={() => setConfirming(undefined)}
@@ -191,6 +192,7 @@ export function QuestionFormPanel({
             ref={cancelButton}
             type="button"
             variant="outline"
+            aria-keyshortcuts="Alt+C"
             disabled={submitting}
             onClick={() => setConfirming("cancel")}
           >

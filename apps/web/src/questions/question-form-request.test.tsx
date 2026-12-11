@@ -76,66 +76,72 @@ it("retries an uncertain submission with the exact same identity and answer", as
   }
 });
 
-it("keeps the modal open and its answer unchanged while submitting", async () => {
-  const request = validateQuestionFormRequest({
-    method: "question-form",
-    id: "request",
-    sessionId: "session",
-    toolCallId: "tool",
-    form: {
-      message: "Choose",
-      requestedSchema: { properties: { enabled: { type: "boolean", default: false } } },
-    },
-  });
-  let resolve!: (status: "accepted") => void;
-  vi.mocked(submitQuestionForm).mockReturnValue(
-    new Promise((complete) => {
-      resolve = complete;
-    }),
-  );
-  const close = vi.fn();
-  const container = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(container);
-  try {
-    await act(async () =>
-      root.render(
-        <QuestionFormRequestView
-          request={request}
-          foreground
-          connected
-          presentation="modal"
-          inlineTarget={null}
-          open
-          returnFocus={createRef<HTMLElement>()}
-          onHeading={() => {}}
-          onClose={close}
-          onAnswerStart={() => {}}
-          onAnswerOutcome={() => {}}
-          onAnswerFailure={() => {}}
-        />,
-      ),
+it.each(["modal", "inline"] as const)(
+  "keeps the %s question and its answer unchanged while submitting",
+  async (presentation) => {
+    const request = validateQuestionFormRequest({
+      method: "question-form",
+      id: "request",
+      sessionId: "session",
+      toolCallId: "tool",
+      form: {
+        message: "Choose",
+        requestedSchema: { properties: { enabled: { type: "boolean", default: false } } },
+      },
+    });
+    let resolve!: (status: "accepted") => void;
+    vi.mocked(submitQuestionForm).mockReturnValue(
+      new Promise((complete) => {
+        resolve = complete;
+      }),
     );
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
-    const submit = [...document.querySelectorAll("button")].find(
-      (item) => item.textContent === "Submit answers",
-    );
-    if (!dialog || !submit) throw new Error("Missing question dialog");
-    await act(async () => submit.click());
-    expect(dialog.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.disabled).toBe(
-      true,
-    );
-    await act(async () =>
-      dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
-    );
-    expect(close).not.toHaveBeenCalled();
-    expect(document.querySelector('[role="dialog"]')).toBeTruthy();
-    await act(async () => resolve("accepted"));
-  } finally {
-    await act(async () => root.unmount());
-    container.remove();
-    vi.resetAllMocks();
-  }
-});
+    const close = vi.fn();
+    const container = document.body.appendChild(document.createElement("div"));
+    const target = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <QuestionFormRequestView
+            request={request}
+            foreground
+            connected
+            presentation={presentation}
+            inlineTarget={target}
+            open
+            returnFocus={createRef<HTMLElement>()}
+            onHeading={() => {}}
+            onClose={close}
+            onAnswerStart={() => {}}
+            onAnswerOutcome={() => {}}
+            onAnswerFailure={() => {}}
+          />,
+        ),
+      );
+      const dialog =
+        presentation === "modal" ? document.querySelector<HTMLElement>('[role="dialog"]') : target;
+      const submit = [...document.querySelectorAll("button")].find(
+        (item) => item.textContent === "Submit answers",
+      );
+      if (!dialog || !submit) throw new Error("Missing question dialog");
+      await act(async () => submit.click());
+      expect(dialog.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.disabled).toBe(
+        true,
+      );
+      await act(async () =>
+        dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+      );
+      expect(close).not.toHaveBeenCalled();
+      expect(dialog.querySelector("section")).toBeTruthy();
+      await act(async () => resolve("accepted"));
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      target.remove();
+      vi.resetAllMocks();
+    }
+  },
+);
 
 it("keeps a disconnected answer editable until submission becomes available", async () => {
   const request = validateQuestionFormRequest({
@@ -335,6 +341,18 @@ it.each(["modal", "inline"] as const)(
         .find((item) => item.querySelector("legend")?.textContent === "note")
         ?.querySelector("textarea");
       expect(restored?.value).toBe("Draft");
+      await act(async () =>
+        button("Cancel question").dispatchEvent(
+          new KeyboardEvent("keydown", { key: "c", altKey: true, bubbles: true, cancelable: true }),
+        ),
+      );
+      expect(document.body.textContent).toContain("Cancel this question?");
+      await act(async () =>
+        button("Go back").dispatchEvent(
+          new KeyboardEvent("keydown", { key: "c", altKey: true, bubbles: true, cancelable: true }),
+        ),
+      );
+      expect(document.activeElement).toBe(button("Cancel question"));
       await act(async () => button("Submit answers").click());
       await act(async () => button("Submit with skips").click());
       expect(document.body.textContent).toContain("The submission outcome may be unknown.");
