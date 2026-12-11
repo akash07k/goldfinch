@@ -90,6 +90,12 @@ export type {
   QuestionFormSubmissionResult,
 } from "./conversation/question-form.js";
 export {
+  prepareQuestionToolArguments,
+  questionFormFromToolArguments,
+  questionToolSchema,
+} from "./conversation/question-tool.js";
+export type { QuestionToolArguments } from "./conversation/question-tool.js";
+export {
   answerRelayedQuestionSchema,
   listPendingQuestionsSchema,
   requestQuestionRelaySchema,
