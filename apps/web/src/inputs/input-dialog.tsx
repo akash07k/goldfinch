@@ -144,7 +144,9 @@ export function InputDialog({
             </DialogDescription>
           )}
           {!confirming && request.method === "confirm" && (
-            <DialogDescription>{request.message}</DialogDescription>
+            <DialogDescription className="whitespace-pre-wrap break-words">
+              {request.message}
+            </DialogDescription>
           )}
         </DialogHeader>
         {!connected && <p>Reconnect before answering this request.</p>}

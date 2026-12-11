@@ -15,6 +15,8 @@ type Relay = {
   source: string;
   destination: string;
   requestId: string;
+  sourceRecord: ConversationRuntime;
+  destinationRecord: ConversationRuntime;
   busy: boolean;
 };
 
@@ -89,6 +91,8 @@ export function createQuestionRelay(
     signal?: AbortSignal,
   ) {
     const details = request(source, destination, requestId);
+    const sourceRecord = session(source);
+    const destinationRecord = session(destination);
     const approved = await confirm(
       destination,
       source,
@@ -97,12 +101,22 @@ export function createQuestionRelay(
       `Allow the destination session to receive this question?\n\n${JSON.stringify(details, null, 2)}`,
       signal,
     );
+    if (signal?.aborted) return { status: "cancelled" } as const;
     if (approved !== true)
       return { status: approved === false ? "declined" : "cancelled" } as const;
+    if (session(source) !== sourceRecord || session(destination) !== destinationRecord)
+      throw new Error("The relay session changed.");
     const current = request(source, destination, requestId);
     if (!isDeepStrictEqual(current, details)) throw new Error("The relay request changed.");
     const relayId = randomUUID();
-    approvals.set(relayId, { source, destination, requestId, busy: false });
+    approvals.set(relayId, {
+      source,
+      destination,
+      requestId,
+      sourceRecord,
+      destinationRecord,
+      busy: false,
+    });
     return { status: "approved", relayId, question: current.question } as const;
   }
 
@@ -124,6 +138,11 @@ export function createQuestionRelay(
     )
       throw new Error("The relay does not match this response.");
     if (relay.busy) throw new Error("A relay response is already awaiting authorization.");
+    if (
+      session(relay.source) !== relay.sourceRecord ||
+      session(destination) !== relay.destinationRecord
+    )
+      throw new Error("The relay session changed.");
     const details = request(relay.source, destination, relay.requestId);
     const response: QuestionFormResponse = structuredClone(
       validateQuestionFormResponse(details.question.form, submission.response),
@@ -144,13 +163,19 @@ export function createQuestionRelay(
         )}`,
         signal,
       );
+      if (signal?.aborted) return { status: "cancelled" } as const;
       if (approved !== true)
         return { status: approved === false ? "declined" : "cancelled" } as const;
       const binding = structuredClone({ ...submission, response });
       let available = true;
       const result = await questions.submit(binding, provenance, () => {
-        if (!available || approvals.get(relayId) !== relay)
+        if (signal?.aborted || !available || approvals.get(relayId) !== relay)
           throw new Error("The response authorization is no longer valid.");
+        if (
+          session(relay.source) !== relay.sourceRecord ||
+          session(destination) !== relay.destinationRecord
+        )
+          throw new Error("The relay session changed.");
         const current = request(relay.source, destination, relay.requestId);
         if (!isDeepStrictEqual(current, details)) throw new Error("The relay request changed.");
         available = false;
@@ -163,11 +188,19 @@ export function createQuestionRelay(
     }
   }
 
-  questions.subscribe(() => {
+  const unsubscribe = questions.subscribe(() => {
     for (const [id, relay] of approvals) {
       if (!questions.getPending(relay.source, relay.requestId)) approvals.delete(id);
     }
   });
 
-  return { list, open, answer };
+  return {
+    list,
+    open,
+    answer,
+    close() {
+      approvals.clear();
+      unsubscribe();
+    },
+  };
 }

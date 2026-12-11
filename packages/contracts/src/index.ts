@@ -90,6 +90,11 @@ export type {
   QuestionFormSubmissionResult,
 } from "./conversation/question-form.js";
 export {
+  answerRelayedQuestionSchema,
+  listPendingQuestionsSchema,
+  requestQuestionRelaySchema,
+} from "./conversation/question-relay.js";
+export {
   questionRecoveryRecordSchema,
   questionRecoveryListSchema,
   questionRecoveryDismissResultSchema,

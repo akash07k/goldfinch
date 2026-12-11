@@ -18,6 +18,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { llamaExtension } from "../providers/builtin/llama";
 import type { createQuestionFormTool } from "../extensions/question-form-tool";
+import type { createQuestionRelayTools } from "../conversation/questions/question-relay-tools";
 import { resolveProjectTrust, type ProjectTrustAnswer } from "./trust";
 
 type Bindings = Parameters<AgentSession["bindExtensions"]>[0];
@@ -39,6 +40,7 @@ export async function startPiSession(options: {
   onCredentialWrites?: (settle: () => Promise<void>) => void;
   onModelRuntime?: (runtime: ModelRuntime) => Promise<void>;
   askUserTool?: ReturnType<typeof createQuestionFormTool>;
+  questionRelayTools?: ReturnType<typeof createQuestionRelayTools>;
 }): Promise<{ session: AgentSession; diagnostics: AgentSessionRuntimeDiagnostic[] } | undefined> {
   const cwd = options.sessionManager.getCwd();
   if (!isAbsolute(cwd) || !(await stat(cwd)).isDirectory()) {
@@ -168,7 +170,10 @@ export async function startPiSession(options: {
     model: requestedModel ?? selected?.model,
     thinkingLevel: requested?.thinkingLevel ?? selected?.thinkingLevel,
     scopedModels: scope.scopedModels,
-    customTools: options.askUserTool ? [options.askUserTool] : [],
+    customTools: [
+      ...(options.askUserTool ? [options.askUserTool] : []),
+      ...(options.questionRelayTools ?? []),
+    ],
   });
   try {
     const modelAvailable =

@@ -10,6 +10,8 @@ import { createInputRequests } from "../extensions/input";
 import type { createQuestionRequests } from "../extensions/question-requests";
 import { attachQuestionSession } from "./questions/conversation-question-session";
 import { questionActions } from "./questions/question-actions";
+import { createQuestionRelay } from "./questions/question-relay";
+import { createQuestionRelayTools } from "./questions/question-relay-tools";
 import { restoreRecordedQuestions } from "./questions/question-recorded-history";
 import { createTranscript } from "./messaging/transcript";
 import {
@@ -51,6 +53,8 @@ export function createConversation(
 ) {
   let current: Current | undefined;
   const retained = new Map<string, Current>();
+  const questionRelay =
+    questions && createQuestionRelay(questions, retained, () => !closed && !finalizingQuit);
   const retainedSession = retainedSessions(
     retained,
     () => current,
@@ -280,6 +284,7 @@ export function createConversation(
           sessionStartEvent,
           initialSelection: options?.initialSelection,
           askUserTool: questionTool,
+          questionRelayTools: questionRelay && createQuestionRelayTools(questionRelay, sessionId),
           onCredentialWrites: (settle) => credentialSettlements.add(settle),
           onModelRuntime: (runtime) =>
             providerRefresh.initialize(record, runtime, providerRevision),
@@ -506,6 +511,7 @@ export function createConversation(
   function close() {
     return (closing ??= (async () => {
       closed = true;
+      questionRelay?.close();
       for (const record of retained.values()) {
         providerRefresh.close(record);
         record.inputs.close();

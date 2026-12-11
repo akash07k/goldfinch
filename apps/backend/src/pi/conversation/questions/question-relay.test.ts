@@ -151,3 +151,51 @@ it("does not submit an agent answer after a direct answer wins", async () => {
     status: "settled",
   });
 });
+
+it("does not use an approval after the requesting tool is interrupted", async () => {
+  const f = await fixture();
+  const relaySignal = new AbortController();
+  const opening = f.relay.open(f.destination.id, f.source.id, f.question.id, relaySignal.signal);
+  f.decide(true);
+  relaySignal.abort();
+  expect(await opening).toEqual({ status: "cancelled" });
+
+  const retry = f.relay.open(f.destination.id, f.source.id, f.question.id);
+  f.decide(true);
+  const opened = await retry;
+  if (opened.status !== "approved") throw new Error("Expected an approved relay.");
+  const answerSignal = new AbortController();
+  const answer = f.relay.answer(
+    f.destination.id,
+    opened.relayId,
+    {
+      sessionId: f.source.id,
+      id: f.question.id,
+      submissionId: "submission",
+      response,
+    },
+    answerSignal.signal,
+  );
+  f.decide(true);
+  answerSignal.abort();
+  expect(await answer).toEqual({ status: "cancelled" });
+  expect(f.questions.pending(f.source.id)).toHaveLength(1);
+  await f.questions.interruptSession(f.source.id);
+  await f.completion;
+});
+
+it("invalidates approval when a session is replaced", async () => {
+  const f = await fixture();
+  const opening = f.relay.open(f.destination.id, f.source.id, f.question.id);
+  const original = f.sessions.get(f.source.id);
+  if (!original) throw new Error("Missing source session.");
+  f.sessions.set(
+    f.source.id,
+    createConversationRuntime(original.manager, original.inputs, () => {}, false),
+  );
+  f.decide(true);
+  await expect(opening).rejects.toThrow("The relay session changed.");
+  expect(f.questions.pending(f.source.id)).toHaveLength(1);
+  await f.questions.interruptSession(f.source.id);
+  await f.completion;
+});
