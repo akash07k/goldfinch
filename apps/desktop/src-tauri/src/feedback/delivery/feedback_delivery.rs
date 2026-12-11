@@ -33,6 +33,7 @@ mod speech_tests;
 #[path = "feedback_typing.rs"]
 mod typing;
 
+/// Coordinates foreground feedback with native speech and sound workers.
 pub struct FeedbackDelivery {
     feedback: Mutex<FeedbackState>,
     speech: Mutex<Option<SpeechWorker>>,
@@ -53,12 +54,21 @@ struct FeedbackState {
     session_names: session_names::SessionNames,
 }
 
+impl std::fmt::Debug for FeedbackDelivery {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("FeedbackDelivery")
+            .finish_non_exhaustive()
+    }
+}
+
 impl FeedbackDelivery {
     #[cfg(test)]
     pub fn new(state: Arc<Mutex<StartupState>>) -> Self {
         Self::with_connection(state, Arc::new(Mutex::new(None)))
     }
 
+    /// Creates a delivery service using the shared startup state and remote endpoint.
     pub fn with_connection(
         state: Arc<Mutex<StartupState>>,
         remote_endpoint: Arc<Mutex<Option<String>>>,
@@ -75,6 +85,7 @@ impl FeedbackDelivery {
         }
     }
 
+    /// Discovers sound themes once, reporting any discovery failure.
     pub fn initialize_sounds(&self, data_root: &Path, bundled_sounds: &Path) {
         let themes = self.themes.get_or_init(|| {
             SoundThemes::discover(data_root, bundled_sounds)
@@ -105,6 +116,11 @@ impl FeedbackDelivery {
             .select(&feedback.sound_theme, cue)
     }
 
+    /// Connects a frontend, recovering feedback interrupted by a previous connection.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if coordinator access, typing shutdown, or connection setup fails.
     pub fn connect(&self, channel: Channel<FeedbackOffer>) -> io::Result<String> {
         let (connection, interrupted) = {
             let mut state = self.lock()?;
@@ -119,6 +135,11 @@ impl FeedbackDelivery {
         Ok(connection.to_string())
     }
 
+    /// Checks whether the given frontend connection is active.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the coordinator cannot be locked.
     pub fn connection_active(&self, connection: u64) -> io::Result<bool> {
         Ok(self
             .lock()?
@@ -127,6 +148,11 @@ impl FeedbackDelivery {
             .is_some_and(|(id, _)| *id == connection))
     }
 
+    /// Disconnects a frontend and recovers its interrupted feedback.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if coordinator access, disconnection, or typing shutdown fails.
     pub fn disconnect(&self, connection: u64) -> io::Result<()> {
         let (interrupted, stopped) = {
             let mut state = self.lock()?;
@@ -139,6 +165,11 @@ impl FeedbackDelivery {
         stopped
     }
 
+    /// Disconnects the current frontend, if any, and recovers interrupted feedback.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if coordinator access, disconnection, or typing shutdown fails.
     pub fn disconnect_current(&self) -> io::Result<()> {
         let (interrupted, stopped) = {
             let mut state = self.lock()?;
@@ -155,6 +186,11 @@ impl FeedbackDelivery {
         stopped
     }
 
+    /// Stops typing feedback and recovers offers when the foreground is lost.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if coordinator access or typing shutdown fails.
     pub fn focus_lost(&self) -> io::Result<()> {
         let mut state = self.lock()?;
         let stopped = self.stop_typing();
@@ -164,6 +200,11 @@ impl FeedbackDelivery {
         stopped
     }
 
+    /// Claims an offered announcement for a frontend that remains in the foreground.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if coordinator access, foreground detection, or native delivery fails.
     pub fn claim(
         &self,
         connection: u64,
@@ -186,6 +227,15 @@ impl FeedbackDelivery {
         }
     }
 
+    /// Records a frontend delivery result and recovers undelivered feedback.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the acknowledgment is invalid or feedback recovery fails.
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "The existing public API carries both frontend acknowledgment flags"
+    )]
     pub fn acknowledge(
         &self,
         connection: u64,
@@ -204,6 +254,15 @@ impl FeedbackDelivery {
         Ok(())
     }
 
+    /// Routes feedback to the foreground or native speech and optionally plays a sound.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if preparing or routing the feedback fails.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a sound worker is absent after it was successfully started.
     pub fn deliver(
         self: &Arc<Self>,
         mut feedback: ConversationFeedback,
