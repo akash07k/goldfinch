@@ -16,6 +16,7 @@ thread_local! {
 pub(super) fn reset() {
     BUFFER.with(|stored| {
         if let Some((_, buffer)) = stored.borrow_mut().take()
+            // SAFETY: The buffer is owned by this UI-thread slot and is closed at most once.
             && let Err(error) = unsafe { buffer.Close() }
         {
             log::error!("Cannot close the feedback sequence buffer: {error}");
@@ -43,17 +44,19 @@ pub(super) async fn feedback_share_sequence(
         .feedback()
         .sequence_document()
         .map_err(|error| error.to_string())?;
-    let origins = scope.allows().to_vec();
+    let origins = scope.allows().clone();
     let app = window.app_handle().clone();
     let (sender, mut receiver) = tauri::async_runtime::channel(1);
     window
         .with_webview(move |webview| {
             let result = (|| {
                 let bootstrap = app.state::<Bootstrap>();
+                // SAFETY: with_webview supplies a live controller on the WebView thread.
                 let view = unsafe { webview.controller().CoreWebView2() }
                     .map_err(|error| error.to_string())?;
                 let mut source = PWSTR::null();
-                unsafe { view.Source(&mut source) }.map_err(|error| error.to_string())?;
+                // SAFETY: The WebView is live and source is writable output storage.
+                unsafe { view.Source(&raw mut source) }.map_err(|error| error.to_string())?;
                 let url = tauri::Url::parse(&webview2_com::take_pwstr(source))
                     .map_err(|error| error.to_string())?;
                 super::authorize_frontend_url(
@@ -77,19 +80,24 @@ pub(super) async fn feedback_share_sequence(
                         }
                         return Ok(buffer.clone());
                     }
-                    let environment = unsafe {
-                        view.cast::<ICoreWebView2_2>()
-                            .and_then(|view| view.Environment())
-                            .and_then(|environment| {
-                                environment.cast::<ICoreWebView2Environment12>()
-                            })
-                    }
-                    .map_err(|error| error.to_string())?;
-                    let buffer = unsafe { environment.CreateSharedBuffer(size_of::<u64>() as u64) }
+                    let view = view
+                        .cast::<ICoreWebView2_2>()
+                        .map_err(|error| error.to_string())?;
+                    // SAFETY: The live WebView is accessed on its owning thread.
+                    let environment = unsafe { view.Environment() }
+                        .and_then(|environment| environment.cast::<ICoreWebView2Environment12>())
+                        .map_err(|error| error.to_string())?;
+                    let size = u64::try_from(size_of::<u64>())
+                        .map_err(|_| "Feedback counter size is unsupported".to_owned())?;
+                    // SAFETY: The live environment creates a new buffer of the requested size.
+                    let buffer = unsafe { environment.CreateSharedBuffer(size) }
                         .map_err(|error| error.to_string())?;
                     let mut handle = windows::Win32::Foundation::HANDLE::default();
-                    unsafe { buffer.FileMappingHandle(&mut handle) }
+                    // SAFETY: The buffer is live and handle is writable output storage.
+                    unsafe { buffer.FileMappingHandle(&raw mut handle) }
                         .map_err(|error| error.to_string())?;
+                    // SAFETY: The buffer is newly created and has not yet been posted to script.
+                    // The frontend accesses the shared counter with 64-bit Atomics operations.
                     let shared = unsafe { SharedCounter::map_new(handle.0.cast()) }
                         .map_err(|error| error.to_string())?;
                     bootstrap
@@ -106,6 +114,7 @@ pub(super) async fn feedback_share_sequence(
                 })
                 .to_string();
                 let metadata: Vec<u16> = metadata.encode_utf16().chain([0]).collect();
+                // SAFETY: The view and buffer are live, and metadata is NUL-terminated UTF-16.
                 unsafe {
                     view.cast::<ICoreWebView2_17>().and_then(|view| {
                         view.PostSharedBufferToScript(
