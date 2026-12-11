@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent";
-import { validateQuestionRecoveryRecord } from "contracts";
+import { questionFormFromToolArguments, validateQuestionRecoveryRecord } from "contracts";
 import type { createQuestionRequests } from "../../extensions/question-requests";
 
 function originalCall(entry: SessionEntry, entries: Map<string, SessionEntry>, toolCallId: string) {
@@ -51,7 +51,7 @@ export async function restoreRecordedQuestions(
       const content = entry.message.content;
       if (
         entry.message.toolCallId !== record.toolCallId ||
-        !isDeepStrictEqual(call, record.form) ||
+        !isDeepStrictEqual(questionFormFromToolArguments(call), record.form) ||
         content.length !== 1 ||
         content[0]?.type !== "text" ||
         !isDeepStrictEqual(JSON.parse(content[0].text), {

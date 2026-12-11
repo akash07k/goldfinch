@@ -84,8 +84,14 @@ export function prepareQuestionToolArguments(value: unknown): QuestionToolArgume
           }),
         }
       : value;
-  if (!Value.Check(questionToolSchema, prepared))
-    throw new Error("Invalid question tool arguments.");
+  if (!Value.Check(questionToolSchema, prepared)) {
+    const error = Value.Errors(questionToolSchema, prepared).First();
+    throw new Error(
+      error
+        ? `Invalid question tool arguments. ${error.path || "/"}: ${error.message}`
+        : "Invalid question tool arguments.",
+    );
+  }
   return prepared;
 }
 

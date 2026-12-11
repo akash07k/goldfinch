@@ -29,10 +29,7 @@ it("streams a background question and accepts its answer through the conversatio
           name: "ask_user",
           arguments: {
             message: "Question",
-            requestedSchema: {
-              fieldOrder: ["reason"],
-              properties: { reason: { type: "string", title: "Why?" } },
-            },
+            fields: [{ key: "reason", kind: "text", title: "Why?" }],
           },
         },
       ],

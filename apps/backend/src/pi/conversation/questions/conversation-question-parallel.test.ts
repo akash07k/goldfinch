@@ -42,10 +42,7 @@ it("records an answered question only after parallel tools settle", async () => 
           name: "ask_user",
           arguments: {
             message: "Question",
-            requestedSchema: {
-              fieldOrder: ["reason"],
-              properties: { reason: { type: "string", title: "Why?" } },
-            },
+            fields: [{ key: "reason", kind: "text", title: "Why?" }],
           },
         },
         { type: "toolCall", id: "wait", name: "wait_fixture", arguments: {} },

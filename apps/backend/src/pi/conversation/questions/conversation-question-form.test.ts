@@ -28,10 +28,20 @@ it.each(["answer", "stop", "close"] as const)(
             name: "ask_user",
             arguments: {
               message: "Choose",
-              requestedSchema: {
-                fieldOrder: ["enabled"],
-                properties: { enabled: { type: "boolean", default: false } },
-              },
+              fields: [
+                {
+                  key: "enabled",
+                  kind: "boolean",
+                  title: null,
+                  description: null,
+                  options: null,
+                  defaultValue: false,
+                  defaultValues: null,
+                  allowComment: null,
+                  required: null,
+                  strict: null,
+                },
+              ],
             },
           },
         ],
@@ -147,7 +157,13 @@ it.each(["answer", "stop", "close"] as const)(
         expect(await journal.dismiss(saved)).toBe("removed");
         const sessionFile = manager.getSessionFile();
         if (!sessionFile) throw new Error("Missing session file.");
-        for (const mismatch of ["tool-call", "answer", "form"] as const) {
+        for (const mismatch of [
+          "tool-call",
+          "answer",
+          "arguments",
+          "invalid-arguments",
+          "recorded-form",
+        ] as const) {
           const tampered = SessionManager.open(sessionFile, undefined, cwd);
           const toolResult = tampered
             .getEntries()
@@ -165,7 +181,13 @@ it.each(["answer", "stop", "close"] as const)(
             throw new Error("Missing question result.");
           if (mismatch === "tool-call") toolResult.message.toolCallId = "different-call";
           if (mismatch === "answer") toolResult.message.content = [{ type: "text", text: "{}" }];
-          if (mismatch === "form") {
+          if (mismatch === "recorded-form") {
+            const details: unknown = toolResult.message.details;
+            if (!details || typeof details !== "object" || !("form" in details))
+              throw new Error("Missing recorded form.");
+            details.form = { ...saved.form, message: "Another question" };
+          }
+          if (mismatch === "arguments" || mismatch === "invalid-arguments") {
             const assistant = tampered
               .getEntries()
               .find((entry) => entry.type === "message" && entry.message.role === "assistant");
@@ -177,10 +199,13 @@ it.each(["answer", "stop", "close"] as const)(
               throw new Error("Missing assistant message.");
             const call = assistant.message.content.find((part) => part.type === "toolCall");
             if (!call || call.type !== "toolCall") throw new Error("Missing tool call.");
-            call.arguments = {
-              message: "Another question",
-              requestedSchema: { fieldOrder: [], properties: {} },
-            };
+            call.arguments =
+              mismatch === "arguments"
+                ? { message: "Another question", fields: [] }
+                : {
+                    message: "Choose",
+                    fields: [{ key: "enabled", kind: "boolean", defaultValue: "false" }],
+                  };
           }
           const rejected = createQuestionRequests(journal, (error) => failures.push(error));
           const rejectedErrors: Error[] = [];
@@ -240,7 +265,7 @@ it("does not publish a question that finishes initializing after stop", async ()
           type: "toolCall",
           id: "question-call",
           name: "ask_user",
-          arguments: { message: "Choose", requestedSchema: { fieldOrder: [], properties: {} } },
+          arguments: { message: "Choose", fields: [] },
         },
       ],
       { stopReason: "toolUse" },

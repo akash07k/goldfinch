@@ -1,39 +1,66 @@
-import { expect, it } from "bun:test";
+import { afterEach, expect, it } from "bun:test";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { questionFormSchema, validateQuestionForm } from "contracts";
+import { createQuestionFormTool } from "./question-form-tool";
+import { createQuestionJournal } from "./question-journal";
+import { createQuestionRequests } from "./question-requests";
+import { cleanupFixtures, fixture } from "../test-fixture";
 
-it("preserves question fields through Pi's Google schema translation", async () => {
-  const modulePath = Bun.resolveSync(
-    "@earendil-works/pi-ai/api/google-shared",
-    dirname(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"))),
-  );
+afterEach(cleanupFixtures);
+
+it("translates the registered tool for strict and unsupported providers", async () => {
+  const { root, manager } = await fixture();
+  const questions = createQuestionRequests(createQuestionJournal(root), (error) => {
+    throw error;
+  });
+  const tool = createQuestionFormTool(questions, manager.getSessionId(), () => {});
+  const piRoot = dirname(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent")));
+  const modulePath = Bun.resolveSync("@earendil-works/pi-ai/api/google-shared", piRoot);
+  const strictPath = Bun.resolveSync("@earendil-works/pi-ai/api/constrained-sampling", piRoot);
+  const {
+    makeStrictJsonSchema,
+    resolveJsonSchemaStrictSampling,
+  }: {
+    makeStrictJsonSchema: (schema: typeof tool.parameters) => Record<string, unknown>;
+    resolveJsonSchemaStrictSampling: (
+      candidate: typeof tool,
+      supported: boolean,
+    ) => boolean | undefined;
+  } = await import(strictPath);
+  expect(makeStrictJsonSchema(tool.parameters)).toMatchObject({
+    type: "object",
+    required: ["message", "fields"],
+    additionalProperties: false,
+  });
+  expect(resolveJsonSchemaStrictSampling(tool, true)).toBe(true);
+  expect(resolveJsonSchemaStrictSampling(tool, false)).toBeUndefined();
   const {
     convertTools,
+    resolveGoogleFunctionCallingMode,
   }: {
     convertTools: (
-      tools: { name: string; description: string; parameters: typeof questionFormSchema }[],
+      tools: (typeof tool)[],
       useParameters: boolean,
+      supportsStrictMode: boolean,
     ) => { functionDeclarations: { parametersJsonSchema: unknown }[] }[];
+    resolveGoogleFunctionCallingMode: (
+      tools: (typeof tool)[],
+      choice: string | undefined,
+      supportsStrictMode: boolean,
+    ) => string | undefined;
   } = await import(modulePath);
-  const declarations = convertTools(
-    [{ name: "ask_user", description: "Ask a question", parameters: questionFormSchema }],
-    false,
-  );
-  const schema = JSON.stringify(declarations[0]!.functionDeclarations[0]!.parametersJsonSchema);
-  expect(schema).toContain('"patternProperties"');
-  expect(schema).toContain('"enum":["string"]');
-  expect(schema).toContain('"oneOf"');
-  expect(schema).toContain('"anyOf"');
-
-  const form = validateQuestionForm({
-    message: "Choose",
-    requestedSchema: {
-      fieldOrder: ["choice"],
-      properties: {
-        choice: { type: "string", oneOf: [{ const: "value", title: "Label" }] },
-      },
-    },
-  });
-  expect(validateQuestionForm(JSON.parse(JSON.stringify(form)))).toEqual(form);
+  const strict = convertTools([tool], false, true)[0]!.functionDeclarations[0]!
+    .parametersJsonSchema;
+  const fallback = convertTools([tool], false, false)[0]!.functionDeclarations[0]!
+    .parametersJsonSchema;
+  const strictJson = JSON.stringify(strict);
+  const fallbackJson = JSON.stringify(fallback);
+  expect(strictJson).not.toContain('"patternProperties"');
+  expect(strictJson).toContain('"required":["key","kind","title"');
+  expect(fallbackJson).toContain('"required":["key","kind"]');
+  const ordinaryTool = { ...tool, name: "other", constrainedSampling: false as const };
+  expect(resolveGoogleFunctionCallingMode([ordinaryTool], undefined, true)).toBeUndefined();
+  expect(resolveGoogleFunctionCallingMode([ordinaryTool, tool], undefined, true)).toBe("VALIDATED");
+  expect(resolveGoogleFunctionCallingMode([tool], undefined, false)).toBeUndefined();
+  expect(resolveGoogleFunctionCallingMode([tool], "any", true)).toBe("ANY");
 });

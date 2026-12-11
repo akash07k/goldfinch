@@ -38,13 +38,23 @@ it("records the request, submission, and Pi tool call with the accepted answer",
             name: "ask_user",
             arguments: {
               message: "Choose",
-              requestedSchema: {
-                fieldOrder: ["enabled", "count"],
-                properties: {
-                  enabled: { type: "boolean", default: false },
-                  count: { type: "integer", default: 0 },
+              fields: [
+                {
+                  key: "2",
+                  kind: "single",
+                  options: [
+                    { value: "a", label: "Alpha", description: "First", recommended: true },
+                  ],
+                  defaultValue: "a",
+                  allowComment: true,
+                  strict: true,
                 },
-              },
+                { key: "enabled", kind: "boolean", defaultValue: false },
+                { key: "__proto__", kind: "multi", options: [], defaultValues: [] },
+                { key: "count", kind: "integer", defaultValue: 0 },
+                { key: "1", kind: "text", defaultValue: "" },
+                { key: "amount", kind: "number", defaultValue: 0.5 },
+              ],
             },
           },
         ],
@@ -62,12 +72,46 @@ it("records the request, submission, and Pi tool call with the accepted answer",
     ]);
     const request = questions.pending(sessionId)[0];
     if (!request) throw new Error("Expected a pending question.");
+    expect(request.form.requestedSchema.fieldOrder).toEqual([
+      "2",
+      "enabled",
+      "__proto__",
+      "count",
+      "1",
+      "amount",
+    ]);
+    expect(request.form.requestedSchema.properties["2"]).toMatchObject({
+      type: "string",
+      oneOf: [{ const: "a", title: "Alpha" }],
+      optionMetadata: [{ value: "a", description: "First", recommended: true }],
+      default: "a",
+      allowComment: true,
+      validation: { strict: true },
+    });
+    expect(request.form.requestedSchema.properties.enabled).toEqual({
+      type: "boolean",
+      default: false,
+    });
+    expect(request.form.requestedSchema.properties["__proto__"]).toMatchObject({
+      type: "array",
+      default: [],
+    });
+    expect(request.form.requestedSchema.properties.count).toEqual({ type: "integer", default: 0 });
+    expect(request.form.requestedSchema.properties["1"]).toEqual({ type: "string", default: "" });
+    expect(request.form.requestedSchema.properties.amount).toEqual({
+      type: "number",
+      default: 0.5,
+    });
     const response = {
       outcome: "answered" as const,
-      answers: {
-        enabled: { kind: "value" as const, value: false },
-        count: { kind: "value" as const, value: 0 },
-      },
+      answers: Object.fromEntries([
+        ["2", { kind: "selected" as const, value: "a", comment: "Note" }],
+        ["enabled", { kind: "value" as const, value: false }],
+        ["__proto__", { kind: "multi" as const, values: [] }],
+        ["count", { kind: "value" as const, value: 0 }],
+        ["1", { kind: "value" as const, value: "" }],
+        ["amount", { kind: "value" as const, value: 0.5 }],
+      ]),
     };
     expect(
       await questions.submit(

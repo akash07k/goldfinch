@@ -13,7 +13,7 @@ it("reports invalid field shapes without opening a question", async () => {
     throw error;
   });
   const tool = createQuestionFormTool(requests, manager.getSessionId(), () => {});
-  expect(tool.description).toContain("requestedSchema");
+  expect(tool.description).toContain("display order");
   const { session } = await createAgentSession({
     cwd,
     agentDir,
@@ -32,10 +32,7 @@ it("reports invalid field shapes without opening a question", async () => {
             name: "ask_user",
             arguments: {
               message: "Question",
-              requestedSchema: {
-                fieldOrder: ["choice"],
-                properties: { choice: { type: "checkbox" } },
-              },
+              fields: [{ key: "choice", kind: "checkbox" }],
             },
           },
           {
@@ -44,10 +41,7 @@ it("reports invalid field shapes without opening a question", async () => {
             name: "ask_user",
             arguments: {
               message: "Question",
-              requestedSchema: {
-                fieldOrder: ["field"],
-                properties: { field: { type: "invalid" } },
-              },
+              fields: [{ key: "field", kind: "text", title: 0 }],
             },
           },
           {
@@ -56,7 +50,7 @@ it("reports invalid field shapes without opening a question", async () => {
             name: "ask_user",
             arguments: {
               message: "Question",
-              requestedSchema: { fieldOrder: ["field"], properties: { field: { type: "array" } } },
+              fields: [{ key: "field", kind: "multi" }],
             },
           },
           {
@@ -65,10 +59,37 @@ it("reports invalid field shapes without opening a question", async () => {
             name: "ask_user",
             arguments: {
               message: "Question",
-              requestedSchema: {
-                fieldOrder: ["field"],
-                properties: { field: { type: "string", unsupported: true } },
-              },
+              fields: [{ key: "field", kind: "text", options: [] }],
+            },
+          },
+          {
+            type: "toolCall",
+            id: "fractional-integer",
+            name: "ask_user",
+            arguments: {
+              message: "Question",
+              fields: [{ key: "field", kind: "integer", defaultValue: 1.5 }],
+            },
+          },
+          {
+            type: "toolCall",
+            id: "coercible-boolean",
+            name: "ask_user",
+            arguments: {
+              message: "Question",
+              fields: [{ key: "field", kind: "boolean", defaultValue: "false" }],
+            },
+          },
+          {
+            type: "toolCall",
+            id: "duplicate-keys",
+            name: "ask_user",
+            arguments: {
+              message: "Question",
+              fields: [
+                { key: "field", kind: "text" },
+                { key: "field", kind: "text" },
+              ],
             },
           },
         ],
@@ -85,8 +106,14 @@ it("reports invalid field shapes without opening a question", async () => {
           ? entry.message.content.filter((part) => part.type === "text").map((part) => part.text)
           : [],
       );
-    expect(errors).toHaveLength(4);
-    for (const error of errors) expect(error).toContain("Validation failed");
+    expect(errors).toHaveLength(7);
+    expect(errors.join("\n")).toContain("Invalid question tool arguments.");
+    expect(errors.join("\n")).toContain("/fields/0/title");
+    expect(errors.join("\n")).toContain(
+      "Question options must be provided only for choice fields.",
+    );
+    expect(errors.join("\n")).toContain("Question default does not match the field type.");
+    expect(errors.join("\n")).toContain("Question field keys must be distinct.");
     expect(requests.pending(manager.getSessionId())).toEqual([]);
   } finally {
     await requests.interruptSession(manager.getSessionId());
