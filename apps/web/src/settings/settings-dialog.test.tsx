@@ -111,7 +111,7 @@ it("reveals and focuses a hidden invalid setting without changing its enabling o
     const pause = document.querySelector<HTMLInputElement>("#generation-sound-pause")!;
     const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!;
     await act(async () => {
-      descriptor.set!.call(pause, "");
+      descriptor.set!.call(pause, "20001");
       pause.dispatchEvent(new Event("input", { bubbles: true }));
       sound.click();
     });
