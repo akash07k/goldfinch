@@ -1,3 +1,4 @@
+//! Tests for frontend assets embedded in the desktop application.
 #![cfg(windows)]
 
 #[test]

@@ -1,3 +1,4 @@
+//! Integration tests for locating and managing the owner window.
 #![cfg(windows)]
 
 use std::{

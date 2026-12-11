@@ -1,3 +1,4 @@
+//! Integration tests for quit behavior with active sessions.
 #![cfg(windows)]
 
 use std::{

@@ -1,3 +1,4 @@
+//! Integration tests for connecting to a remote backend at startup.
 #![cfg(windows)]
 
 use std::{

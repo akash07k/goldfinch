@@ -1,3 +1,4 @@
+//! Integration tests for exclusive backend session ownership.
 #![cfg(windows)]
 
 use std::{

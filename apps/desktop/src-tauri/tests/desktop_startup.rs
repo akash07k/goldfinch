@@ -1,3 +1,4 @@
+//! Integration tests for desktop startup and bootstrap UI.
 #![cfg(windows)]
 
 use std::{

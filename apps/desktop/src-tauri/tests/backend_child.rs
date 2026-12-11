@@ -1,3 +1,4 @@
+//! Integration tests for managed backend child processes.
 #![cfg(windows)]
 
 use std::{

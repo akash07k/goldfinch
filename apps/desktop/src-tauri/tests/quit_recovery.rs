@@ -1,3 +1,4 @@
+//! Integration tests for recovery from unanswered quit requests.
 #![cfg(windows)]
 
 use std::{

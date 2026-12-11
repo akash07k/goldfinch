@@ -1,3 +1,4 @@
+//! Tests the Windows desktop executable's subsystem.
 #![cfg(windows)]
 
 #[test]

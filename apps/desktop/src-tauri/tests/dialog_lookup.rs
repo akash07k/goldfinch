@@ -1,3 +1,4 @@
+//! Integration tests for locating dialogs owned by the current process.
 #![cfg(windows)]
 
 use std::{

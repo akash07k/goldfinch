@@ -1,3 +1,4 @@
+//! Tests for startup-state transitions and public phase variants.
 use app_lib::startup_state::{StartupPhase, StartupState};
 use std::time::Duration;
 

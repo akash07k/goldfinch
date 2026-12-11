@@ -1,3 +1,4 @@
+//! Integration tests for the native quit confirmation dialog.
 #![cfg(windows)]
 
 use std::{

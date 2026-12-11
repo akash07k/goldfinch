@@ -1,3 +1,4 @@
+//! Integration tests for reading backend control messages.
 #![cfg(windows)]
 
 use std::{

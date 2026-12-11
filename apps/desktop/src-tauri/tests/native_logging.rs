@@ -1,3 +1,4 @@
+//! Tests for native and WebView logging and rotation.
 use std::{
     fs,
     path::{Path, PathBuf},

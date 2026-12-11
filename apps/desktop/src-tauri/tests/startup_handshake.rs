@@ -1,3 +1,4 @@
+//! Tests for startup and shutdown handshake state transitions.
 use app_lib::{
     control_message::{
         BackendControl, BeginDeletionResult, QuitDraftState, QuitState, StartupFailureKind,

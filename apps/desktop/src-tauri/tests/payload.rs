@@ -1,3 +1,4 @@
+//! Tests for inspecting and validating packaged backend payloads.
 use std::{
     fs,
     path::{Path, PathBuf},

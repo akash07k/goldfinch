@@ -1,3 +1,4 @@
+//! Tests for draining backend child output.
 use std::{
     io::{self, Read, Write},
     process::{Command, Stdio},

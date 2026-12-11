@@ -1,3 +1,4 @@
+//! Integration tests for backend launch attempts and shutdown.
 #![cfg(windows)]
 
 use std::{

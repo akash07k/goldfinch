@@ -1,3 +1,4 @@
+//! Integration tests for the embedded frontend bridge.
 #![cfg(windows)]
 
 use std::{

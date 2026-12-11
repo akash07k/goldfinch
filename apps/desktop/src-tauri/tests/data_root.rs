@@ -1,3 +1,4 @@
+//! Tests for portable and installed data-root selection.
 use std::{
     fs,
     io::{self, ErrorKind},

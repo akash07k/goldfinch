@@ -1,3 +1,4 @@
+//! Integration tests for desktop runtime startup and retry.
 #![cfg(windows)]
 
 use std::{

@@ -1,3 +1,4 @@
+//! Tests for the backend control protocol's frame encoding.
 use std::io::{self, Cursor, Read};
 
 use app_lib::control_frame::{MAX_FRAME_SIZE, read_frame, write_frame};

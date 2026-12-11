@@ -1,3 +1,4 @@
+//! Tests for native log-run creation and retention.
 use std::{
     fs,
     path::{Path, PathBuf},

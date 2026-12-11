@@ -1,3 +1,4 @@
+//! Integration tests for handling a missing embedded frontend.
 #![cfg(windows)]
 
 use std::{

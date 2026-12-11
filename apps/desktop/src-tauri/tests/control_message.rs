@@ -1,3 +1,4 @@
+//! Tests for validation and serialization of control messages.
 use app_lib::control_message::{
     BackendControl, BeginDeletionResult, ParentControl, QuitDraftState, QuitSession,
     StartupFailureKind,

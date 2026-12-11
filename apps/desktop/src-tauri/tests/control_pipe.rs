@@ -1,3 +1,4 @@
+//! Integration tests for authenticated Windows control pipes.
 #![cfg(windows)]
 
 use std::{
