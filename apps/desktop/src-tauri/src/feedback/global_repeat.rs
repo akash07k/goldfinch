@@ -304,6 +304,7 @@ mod tests {
     #[test]
     fn shortcut_messages_dispatch_only_for_repeat() {
         let class: Vec<u16> = "STATIC".encode_utf16().chain([0]).collect();
+        // SAFETY: Both class strings are null-terminated and the remaining optional pointers are null.
         let window = unsafe {
             CreateWindowExW(
                 0,
@@ -326,22 +327,27 @@ mod tests {
         let repeat: Box<Repeat> = Box::new(Arc::new(move || {
             repeat_count.fetch_add(1, Ordering::SeqCst);
         }));
-        let data = Box::into_raw(repeat) as usize;
-        assert_ne!(
-            unsafe { SetWindowSubclass(window, Some(handle), data, data) },
-            0
-        );
-        unsafe {
-            SendMessageW(window, WM_HOTKEY, (REPEAT_ID + 1) as usize, 0);
-            SendMessageW(window, WM_HOTKEY, REPEAT_ID as usize, 0);
-        }
+        let data = Box::into_raw(repeat).expose_provenance();
+        // SAFETY: The window belongs to this thread and data identifies the live boxed callback.
+        let installed = unsafe { SetWindowSubclass(window, Some(handle), data, data) };
+        assert_ne!(installed, 0);
+        // SAFETY: The window and subclass remain live during synchronous message delivery.
+        unsafe { SendMessageW(window, WM_HOTKEY, usize::from(REPEAT_ID + 1), 0) };
+        // SAFETY: The window and subclass remain live during synchronous message delivery.
+        unsafe { SendMessageW(window, WM_HOTKEY, usize::from(REPEAT_ID), 0) };
         assert_eq!(count.load(Ordering::SeqCst), 1);
-        assert_ne!(
-            unsafe { RemoveWindowSubclass(window, Some(handle), data) },
-            0
-        );
-        unsafe { drop(Box::from_raw(data as *mut Repeat)) };
-        assert_ne!(unsafe { DestroyWindow(window) }, 0);
+        // SAFETY: This removes the subclass installed above on the same thread.
+        let removed = unsafe { RemoveWindowSubclass(window, Some(handle), data) };
+        assert_ne!(removed, 0);
+        // SAFETY: The subclass was removed, so ownership of the boxed callback returns here.
+        unsafe {
+            drop(Box::from_raw(ptr::with_exposed_provenance_mut::<Repeat>(
+                data,
+            )));
+        }
+        // SAFETY: The window was created on this thread and has not been destroyed.
+        let destroyed = unsafe { DestroyWindow(window) };
+        assert_ne!(destroyed, 0);
     }
 
     #[test]

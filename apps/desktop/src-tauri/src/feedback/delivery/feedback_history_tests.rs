@@ -52,20 +52,23 @@ fn repeat_checks_the_history_snapshot_and_uses_native_speech() {
 #[test]
 fn shared_foreground_sequences_order_history_and_expire_on_navigation() {
     let delivery = FeedbackDelivery::new(Arc::new(Mutex::new(StartupState::default())));
+    // SAFETY: An anonymous page-file mapping requires no file or security attributes.
     let handle = unsafe {
         CreateFileMappingW(
             INVALID_HANDLE_VALUE,
             std::ptr::null(),
             PAGE_READWRITE,
             0,
-            size_of::<u64>() as u32,
+            u32::try_from(size_of::<u64>()).expect("counter size must fit in u32"),
             std::ptr::null(),
         )
     };
     assert!(!handle.is_null());
+    // SAFETY: This fresh mapping is writable, sufficiently large, and not yet shared.
     let shared = unsafe { SharedCounter::map_new(handle) }.unwrap();
     let document = delivery.sequence_document().unwrap();
     delivery.install_sequence(document, shared).unwrap();
+    // SAFETY: The live handle identifies a writable mapping of the requested size.
     let view = unsafe {
         MapViewOfFile(
             handle,
@@ -76,7 +79,10 @@ fn shared_foreground_sequences_order_history_and_expire_on_navigation() {
         )
     };
     assert!(!view.Value.is_null());
-    assert_ne!(unsafe { CloseHandle(handle) }, 0);
+    // SAFETY: This closes the valid mapping handle once; both views remain mapped.
+    let closed = unsafe { CloseHandle(handle) };
+    assert_ne!(closed, 0);
+    // SAFETY: The mapped and aligned view holds the initialized atomic until unmapping.
     let counter = unsafe { &*view.Value.cast::<AtomicU64>() };
     let old = counter.fetch_add(1, Ordering::SeqCst) + 1;
     let native = delivery
@@ -103,5 +109,7 @@ fn shared_foreground_sequences_order_history_and_expire_on_navigation() {
             .remember_ordered(document, newer, "Old document".into(), None)
             .is_err()
     );
-    assert_ne!(unsafe { UnmapViewOfFile(view) }, 0);
+    // SAFETY: The view is still mapped and the counter reference is no longer used.
+    let unmapped = unsafe { UnmapViewOfFile(view) };
+    assert_ne!(unmapped, 0);
 }

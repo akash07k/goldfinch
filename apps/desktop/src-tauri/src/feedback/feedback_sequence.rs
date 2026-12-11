@@ -186,21 +186,24 @@ mod tests {
             },
         };
 
+        // SAFETY: An anonymous page-file mapping requires no file or security attributes.
         let handle = unsafe {
             CreateFileMappingW(
                 INVALID_HANDLE_VALUE,
                 std::ptr::null(),
                 PAGE_READWRITE,
                 0,
-                size_of::<u64>() as u32,
+                u32::try_from(size_of::<u64>()).expect("counter size must fit in u32"),
                 std::ptr::null(),
             )
         };
         assert!(!handle.is_null());
+        // SAFETY: This fresh mapping is writable, sufficiently large, and not yet shared.
         let shared = unsafe { SharedCounter::map_new(handle) }.unwrap();
         let mut sequence = FeedbackSequence::default();
         assert_eq!(sequence.next().unwrap(), 1);
         sequence.install_shared(0, shared).unwrap();
+        // SAFETY: The live handle identifies a writable mapping of the requested size.
         let other = unsafe {
             MapViewOfFile(
                 handle,
@@ -211,7 +214,10 @@ mod tests {
             )
         };
         assert!(!other.Value.is_null());
-        assert_ne!(unsafe { CloseHandle(handle) }, 0);
+        // SAFETY: This closes the valid mapping handle once; both views remain mapped.
+        let closed = unsafe { CloseHandle(handle) };
+        assert_ne!(closed, 0);
+        // SAFETY: The mapped and aligned view holds the initialized atomic until unmapping.
         let counter = unsafe { &*other.Value.cast::<AtomicU64>() };
         assert_eq!(counter.fetch_add(1, Ordering::SeqCst), 1);
         assert_eq!(sequence.next().unwrap(), 3);
@@ -220,6 +226,8 @@ mod tests {
         counter.store(99, Ordering::SeqCst);
         assert_eq!(sequence.next().unwrap(), 4);
         assert_eq!(sequence.document(), 1);
-        assert_ne!(unsafe { UnmapViewOfFile(other) }, 0);
+        // SAFETY: The view is still mapped and the counter reference is no longer used.
+        let unmapped = unsafe { UnmapViewOfFile(other) };
+        assert_ne!(unmapped, 0);
     }
 }
