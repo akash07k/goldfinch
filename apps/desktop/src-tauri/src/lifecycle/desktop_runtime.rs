@@ -20,7 +20,7 @@ use crate::{
     desktop_startup,
     feedback_delivery::FeedbackDelivery,
     log_runs::{LogRun, create_log_run},
-    native_logging::native_log_builder,
+    native_logging::{DebugLogging, native_log_builder},
     payload::{self, Payload},
     startup_state::{StartupPhase, StartupSnapshot, StartupState},
     startup_supervisor::{self, RuntimeCommand},
@@ -462,7 +462,7 @@ impl DesktopRuntime {
         }
         if resources.debug.is_none() {
             let run = resources.run.as_ref().expect("created log run");
-            let (builder, debug) = native_log_builder(&run.directory, false);
+            let (builder, debug) = native_log_builder(&run.directory, DebugLogging::Disabled);
             app.plugin(builder.build()).map_err(|error| {
                 io::Error::other(format!("Cannot initialize native logging: {error}"))
             })?;
