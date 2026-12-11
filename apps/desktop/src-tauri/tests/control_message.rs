@@ -151,6 +151,10 @@ fn accepts_supported_backend_messages() {
             result: BeginDeletionResult::Ready { token: "token".into() },
         }
     );
+}
+
+#[test]
+fn accepts_supported_quit_and_startup_messages() {
     assert!(matches!(
         BackendControl::parse(
             br#"{"type":"quit-state","sessions":[],"drafts":{"status":"ready","atRisk":0},"pendingDeletionShutdown":true}"#
