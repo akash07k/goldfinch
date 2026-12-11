@@ -42,6 +42,7 @@ fn rejects_truncated_and_invalid_frames() {
         vec![0, 0, 0, 2, 1],
         vec![0, 0, 0, 0],
         ((MAX_FRAME_SIZE + 1) as u32).to_be_bytes().to_vec(),
+        u32::MAX.to_be_bytes().to_vec(),
     ] {
         assert!(read_frame(&mut Cursor::new(bytes)).is_err());
     }
@@ -54,6 +55,29 @@ fn rejects_truncated_and_invalid_frames() {
         read_frame(&mut Cursor::new(bytes)).unwrap().unwrap().len(),
         MAX_FRAME_SIZE
     );
+}
+
+#[test]
+fn retries_interrupted_initial_reads() {
+    struct Interrupt<R> {
+        inner: R,
+        interrupted: bool,
+    }
+    impl<R: Read> Read for Interrupt<R> {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            if !self.interrupted {
+                self.interrupted = true;
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            self.inner.read(buffer)
+        }
+    }
+
+    let mut reader = Interrupt {
+        inner: Cursor::new([0, 0, 0, 1, 42]),
+        interrupted: false,
+    };
+    assert_eq!(read_frame(&mut reader).unwrap().unwrap(), [42]);
 }
 
 #[test]
