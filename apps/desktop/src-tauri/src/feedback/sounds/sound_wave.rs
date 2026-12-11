@@ -148,7 +148,7 @@ mod tests {
         with_metadata.extend_from_slice(&1u32.to_le_bytes());
         with_metadata.extend_from_slice(&[42, 0]);
         with_metadata.extend_from_slice(&wave[12..]);
-        let size = (with_metadata.len() - 8) as u32;
+        let size = u32::try_from(with_metadata.len() - 8).expect("wave size must fit in u32");
         with_metadata[4..8].copy_from_slice(&size.to_le_bytes());
         assert!(validate_wave(&with_metadata).is_ok());
         let parsed = parse_wave(&with_metadata).unwrap();

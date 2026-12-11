@@ -189,7 +189,7 @@ mod tests {
     fn retries_a_transient_stop_immediately() {
         let notices = std::cell::RefCell::new(Vec::new());
         let mut attempts = 0;
-        let mut stop = |_: &mut ()| {
+        let mut stop = |(): &mut ()| {
             attempts += 1;
             if attempts == 1 {
                 Err("temporary failure".into())
@@ -199,7 +199,7 @@ mod tests {
         };
         let mut failure = None;
         assert!(stop_playback(&mut (), &mut stop, &mut failure, &|notice| {
-            notices.borrow_mut().push(notice)
+            notices.borrow_mut().push(notice);
         }));
         assert_eq!(attempts, 2);
         assert_eq!(failure, None);
@@ -214,7 +214,7 @@ mod tests {
 
     #[test]
     fn skips_superseded_work_and_stops_a_start_superseded_in_flight() {
-        let (sender, receiver) = mpsc::channel();
+        let (sender, requests) = mpsc::channel();
         let revision = Arc::new(AtomicU64::new(2));
         sender
             .send(Request {
@@ -237,7 +237,7 @@ mod tests {
         let worker = thread::spawn(move || {
             let stopped = events.clone();
             run(
-                receiver,
+                requests,
                 &current,
                 move |wave, _| {
                     started.send(wave[0]).unwrap();
@@ -249,7 +249,7 @@ mod tests {
                     Ok(())
                 },
                 move |error| panic!("{error:?}"),
-            )
+            );
         });
         assert_eq!(observed.recv().unwrap(), 2);
         revision.store(3, Ordering::SeqCst);
@@ -271,7 +271,7 @@ mod tests {
 
     #[test]
     fn stop_failure_is_reported_and_prevents_overlapping_playback() {
-        let (sender, receiver) = mpsc::channel();
+        let (sender, requests) = mpsc::channel();
         let revision = Arc::new(AtomicU64::new(1));
         let current = Arc::clone(&revision);
         let (events, received) = mpsc::channel();
@@ -279,23 +279,23 @@ mod tests {
             let started = events.clone();
             let stopped = events.clone();
             run(
-                receiver,
+                requests,
                 &current,
                 move |wave, _| {
                     started.send(format!("start {}", wave[0])).unwrap();
                     Ok(())
                 },
-                move |_| {
+                move |()| {
                     stopped.send("stop".into()).unwrap();
                     Err("device failed".into())
                 },
                 move |notice| match notice {
                     TypingNotice::Failed(message) => events.send(message).unwrap(),
                     TypingNotice::Resolved(message) => {
-                        events.send(format!("resolved {message}")).unwrap()
+                        events.send(format!("resolved {message}")).unwrap();
                     }
                 },
-            )
+            );
         });
         sender
             .send(Request {
@@ -337,7 +337,7 @@ mod tests {
 
     #[test]
     fn retries_a_failed_stop_before_starting_later_playback() {
-        let (sender, receiver) = mpsc::channel();
+        let (sender, requests) = mpsc::channel();
         let revision = Arc::new(AtomicU64::new(1));
         let current = Arc::clone(&revision);
         let (events, received) = mpsc::channel();
@@ -346,13 +346,13 @@ mod tests {
             let stopped = events.clone();
             let mut failed_stops = 2;
             run(
-                receiver,
+                requests,
                 &current,
                 move |wave, _| {
                     started.send(format!("start {}", wave[0])).unwrap();
                     Ok(())
                 },
-                move |_| {
+                move |()| {
                     stopped.send("stop".into()).unwrap();
                     if failed_stops > 0 {
                         failed_stops -= 1;
@@ -364,10 +364,10 @@ mod tests {
                 move |notice| match notice {
                     TypingNotice::Failed(message) => events.send(message).unwrap(),
                     TypingNotice::Resolved(message) => {
-                        events.send(format!("resolved {message}")).unwrap()
+                        events.send(format!("resolved {message}")).unwrap();
                     }
                 },
-            )
+            );
         });
         sender
             .send(Request {

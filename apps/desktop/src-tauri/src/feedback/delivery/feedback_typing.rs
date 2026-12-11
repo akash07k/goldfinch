@@ -180,14 +180,14 @@ mod tests {
         assert!(delivery.themes.set(Ok(SoundThemes::default())).is_ok());
         let (sent, received) = mpsc::channel();
         let started = sent.clone();
-        let stopped = sent.clone();
+        let stopped = sent;
         *delivery.typing.lock().unwrap() = Some(
             TypingWorker::start_with(
                 move |_, pause| {
                     started.send(format!("start {pause}")).unwrap();
                     Ok(())
                 },
-                move |_| {
+                move |()| {
                     stopped.send("stop".into()).unwrap();
                     Ok(())
                 },

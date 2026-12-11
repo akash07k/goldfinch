@@ -105,7 +105,7 @@ fn disconnect_retries_only_unclaimed_offers() {
     assert_eq!(coordinator.uncertain().collect::<Vec<_>>(), vec![&second]);
     coordinator.accept(feedback("third"), false).unwrap();
     assert_eq!(coordinator.uncertain().collect::<Vec<_>>(), vec![&second]);
-    assert!(coordinator.frontend_disconnected().is_empty());
+    assert_eq!(coordinator.frontend_disconnected(), Vec::new());
     assert_eq!(coordinator.uncertain().collect::<Vec<_>>(), vec![&second]);
 }
 
@@ -113,7 +113,7 @@ fn disconnect_retries_only_unclaimed_offers() {
 fn reconnect_retains_uncertain_claims_and_rejects_stale_frontend() {
     let mut coordinator = FeedbackCoordinator::default();
     let (old, interrupted) = coordinator.connect_frontend().unwrap();
-    assert!(interrupted.is_empty());
+    assert_eq!(interrupted, Vec::new());
     let Route::Foreground(claimed) = coordinator.accept(feedback("claimed"), true).unwrap() else {
         panic!("expected foreground offer");
     };
@@ -151,7 +151,10 @@ fn reconnect_retains_uncertain_claims_and_rejects_stale_frontend() {
         Acknowledgment::Delivered(next)
     );
     assert_eq!(coordinator.uncertain().collect::<Vec<_>>(), vec![&claimed]);
-    assert!(coordinator.disconnect_frontend(current).unwrap().is_empty());
+    assert_eq!(
+        coordinator.disconnect_frontend(current).unwrap(),
+        Vec::new()
+    );
 }
 
 #[test]

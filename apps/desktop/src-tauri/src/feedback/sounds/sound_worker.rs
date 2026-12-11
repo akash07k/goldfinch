@@ -263,12 +263,12 @@ mod tests {
             assert_eq!(&wave[..4], b"RIFF");
             assert_eq!(&wave[8..12], b"WAVE");
             assert_eq!(
-                u32::from_le_bytes(wave[4..8].try_into().unwrap()) as usize,
-                wave.len() - 8
+                u32::from_le_bytes(wave[4..8].try_into().unwrap()),
+                u32::try_from(wave.len() - 8).expect("wave size must fit in u32")
             );
             assert_eq!(
-                u32::from_le_bytes(wave[40..44].try_into().unwrap()) as usize,
-                wave.len() - 44
+                u32::from_le_bytes(wave[40..44].try_into().unwrap()),
+                u32::try_from(wave.len() - 44).expect("wave data size must fit in u32")
             );
             assert!(wave[44..].iter().any(|byte| *byte != 0));
         }
@@ -279,14 +279,14 @@ mod tests {
 
     #[test]
     fn worker_preserves_order_and_reports_sound_failure() {
-        let (sender, receiver) = mpsc::channel();
+        let (sender, requests) = mpsc::channel();
         let (results, received) = mpsc::channel();
         let worker = thread::spawn(move || {
-            run(receiver, |wave| match wave {
+            run(requests, |wave| match wave {
                 [1] => Ok(()),
                 [2] => Err("device unavailable".into()),
                 _ => panic!("unexpected sound"),
-            })
+            });
         });
         for value in [1, 2] {
             let results = results.clone();
@@ -308,8 +308,8 @@ mod tests {
 
     #[test]
     fn unavailable_worker_reports_failure_to_the_completion_callback() {
-        let (sender, receiver) = mpsc::channel();
-        drop(receiver);
+        let (sender, requests) = mpsc::channel();
+        drop(requests);
         let worker = SoundWorker {
             sender,
             worker: None,
