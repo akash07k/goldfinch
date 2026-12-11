@@ -19,9 +19,7 @@ use app_lib::{
     startup_state::StartupPhase,
 };
 use tauri::{AppHandle, Manager, utils::config::AppDirectoriesOverride};
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    IDCANCEL, IDOK, PostMessageW, RegisterWindowMessageW, WM_COMMAND,
-};
+use windows_sys::Win32::UI::WindowsAndMessaging::{IDCANCEL, IDOK, PostMessageW, WM_COMMAND};
 
 #[path = "common/cleanup.rs"]
 mod cleanup;
@@ -264,12 +262,7 @@ fn draft_loss_warning_is_cancelable_from_external_and_visible_quit() {
                     thread::sleep(Duration::from_millis(20));
                 }
             };
-            let name: Vec<u16> = "Goldfinch.Desktop.Quit".encode_utf16().chain([0]).collect();
-            let message = unsafe { RegisterWindowMessageW(name.as_ptr()) };
-            assert_ne!(
-                unsafe { PostMessageW(window.hwnd().unwrap().0 as _, message, 0, 0) },
-                0
-            );
+            dialog::request_external_quit(window.hwnd().unwrap().0.cast());
             dialog::choose("2 locally saved draft", IDCANCEL, Some(IDCANCEL), deadline);
             while !window
                 .url()
@@ -393,12 +386,7 @@ fn external_cancel_then_bootstrap_confirm_preserve_pending_input() {
             wait_for_input(&endpoint, &session_id);
             let window = handle.get_webview_window("main").unwrap();
             assert!(!window.is_visible().unwrap());
-            let name: Vec<u16> = "Goldfinch.Desktop.Quit".encode_utf16().chain([0]).collect();
-            let message = unsafe { RegisterWindowMessageW(name.as_ptr()) };
-            assert_ne!(
-                unsafe { PostMessageW(window.hwnd().unwrap().0 as _, message, 0, 0) },
-                0
-            );
+            dialog::request_external_quit(window.hwnd().unwrap().0.cast());
             let dialog = wait_for_dialog();
             println!("External Quit confirmation appeared");
             let response = open();

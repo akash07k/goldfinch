@@ -12,7 +12,8 @@ use windows_sys::Win32::{
     Foundation::{HWND, LPARAM},
     UI::WindowsAndMessaging::{
         DM_GETDEFID, EnumChildWindows, EnumWindows, GetClassNameW, GetWindowTextW,
-        GetWindowThreadProcessId, IDOK, PostMessageW, SendMessageW, WM_COMMAND,
+        GetWindowThreadProcessId, IDOK, PostMessageW, RegisterWindowMessageW, SendMessageW,
+        WM_COMMAND,
     },
 };
 
@@ -116,6 +117,16 @@ pub(crate) fn find_own_window(title: &str) -> io::Result<Option<isize>> {
 
 pub(crate) fn dismiss_error(expected: &str, deadline: Instant) {
     choose(expected, IDOK, None, deadline);
+}
+
+pub(crate) fn request_external_quit(window: HWND) {
+    let name: Vec<u16> = "Goldfinch.Desktop.Quit".encode_utf16().chain([0]).collect();
+    // SAFETY: The UTF-16 message name is NUL-terminated and lives through the call.
+    let message = unsafe { RegisterWindowMessageW(name.as_ptr()) };
+    assert_ne!(message, 0, "could not register the external quit message");
+    // SAFETY: The window is an opaque handle and the registered message has no pointer arguments.
+    let posted = unsafe { PostMessageW(window, message, 0, 0) };
+    assert_ne!(posted, 0, "could not post the external quit message");
 }
 
 pub(crate) fn wait_for_text(expected: &str, deadline: Instant) -> isize {

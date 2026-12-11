@@ -119,12 +119,7 @@ const pending = setInterval(() => {
                 }
             };
             wait_hash("pending");
-            let name: Vec<u16> = "Goldfinch.Desktop.Quit".encode_utf16().chain([0]).collect();
-            let message = unsafe { RegisterWindowMessageW(name.as_ptr()) };
-            assert_ne!(
-                unsafe { PostMessageW(window.hwnd().unwrap().0 as _, message, 0, 0) },
-                0
-            );
+            dialog::request_external_quit(window.hwnd().unwrap().0.cast());
             dialog::choose("1 locally saved draft", IDOK, Some(IDCANCEL), deadline);
             let dialog =
                 dialog::wait_for_text("Conversations have work or pending messages", deadline);

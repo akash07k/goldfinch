@@ -23,7 +23,6 @@ use tauri::{
     AppHandle, Manager, WebviewWindowBuilder, utils::config::AppDirectoriesOverride,
     webview::PageLoadEvent,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, RegisterWindowMessageW};
 
 #[path = "common/cleanup.rs"]
 mod cleanup;
@@ -249,10 +248,9 @@ fn closing_to_tray_keeps_one_backend_until_native_quit() {
     if let Some(marker) = std::env::var_os(QUIT_MARKER) {
         let marker = marker.into_string().unwrap();
         let window = window_owner::find(&marker).unwrap().unwrap();
-        let name: Vec<u16> = "Goldfinch.Desktop.Quit".encode_utf16().chain([0]).collect();
-        let message = unsafe { RegisterWindowMessageW(name.as_ptr()) };
-        assert_ne!(message, 0);
-        assert_ne!(unsafe { PostMessageW(window as _, message, 0, 0) }, 0);
+        dialog::request_external_quit(std::ptr::with_exposed_provenance_mut(
+            window.cast_unsigned(),
+        ));
         return;
     }
     if let Some(root) = std::env::var_os(ROOT) {
@@ -342,7 +340,10 @@ fn closing_to_tray_keeps_one_backend_until_native_quit() {
                             Some(endpoint.clone())
                         );
                     }
-                    window_owner::request_show(window.hwnd().unwrap().0 as isize).unwrap();
+                    window_owner::request_show(
+                        window.hwnd().unwrap().0.expose_provenance().cast_signed(),
+                    )
+                    .unwrap();
                     while !window.is_visible().unwrap() {
                         assert!(Instant::now() < deadline, "Window did not reappear");
                         thread::sleep(Duration::from_millis(20));

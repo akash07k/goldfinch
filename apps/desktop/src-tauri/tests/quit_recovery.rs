@@ -17,9 +17,7 @@ use app_lib::{
     startup_state::StartupPhase,
 };
 use tauri::{Manager, utils::config::AppDirectoriesOverride};
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    IDNO, IDYES, PostMessageW, RegisterWindowMessageW,
-};
+use windows_sys::Win32::UI::WindowsAndMessaging::{IDNO, IDYES};
 
 #[path = "common/cleanup.rs"]
 mod cleanup;
@@ -95,14 +93,7 @@ fn unanswered_external_quit_offers_keep_open_or_force_quit() {
                     fs::write(root.join("endpoint"), &endpoint).unwrap();
                     fs::write(root.join("owner"), &owner_name).unwrap();
                     let window = handle.get_webview_window("main").unwrap();
-                    let name: Vec<u16> =
-                        "Goldfinch.Desktop.Quit".encode_utf16().chain([0]).collect();
-                    let message = unsafe { RegisterWindowMessageW(name.as_ptr()) };
-                    assert_ne!(message, 0);
-                    assert_ne!(
-                        unsafe { PostMessageW(window.hwnd().unwrap().0 as _, message, 0, 0) },
-                        0
-                    );
+                    dialog::request_external_quit(window.hwnd().unwrap().0.cast());
                     let force = root.join("force").exists();
                     dialog::choose(
                         "Force quitting may lose unsaved data and active work.",
