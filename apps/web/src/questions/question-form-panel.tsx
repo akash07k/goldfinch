@@ -44,8 +44,10 @@ export function QuestionFormPanel({
   const fields = Object.entries(request.form.requestedSchema.properties);
 
   useLayoutEffect(() => {
+    const focusLost =
+      !document.activeElement?.isConnected || document.activeElement === document.body;
     if (confirming) back.current?.focus();
-    else if (previous.current.confirming) {
+    else if (previous.current.confirming && focusLost) {
       const target =
         previous.current.confirming === "cancel"
           ? cancelButton
@@ -54,7 +56,11 @@ export function QuestionFormPanel({
             : submitButton;
       target.current?.focus();
     } else if (!previous.current.review && review) reviewIntro.current?.focus();
-    else if (previous.current.review && !review)
+    else if (
+      previous.current.review &&
+      !review &&
+      (focusLost || document.activeElement === submitButton.current)
+    )
       (reviewButton.current ?? submitButton.current)?.focus();
     previous.current = { review, confirming };
   }, [confirming, review]);

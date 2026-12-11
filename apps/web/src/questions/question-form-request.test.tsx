@@ -353,6 +353,16 @@ it.each(["modal", "inline"] as const)(
         ),
       );
       expect(document.activeElement).toBe(button("Cancel question"));
+      await act(async () => button("Cancel question").click());
+      const heading = document.querySelector<HTMLElement>("h2");
+      if (!heading) throw new Error("Missing question heading");
+      heading.focus();
+      await act(async () =>
+        heading.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+        ),
+      );
+      expect(document.activeElement).toBe(heading);
       await act(async () => button("Submit answers").click());
       await act(async () => button("Submit with skips").click());
       expect(document.body.textContent).toContain("The submission outcome may be unknown.");
