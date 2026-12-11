@@ -22,6 +22,7 @@ export async function startBackendLogging(
   reportError: (error: Error) => void,
 ) {
   let debug = initialDebug;
+  let loggingFailure: Error | undefined;
   const file = getRotatingFileSink(join(runDirectory, "backend.log"), {
     formatter(record: LogRecord) {
       const formatted = jsonLinesFormatter(record);
@@ -49,11 +50,11 @@ export async function startBackendLogging(
       sinks: {
         file: withFilter(file, (record) => debug || record.level !== "debug"),
         errors: (record: LogRecord) => {
-          reportError(
-            new Error(`Backend logging failure: ${String(record.properties.error)}`, {
-              cause: record.properties.error,
-            }),
-          );
+          const error = new Error(`Backend logging failure: ${String(record.properties.error)}`, {
+            cause: record.properties.error,
+          });
+          loggingFailure ??= error;
+          reportError(error);
         },
       },
       loggers: [
@@ -77,6 +78,7 @@ export async function startBackendLogging(
     },
     async close() {
       await dispose();
+      if (loggingFailure) throw loggingFailure;
     },
   };
 }
