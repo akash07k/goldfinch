@@ -19,6 +19,16 @@ or newer, and the Visual Studio C++ build tools with the MSVC environment
 initialized.
 The portable builder requires Bun 1.4.5 exactly.
 
+The Velopack SDK and CLI are kept together at the latest stable release,
+1.2.161; newer 1.3 builds are prereleases. WebView2 uses `windows` and
+`windows-core` 0.62, which are also retained for the apartment-bound shell
+recycle callback. The other Windows bindings use 0.101. The GTK build
+dependency `cfg-expr` pins `target-lexicon` to 0.13.5.
+
+The update client's `ureq` 3.6 TLS default uses AWS-LC rather than ring.
+On Windows x64, AWS-LC uses its bundled prebuilt NASM objects if NASM is not
+available; install NASM to compile the assembly locally.
+
 The application version comes from `apps\desktop\src-tauri\Cargo.toml`.
 Tauri and the portable builder use that same version.
 Release desktop builds use Tauri's production protocol and remap common
@@ -58,8 +68,16 @@ The portable build compiles the frontend, backend, and release shell and stages
 the package at
 `dist\portable\Goldfinch`.
 
-To build a Velopack portable ZIP and release packages instead, put Velopack
-CLI 1.2.161 on `PATH` and run `vp run build:velopack`. Output is written to
+To build a Velopack portable ZIP and release packages, install the CLI with
+the .NET SDK:
+
+```text
+dotnet tool install --global vpk
+```
+
+Ensure the .NET tools directory is on `PATH` and the required .NET runtime is
+installed. The builder checks the CLI version and reports an error if it does
+not match the required version. Run `vp run build:velopack`. Output is written to
 `dist\velopack`; keep earlier release packages there for delta generation.
 The builder creates a fresh application payload and does not include data
 from an existing portable package. It does not publish a GitHub release.
