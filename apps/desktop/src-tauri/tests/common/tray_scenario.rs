@@ -95,6 +95,152 @@ pub(super) fn exercise_window(
     subscriber
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum RetryAvailability {
+    Allowed,
+    Unavailable,
+}
+
+pub(super) fn wait_for(
+    handle: &AppHandle,
+    phase: StartupPhase,
+    retry: RetryAvailability,
+    deadline: Instant,
+) -> app_lib::startup_state::StartupSnapshot {
+    loop {
+        let snapshot = handle
+            .state::<Bootstrap>()
+            .snapshot()
+            .expect("read bootstrap state");
+        if snapshot.phase == phase
+            && snapshot.retry_allowed == matches!(retry, RetryAvailability::Allowed)
+        {
+            return snapshot;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Lifecycle did not reach {phase:?}: {:?}",
+            snapshot.message
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+pub(super) fn wait_for_draft(window: &tauri::WebviewWindow, fragment: &str, deadline: Instant) {
+    while !window
+        .url()
+        .is_ok_and(|url| url.fragment() == Some(fragment))
+    {
+        assert!(
+            Instant::now() < deadline,
+            "Draft fixture did not reach {fragment}"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+pub(super) fn recover_draft_failure(
+    root: &std::path::Path,
+    handle: &AppHandle,
+    window: &tauri::WebviewWindow,
+    deadline: Instant,
+) {
+    if !root.join("draft-failure").exists() {
+        return;
+    }
+    let error = if root.join("draft-timeout").exists() {
+        "The editor did not confirm its draft was saved"
+    } else {
+        "The draft was not saved: Disk unavailable"
+    };
+    dialog::dismiss_error(error, deadline);
+    wait_for_draft(window, "draft-released", deadline);
+    assert_eq!(
+        handle
+            .state::<Bootstrap>()
+            .snapshot()
+            .expect("read bootstrap state")
+            .phase,
+        StartupPhase::Ready,
+        "draft failure must leave the backend ready"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("observed-draft")).expect("read saved draft"),
+        "first",
+        "draft failure must preserve the first saved draft"
+    );
+    bootstrap::request_quit(handle.clone(), handle.state())
+        .expect("retry quit after draft failure");
+    wait_for_draft(window, "draft-quit-waiting", deadline);
+    window
+        .eval("window.finishDraftSave()")
+        .expect("finish saving draft");
+}
+
+pub(super) fn recover_delayed_shutdown(
+    root: &std::path::Path,
+    handle: &AppHandle,
+    window: &tauri::WebviewWindow,
+    deadline: Instant,
+) {
+    if !root.join("delay-shutdown").exists() {
+        return;
+    }
+    wait_for(
+        handle,
+        StartupPhase::ShutdownError,
+        RetryAvailability::Unavailable,
+        deadline,
+    );
+    while !window.is_visible().expect("check window visibility") {
+        assert!(Instant::now() < deadline, "Shutdown failure was hidden");
+        thread::sleep(Duration::from_millis(20));
+    }
+    window
+        .eval(
+            r#"const observeShutdown = setInterval(() => {
+                const heading = document.getElementById("heading");
+                const retry = document.getElementById("retry-quit");
+                const cancel = document.getElementById("cancel-quit");
+                if (heading.textContent !== "Goldfinch could not quit") return;
+                clearInterval(observeShutdown);
+                window.__TAURI__.core.invoke("observe_shutdown", {
+                    heading: heading.textContent,
+                    retryVisible: !retry.hidden,
+                    cancelVisible: !cancel.hidden,
+                });
+                cancel.click();
+            }, 25);"#,
+        )
+        .expect("observe shutdown failure controls");
+    wait_for(
+        handle,
+        StartupPhase::Error,
+        RetryAvailability::Unavailable,
+        deadline,
+    );
+    fs::write(root.join("release-shutdown"), b"release").expect("release delayed shutdown");
+    wait_for(
+        handle,
+        StartupPhase::Error,
+        RetryAvailability::Allowed,
+        deadline,
+    );
+    bootstrap::retry(handle.clone(), handle.state()).expect("retry after shutdown failure");
+    wait_for(
+        handle,
+        StartupPhase::Ready,
+        RetryAvailability::Unavailable,
+        deadline,
+    );
+    wait_for_draft(window, "draft-first-saved", deadline);
+    bootstrap::request_quit(handle.clone(), handle.state()).expect("request quit after retry");
+    wait_for_draft(window, "draft-quit-waiting", deadline);
+    window
+        .eval("window.finishDraftSave()")
+        .expect("finish saving draft");
+}
+
 pub(super) fn run_cases() {
     for mode in ["success", "delayed", "failure", "timeout"] {
         let root = isolated::root("goldfinch-tray-test");

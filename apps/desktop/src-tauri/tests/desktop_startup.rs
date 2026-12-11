@@ -299,35 +299,16 @@ fn closing_to_tray_keeps_one_backend_until_native_quit() {
                 let handle = app.handle().clone();
                 thread::spawn(move || {
                     let deadline = Instant::now() + Duration::from_secs(35);
-                    let wait_for = |phase, retry_allowed| {
-                        loop {
-                            let snapshot = handle.state::<Bootstrap>().snapshot().unwrap();
-                            if snapshot.phase == phase && snapshot.retry_allowed == retry_allowed {
-                                return snapshot;
-                            }
-                            assert!(
-                                Instant::now() < deadline,
-                                "Lifecycle did not reach {phase:?}: {:?}",
-                                snapshot.message
-                            );
-                            thread::sleep(Duration::from_millis(20));
-                        }
-                    };
-                    let snapshot = wait_for(StartupPhase::Ready, false);
+                    let snapshot = tray_scenario::wait_for(
+                        &handle,
+                        StartupPhase::Ready,
+                        tray_scenario::RetryAvailability::Unavailable,
+                        deadline,
+                    );
                     let endpoint = snapshot.endpoint.unwrap();
                     let window = handle.get_webview_window("main").unwrap();
-                    let wait_for_draft = |fragment: &str| {
-                        while !window
-                            .url()
-                            .is_ok_and(|url| url.fragment() == Some(fragment))
-                        {
-                            assert!(
-                                Instant::now() < deadline,
-                                "Draft fixture did not reach {fragment}"
-                            );
-                            thread::sleep(Duration::from_millis(20));
-                        }
-                    };
+                    let wait_for_draft =
+                        |fragment: &str| tray_scenario::wait_for_draft(&window, fragment, deadline);
                     wait_for_draft("draft-first-saved");
                     let _subscriber =
                         tray_scenario::exercise_window(&handle, &window, &endpoint, deadline);
@@ -354,23 +335,7 @@ fn closing_to_tray_keeps_one_backend_until_native_quit() {
                     let saved_draft = || fs::read_to_string(root.join("observed-draft")).unwrap();
                     assert_eq!(saved_draft(), "first");
                     window.eval("window.finishDraftSave()").unwrap();
-                    if root.join("draft-failure").exists() {
-                        let error = if root.join("draft-timeout").exists() {
-                            "The editor did not confirm its draft was saved"
-                        } else {
-                            "The draft was not saved: Disk unavailable"
-                        };
-                        dialog::dismiss_error(error, deadline);
-                        wait_for_draft("draft-released");
-                        assert_eq!(
-                            handle.state::<Bootstrap>().snapshot().unwrap().phase,
-                            StartupPhase::Ready
-                        );
-                        assert_eq!(saved_draft(), "first");
-                        bootstrap::request_quit(handle.clone(), handle.state()).unwrap();
-                        wait_for_draft("draft-quit-waiting");
-                        window.eval("window.finishDraftSave()").unwrap();
-                    }
+                    tray_scenario::recover_draft_failure(&root, &handle, &window, deadline);
                     let request_deadline = Instant::now() + Duration::from_secs(5);
                     while handle.state::<Bootstrap>().snapshot().unwrap().phase
                         == StartupPhase::Ready
@@ -383,39 +348,7 @@ fn closing_to_tray_keeps_one_backend_until_native_quit() {
                         thread::sleep(Duration::from_millis(20));
                     }
                     assert_eq!(saved_draft(), "latest");
-                    if root.join("delay-shutdown").exists() {
-                        wait_for(StartupPhase::ShutdownError, false);
-                        while !window.is_visible().unwrap() {
-                            assert!(Instant::now() < deadline, "Shutdown failure was hidden");
-                            thread::sleep(Duration::from_millis(20));
-                        }
-                        window
-                            .eval(
-                                r#"const observeShutdown = setInterval(() => {
-                                    const heading = document.getElementById("heading");
-                                    const retry = document.getElementById("retry-quit");
-                                    const cancel = document.getElementById("cancel-quit");
-                                    if (heading.textContent !== "Goldfinch could not quit") return;
-                                    clearInterval(observeShutdown);
-                                    window.__TAURI__.core.invoke("observe_shutdown", {
-                                        heading: heading.textContent,
-                                        retryVisible: !retry.hidden,
-                                        cancelVisible: !cancel.hidden,
-                                    });
-                                    cancel.click();
-                                }, 25);"#,
-                            )
-                            .unwrap();
-                        wait_for(StartupPhase::Error, false);
-                        fs::write(root.join("release-shutdown"), b"release").unwrap();
-                        wait_for(StartupPhase::Error, true);
-                        bootstrap::retry(handle.clone(), handle.state()).unwrap();
-                        wait_for(StartupPhase::Ready, false);
-                        wait_for_draft("draft-first-saved");
-                        bootstrap::request_quit(handle.clone(), handle.state()).unwrap();
-                        wait_for_draft("draft-quit-waiting");
-                        window.eval("window.finishDraftSave()").unwrap();
-                    }
+                    tray_scenario::recover_delayed_shutdown(&root, &handle, &window, deadline);
                 });
                 Ok(())
             })
