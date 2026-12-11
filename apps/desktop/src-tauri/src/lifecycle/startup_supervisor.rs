@@ -17,6 +17,8 @@ mod deletion;
 mod dispatch;
 #[path = "startup_supervisor_exit.rs"]
 mod exit;
+#[path = "startup_supervisor_feedback.rs"]
+mod feedback;
 #[path = "startup_supervisor_quit.rs"]
 mod quit;
 #[path = "startup_supervisor_support.rs"]
@@ -74,58 +76,28 @@ pub fn supervise(
             Ok(Some(BackendEvent::LocalNetworkStatus(active, error))) => {
                 lock(&state)?.set_local_network_status(active, error)
             }
-            Ok(Some(BackendEvent::Ready(endpoint))) => {
-                let phase = lock(&state)?.snapshot().phase;
-                if phase == StartupPhase::Starting {
-                    if let Err(error) = attempt.enable_conversation_feedback() {
-                        fail(
-                            &state,
-                            format!("Cannot enable native feedback: {error}"),
-                            &notify_failure,
-                        )?;
-                        attempt.stop_after_error();
-                    } else {
-                        pending_endpoint = Some(endpoint);
-                    }
-                } else {
-                    let ready = lock(&state)?.ready(endpoint);
-                    if let Err(error) = ready {
-                        fail(&state, error.to_string(), &notify_failure)?;
-                        attempt.stop_after_error();
-                    }
-                }
-            }
+            Ok(Some(BackendEvent::Ready(endpoint))) => feedback::ready(
+                &mut attempt,
+                &state,
+                &mut pending_endpoint,
+                &notify_failure,
+                endpoint,
+            )?,
             Ok(Some(BackendEvent::ConversationFeedbackEnabled)) => {
-                if let Some(endpoint) = pending_endpoint.take() {
-                    let ready = lock(&state)?.ready(endpoint);
-                    if let Err(error) = ready {
-                        fail(&state, error.to_string(), &notify_failure)?;
-                        attempt.stop_after_error();
-                    }
-                } else {
-                    fail(
-                        &state,
-                        "Unexpected feedback activation acknowledgment".into(),
-                        &notify_failure,
-                    )?;
-                    attempt.stop_after_error();
-                }
+                feedback::enabled(&mut attempt, &state, &mut pending_endpoint, &notify_failure)?
             }
             Ok(Some(BackendEvent::ConversationFeedback(feedback))) => {
-                if let Err(error) = on_feedback(feedback) {
-                    log::error!("Cannot deliver native feedback: {error}");
-                    lock(&state)?.warn(format!("Cannot deliver native feedback: {error}"));
-                }
+                feedback::deliver(&state, &on_feedback, feedback)?;
             }
             Ok(Some(BackendEvent::ConversationSessionName(session_id, name))) => {
-                if let Err(error) = on_session_name(session_id, name) {
-                    fail(
-                        &state,
-                        format!("Cannot update session names: {error}"),
-                        &notify_failure,
-                    )?;
-                    attempt.stop_after_error();
-                }
+                feedback::session_name(
+                    &mut attempt,
+                    &state,
+                    &notify_failure,
+                    &on_session_name,
+                    session_id,
+                    name,
+                )?;
             }
             Ok(Some(BackendEvent::QuitState(session))) => quit::state_received(
                 &mut attempt,
