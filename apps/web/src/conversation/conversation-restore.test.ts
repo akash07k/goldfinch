@@ -5,6 +5,111 @@ vi.mock("../feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
 
 afterEach(() => vi.unstubAllGlobals());
 
+it("reopens the most recent visit when a fresh desktop has no selection", async () => {
+  const visit = { cwd: "C:\\project", sessionFile: "C:\\project\\last.jsonl" };
+  const opened = { ...visit, persistence: "uncertain", draft: "" };
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ selection: null }))
+    .mockResolvedValueOnce(Response.json({ visits: [visit] }))
+    .mockResolvedValueOnce(Response.json({ selection: null }))
+    .mockResolvedValueOnce(Response.json({ sessionId: "last" }))
+    .mockResolvedValueOnce(Response.json({ selection: opened }));
+  vi.stubGlobal("fetch", fetch);
+  const select = vi.fn();
+  const setError = vi.fn();
+  await restoreConversation({
+    current: null,
+    active: () => true,
+    select,
+    setUsable: vi.fn(),
+    setError,
+    setLoading: vi.fn(),
+    prepareReplacement: vi.fn().mockResolvedValue(undefined),
+    restoreLastVisit: true,
+  });
+  expect(fetch.mock.calls[3]?.[1]?.body).toBe(JSON.stringify(visit));
+  expect(select).toHaveBeenLastCalledWith(opened, undefined);
+  expect(setError).not.toHaveBeenCalled();
+});
+
+it.each([true, false])(
+  "keeps a newer selection that appears while recent visits are loading (visit=%s)",
+  async (hasVisit) => {
+    const visit = { cwd: "C:\\project", sessionFile: "C:\\project\\old.jsonl" };
+    const newer = {
+      ...visit,
+      sessionFile: "C:\\project\\new.jsonl",
+      persistence: "persisted" as const,
+      draft: "",
+    };
+    let release!: (response: Response) => void;
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ selection: null }))
+      .mockReturnValueOnce(new Promise<Response>((resolve) => (release = resolve)))
+      .mockResolvedValueOnce(Response.json({ selection: newer }));
+    vi.stubGlobal("fetch", fetch);
+    const select = vi.fn();
+    const restoration = restoreConversation({
+      current: null,
+      active: () => true,
+      select,
+      setUsable: vi.fn(),
+      setError: vi.fn(),
+      setLoading: vi.fn(),
+      prepareReplacement: vi.fn().mockResolvedValue(undefined),
+      restoreLastVisit: true,
+      latestSession: () => ({
+        sessionId: "new",
+        cwd: newer.cwd,
+        sessionFile: newer.sessionFile,
+        status: "ready",
+        idle: true,
+        entries: [],
+        inputs: [],
+        diagnostics: [],
+      }),
+    });
+    await vi.waitFor(() => expect(release).toBeDefined());
+    release(Response.json({ visits: hasVisit ? [visit] : [] }));
+    await restoration;
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(select).toHaveBeenCalledWith(newer, undefined);
+  },
+);
+
+it("reports an unavailable recent session instead of opening a new one", async () => {
+  const visit = { cwd: "C:\\project", sessionFile: "C:\\project\\missing.jsonl" };
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ selection: null }))
+    .mockResolvedValueOnce(Response.json({ visits: [visit] }))
+    .mockResolvedValueOnce(Response.json({ selection: null }))
+    .mockResolvedValueOnce(
+      Response.json(
+        { error: { code: "session-open-failed", message: "Session is missing." } },
+        { status: 422 },
+      ),
+    );
+  vi.stubGlobal("fetch", fetch);
+  const setError = vi.fn();
+  const setUsable = vi.fn();
+  await restoreConversation({
+    current: null,
+    active: () => true,
+    select: vi.fn(),
+    setUsable,
+    setError,
+    setLoading: vi.fn(),
+    prepareReplacement: vi.fn().mockResolvedValue(undefined),
+    restoreLastVisit: true,
+  });
+  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(setError).toHaveBeenCalledWith(expect.stringContaining("Session is missing."));
+  expect(setUsable).not.toHaveBeenCalledWith(true);
+});
+
 it("restores the saved conversation by its session file", async () => {
   const saved = {
     cwd: "C:\\project",

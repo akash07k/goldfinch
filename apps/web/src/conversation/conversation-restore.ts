@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { ConversationSelection, ConversationState } from "contracts";
-import { loadConversationSelection, openConversation } from "./conversation";
+import { loadConversationSelection, loadSessionVisits, openConversation } from "./conversation";
 import { toastForeground } from "../feedback/foreground-toast";
 import { sessionPathKey } from "../sessions/session-path";
 import { captureRequestOwner, isRemoteMode } from "../platform/http";
 import { useFrontendDrafts } from "../composer/draft/frontend-drafts";
+import { hasDesktop } from "../platform/desktop-detection";
 
 export function useConversationRestore(
   session: ConversationState["session"],
@@ -38,6 +39,8 @@ export function useConversationRestore(
         setLoading,
         prepareReplacement,
         localSelection: () => store?.loadSelection() ?? null,
+        restoreLastVisit: hasDesktop() && !isRemoteMode(),
+        latestSession: () => currentSession.current,
       });
     },
     [select, setUsable, setError, setLoading, prepareReplacement, store],
@@ -71,6 +74,8 @@ export async function restoreConversation({
   setLoading,
   prepareReplacement,
   localSelection,
+  restoreLastVisit = false,
+  latestSession,
 }: {
   current: ConversationState["session"];
   active: () => boolean;
@@ -83,12 +88,24 @@ export async function restoreConversation({
     replacedFile?: string,
   ) => Promise<string | undefined>;
   localSelection?: () => ConversationSelection | null;
+  restoreLastVisit?: boolean;
+  latestSession?: () => ConversationState["session"];
 }) {
   try {
-    const local = localSelection?.() ?? null;
-    const remote = await loadConversationSelection();
+    let local = localSelection?.() ?? null;
+    let remote = await loadConversationSelection();
     if (!active()) return;
     let saved = local ?? remote;
+    if (!saved && !current && restoreLastVisit) {
+      const last = (await loadSessionVisits())[0];
+      if (!active()) return;
+      remote = await loadConversationSelection();
+      if (!active()) return;
+      local = localSelection?.() ?? null;
+      current = latestSession ? latestSession() : current;
+      saved = local ?? remote;
+      if (last && !saved && !current) saved = { ...last, persistence: "persisted", draft: "" };
+    }
     const pending = await prepareReplacement(saved);
     if (!active()) return;
     select(saved, pending);

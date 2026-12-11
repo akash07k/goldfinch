@@ -4,6 +4,7 @@ import { claimFrontendIdentity } from "./frontend-identity";
 import { createLocalDrafts } from "./local-drafts";
 import { draftBackend } from "./draft-backend";
 import { createDraftCoordinator } from "./draft-coordination";
+import { hasDesktop } from "../../platform/desktop-detection";
 
 type FrontendDrafts = {
   store?: ReturnType<typeof createLocalDrafts>;
@@ -30,15 +31,15 @@ export function countDraftsNeedingRecovery(drafts: FrontendDrafts) {
 }
 
 export async function initializeFrontendDrafts(): Promise<FrontendDrafts> {
-  let session: Storage | undefined;
+  let identityStorage: Storage | undefined;
   let warning: string | undefined;
   try {
-    session = window.sessionStorage;
+    identityStorage = hasDesktop() ? window.localStorage : window.sessionStorage;
   } catch (error) {
     warning = `Cannot access frontend identity storage: ${error instanceof Error ? error.message : String(error)}`;
   }
-  const identity = session
-    ? await claimFrontendIdentity(session, navigator.locks)
+  const identity = identityStorage
+    ? await claimFrontendIdentity(identityStorage, navigator.locks)
     : { id: randomId(), restorable: false };
   warning ??= "warning" in identity ? identity.warning : undefined;
   try {

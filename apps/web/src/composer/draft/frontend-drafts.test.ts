@@ -27,6 +27,35 @@ it("initializes local drafts even when automatic identity restoration is unavail
   drafts.coordinator?.close();
 });
 
+it("reclaims the desktop selection and draft after a fresh window session", async () => {
+  const request = vi.fn((_name: string, _options: unknown, callback: (lock: Lock) => unknown) => {
+    void callback({ name: "desktop", mode: "exclusive" });
+    return Promise.resolve();
+  });
+  vi.stubGlobal("navigator", { locks: { request } });
+  window.__TAURI__ = { core: { invoke: vi.fn() } };
+  const selection = {
+    cwd: "C:\\project",
+    sessionFile: "C:\\project\\one.jsonl",
+    persistence: "persisted" as const,
+    draft: "kept",
+  };
+  try {
+    const first = await initializeFrontendDrafts();
+    first.store?.save(selection);
+    first.store?.saveSelection(selection);
+    sessionStorage.clear();
+    const reopened = await initializeFrontendDrafts();
+    expect(reopened.store?.loadSelection()?.sessionFile).toBe(selection.sessionFile);
+    expect(reopened.store?.load(selection.sessionFile)?.draft).toBe("kept");
+    first.coordinator?.close();
+    reopened.coordinator?.close();
+  } finally {
+    delete window.__TAURI__;
+    vi.unstubAllGlobals();
+  }
+});
+
 it("reports an unavailable identity store without discarding local storage", async () => {
   vi.spyOn(window, "sessionStorage", "get").mockImplementation(() => {
     throw new Error("Session storage blocked");
