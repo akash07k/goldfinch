@@ -25,7 +25,7 @@ fn unique_name() -> String {
         std::process::id(),
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .unwrap()
+            .expect("system clock must be after the Unix epoch")
             .as_nanos()
     )
 }
@@ -47,6 +47,7 @@ fn second_process_discovers_the_owner_without_acquiring_the_mutex() {
     let owner = acquire(&format!("Local\\{name}"), &name, Duration::from_secs(2)).unwrap();
     assert!(matches!(owner, StartupOwner::Owner(_)));
     let class: Vec<u16> = "STATIC".encode_utf16().chain([0]).collect();
+    // SAFETY: Both strings are null-terminated and the optional handles are null.
     let window = unsafe {
         CreateWindowExW(
             0,
@@ -67,7 +68,7 @@ fn second_process_discovers_the_owner_without_acquiring_the_mutex() {
     let shown = Arc::new(AtomicBool::new(false));
     let callback_shown = Arc::clone(&shown);
     mark_until_destroyed(
-        window as isize,
+        window.expose_provenance().cast_signed(),
         &name,
         move || {
             callback_shown.store(true, Ordering::SeqCst);
@@ -88,15 +89,20 @@ fn second_process_discovers_the_owner_without_acquiring_the_mutex() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+    // SAFETY: An all-zero MSG is a valid initial value for the output buffer.
     let mut message: MSG = unsafe { std::mem::zeroed() };
-    while unsafe { PeekMessageW(&mut message, window, 0, 0, PM_REMOVE) } != 0 {
-        unsafe { DispatchMessageW(&message) };
+    // SAFETY: The message buffer is writable and the window belongs to this thread.
+    while unsafe { PeekMessageW(&raw mut message, window, 0, 0, PM_REMOVE) } != 0 {
+        // SAFETY: PeekMessageW initialized the message before it is dispatched.
+        unsafe { DispatchMessageW(&raw const message) };
     }
     assert!(
         shown.load(Ordering::SeqCst),
         "Show request was not delivered"
     );
-    assert_ne!(unsafe { DestroyWindow(window) }, 0);
+    // SAFETY: The window was created on this thread and has not been destroyed.
+    let destroyed = unsafe { DestroyWindow(window) };
+    assert_ne!(destroyed, 0);
     drop(owner);
 }
 
@@ -105,9 +111,8 @@ fn a_held_owner_without_a_window_times_out() {
     let name = unique_name();
     let mutex = format!("Local\\{name}");
     let _owner = acquire(&mutex, &name, Duration::from_secs(1)).unwrap();
-    let error = match acquire(&mutex, &name, Duration::from_millis(50)) {
-        Ok(_) => panic!("a second owner was admitted"),
-        Err(error) => error,
+    let Err(error) = acquire(&mutex, &name, Duration::from_millis(50)) else {
+        panic!("a second owner was admitted");
     };
     assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
 }
@@ -122,6 +127,7 @@ fn second_launch_waits_for_a_window_still_being_created() {
     let thread = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(50));
         let class: Vec<u16> = "STATIC".encode_utf16().chain([0]).collect();
+        // SAFETY: Both strings are null-terminated and the optional handles are null.
         let window = unsafe {
             CreateWindowExW(
                 0,
@@ -139,9 +145,17 @@ fn second_launch_waits_for_a_window_still_being_created() {
             )
         };
         assert!(!window.is_null());
-        mark_until_destroyed(window as isize, &marker, || {}, || {}).unwrap();
+        mark_until_destroyed(
+            window.expose_provenance().cast_signed(),
+            &marker,
+            || {},
+            || {},
+        )
+        .unwrap();
         received.recv_timeout(Duration::from_secs(3)).unwrap();
-        assert_ne!(unsafe { DestroyWindow(window) }, 0);
+        // SAFETY: The window was created on this thread and has not been destroyed.
+        let destroyed = unsafe { DestroyWindow(window) };
+        assert_ne!(destroyed, 0);
     });
     assert!(matches!(
         acquire(&mutex, &name, Duration::from_secs(2)).unwrap(),
