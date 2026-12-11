@@ -93,6 +93,91 @@ it("pauses waiting announcements only while the matching question dialog is open
   }
 });
 
+it("pauses waiting while an inline question has focus and resumes for other activity", async () => {
+  vi.useFakeTimers();
+  const notify = vi.fn();
+  const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  Object.defineProperty(document, "ariaNotify", { configurable: true, value: notify });
+  const container = document.body.appendChild(document.createElement("div"));
+  const target = document.body.appendChild(document.createElement("div"));
+  const outside = document.body.appendChild(document.createElement("button"));
+  const root = createRoot(container);
+  const question = {
+    id: "question",
+    sessionId: "one",
+    method: "question-form" as const,
+    toolCallId: "tool",
+    form: {
+      message: "Question",
+      requestedSchema: { properties: { reason: { type: "string" as const, title: "Why?" } } },
+    },
+  };
+  const session: NonNullable<ConversationState["session"]> = {
+    sessionId: "one",
+    cwd: "C:\\project",
+    status: "ready",
+    idle: false,
+    activity: "waiting",
+    inputs: [],
+    questions: [question],
+    diagnostics: [],
+    entries: [],
+  };
+  function Surface({ current }: { current: NonNullable<ConversationState["session"]> }) {
+    return (
+      <>
+        <InputRequests
+          session={current}
+          connected
+          questionPresentation="inline"
+          inlineQuestionsTarget={target}
+        />
+        <SessionStatus session={current} connected feedback={{ periodicIntervalSeconds: 2 }} />
+      </>
+    );
+  }
+  try {
+    await act(async () => root.render(<Surface current={session} />));
+    await act(async () => vi.advanceTimersByTime(2000));
+    expect(notify).toHaveBeenLastCalledWith("Waiting for input.");
+    notify.mockClear();
+    const field = target.querySelector("textarea, input");
+    if (!(field instanceof HTMLElement)) throw new Error("Missing inline question field.");
+    await act(async () => field.focus());
+    await act(async () => vi.advanceTimersByTime(6000));
+    expect(notify).not.toHaveBeenCalled();
+    await act(async () => outside.focus());
+    await act(async () => vi.advanceTimersByTime(2000));
+    expect(notify).toHaveBeenLastCalledWith("Waiting for input.");
+    notify.mockClear();
+    await act(async () => field.focus());
+    await act(async () => root.render(<Surface current={{ ...session, activity: "streaming" }} />));
+    await act(async () => vi.advanceTimersByTime(2000));
+    expect(notify).toHaveBeenCalledOnce();
+    notify.mockClear();
+    await act(async () =>
+      root.render(
+        <Surface
+          current={{
+            ...session,
+            questions: [question, { ...question, id: "other", toolCallId: "other" }],
+          }}
+        />,
+      ),
+    );
+    await act(async () => vi.advanceTimersByTime(2000));
+    expect(notify).toHaveBeenLastCalledWith("Waiting for input.");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    target.remove();
+    outside.remove();
+    Reflect.deleteProperty(document, "ariaNotify");
+    focus.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
 it("does not suppress waiting for a different session or request", async () => {
   vi.useFakeTimers();
   const notify = vi.fn();
@@ -140,7 +225,24 @@ it("does not suppress waiting for a different session or request", async () => {
       await act(async () => vi.advanceTimersByTime(2000));
       expect(notify).toHaveBeenLastCalledWith("Waiting for input.");
     }
-    expect(notify).toHaveBeenCalledTimes(2);
+    await act(async () =>
+      root.render(
+        <SessionStatus
+          session={{
+            ...session,
+            inputs: [
+              { id: "input", sessionId: "one", title: "Input", method: "confirm", message: "OK?" },
+            ],
+          }}
+          connected
+          openQuestion={{ sessionId: "one", id: "question" }}
+          feedback={{ periodicIntervalSeconds: 2 }}
+        />,
+      ),
+    );
+    await act(async () => vi.advanceTimersByTime(2000));
+    expect(notify).toHaveBeenLastCalledWith("Waiting for input.");
+    expect(notify).toHaveBeenCalledTimes(3);
   } finally {
     await act(async () => root.unmount());
     container.remove();

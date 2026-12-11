@@ -23,6 +23,7 @@ export function QuestionFormFieldControl({
   onChange,
   error,
   disabled,
+  contextId,
 }: {
   name: string;
   field: QuestionFormField;
@@ -30,6 +31,7 @@ export function QuestionFormFieldControl({
   onChange: (draft: DraftField) => void;
   error?: string;
   disabled: boolean;
+  contextId?: string;
 }) {
   const id = useId();
   const title = field.title || name || "Question";
@@ -42,7 +44,7 @@ export function QuestionFormFieldControl({
   const strict = field.validation?.strict === true;
   const descriptionId = field.description ? `${id}-description` : undefined;
   const errorId = error ? `${id}-error` : undefined;
-  const describedBy = [descriptionId, errorId].filter(Boolean).join(" ") || undefined;
+  const describedBy = [contextId, descriptionId, errorId].filter(Boolean).join(" ") || undefined;
   const customText = draft.customText ?? (answer?.kind === "custom" ? answer.text : "");
   const setAnswer = (next: QuestionFormAnswer) =>
     onChange({
@@ -112,6 +114,7 @@ export function QuestionFormFieldControl({
               type="button"
               variant="outline"
               disabled={disabled}
+              aria-describedby={describedBy}
               onClick={() => setAnswer({ kind: "value", value: "" })}
             >
               Answer with an empty value
@@ -300,6 +303,7 @@ export function QuestionFormFieldControl({
               type="button"
               variant="outline"
               disabled={disabled}
+              aria-describedby={describedBy}
               onClick={() => setAnswer({ kind: "multi", values: [] })}
             >
               Select no options
@@ -343,6 +347,7 @@ export function QuestionFormFieldControl({
             type="button"
             variant="outline"
             disabled={disabled}
+            aria-describedby={describedBy}
             onClick={() => setAnswer({ kind: "skipped" })}
           >
             Skip field

@@ -192,14 +192,19 @@ it("revalidates changes made while skip confirmation is open", async () => {
     expect(submit).not.toHaveBeenCalled();
     expect(container.textContent).toContain("Remove the comment or provide an answer.");
     expect(comment.getAttribute("aria-invalid")).toBe("true");
-    const description = comment.getAttribute("aria-describedby");
-    expect(description && document.getElementById(description)?.textContent).toContain(
-      "Remove the comment or provide an answer.",
-    );
+    const descriptions = (comment.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent);
+    expect(descriptions).toContain("Remove the comment or provide an answer.");
+    expect(descriptions).toContain("Choose");
     const answer = [...container.querySelectorAll("textarea")].find(
       (field) => field.labels?.[0]?.textContent === "Answer",
     );
     if (!answer) throw new Error("Missing answer");
+    const answerContext = (answer.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent);
+    expect(answerContext).toContain("Choose");
     await act(async () => {
       Reflect.set(HTMLTextAreaElement.prototype, "value", "An answer", answer);
       answer.dispatchEvent(new Event("input", { bubbles: true }));

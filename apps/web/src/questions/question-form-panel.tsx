@@ -145,6 +145,7 @@ export function QuestionFormPanel({
             draft={draft[name]!}
             disabled={submitting}
             error={errors[name]}
+            contextId={`${id}-title`}
             onChange={(next) => {
               onChange({ ...draft, [name]: next });
               setErrors((current) => {

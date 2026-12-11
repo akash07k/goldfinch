@@ -127,7 +127,18 @@ export function QuestionFormRequestView({
       )}
     </>
   );
-  if (presentation === "inline") return inlineTarget ? createPortal(panel, inlineTarget) : null;
+  if (presentation === "inline")
+    return inlineTarget
+      ? createPortal(
+          <div
+            data-inline-question-session={request.sessionId}
+            data-inline-question-id={request.id}
+          >
+            {panel}
+          </div>,
+          inlineTarget,
+        )
+      : null;
   if (!open) return null;
   return (
     <Dialog

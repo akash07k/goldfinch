@@ -227,10 +227,26 @@ export function SessionStatus({
         ) {
           const activity = current.activity ?? "working";
           const question = currentQuestion.current;
+          const inline =
+            document.activeElement instanceof Element
+              ? document.activeElement.closest<HTMLElement>(
+                  "[data-inline-question-session][data-inline-question-id]",
+                )
+              : null;
+          const focusedQuestion =
+            inline?.dataset.inlineQuestionSession && inline.dataset.inlineQuestionId
+              ? {
+                  sessionId: inline.dataset.inlineQuestionSession,
+                  id: inline.dataset.inlineQuestionId,
+                }
+              : undefined;
+          const activeQuestion = question ?? focusedQuestion;
           if (
             activity === "waiting" &&
-            question?.sessionId === current.sessionId &&
-            current.questions?.some((input) => input.id === question.id)
+            activeQuestion?.sessionId === current.sessionId &&
+            current.inputs.length === 0 &&
+            current.questions?.length === 1 &&
+            current.questions[0]?.id === activeQuestion.id
           ) {
             schedule(interval);
             return;
