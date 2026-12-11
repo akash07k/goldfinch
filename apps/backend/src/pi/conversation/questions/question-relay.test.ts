@@ -24,10 +24,14 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 
-async function fixture() {
+async function fixture(
+  wrapJournal: (
+    journal: ReturnType<typeof createQuestionJournal>,
+  ) => ReturnType<typeof createQuestionJournal> = (journal) => journal,
+) {
   const root = await mkdtemp(join(tmpdir(), "goldfinch-relay-"));
   roots.push(root);
-  const questions = createQuestionRequests(createQuestionJournal(root), (error) => {
+  const questions = createQuestionRequests(wrapJournal(createQuestionJournal(root)), (error) => {
     throw error;
   });
   const sessions = new Map<string, ReturnType<typeof createConversationRuntime>>();
@@ -120,7 +124,7 @@ it("invalidates an approval when the source question is interrupted", async () =
   const opening = f.relay.open(f.destination.id, f.source.id, f.question.id);
   expect(f.destination.inputs.pending()).toHaveLength(1);
   await f.questions.interruptSession(f.source.id);
-  expect(await opening).toEqual({ status: "cancelled" });
+  expect(await opening).toEqual({ status: "interrupted" });
   expect(f.destination.inputs.pending()).toEqual([]);
   expect((await f.completion).response).toEqual({ outcome: "interrupted" });
 });
@@ -145,7 +149,7 @@ it("does not submit an agent answer after a direct answer wins", async () => {
       { kind: "user" },
     ),
   ).toEqual({ status: "accepted" });
-  expect(await answer).toEqual({ status: "cancelled" });
+  expect(await answer).toEqual({ status: "settled" });
   expect((await f.completion).response).toEqual({ outcome: "declined" });
   expect(await f.relay.answer(f.destination.id, opened.relayId, submission)).toEqual({
     status: "settled",
@@ -158,7 +162,7 @@ it("does not use an approval after the requesting tool is interrupted", async ()
   const opening = f.relay.open(f.destination.id, f.source.id, f.question.id, relaySignal.signal);
   f.decide(true);
   relaySignal.abort();
-  expect(await opening).toEqual({ status: "cancelled" });
+  expect(await opening).toEqual({ status: "interrupted" });
 
   const retry = f.relay.open(f.destination.id, f.source.id, f.question.id);
   f.decide(true);
@@ -178,7 +182,7 @@ it("does not use an approval after the requesting tool is interrupted", async ()
   );
   f.decide(true);
   answerSignal.abort();
-  expect(await answer).toEqual({ status: "cancelled" });
+  expect(await answer).toEqual({ status: "interrupted" });
   expect(f.questions.pending(f.source.id)).toHaveLength(1);
   await f.questions.interruptSession(f.source.id);
   await f.completion;
@@ -197,5 +201,57 @@ it("invalidates approval when a session is replaced", async () => {
   await expect(opening).rejects.toThrow("The relay session changed.");
   expect(f.questions.pending(f.source.id)).toHaveLength(1);
   await f.questions.interruptSession(f.source.id);
+  await f.completion;
+});
+
+it("reports destination closure while awaiting approval", async () => {
+  const f = await fixture();
+  const opening = f.relay.open(f.destination.id, f.source.id, f.question.id);
+  const destination = f.sessions.get(f.destination.id);
+  if (!destination) throw new Error("Missing destination session.");
+  destination.stopping = true;
+  destination.inputs.close();
+  expect(await opening).toEqual({ status: "session-closed" });
+  expect(f.questions.pending(f.source.id)).toHaveLength(1);
+  await f.questions.interruptSession(f.source.id);
+  await f.completion;
+});
+
+it("retains a relay when a competing settlement fails", async () => {
+  const entered = Promise.withResolvers<void>();
+  const writing = Promise.withResolvers<void>();
+  let attempts = 0;
+  const f = await fixture((journal) => ({
+    ...journal,
+    async persist(record) {
+      if (++attempts === 1) {
+        entered.resolve();
+        await writing.promise;
+      }
+      return journal.persist(record);
+    },
+  }));
+  const opening = f.relay.open(f.destination.id, f.source.id, f.question.id);
+  f.decide(true);
+  const opened = await opening;
+  if (opened.status !== "approved") throw new Error("Expected an approved relay.");
+  const submission = {
+    sessionId: f.source.id,
+    id: f.question.id,
+    submissionId: "agent-submission",
+    response,
+  };
+  const competing = f.questions
+    .submit({ ...submission, submissionId: "user-submission" }, { kind: "user" })
+    .catch((error: unknown) => error);
+  await entered.promise;
+  expect(await f.relay.answer(f.destination.id, opened.relayId, submission)).toEqual({
+    status: "settling",
+  });
+  writing.reject(new Error("Cannot save answer."));
+  expect(await competing).toEqual(new Error("Cannot save answer."));
+  const answer = f.relay.answer(f.destination.id, opened.relayId, submission);
+  f.decide(true);
+  expect(await answer).toEqual({ status: "accepted" });
   await f.completion;
 });

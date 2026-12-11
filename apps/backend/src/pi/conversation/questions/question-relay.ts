@@ -48,6 +48,12 @@ export function createQuestionRelay(
     return { source: sourceContext, destination: destinationContext, question };
   }
 
+  function sourceOutcome(source: string, requestId: string) {
+    const status = questions.status(source, requestId);
+    if (status === "pending") return undefined;
+    return status === "accepted" ? "settled" : status;
+  }
+
   async function confirm(
     destination: string,
     source: string,
@@ -56,17 +62,31 @@ export function createQuestionRelay(
     message: string,
     signal?: AbortSignal,
   ) {
+    const destinationRecord = session(destination);
     const controller = new AbortController();
     const unsubscribe = questions.subscribe(() => {
-      if (!questions.getPending(source, requestId)) controller.abort();
+      const status = sourceOutcome(source, requestId);
+      if (status && status !== "settling") controller.abort();
     });
     try {
-      if (!questions.getPending(source, requestId)) return undefined;
+      const status = sourceOutcome(source, requestId);
+      if (status) return status;
       const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
-      return await session(destination).inputs.ask(
+      const decision = await destinationRecord.inputs.ask(
         { method: "confirm", title, message },
         { signal: combined },
       );
+      if (signal?.aborted) return "interrupted";
+      if (
+        sessions.get(destination) !== destinationRecord ||
+        destinationRecord.stopping ||
+        destinationRecord.release ||
+        !admissionOpen()
+      )
+        return "session-closed";
+      const current = sourceOutcome(source, requestId);
+      if (current) return current;
+      return decision === true ? "approved" : decision === false ? "declined" : "cancelled";
     } finally {
       unsubscribe();
     }
@@ -90,10 +110,13 @@ export function createQuestionRelay(
     requestId: string,
     signal?: AbortSignal,
   ) {
+    session(destination);
+    const status = sourceOutcome(source, requestId);
+    if (status) return { status } as const;
     const details = request(source, destination, requestId);
     const sourceRecord = session(source);
     const destinationRecord = session(destination);
-    const approved = await confirm(
+    const confirmation = await confirm(
       destination,
       source,
       requestId,
@@ -101,9 +124,7 @@ export function createQuestionRelay(
       `Allow the destination session to receive this question?\n\n${JSON.stringify(details, null, 2)}`,
       signal,
     );
-    if (signal?.aborted) return { status: "cancelled" } as const;
-    if (approved !== true)
-      return { status: approved === false ? "declined" : "cancelled" } as const;
+    if (confirmation !== "approved") return { status: confirmation } as const;
     if (session(source) !== sourceRecord || session(destination) !== destinationRecord)
       throw new Error("The relay session changed.");
     const current = request(source, destination, requestId);
@@ -138,6 +159,11 @@ export function createQuestionRelay(
     )
       throw new Error("The relay does not match this response.");
     if (relay.busy) throw new Error("A relay response is already awaiting authorization.");
+    const status = sourceOutcome(relay.source, relay.requestId);
+    if (status) {
+      if (status !== "settling") approvals.delete(relayId);
+      return { status } as const;
+    }
     if (
       session(relay.source) !== relay.sourceRecord ||
       session(destination) !== relay.destinationRecord
@@ -151,7 +177,7 @@ export function createQuestionRelay(
       throw new Error("An interruption cannot be submitted as an answer.");
     relay.busy = true;
     try {
-      const approved = await confirm(
+      const confirmation = await confirm(
         destination,
         relay.source,
         relay.requestId,
@@ -163,9 +189,7 @@ export function createQuestionRelay(
         )}`,
         signal,
       );
-      if (signal?.aborted) return { status: "cancelled" } as const;
-      if (approved !== true)
-        return { status: approved === false ? "declined" : "cancelled" } as const;
+      if (confirmation !== "approved") return { status: confirmation } as const;
       const binding = structuredClone({ ...submission, response });
       let available = true;
       const result = await questions.submit(binding, provenance, () => {
@@ -190,7 +214,8 @@ export function createQuestionRelay(
 
   const unsubscribe = questions.subscribe(() => {
     for (const [id, relay] of approvals) {
-      if (!questions.getPending(relay.source, relay.requestId)) approvals.delete(id);
+      const status = sourceOutcome(relay.source, relay.requestId);
+      if (status && status !== "settling") approvals.delete(id);
     }
   });
 

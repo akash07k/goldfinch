@@ -218,5 +218,9 @@ export function createQuestionLifecycle(
     return find(identity)?.state.status === "pending";
   }
 
-  return { open, restore, submit, interrupt, accepted, isPending };
+  function status(identity: QuestionIdentity) {
+    return find(identity)?.state.status ?? "unknown";
+  }
+
+  return { open, restore, submit, interrupt, accepted, isPending, status };
 }

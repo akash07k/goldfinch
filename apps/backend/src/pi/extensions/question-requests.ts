@@ -213,6 +213,10 @@ export function createQuestionRequests(journal: Journal, reportError: (error: Er
         ? structuredClone(request)
         : undefined;
     },
+    status(sessionId: string, requestId: string) {
+      const identity = identities.get(requestId);
+      return identity?.sessionId === sessionId ? lifecycle.status(identity) : "unknown";
+    },
     pending(sessionId: string) {
       return [...pending.values()]
         .filter((request) => request.sessionId === sessionId)
