@@ -9,6 +9,7 @@ import { createExtensionUI, unsupportedUIErrorName } from "../extensions/extensi
 import { createInputRequests } from "../extensions/input";
 import { createAskUserTool } from "../extensions/ask-user";
 import type { createQuestionRequests } from "../extensions/question-requests";
+import { attachQuestionSession } from "./questions/conversation-question-session";
 import { createTranscript } from "./messaging/transcript";
 import {
   assertRetainedHistory,
@@ -192,9 +193,8 @@ export function createConversation(
     const existing = retained.get(sessionId);
     if (existing?.preparingDestination)
       throw new Error("Wait for the new session and its draft to finish preparing.");
-    if (existing?.status === "failed" && existing.release) {
+    if (existing?.status === "failed" && existing.release)
       throw new Error("The session could not be safely released. Restart before reopening.");
-    }
     for (const record of retained.values()) {
       const file = record.manager.getSessionFile();
       if (
@@ -253,9 +253,15 @@ export function createConversation(
       () => send(snapshot()),
       Boolean(options?.prepareDestination),
     );
-    if (!options?.background) {
-      current = record;
-    }
+    const questionTool =
+      questions &&
+      attachQuestionSession(
+        record,
+        questions,
+        () => send(snapshot()),
+        () => !closed && !finalizingQuit,
+      );
+    if (!options?.background) current = record;
     retained.set(sessionId, record);
     providerRefresh.prepare(record);
     logger?.debug("Session startup started");
@@ -271,7 +277,7 @@ export function createConversation(
           sessionManager: manager,
           sessionStartEvent,
           initialSelection: options?.initialSelection,
-          askUserTool: createAskUserTool(inputs),
+          askUserTool: questionTool ?? createAskUserTool(inputs),
           onCredentialWrites: (settle) => credentialSettlements.add(settle),
           onModelRuntime: (runtime) =>
             providerRefresh.initialize(record, runtime, providerRevision),
@@ -584,8 +590,10 @@ export function createConversation(
         throw new Error("The Quit confirmation has changed.");
       if (
         !warnedQuestions &&
-        [...retained.values()].some((record) =>
-          record.inputs.pending().some((input) => input.method === "question"),
+        [...retained.values()].some(
+          (record) =>
+            record.inputs.pending().some((input) => input.method === "question") ||
+            Boolean(record.questions?.pending().length),
         )
       )
         throw new Error("A question arrived while quitting. Cancel and try quitting again.");

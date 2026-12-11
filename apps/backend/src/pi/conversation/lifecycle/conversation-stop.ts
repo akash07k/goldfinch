@@ -14,9 +14,13 @@ export function releaseConversationRuntime(record: ConversationRuntime) {
   const opening = record.opening;
   const release = Promise.resolve().then(async () => {
     if (opening) await opening;
+    const [interruption] = await Promise.allSettled([
+      Promise.resolve().then(() => record.questions?.interruptAll()),
+    ]);
     const session = record.session;
     if (!session) {
       record.transcript?.close();
+      if (interruption.status === "rejected") throw interruption.reason;
       return [];
     }
     try {
@@ -32,8 +36,15 @@ export function releaseConversationRuntime(record: ConversationRuntime) {
         Promise.allSettled(record.operations),
       ]);
       const abort = results[0];
-      if (abort.status === "rejected") throw abort.reason;
-      const failure = results.slice(1).find((result) => result.status === "rejected");
+      if (abort.status === "rejected") {
+        if (interruption.status === "rejected")
+          throw new AggregateError([interruption.reason, abort.reason], "Cannot release session");
+        throw abort.reason;
+      }
+      const failure =
+        interruption.status === "rejected"
+          ? interruption
+          : results.slice(1).find((result) => result.status === "rejected");
       if (failure?.status !== "rejected") return await shutdownSession(session);
       try {
         await shutdownSession(session);
@@ -94,6 +105,11 @@ export function stopConversationRuntime(
     let captureFailed = false;
     try {
       record.session?.abortBash();
+      try {
+        await record.questions?.interruptAll();
+      } catch (error) {
+        failures.push(error);
+      }
       if (!preparingQuit() && record.session?.isStreaming && !record.compacting) {
         try {
           batch = recalls.begin(record.manager.getSessionId(), owner);

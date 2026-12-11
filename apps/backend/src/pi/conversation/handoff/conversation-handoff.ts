@@ -108,7 +108,15 @@ export function conversationHandoff(
     handoff.controller.abort();
     if (handoff.kind === "live" && handoff.phase === "writing") {
       record.inputs.cancelAll();
-      await record.session?.abort();
+      const interruption = await Promise.allSettled([
+        Promise.resolve().then(() => record.questions?.interruptAll()),
+      ]);
+      const abort = await Promise.allSettled([record.session?.abort()]);
+      const failures = [...interruption, ...abort].flatMap((result) =>
+        result.status === "rejected" ? [result.reason] : [],
+      );
+      if (failures.length === 1) throw failures[0];
+      if (failures.length > 1) throw new AggregateError(failures, "Cannot cancel handoff");
     }
   }
 

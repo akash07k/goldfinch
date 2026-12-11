@@ -8,7 +8,7 @@ export function createQuestionFormTool(
   questions: ReturnType<typeof createQuestionRequests>,
   sessionId: string,
   notify: () => void,
-  canAsk: () => boolean = () => true,
+  captureAdmission: () => () => boolean = () => () => true,
 ) {
   return defineTool<typeof questionFormSchema, QuestionResult>({
     name: "ask_user",
@@ -17,6 +17,7 @@ export function createQuestionFormTool(
       "Ask the user for keyed fields. Supply a message and requestedSchema.properties; choices may include labels, descriptions, recommendations, defaults, and optional comments.",
     parameters: questionFormSchema,
     async execute(toolCallId, params, signal) {
+      const canAsk = captureAdmission();
       const result = await questions.ask(
         sessionId,
         toolCallId,

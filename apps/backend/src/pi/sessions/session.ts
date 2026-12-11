@@ -18,6 +18,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { llamaExtension } from "../providers/builtin/llama";
 import type { createAskUserTool } from "../extensions/ask-user";
+import type { createQuestionFormTool } from "../extensions/question-form-tool";
 import { resolveProjectTrust, type ProjectTrustAnswer } from "./trust";
 
 type Bindings = Parameters<AgentSession["bindExtensions"]>[0];
@@ -38,7 +39,7 @@ export async function startPiSession(options: {
   bindings: RequiredBindings | ((session: AgentSession) => RequiredBindings);
   onCredentialWrites?: (settle: () => Promise<void>) => void;
   onModelRuntime?: (runtime: ModelRuntime) => Promise<void>;
-  askUserTool?: ReturnType<typeof createAskUserTool>;
+  askUserTool?: ReturnType<typeof createAskUserTool> | ReturnType<typeof createQuestionFormTool>;
 }): Promise<{ session: AgentSession; diagnostics: AgentSessionRuntimeDiagnostic[] } | undefined> {
   const cwd = options.sessionManager.getCwd();
   if (!isAbsolute(cwd) || !(await stat(cwd)).isDirectory()) {
