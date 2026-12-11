@@ -1,4 +1,5 @@
 import type { ConversationRuntime } from "./conversation-runtime";
+import { hasPendingRequests } from "./conversation-runtime";
 import { sessionBusy } from "./quit-session";
 
 export function conversationStatus(record: ConversationRuntime) {
@@ -8,7 +9,7 @@ export function conversationStatus(record: ConversationRuntime) {
       ? record.status
       : record.stopping
         ? "stopping"
-        : record.inputs.pending().length
+        : hasPendingRequests(record)
           ? "waiting"
           : record.compacting || session?.isCompacting
             ? "compacting"

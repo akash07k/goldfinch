@@ -25,10 +25,11 @@ export function conversationSnapshot(
       name: quitSessionName(record.manager),
       status: record.status,
       idle: Boolean(record.session?.isIdle && !sessionBusy(record)),
-      waiting: record.inputs.pending().length > 0,
+      waiting: record.inputs.pending().length > 0 || Boolean(record.questions?.pending().length),
       responseOutcome: record.responseOutcome,
       ...editorState(record.manager.getSessionId()),
       inputs: record.inputs.pending(),
+      ...(record.questions ? { questions: record.questions.pending() } : {}),
       diagnostics: record.diagnostics,
     }));
   if (!current)
@@ -49,6 +50,7 @@ export function conversationSnapshot(
   } = current;
   const history = transcript?.snapshot();
   const pending = inputs.pending();
+  const questions = current.questions?.pending() ?? [];
   return {
     type: "conversation-state",
     ...(background.length ? { background } : {}),
@@ -59,7 +61,9 @@ export function conversationSnapshot(
       name: quitSessionName(manager),
       status,
       ...conversationStatus(current),
-      idle: Boolean(session?.isIdle && submissions.size === 0 && pending.length === 0),
+      idle: Boolean(
+        session?.isIdle && submissions.size === 0 && pending.length === 0 && !questions.length,
+      ),
       canSend: Boolean(
         session &&
         status === "ready" &&
@@ -68,13 +72,15 @@ export function conversationSnapshot(
         !current.preflighting &&
         (!session.isCompacting || current.compacting) &&
         (session.isIdle || session.isStreaming || current.compacting) &&
-        pending.length === 0,
+        pending.length === 0 &&
+        !questions.length,
       ),
       recalls: recalls.snapshot(manager.getSessionId()),
       responseOutcome,
       extensionUI: current.extensionText.snapshot(),
       ...editorState(manager.getSessionId()),
       inputs: pending,
+      ...(current.questions ? { questions } : {}),
       diagnostics,
       ...(session
         ? {

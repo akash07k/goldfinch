@@ -2,6 +2,7 @@ import { Type, type Static } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 import { attachmentSchema } from "./attachment.js";
 import { questionResponseSchema, questionSchema } from "./questions.js";
+import { questionFormRequestSchema } from "./question-form.js";
 
 const identity = {
   id: Type.String({ minLength: 1 }),
@@ -311,6 +312,7 @@ const backgroundSession = Type.Object(
     responseOutcome: Type.Optional(responseOutcome),
     editorActions: Type.Optional(Type.Array(editorActionSchema)),
     inputs: Type.Array(inputRequestSchema),
+    questions: Type.Optional(Type.Array(questionFormRequestSchema)),
     diagnostics: Type.Array(diagnostic),
   },
   { additionalProperties: false },
@@ -380,6 +382,7 @@ const conversationState = Type.Object(
           extensionUI: Type.Optional(extensionUI),
           editorActions: Type.Optional(Type.Array(editorActionSchema)),
           inputs: Type.Array(inputRequestSchema),
+          questions: Type.Optional(Type.Array(questionFormRequestSchema)),
           diagnostics: Type.Array(diagnostic),
           queues: Type.Optional(
             Type.Object(

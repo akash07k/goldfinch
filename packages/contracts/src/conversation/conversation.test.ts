@@ -47,6 +47,37 @@ it("validates optional live response outcomes", () => {
   }
 });
 
+it("preserves session-owned question forms in conversation snapshots", () => {
+  const question = {
+    method: "question-form",
+    id: "request",
+    sessionId: "session",
+    toolCallId: "tool",
+    form: {
+      message: "Choose",
+      requestedSchema: { properties: { choice: { type: "string", enum: ["one"] } } },
+    },
+  };
+  const session = {
+    sessionId: "session",
+    cwd: "C:\\project",
+    status: "ready",
+    idle: false,
+    inputs: [],
+    questions: [question],
+    diagnostics: [],
+    entries: [],
+  };
+  const event = { type: "conversation-state", session };
+  expect(validateConversationEvent(event)).toEqual(event);
+  expect(() =>
+    validateConversationEvent({
+      ...event,
+      session: { ...session, questions: [{ ...question, toolCallId: "" }] },
+    }),
+  ).toThrow();
+});
+
 it("validates retained Pi queue snapshots", () => {
   const session = {
     sessionId: "session",

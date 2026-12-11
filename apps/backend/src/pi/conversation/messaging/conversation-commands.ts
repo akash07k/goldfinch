@@ -16,6 +16,7 @@ import {
 } from "contracts";
 import {
   beginPreflight,
+  hasPendingRequests,
   trackRuntimeOperation,
   type ConversationRuntime,
 } from "../lifecycle/conversation-runtime";
@@ -318,7 +319,7 @@ export function createCommandServices(
         !session.isIdle ||
         record.submissions.size ||
         record.modelChanges.size ||
-        record.inputs.pending().length ||
+        hasPendingRequests(record) ||
         hasPendingRecall(request.sessionId) ||
         session.pendingMessageCount ||
         record.compactionMessages.length
@@ -357,7 +358,7 @@ export function createCommandServices(
         !session.isIdle ||
         record.submissions.size ||
         record.modelChanges.size ||
-        record.inputs.pending().length ||
+        hasPendingRequests(record) ||
         hasPendingRecall(sessionId) ||
         session.pendingMessageCount ||
         record.compactionMessages.length

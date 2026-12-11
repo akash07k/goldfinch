@@ -1,4 +1,5 @@
 import type { ConversationRuntime } from "./conversation-runtime";
+import { hasPendingRequests } from "./conversation-runtime";
 
 async function waitFor<T>(pending: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return pending;
@@ -42,7 +43,7 @@ export async function settleConversation(
   } while (record.submissions.size || record.modelChanges.size || record.compactionFlush);
   if (
     hasPendingRecall() ||
-    record.inputs.pending().length ||
+    hasPendingRequests(record) ||
     session.pendingMessageCount ||
     record.compactionMessages.length
   )

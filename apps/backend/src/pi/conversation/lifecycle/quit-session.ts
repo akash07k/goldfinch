@@ -1,10 +1,12 @@
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { ConversationRuntime } from "./conversation-runtime";
+import { hasPendingRequests } from "./conversation-runtime";
 
 type SessionActivity = {
   status: ConversationRuntime["status"];
   navigating?: boolean;
   inputs: { pending: () => readonly unknown[] };
+  questions?: { pending: () => readonly unknown[] };
   submissions: ReadonlySet<unknown>;
   session?: { readonly isIdle: boolean };
 };
@@ -13,7 +15,7 @@ export function sessionBusy(record: SessionActivity) {
   return (
     record.status === "starting" ||
     record.navigating ||
-    record.inputs.pending().length > 0 ||
+    hasPendingRequests(record) ||
     record.submissions.size > 0 ||
     Boolean(record.session && !record.session.isIdle)
   );

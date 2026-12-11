@@ -6,7 +6,7 @@ import type {
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
 import { existsSync } from "node:fs";
-import type { ConversationState } from "contracts";
+import type { ConversationState, QuestionFormRequest } from "contracts";
 import type { createInputRequests } from "../../extensions/input";
 import { createExtensionText } from "../../extensions/extension-ui";
 import type { createTranscript } from "../messaging/transcript";
@@ -22,6 +22,7 @@ export class CredentialSettlementError extends AggregateError {
 export type ConversationRuntime = {
   manager: SessionManager;
   inputs: ReturnType<typeof createInputRequests>;
+  questions?: { pending: () => QuestionFormRequest[]; interruptAll: () => Promise<void> };
   extensionText: ReturnType<typeof createExtensionText>;
   status: "starting" | "ready" | "closed" | "failed";
   preparingDestination?: boolean;
@@ -71,6 +72,13 @@ export type ConversationRuntime = {
   existedAtOpen: boolean;
   sessionFileAtOpen?: string;
 };
+
+export function hasPendingRequests(record: {
+  inputs: { pending: () => readonly unknown[] };
+  questions?: { pending: () => readonly unknown[] };
+}) {
+  return record.inputs.pending().length > 0 || (record.questions?.pending().length ?? 0) > 0;
+}
 
 export function createConversationRuntime(
   manager: SessionManager,

@@ -196,7 +196,7 @@ export function createConversationAnnouncements(
         }
         item.name = session.name;
         const prefix = `Session ${label(session.sessionId, item)}: `;
-        for (const input of session.inputs) {
+        for (const input of [...session.inputs, ...(session.questions ?? [])]) {
           if (!item.inputs.has(input.id)) {
             item.inputs.add(input.id);
             emit("input", session.sessionId, `${prefix}Input requested.`);

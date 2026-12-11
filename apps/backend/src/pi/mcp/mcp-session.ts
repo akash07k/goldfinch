@@ -3,6 +3,7 @@ import type { ExtensionCommandContext, ExtensionUIContext } from "@earendil-work
 import { mcpSignInUrl } from "contracts";
 import {
   beginPreflight,
+  hasPendingRequests,
   trackRuntimeOperation,
   type ConversationRuntime,
 } from "../conversation/lifecycle/conversation-runtime";
@@ -34,7 +35,7 @@ export async function runMcpSessionAction(
     record.submissions.size ||
     record.operations.size ||
     record.modelChanges.size ||
-    record.inputs.pending().length
+    hasPendingRequests(record)
   )
     throw new Error("Wait for the current conversation activity to finish.");
   const command = session.extensionRunner.getCommand("mcp");

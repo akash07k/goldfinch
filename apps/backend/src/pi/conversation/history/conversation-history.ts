@@ -8,6 +8,7 @@ import type {
   SessionHistory,
 } from "contracts";
 import type { ConversationRuntime } from "../lifecycle/conversation-runtime";
+import { hasPendingRequests } from "../lifecycle/conversation-runtime";
 import { assertRetainedHistory } from "../../sessions/manager";
 import { historyEntryMetadata } from "./history-entry-metadata";
 import { forkableText } from "../branch/branch-session";
@@ -133,7 +134,7 @@ export function conversationHistory(
       !session.isIdle ||
       record.submissions.size > 0 ||
       record.modelChanges.size > 0 ||
-      record.inputs.pending().length > 0 ||
+      hasPendingRequests(record) ||
       hasPendingRecall(sessionId) ||
       session.pendingMessageCount > 0 ||
       record.compactionMessages.length > 0
@@ -199,7 +200,7 @@ export function conversationHistory(
       record.compactionFlush ||
       session.isCompacting ||
       record.modelChanges.size > 0 ||
-      record.inputs.pending().length > 0 ||
+      hasPendingRequests(record) ||
       hasPendingRecall(sessionId) ||
       record.compactionMessages.length > 0
     )

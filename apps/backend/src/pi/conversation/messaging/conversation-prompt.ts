@@ -3,7 +3,11 @@ import type { Attachment, ConversationEvent } from "contracts";
 import { isExtensionCommand } from "./queue/compaction-queue";
 import { prepareAttachments } from "./attachments/conversation-attachments";
 import { promptWithCommandErrors, validateCommand } from "./conversation-commands";
-import { beginPreflight, type ConversationRuntime } from "../lifecycle/conversation-runtime";
+import {
+  beginPreflight,
+  hasPendingRequests,
+  type ConversationRuntime,
+} from "../lifecycle/conversation-runtime";
 import { assertRetainedHistory } from "../../sessions/manager";
 import { executeShell } from "./shell/conversation-shell";
 import type { BackendLogger } from "../../../diagnostics/logging";
@@ -38,7 +42,7 @@ export function createConversationPrompt(
       record.preflighting ||
       (record.session.isCompacting && !record.compacting) ||
       (!record.session.isIdle && !record.session.isStreaming && !record.compacting) ||
-      record.inputs.pending().length > 0
+      hasPendingRequests(record)
     ) {
       throw new Error("The conversation is busy.");
     }
