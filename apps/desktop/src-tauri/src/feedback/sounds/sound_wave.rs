@@ -1,9 +1,15 @@
 use std::io;
 
+/// Validated PCM wave format and its borrowed sample bytes.
+#[derive(Debug)]
 pub struct PcmWave<'a> {
+    /// Number of audio channels.
     pub channels: u16,
+    /// Sample rate in hertz.
     pub sample_rate: u32,
+    /// Bits per sample in each channel.
     pub bits_per_sample: u16,
+    /// Interleaved PCM sample data.
     pub data: &'a [u8],
 }
 
@@ -20,7 +26,7 @@ fn u16_at(bytes: &[u8], offset: usize) -> io::Result<u16> {
             .get(offset..offset + 2)
             .ok_or_else(invalid)?
             .try_into()
-            .unwrap(),
+            .map_err(|_| invalid())?,
     ))
 }
 
@@ -30,18 +36,29 @@ fn u32_at(bytes: &[u8], offset: usize) -> io::Result<u32> {
             .get(offset..offset + 4)
             .ok_or_else(invalid)?
             .try_into()
-            .unwrap(),
+            .map_err(|_| invalid())?,
     ))
 }
 
+/// Checks whether bytes contain a supported PCM WAV sound.
+///
+/// # Errors
+///
+/// Returns an error if the WAV structure or PCM format is invalid or unsupported.
 pub fn validate_wave(bytes: &[u8]) -> io::Result<()> {
     parse_wave(bytes).map(|_| ())
 }
 
+/// Parses a supported PCM WAV sound, borrowing its sample data.
+///
+/// # Errors
+///
+/// Returns an error if the WAV structure or PCM format is invalid or unsupported.
 pub fn parse_wave(bytes: &[u8]) -> io::Result<PcmWave<'_>> {
     if bytes.get(..4) != Some(b"RIFF")
         || bytes.get(8..12) != Some(b"WAVE")
-        || u32_at(bytes, 4)? as usize != bytes.len().checked_sub(8).ok_or_else(invalid)?
+        || usize::try_from(u32_at(bytes, 4)?).map_err(|_| invalid())?
+            != bytes.len().checked_sub(8).ok_or_else(invalid)?
     {
         return Err(invalid());
     }
@@ -51,7 +68,7 @@ pub fn parse_wave(bytes: &[u8]) -> io::Result<PcmWave<'_>> {
     let mut offset = 12usize;
     while offset < bytes.len() {
         let header = bytes.get(offset..offset + 8).ok_or_else(invalid)?;
-        let size = u32_at(header, 4)? as usize;
+        let size = usize::try_from(u32_at(header, 4)?).map_err(|_| invalid())?;
         let start = offset + 8;
         let end = start.checked_add(size).ok_or_else(invalid)?;
         let chunk = bytes.get(start..end).ok_or_else(invalid)?;
