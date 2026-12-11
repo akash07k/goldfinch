@@ -94,7 +94,11 @@ it("separately authorizes the exact answer and permits an identical retry", asyn
     submissionId: "submission",
     response,
   };
-  await expect(f.relay.answer(f.other.id, opened.relayId, submission)).rejects.toThrow();
+  const mismatched = await f.relay.answer(f.other.id, opened.relayId, submission).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  expect(mismatched).toBeInstanceOf(Error);
   const refused = f.relay.answer(f.destination.id, opened.relayId, submission);
   const prompt = f.decide(false);
   if (prompt.method !== "confirm") throw new Error("Expected an answer confirmation.");
@@ -111,12 +115,16 @@ it("separately authorizes the exact answer and permits an identical retry", asyn
   expect(await f.relay.answer(f.destination.id, opened.relayId, submission)).toEqual({
     status: "accepted",
   });
-  await expect(
-    f.relay.answer(f.destination.id, opened.relayId, {
+  const changed = await f.relay
+    .answer(f.destination.id, opened.relayId, {
       ...submission,
       response: { outcome: "declined" },
-    }),
-  ).rejects.toThrow();
+    })
+    .then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+  expect(changed).toBeInstanceOf(Error);
 });
 
 it("invalidates an approval when the source question is interrupted", async () => {
@@ -198,7 +206,12 @@ it("invalidates approval when a session is replaced", async () => {
     createConversationRuntime(original.manager, original.inputs, () => {}, false),
   );
   f.decide(true);
-  await expect(opening).rejects.toThrow("The relay session changed.");
+  const failure = await opening.then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  expect(failure).toBeInstanceOf(Error);
+  expect(String(failure)).toContain("The relay session changed.");
   expect(f.questions.pending(f.source.id)).toHaveLength(1);
   await f.questions.interruptSession(f.source.id);
   await f.completion;

@@ -160,7 +160,7 @@ it("releases the journal lock when another process exits", async () => {
         'import { Database } from "bun:sqlite";',
         "const db = new Database(process.argv[1]);",
         'db.exec("BEGIN IMMEDIATE");',
-        'process.stdout.write(db.filename);',
+        "process.stdout.write(db.filename);",
         'process.stdin.once("data", () => { if (db.filename) process.exit(17); });',
       ].join(" "),
       join(root, "question-journal-lock.sqlite"),
@@ -193,14 +193,14 @@ it("releases the journal lock when another process exits", async () => {
     await Bun.sleep(75);
     expect(child.exitCode).toBeNull();
     expect(completed).toBe(false);
-    child.stdin.write("exit");
+    await child.stdin.write("exit");
     released = true;
     expect(await child.exited).toBe(17);
     expect(await persistence).toEqual({});
     expect((await journal.list()).records).toEqual([record()]);
   } finally {
-    if (!released) child.stdin.write("exit");
-    child.stdin.end();
+    if (!released) await child.stdin.write("exit");
+    await child.stdin.end();
     await child.exited;
   }
 });
