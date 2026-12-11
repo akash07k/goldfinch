@@ -3,7 +3,7 @@ use std::{
     sync::{Arc, Condvar, Mutex},
 };
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct State {
     deleting: usize,
     quitting: bool,
@@ -11,16 +11,26 @@ struct State {
     navigating: bool,
 }
 
-#[derive(Default)]
+/// Coordinates session deletion, navigation, and quit requests.
+#[derive(Debug, Default)]
 pub struct DeletionGate {
     state: Mutex<State>,
     changed: Condvar,
 }
 
+/// Keeps one deletion operation active until dropped.
+#[derive(Debug)]
 pub struct DeletionGuard(Arc<DeletionGate>);
+/// Keeps a quit request active until dropped.
+#[derive(Debug)]
 pub struct QuitGuard(Arc<DeletionGate>);
 
 impl DeletionGate {
+    /// Starts a deletion if no deletion or quit request is active.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if coordination is unavailable or another operation is pending.
     pub fn begin_deletion(self: &Arc<Self>) -> io::Result<DeletionGuard> {
         let mut state = self
             .state
@@ -35,6 +45,12 @@ impl DeletionGate {
         Ok(DeletionGuard(Arc::clone(self)))
     }
 
+    /// Reserves a deletion decision using the caller's identifier.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if coordination is unavailable, the identifier is empty,
+    /// or deletion, quit, or navigation is already pending.
     pub fn begin_decision(&self, id: String) -> io::Result<()> {
         let mut state = self
             .state
@@ -55,6 +71,12 @@ impl DeletionGate {
         Ok(())
     }
 
+    /// Starts an operation tied to an active deletion decision.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if coordination is unavailable, the decision is no
+    /// longer active, or the operation count is exhausted.
     pub fn decision_operation(self: &Arc<Self>, id: &str) -> io::Result<DeletionGuard> {
         let mut state = self
             .state
@@ -72,6 +94,11 @@ impl DeletionGate {
         Ok(DeletionGuard(Arc::clone(self)))
     }
 
+    /// Releases the identified decision while preserving any active operations.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if coordination is unavailable or the decision is no longer active.
     pub fn end_decision(&self, id: &str) -> io::Result<()> {
         let mut state = self
             .state
@@ -86,6 +113,11 @@ impl DeletionGate {
         Ok(())
     }
 
+    /// Marks navigation as active and releases any pending deletion decision.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if coordination is unavailable.
     pub fn navigation_started(&self) -> io::Result<()> {
         let mut state = self
             .state
@@ -96,6 +128,11 @@ impl DeletionGate {
         Ok(())
     }
 
+    /// Marks navigation as finished.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if coordination is unavailable.
     pub fn navigation_finished(&self) -> io::Result<()> {
         self.state
             .lock()
@@ -113,6 +150,11 @@ impl DeletionGate {
         }
     }
 
+    /// Starts a quit request, returning `None` if one is already active.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if coordination is unavailable.
     pub fn begin_quit(self: &Arc<Self>) -> io::Result<Option<QuitGuard>> {
         let mut state = self
             .state
@@ -125,6 +167,11 @@ impl DeletionGate {
         Ok(Some(QuitGuard(Arc::clone(self))))
     }
 
+    /// Reports whether a deletion decision or operation remains active.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if coordination is unavailable.
     pub fn is_deleting(&self) -> io::Result<bool> {
         Ok(self
             .state
@@ -136,6 +183,11 @@ impl DeletionGate {
 }
 
 impl QuitGuard {
+    /// Waits until all active deletion decisions and operations have finished.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if coordination is unavailable.
     pub fn wait_for_deletion(&self) -> io::Result<()> {
         let mut state = self
             .0
