@@ -2,6 +2,10 @@
 
 use std::{
     ptr,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -10,7 +14,10 @@ use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, WPARAM},
     UI::{
         Shell::{DefSubclassProc, SetWindowSubclass},
-        WindowsAndMessaging::{CreateWindowExW, DestroyWindow, GetPropW, SetPropW, WM_NCDESTROY},
+        WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, GetPropW, RegisterWindowMessageW, SendMessageW,
+            SetPropW, WM_NCDESTROY,
+        },
     },
 };
 
@@ -136,4 +143,70 @@ fn removes_the_marker_before_native_window_destruction_finishes() {
     assert_eq!(find(&marker).unwrap(), Some(window as isize));
     assert_ne!(unsafe { DestroyWindow(window) }, 0);
     assert!(probe.removed);
+}
+
+#[test]
+fn show_callback_stays_alive_if_it_destroys_its_window() {
+    struct DropFlag(Arc<AtomicBool>);
+    impl Drop for DropFlag {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    let class: Vec<u16> = "STATIC".encode_utf16().chain([0]).collect();
+    // SAFETY: Both strings are NUL-terminated and the remaining optional pointers are null.
+    let window = unsafe {
+        CreateWindowExW(
+            0,
+            class.as_ptr(),
+            class.as_ptr(),
+            0,
+            0,
+            0,
+            1,
+            1,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null(),
+        )
+    };
+    assert!(!window.is_null());
+    let dropped = Arc::new(AtomicBool::new(false));
+    let premature = Arc::new(AtomicBool::new(false));
+    let destroyed = Arc::new(AtomicBool::new(false));
+    let marker = format!("goldfinch-reentrant-show-test-{}", std::process::id());
+    let guard = DropFlag(Arc::clone(&dropped));
+    let result = Arc::clone(&premature);
+    let destruction = Arc::clone(&destroyed);
+    let handle = window.expose_provenance().cast_signed();
+    mark_until_destroyed(
+        handle,
+        &marker,
+        move || {
+            let alive = Arc::clone(&guard.0);
+            let result = Arc::clone(&result);
+            let destruction = Arc::clone(&destruction);
+            // SAFETY: This callback runs on the thread that owns the window.
+            let ok =
+                unsafe { DestroyWindow(ptr::with_exposed_provenance_mut(handle.cast_unsigned())) };
+            destruction.store(ok != 0, Ordering::SeqCst);
+            result.store(alive.load(Ordering::SeqCst), Ordering::SeqCst);
+        },
+        || {},
+    )
+    .unwrap();
+    let name: Vec<u16> = "Goldfinch.Desktop.ShowWindow"
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    // SAFETY: The registered name is NUL-terminated and the window is valid here.
+    let message = unsafe { RegisterWindowMessageW(name.as_ptr()) };
+    assert_ne!(message, 0);
+    // SAFETY: The message has no pointer arguments and is sent to our own window.
+    unsafe { SendMessageW(window, message, 0, 0) };
+    assert!(destroyed.load(Ordering::SeqCst));
+    assert!(!premature.load(Ordering::SeqCst));
+    assert!(dropped.load(Ordering::SeqCst));
 }
