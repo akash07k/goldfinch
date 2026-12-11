@@ -37,12 +37,12 @@ pub(super) async fn prepare_local_backend(
                 StartupPhase::Stopping => {
                     return Err("The local backend is shutting down.".into());
                 }
-                _ if Instant::now() >= deadline => {
+                StartupPhase::Starting if Instant::now() >= deadline => {
                     return Err(
                         "The local backend is still starting. Try again when it is ready.".into(),
                     );
                 }
-                _ => thread::sleep(Duration::from_millis(50)),
+                StartupPhase::Starting => thread::sleep(Duration::from_millis(50)),
             }
         }
     })

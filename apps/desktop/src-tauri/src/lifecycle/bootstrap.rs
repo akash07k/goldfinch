@@ -431,7 +431,7 @@ fn request_quit_with_update(
                         &worker_app,
                         &runtime,
                         &draft_quit,
-                        local_started,
+                        local_started.into(),
                     )
                 });
                 drop(quit);

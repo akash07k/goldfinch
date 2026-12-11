@@ -16,6 +16,10 @@ fn browser_url(value: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned state, window, and scope command arguments."
+)]
 pub(super) fn open_provider_url(
     bootstrap: State<'_, Bootstrap>,
     window: tauri::WebviewWindow,

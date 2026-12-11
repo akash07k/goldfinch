@@ -17,6 +17,22 @@ enum QuitOutcome {
     Forced,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum LocalBackend {
+    Started,
+    NotStarted,
+}
+
+impl From<bool> for LocalBackend {
+    fn from(started: bool) -> Self {
+        if started {
+            Self::Started
+        } else {
+            Self::NotStarted
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum LocalDraftRisk {
     None,
@@ -130,9 +146,9 @@ pub(crate) fn quit_remote_selected(
     app: &AppHandle,
     runtime: &DesktopRuntime,
     drafts: &DraftQuit,
-    local_started: bool,
+    local_backend: LocalBackend,
 ) -> io::Result<()> {
-    if !local_started {
+    if matches!(local_backend, LocalBackend::NotStarted) {
         return quit_remote(app, drafts);
     }
     let state = runtime.snapshot()?;
@@ -314,7 +330,7 @@ fn settle_and_request_quit(
 ) -> io::Result<QuitOutcome> {
     let settle = settle_drafts(app, drafts, local_endpoint);
     let result = match settle {
-        Ok(_) => match update {
+        Ok(()) => match update {
             Some(update) => runtime.request_update_shutdown(update),
             None => runtime.request_shutdown(),
         }
