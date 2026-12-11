@@ -10,9 +10,9 @@ fn backend_imports() -> (String, String) {
         .join("backend")
         .join("src")
         .canonicalize()
-        .unwrap();
+        .expect("backend source directory must exist");
     let import = |path: PathBuf| {
-        let value = path.to_str().unwrap();
+        let value = path.to_str().expect("backend source path must be UTF-8");
         value.strip_prefix(r"\\?\").unwrap_or(value).to_owned()
     };
     (
@@ -21,10 +21,17 @@ fn backend_imports() -> (String, String) {
     )
 }
 
-fn activation_fixture(reply: bool) -> (PathBuf, SessionOwner, BackendLaunch) {
-    let (root, _owner, mut launch) = fixture();
+#[derive(Clone, Copy)]
+enum ActivationReply {
+    Acknowledge,
+    Withhold,
+}
+
+fn activation_fixture(mode: ActivationReply) -> (PathBuf, SessionOwner, BackendLaunch) {
+    let (root, owner, mut launch) = fixture();
     let (pipe, messages) = backend_imports();
     let backend = root.join("feedback-ack.ts");
+    let reply = matches!(mode, ActivationReply::Acknowledge);
     fs::write(
         &backend,
         format!(
@@ -43,14 +50,14 @@ for await (const control of readParentControls(process.stdin)) {{
 await channel.close();"#,
         ),
     )
-    .unwrap();
+    .expect("write feedback acknowledgment fixture");
     launch.arguments[1] = backend.into_os_string();
-    (root, _owner, launch)
+    (root, owner, launch)
 }
 
 #[test]
 fn observes_feedback_activation_acknowledgment_over_the_control_pipe() {
-    let (root, _owner, launch) = activation_fixture(true);
+    let (root, _owner, launch) = activation_fixture(ActivationReply::Acknowledge);
     let mut attempt = BackendAttempt::spawn(launch, Duration::from_secs(10)).unwrap();
     let deadline = Instant::now() + Duration::from_secs(15);
     let mut enabled = false;
@@ -77,7 +84,7 @@ fn observes_feedback_activation_acknowledgment_over_the_control_pipe() {
 
 #[test]
 fn activation_without_an_acknowledgment_times_out() {
-    let (root, _owner, launch) = activation_fixture(false);
+    let (root, _owner, launch) = activation_fixture(ActivationReply::Withhold);
     let mut attempt = BackendAttempt::spawn(launch, Duration::from_secs(2)).unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut ready = false;
@@ -104,7 +111,7 @@ fn activation_without_an_acknowledgment_times_out() {
 }
 
 fn delayed_activation_fixture() -> (PathBuf, SessionOwner, BackendLaunch, PathBuf, PathBuf) {
-    let (root, _owner, mut launch) = fixture();
+    let (root, owner, mut launch) = fixture();
     let (pipe, messages) = backend_imports();
     let backend = root.join("feedback-barrier.ts");
     let waiting = root.join("activation-waiting");
@@ -127,13 +134,17 @@ for await (const control of readParentControls(process.stdin)) {{
   }} else if (control.type === "shutdown") break;
 }}
 await channel.close();"#,
-            waiting = waiting.to_str().unwrap(),
-            release = release.to_str().unwrap(),
+            waiting = waiting
+                .to_str()
+                .expect("activation waiting path must be UTF-8"),
+            release = release
+                .to_str()
+                .expect("activation release path must be UTF-8"),
         ),
     )
-    .unwrap();
+    .expect("write delayed feedback fixture");
     launch.arguments[1] = backend.into_os_string();
-    (root, _owner, launch, waiting, release)
+    (root, owner, launch, waiting, release)
 }
 
 #[test]
@@ -219,7 +230,7 @@ fn shutdown_during_activation_never_exposes_readiness() {
 
 #[test]
 fn supervisor_does_not_expose_readiness_when_activation_times_out() {
-    let (root, _owner, launch) = activation_fixture(false);
+    let (root, _owner, launch) = activation_fixture(ActivationReply::Withhold);
     let attempt = BackendAttempt::spawn(launch, Duration::from_secs(2)).unwrap();
     let state = Arc::new(Mutex::new(StartupState::default()));
     state.lock().unwrap().begin().unwrap();
@@ -245,13 +256,10 @@ fn supervisor_does_not_expose_readiness_when_activation_times_out() {
     fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
-fn supervises_feedback_and_reports_delivery_failure_without_stopping() {
-    let (root, _owner, mut launch) = fixture();
+fn write_feedback_fixture(backend: &Path) {
     let (pipe, messages) = backend_imports();
-    let backend = root.join("feedback.ts");
     fs::write(
-        &backend,
+        backend,
         format!(
             r#"const {{ connectControlPipe }} = await import({pipe:?});
 const {{ readParentControls }} = await import({messages:?});
@@ -274,13 +282,20 @@ for await (const control of readParentControls(process.stdin)) {{
 await channel.close();"#,
         ),
     )
-    .unwrap();
+    .expect("write feedback delivery fixture");
+}
+
+#[test]
+fn supervises_feedback_and_reports_delivery_failure_without_stopping() {
+    let (root, _owner, mut launch) = fixture();
+    let backend = root.join("feedback.ts");
+    write_feedback_fixture(&backend);
     launch.arguments[1] = backend.into_os_string();
     let attempt = BackendAttempt::spawn(launch, Duration::from_secs(10)).unwrap();
     let state = Arc::new(Mutex::new(StartupState::default()));
     state.lock().unwrap().begin().unwrap();
     let (shutdown, receiver) = mpsc::channel();
-    let (feedback, received) = mpsc::channel();
+    let (feedback, feedback_events) = mpsc::channel();
     let delivery = Arc::new(FeedbackDelivery::with_connection(
         Arc::clone(&state),
         Arc::new(Mutex::new(None)),
@@ -319,8 +334,12 @@ await channel.close();"#,
             |_, _| Ok(()),
         )
     });
-    let first = received.recv_timeout(Duration::from_secs(15)).unwrap();
-    let second = received.recv_timeout(Duration::from_secs(5)).unwrap();
+    let first = feedback_events
+        .recv_timeout(Duration::from_secs(15))
+        .unwrap();
+    let second = feedback_events
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap();
     assert_eq!(first.message, "first");
     assert_eq!(second.message, "second");
     assert_eq!(second.session_id.as_deref(), Some("session"));
