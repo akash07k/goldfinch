@@ -13,6 +13,10 @@ use std::{
 use tauri::{AppHandle, Manager};
 use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
+#[path = "desktop_runtime_types.rs"]
+mod types;
+pub use types::{DeletionReservation, StartupPaths};
+
 use crate::{
     backend_attempt::{BackendAttempt, BackendLaunch},
     bootstrap::Bootstrap,
@@ -31,13 +35,6 @@ const RUNTIME_TIMEOUT: Duration = Duration::from_secs(5);
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 
-#[derive(Clone)]
-pub struct StartupPaths {
-    pub package_root: PathBuf,
-    pub resource_root: PathBuf,
-    pub data_root: PathBuf,
-}
-
 #[derive(Default)]
 struct Resources {
     paths: Option<StartupPaths>,
@@ -53,11 +50,6 @@ pub struct DesktopRuntime {
     deletion_id: AtomicU64,
     feedback: Arc<FeedbackDelivery>,
     owner: String,
-}
-
-pub struct DeletionReservation {
-    id: String,
-    token: String,
 }
 
 fn text(path: &Path) -> io::Result<String> {
