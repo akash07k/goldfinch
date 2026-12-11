@@ -10,21 +10,37 @@ use std::{
 
 use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_MEMORY, SND_NODEFAULT, SND_SYNC};
 
+/// Identifies a built-in feedback sound.
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "The existing public enum must remain exhaustively matchable"
+)]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum SoundCue {
+    /// A message was submitted.
     Submission,
+    /// Processing has started.
     Thinking,
+    /// A tool started.
     ToolStart,
+    /// A tool finished.
     ToolFinish,
+    /// A message was queued.
     Queue,
+    /// A response completed.
     Completion,
+    /// A response stopped.
     Stop,
+    /// An error occurred.
     Error,
+    /// Input is requested.
     Input,
+    /// Generation is in progress.
     Typing,
 }
 
 impl SoundCue {
+    /// All built-in sound cues.
     pub const ALL: [Self; 10] = [
         Self::Submission,
         Self::Thinking,
@@ -38,6 +54,7 @@ impl SoundCue {
         Self::Typing,
     ];
 
+    /// Returns the theme filename associated with the cue.
     pub fn filename(self) -> &'static str {
         match self {
             Self::Submission => "submission.wav",
@@ -53,9 +70,10 @@ impl SoundCue {
         }
     }
 
+    /// Synthesizes the default wave for this cue.
     pub fn builtin(self) -> Arc<[u8]> {
-        let rate = 22_050u32;
-        let count = if self == Self::Typing { 1_323 } else { 2_646 };
+        let rate = 22_050u16;
+        let count: u16 = if self == Self::Typing { 1_323 } else { 2_646 };
         let frequency = match self {
             Self::Submission => 440.0,
             Self::Thinking => 523.25,
@@ -68,32 +86,40 @@ impl SoundCue {
             Self::Input => 880.0,
             Self::Typing => 0.0,
         };
-        let data_len = count as u32 * 2;
-        let mut wave = Vec::with_capacity(44 + data_len as usize);
+        let data_len = u32::from(count) * 2;
+        let mut wave = Vec::with_capacity(44 + usize::from(count) * 2);
         wave.extend_from_slice(b"RIFF");
         wave.extend_from_slice(&(36 + data_len).to_le_bytes());
         wave.extend_from_slice(b"WAVEfmt ");
         wave.extend_from_slice(&16u32.to_le_bytes());
         wave.extend_from_slice(&1u16.to_le_bytes());
         wave.extend_from_slice(&1u16.to_le_bytes());
-        wave.extend_from_slice(&rate.to_le_bytes());
-        wave.extend_from_slice(&(rate * 2).to_le_bytes());
+        wave.extend_from_slice(&u32::from(rate).to_le_bytes());
+        wave.extend_from_slice(&(u32::from(rate) * 2).to_le_bytes());
         wave.extend_from_slice(&2u16.to_le_bytes());
         wave.extend_from_slice(&16u16.to_le_bytes());
         wave.extend_from_slice(b"data");
         wave.extend_from_slice(&data_len.to_le_bytes());
         let mut noise = 0x1234_5678u32;
         for index in 0..count {
-            let edge = index.min(count - 1 - index) as f32;
+            let edge = f32::from(index.min(count - 1 - index));
             let envelope = (edge / 180.0).min(1.0);
             let sample = if self == Self::Typing {
                 noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                let noise_sample = ((noise >> 16) as i16) as f32 / i16::MAX as f32;
-                noise_sample * (1.0 - index as f32 / count as f32).powi(3)
+                let bytes = noise.to_le_bytes();
+                let noise_sample =
+                    f32::from(i16::from_le_bytes([bytes[2], bytes[3]])) / f32::from(i16::MAX);
+                noise_sample * (1.0 - f32::from(index) / f32::from(count)).powi(3)
             } else {
-                (TAU * frequency * index as f32 / rate as f32).sin()
+                (TAU * frequency * f32::from(index) / f32::from(rate)).sin()
             };
-            wave.extend_from_slice(&((sample * envelope * 7_000.0) as i16).to_le_bytes());
+            #[expect(
+                clippy::as_conversions,
+                clippy::cast_possible_truncation,
+                reason = "PCM synthesis intentionally truncates a bounded float to a 16-bit sample"
+            )]
+            let sample = (sample * envelope * 7_000.0) as i16;
+            wave.extend_from_slice(&sample.to_le_bytes());
         }
         wave.into()
     }
@@ -106,12 +132,26 @@ enum Request {
     Stop,
 }
 
+/// Owns the background worker that serializes sound playback.
 pub struct SoundWorker {
     sender: Sender<Request>,
     worker: Option<JoinHandle<()>>,
 }
 
+impl std::fmt::Debug for SoundWorker {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SoundWorker")
+            .finish_non_exhaustive()
+    }
+}
+
 impl SoundWorker {
+    /// Starts a sound playback worker.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the worker thread cannot be spawned.
     pub fn start() -> io::Result<Self> {
         Self::start_with(play)
     }
@@ -129,6 +169,7 @@ impl SoundWorker {
         })
     }
 
+    /// Queues a wave and reports its playback result to the supplied callback.
     pub fn play_with_report(
         &self,
         wave: Arc<[u8]>,
@@ -144,6 +185,15 @@ impl SoundWorker {
         }
     }
 
+    /// Stops and joins the sound worker.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the worker has stopped or its thread fails.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the active worker unexpectedly lacks its thread handle.
     pub fn shutdown(mut self) -> io::Result<()> {
         self.sender
             .send(Request::Stop)
@@ -175,6 +225,7 @@ fn run(receiver: Receiver<Request>, mut deliver: impl FnMut(&[u8]) -> Result<(),
 
 fn play(wave: &[u8]) -> Result<(), String> {
     crate::sound_wave::validate_wave(wave).map_err(|error| error.to_string())?;
+    // SAFETY: The validated wave remains alive throughout synchronous playback.
     let result = unsafe {
         PlaySoundW(
             wave.as_ptr().cast(),
