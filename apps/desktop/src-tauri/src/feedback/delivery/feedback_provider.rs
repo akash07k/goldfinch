@@ -1,4 +1,7 @@
-use std::{io, sync::Mutex};
+use std::{
+    io,
+    sync::{Arc, Mutex},
+};
 
 use super::{Delivery, FeedbackDelivery, SpeechWorker};
 use crate::speech_worker::SpeechDelivery;
@@ -23,6 +26,11 @@ fn record(presented: &Presented, delivery: Option<(u64, String)>) -> io::Result<
 }
 
 impl FeedbackDelivery {
+    /// Reports whether feedback for the operation has been presented.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the provider feedback state lock is poisoned.
     pub fn provider_presented(&self, operation: &str) -> io::Result<bool> {
         Ok(self
             .provider_presented
@@ -60,8 +68,8 @@ impl FeedbackDelivery {
         if worker.is_none() {
             *worker = Some(SpeechWorker::start()?);
         }
-        let state = self.state.clone();
-        let presented = self.provider_presented.clone();
+        let state = Arc::clone(&self.state);
+        let presented = Arc::clone(&self.provider_presented);
         worker
             .as_ref()
             .expect("speech worker started")
@@ -75,7 +83,7 @@ impl FeedbackDelivery {
                             match state.lock() {
                                 Ok(mut state) => state.warn(message),
                                 Err(error) => {
-                                    log::error!("Cannot report native speech status: {error}")
+                                    log::error!("Cannot report native speech status: {error}");
                                 }
                             }
                             return;
@@ -83,7 +91,7 @@ impl FeedbackDelivery {
                         match state.lock() {
                             Ok(mut state) => state.clear_native_speech_warnings(),
                             Err(error) => {
-                                log::error!("Cannot update native speech status: {error}")
+                                log::error!("Cannot update native speech status: {error}");
                             }
                         }
                         return;

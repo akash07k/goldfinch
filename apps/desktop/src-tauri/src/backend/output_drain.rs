@@ -7,11 +7,14 @@ use std::{
 
 const STARTUP_TAIL_LIMIT: usize = 16 * 1024;
 
+#[derive(Debug)]
 struct Tail {
     capturing: bool,
     bytes: VecDeque<u8>,
 }
 
+/// Workers that drain child output and retain a bounded startup stderr tail.
+#[derive(Debug)]
 pub struct OutputDrains {
     tail: Arc<Mutex<Tail>>,
     stdout: JoinHandle<io::Result<()>>,
@@ -19,6 +22,7 @@ pub struct OutputDrains {
 }
 
 impl OutputDrains {
+    /// Starts draining stdout and stderr until their streams close.
     pub fn start(
         stdout: impl Read + Send + 'static,
         mut stderr: impl Read + Send + 'static,
@@ -63,6 +67,11 @@ impl OutputDrains {
         }
     }
 
+    /// Stops capturing and clears the startup stderr tail.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the capture state lock is poisoned.
     pub fn discard_startup_tail(&self) -> io::Result<()> {
         let mut tail = self
             .tail
@@ -73,6 +82,11 @@ impl OutputDrains {
         Ok(())
     }
 
+    /// Waits for both drains and returns the captured startup stderr bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a worker fails or panics, or the capture lock is poisoned.
     pub fn finish(self) -> io::Result<Vec<u8>> {
         let stdout = self
             .stdout
