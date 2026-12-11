@@ -20,6 +20,7 @@ it("retries an uncertain submission with the exact same identity and answer", as
       requestedSchema: { properties: { enabled: { type: "boolean", default: false } } },
     },
   });
+
   const send = vi.mocked(submitQuestionForm);
   send.mockReset();
   send.mockRejectedValueOnce(new Error("Connection lost")).mockResolvedValueOnce("accepted");
@@ -72,5 +73,66 @@ it("retries an uncertain submission with the exact same identity and answer", as
     await act(async () => root.unmount());
     container.remove();
     target.remove();
+  }
+});
+
+it("keeps the modal open and its answer unchanged while submitting", async () => {
+  const request = validateQuestionFormRequest({
+    method: "question-form",
+    id: "request",
+    sessionId: "session",
+    toolCallId: "tool",
+    form: {
+      message: "Choose",
+      requestedSchema: { properties: { enabled: { type: "boolean", default: false } } },
+    },
+  });
+  let resolve!: (status: "accepted") => void;
+  vi.mocked(submitQuestionForm).mockReturnValue(
+    new Promise((complete) => {
+      resolve = complete;
+    }),
+  );
+  const close = vi.fn();
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <QuestionFormRequestView
+          request={request}
+          foreground
+          connected
+          presentation="modal"
+          inlineTarget={null}
+          open
+          returnFocus={createRef<HTMLElement>()}
+          onHeading={() => {}}
+          onClose={close}
+          onAnswerStart={() => {}}
+          onAnswerOutcome={() => {}}
+          onAnswerFailure={() => {}}
+        />,
+      ),
+    );
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    const submit = [...document.querySelectorAll("button")].find(
+      (item) => item.textContent === "Submit answers",
+    );
+    if (!dialog || !submit) throw new Error("Missing question dialog");
+    await act(async () => submit.click());
+    expect(dialog.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.disabled).toBe(
+      true,
+    );
+    await act(async () =>
+      dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+    );
+    expect(close).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).toBeTruthy();
+    await act(async () => resolve("accepted"));
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.resetAllMocks();
   }
 });

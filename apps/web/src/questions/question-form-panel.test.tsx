@@ -100,6 +100,7 @@ it("distinguishes confirmed decline and cancellation", async () => {
     toolCallId: "tool",
     form: { message: "Choose", requestedSchema: { properties: {} } },
   });
+
   const submit = vi.fn();
   const container = document.createElement("div");
   document.body.append(container);
@@ -131,6 +132,78 @@ it("distinguishes confirmed decline and cancellation", async () => {
     await act(async () => button("Cancel question").click());
     await act(async () => button("Confirm cancellation").click());
     expect(submit).toHaveBeenLastCalledWith({ outcome: "cancelled" });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("revalidates changes made while skip confirmation is open", async () => {
+  const request = validateQuestionFormRequest({
+    method: "question-form",
+    id: "request",
+    sessionId: "session",
+    toolCallId: "tool",
+    form: {
+      message: "Choose",
+      requestedSchema: { properties: { note: { type: "string", allowComment: true } } },
+    },
+  });
+  const submit = vi.fn();
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  function Example() {
+    const [draft, setDraft] = useState(() => createQuestionFormDraft(request.form));
+    return (
+      <QuestionFormPanel
+        request={request}
+        draft={draft}
+        onChange={setDraft}
+        onSubmit={submit}
+        disabled={false}
+      />
+    );
+  }
+  const button = (text: string) => {
+    const found = [...container.querySelectorAll("button")].find(
+      (item) => item.textContent === text,
+    );
+    if (!found) throw new Error(`Missing button: ${text}`);
+    return found;
+  };
+  try {
+    await act(async () => root.render(<Example />));
+    await act(async () => button("Submit answers").click());
+    const comment = [...container.querySelectorAll("textarea")].find(
+      (field) => field.labels?.[0]?.textContent === "Comment",
+    );
+    if (!comment) throw new Error("Missing comment");
+    await act(async () => {
+      Reflect.set(HTMLTextAreaElement.prototype, "value", "A comment", comment);
+      comment.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("Submit with skips").click());
+    expect(submit).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Remove the comment or provide an answer.");
+    expect(comment.getAttribute("aria-invalid")).toBe("true");
+    const description = comment.getAttribute("aria-describedby");
+    expect(description && document.getElementById(description)?.textContent).toContain(
+      "Remove the comment or provide an answer.",
+    );
+    const answer = [...container.querySelectorAll("textarea")].find(
+      (field) => field.labels?.[0]?.textContent === "Answer",
+    );
+    if (!answer) throw new Error("Missing answer");
+    await act(async () => {
+      Reflect.set(HTMLTextAreaElement.prototype, "value", "An answer", answer);
+      answer.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(comment.getAttribute("aria-invalid")).toBe("false");
+    await act(async () => button("Submit answers").click());
+    expect(submit).toHaveBeenCalledExactlyOnceWith({
+      outcome: "answered",
+      answers: { note: { kind: "value", value: "An answer", comment: "A comment" } },
+    });
   } finally {
     await act(async () => root.unmount());
     container.remove();
