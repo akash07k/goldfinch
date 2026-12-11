@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   type AgentSession,
@@ -101,7 +101,12 @@ export function assertIsolatedProject(cwd: string) {
 
 export async function fixture(auth = true) {
   guardFixtureNetwork();
-  const parent = dirname(resolve(import.meta.dir, "..", "..", "..", ".."));
+  const configuredParent = originalEnv.GOLDFINCH_PI_FIXTURE_PARENT;
+  if (configuredParent !== undefined && !isAbsolute(configuredParent))
+    throw new Error("Pi fixture parent must be an absolute path.");
+  const parent = configuredParent
+    ? await realpath(configuredParent)
+    : dirname(resolve(import.meta.dir, "..", "..", "..", ".."));
   const root = await mkdtemp(join(parent, "goldfinch-pi-test-"));
   fixtures.push(root);
   const cwd = join(root, "project");

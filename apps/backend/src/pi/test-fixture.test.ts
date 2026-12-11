@@ -1,11 +1,15 @@
 import { afterEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
+import { realpath } from "node:fs/promises";
+import { dirname } from "node:path";
 import { allowFixtureOrigin, cleanupFixtures, fixture } from "./test-fixture";
 
 afterEach(cleanupFixtures);
 
 it("blocks unregistered requests while allowing a registered loopback fixture", async () => {
-  await fixture(false);
+  const parent = process.env.GOLDFINCH_PI_FIXTURE_PARENT;
+  const { root } = await fixture(false);
+  if (parent) expect(dirname(root)).toBe(await realpath(parent));
   expect(() => fetch("https://api.anthropic.com/v1/messages")).toThrow(
     /Pi fixture blocked request/,
   );
@@ -36,4 +40,15 @@ it("blocks unregistered requests while allowing a registered loopback fixture", 
   await cleanupFixtures();
   await fixture(false);
   expect(() => fetch(origin)).toThrow(/Pi fixture blocked request/);
+});
+
+it("rejects a relative fixture parent", async () => {
+  const previous = process.env.GOLDFINCH_PI_FIXTURE_PARENT;
+  process.env.GOLDFINCH_PI_FIXTURE_PARENT = "relative";
+  try {
+    await rejects(fixture(false), /Pi fixture parent must be an absolute path/);
+  } finally {
+    if (previous === undefined) delete process.env.GOLDFINCH_PI_FIXTURE_PARENT;
+    else process.env.GOLDFINCH_PI_FIXTURE_PARENT = previous;
+  }
 });
