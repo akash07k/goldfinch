@@ -6,8 +6,12 @@ use std::{
 
 const OWNER_MARKER: &str = ".goldfinch-run";
 
+/// An owned directory for one application's logs.
+#[derive(Debug)]
 pub struct LogRun {
+    /// Identifier used to name the log directory.
     pub id: String,
+    /// Directory containing this run's logs.
     pub directory: PathBuf,
 }
 
@@ -87,6 +91,12 @@ fn prune_old_runs(logs: &Path, current: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// Creates an owned log directory and retains up to nine previous owned runs.
+///
+/// # Errors
+///
+/// Returns an error if the clock precedes the Unix epoch, or if creating,
+/// marking, inspecting, or pruning log directories fails.
 pub fn create_log_run(data_root: &Path) -> io::Result<LogRun> {
     let logs = data_root.join("logs");
     fs::create_dir_all(&logs).map_err(|error| {

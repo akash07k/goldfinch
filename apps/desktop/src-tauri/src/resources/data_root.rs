@@ -23,6 +23,14 @@ fn is_regular_file(path: &Path, description: &str) -> io::Result<bool> {
     }
 }
 
+/// Selects the portable data directory or resolves the installed data directory.
+///
+/// The installed root resolver is called only when no portable marker applies.
+///
+/// # Errors
+///
+/// Returns an error for relative paths, invalid or inaccessible markers, a
+/// missing Velopack marker, or a failure to resolve the installed root.
 pub fn resolve_data_root(
     executable_dir: &Path,
     installed_root: impl FnOnce() -> io::Result<PathBuf>,
@@ -71,6 +79,12 @@ pub fn resolve_data_root(
     Ok(root)
 }
 
+/// Resolves the data root for the running application.
+///
+/// # Errors
+///
+/// Returns an error if the executable or installed data directory cannot be
+/// resolved, or if the portable layout cannot be inspected or is invalid.
 pub fn resolve_for_app<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> io::Result<PathBuf> {
     let executable = std::env::current_exe()?;
     let executable_dir = executable
