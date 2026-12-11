@@ -38,15 +38,6 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
         && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
     {
-        let dlls = std::env::var("DEP_PRISMER_DELAY_LOAD_DLLS")
-            .expect("Prism must provide the Windows reader DLL delay-load list");
-        assert!(
-            !dlls.is_empty(),
-            "Prism's Windows reader DLL delay-load list must not be empty"
-        );
-        for dll in dlls.split(';').filter(|dll| !dll.is_empty()) {
-            println!("cargo:rustc-link-arg=/DELAYLOAD:{dll}");
-        }
         // Test binaries need Common Controls v6 when Tauri links TaskDialogIndirect.
         println!("cargo:rustc-link-arg-tests=/MANIFEST:EMBED");
         println!(

@@ -31,7 +31,7 @@ tauri-plugin-dialog = "2.8.4"
 tauri-plugin-log = "2"
 
 [target.'cfg(windows)'.dependencies]
-prismer = { version = "=0.1.2", features = ["static"] }
+prismer = { version = "=0.1.7", features = ["static"] }
 sha2 = "0.11.1"
 velopack = "=1.2.161"
 webview2-com = "=0.39.1"
