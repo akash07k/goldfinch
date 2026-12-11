@@ -60,14 +60,22 @@ impl Fixture {
     }
 
     fn feed(&self, bytes: &[u8]) -> PathBuf {
+        use std::fmt::Write as _;
+
         let filename = "Goldfinch-0.1.1-full.nupkg";
+        let digest = Sha256::digest(bytes)
+            .iter()
+            .fold(String::new(), |mut hex, byte| {
+                write!(hex, "{byte:02x}").expect("writing to a string cannot fail");
+                hex
+            });
         let feed = serde_json::json!({
             "Assets": [{
                 "PackageId": "Goldfinch",
                 "Version": "0.1.1",
                 "Type": "Full",
                 "FileName": filename,
-                "SHA256": Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect::<String>(),
+                "SHA256": digest,
                 "Size": bytes.len(),
             }]
         });
@@ -129,9 +137,8 @@ fn public_github_update_check_does_not_send_credentials() {
     let updates = Updates::default();
     let result = updates.check_with(|| Ok(fixture.manager_with_source(source)));
     let request = server.join().unwrap();
-    let message = match result {
-        Err(message) => message,
-        Ok(_) => panic!("An empty fixture feed must not report a successful update check"),
+    let Err(message) = result else {
+        panic!("An empty fixture feed must not report a successful update check");
     };
     assert!(message.contains("No usable update feed"));
     assert!(!request.to_ascii_lowercase().contains("\r\nauthorization:"));

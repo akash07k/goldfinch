@@ -332,7 +332,11 @@ mod tests {
         CreateWindowExW, DestroyWindow, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
     };
 
-    fn fixture() -> (std::path::PathBuf, std::path::PathBuf, isize) {
+    fn fixture() -> (
+        std::path::PathBuf,
+        std::path::PathBuf,
+        windows_sys::Win32::Foundation::HWND,
+    ) {
         let name = format!(
             "goldfinch-recycle-test-{}-{}",
             std::process::id(),
@@ -346,6 +350,7 @@ mod tests {
         let file = folder.join("session.jsonl");
         fs::write(&file, b"isolated Goldfinch recycling fixture").unwrap();
         let class: Vec<u16> = "STATIC".encode_utf16().chain([0]).collect();
+        // SAFETY: Both strings are null-terminated and the optional handles are null.
         let window = unsafe {
             CreateWindowExW(
                 0,
@@ -363,7 +368,7 @@ mod tests {
             )
         };
         assert!(!window.is_null());
-        (folder, file, window as isize)
+        (folder, file, window)
     }
 
     #[test]
@@ -422,26 +427,34 @@ mod tests {
     fn recycles_a_local_fixture_and_removes_only_that_recycled_item() {
         let (folder, file, window) = fixture();
         let apartment = Apartment::initialize().unwrap();
-        let result = recycle_in_apartment(&file, window);
+        let result = recycle_in_apartment(&file, window.expose_provenance().cast_signed());
         if let Err(error) = &result {
             panic!("Fixture preserved at {}: {error}", folder.display());
         }
         if let Ok((_, Some(item))) = &result {
             // This item was created by this test, not by an unrelated Recycle Bin operation.
+            // SAFETY: COM is initialized on this thread and the requested interface matches the class.
+            let operation: IFileOperation =
+                unsafe { CoCreateInstance(&FileOperation, None, CLSCTX_ALL) }.unwrap();
+            // SAFETY: The operation is live and the flags are valid for IFileOperation.
             unsafe {
-                let operation: IFileOperation =
-                    CoCreateInstance(&FileOperation, None, CLSCTX_ALL).unwrap();
                 operation
                     .SetOperationFlags(
                         FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOFX_EARLYFAILURE,
                     )
                     .unwrap();
+            }
+            // SAFETY: The item belongs to this test and both COM interfaces are live.
+            unsafe {
                 operation
                     .DeleteItem(item, None::<&IFileOperationProgressSink>)
                     .unwrap();
-                operation.PerformOperations().unwrap();
-                assert!(!operation.GetAnyOperationsAborted().unwrap().as_bool());
             }
+            // SAFETY: The live operation contains the deletion queued above.
+            unsafe { operation.PerformOperations() }.unwrap();
+            // SAFETY: The live operation can report whether processing was aborted.
+            let aborted = unsafe { operation.GetAnyOperationsAborted() }.unwrap();
+            assert!(!aborted.as_bool());
         }
         if file.exists() {
             fs::remove_file(&file).unwrap();
@@ -449,23 +462,32 @@ mod tests {
         fs::remove_dir(&folder).unwrap();
         let outcome = result.unwrap().0.outcome;
         drop(apartment);
-        assert_ne!(unsafe { DestroyWindow(window as _) }, 0);
+        // SAFETY: This thread created the window and has not destroyed it.
+        let destroyed = unsafe { DestroyWindow(window) };
+        assert_ne!(destroyed, 0);
         assert_eq!(outcome, RecycleOutcome::Recycled);
     }
 
     #[test]
     #[ignore = "Requires a person to choose No in the Windows warning"]
     fn manual_cancel_unc_warning() {
-        manual_unc_warning(false);
+        manual_unc_warning(WarningChoice::Cancel);
     }
 
     #[test]
     #[ignore = "Requires a person to confirm permanent deletion of an isolated fixture"]
     fn manual_confirm_unc_warning() {
-        manual_unc_warning(true);
+        manual_unc_warning(WarningChoice::Confirm);
     }
 
-    fn manual_unc_warning(confirm: bool) {
+    #[derive(Clone, Copy)]
+    enum WarningChoice {
+        Cancel,
+        Confirm,
+    }
+
+    fn manual_unc_warning(choice: WarningChoice) {
+        let confirm = matches!(choice, WarningChoice::Confirm);
         let (folder, file, window) = fixture();
         let relative = file
             .strip_prefix(r"C:\")
@@ -477,7 +499,7 @@ mod tests {
             if confirm { "Yes" } else { "No" },
             file.display()
         );
-        let result = recycle(&unc, window);
+        let result = recycle(&unc, window.expose_provenance().cast_signed());
         let exists = file.is_file();
         eprintln!("Shell result: {result:?}; fixture exists: {exists}");
         if exists {
@@ -488,7 +510,9 @@ mod tests {
             fs::remove_file(&file).unwrap();
         }
         fs::remove_dir(&folder).unwrap();
-        assert_ne!(unsafe { DestroyWindow(window as _) }, 0);
+        // SAFETY: This thread created the window and has not destroyed it.
+        let destroyed = unsafe { DestroyWindow(window) };
+        assert_ne!(destroyed, 0);
         assert_eq!(
             result.unwrap().outcome,
             if confirm {

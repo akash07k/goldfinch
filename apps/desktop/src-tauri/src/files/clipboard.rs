@@ -179,28 +179,33 @@ mod tests {
             .collect::<Vec<_>>();
         wide.push(0);
         let header = DROPFILES {
-            pFiles: std::mem::size_of::<DROPFILES>() as u32,
+            pFiles: u32::try_from(std::mem::size_of::<DROPFILES>())
+                .expect("drop header size must fit in u32"),
             pt: POINT { x: 0, y: 0 },
             fNC: 0,
             fWide: 1,
         };
+        let bytes = std::mem::size_of::<DROPFILES>() + wide.len() * 2;
+        // SAFETY: GlobalAlloc accepts the requested byte size and allocation flags.
+        let handle = unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes) };
+        assert!(!handle.is_null());
+        // SAFETY: The handle refers to the allocated movable memory.
+        let memory = unsafe { GlobalLock(handle) }.cast::<u8>();
+        assert!(!memory.is_null());
+        // SAFETY: GlobalAlloc supplies suitably aligned memory large enough for the header.
+        unsafe { memory.cast::<DROPFILES>().write(header) };
+        // SAFETY: The header offset is within the allocated block.
+        let destination = unsafe { memory.add(std::mem::size_of::<DROPFILES>()) };
+        // SAFETY: The source and destination are disjoint and the allocation includes all path bytes.
         unsafe {
-            let bytes = std::mem::size_of::<DROPFILES>() + wide.len() * 2;
-            let handle = GlobalAlloc(GMEM_MOVEABLE, bytes);
-            assert!(!handle.is_null());
-            let memory = GlobalLock(handle).cast::<u8>();
-            assert!(!memory.is_null());
-            memory.cast::<DROPFILES>().write(header);
-            ptr::copy_nonoverlapping(
-                wide.as_ptr().cast::<u8>(),
-                memory.add(std::mem::size_of::<DROPFILES>()),
-                wide.len() * 2,
-            );
-            GlobalUnlock(handle);
-            let result = file_paths(handle);
-            GlobalFree(handle);
-            assert_eq!(result.unwrap(), names);
+            ptr::copy_nonoverlapping(wide.as_ptr().cast::<u8>(), destination, wide.len() * 2);
         }
+        // SAFETY: The handle was locked once above.
+        unsafe { GlobalUnlock(handle) };
+        let result = file_paths(handle);
+        // SAFETY: The allocation is unlocked and no longer needed.
+        unsafe { GlobalFree(handle) };
+        assert_eq!(result.unwrap(), names);
     }
 
     #[test]
@@ -220,7 +225,7 @@ mod tests {
             fixture.to_string_lossy().into_owned(),
             missing.to_string_lossy().into_owned(),
         ];
-        let result = describe_files(paths, &[name.clone(), "missing".into()]);
+        let result = describe_files(paths, &[name, "missing".into()]);
         fs::remove_file(&fixture).unwrap();
         assert_eq!(
             result[0].digest.as_deref(),

@@ -63,7 +63,7 @@ impl SpeechWorker {
         deliver: impl FnMut(&str) -> SpeechResult + Send + 'static,
     ) -> io::Result<Self> {
         let (sender, receiver) = mpsc::channel();
-        let worker = thread::spawn(move || run(receiver, deliver));
+        let worker = thread::Builder::new().spawn(move || run(receiver, deliver))?;
         Ok(Self {
             sender,
             worker: Some(worker),

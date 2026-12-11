@@ -49,10 +49,10 @@ fn remote_selection_retains_local_network_status() {
     assert_eq!(snapshot.endpoint.as_deref(), Some("https://example.test"));
     assert_eq!(snapshot.warnings, ["Local network access is enabled."]);
     local.set_local_network_status(false, None);
-    assert!(
+    assert_eq!(
         Bootstrap::remote_snapshot("https://example.test".into(), local.snapshot(), true.into())
-            .warnings
-            .is_empty()
+            .warnings,
+        Vec::<String>::new()
     );
 }
 
