@@ -36,6 +36,10 @@ pub(super) async fn download_update(
 }
 
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned window and scope command arguments."
+)]
 pub(super) fn install_update(
     app: AppHandle,
     bootstrap: State<'_, Bootstrap>,
@@ -44,6 +48,7 @@ pub(super) fn install_update(
 ) -> Result<(), String> {
     authorize_frontend(&bootstrap.snapshot()?, &window, scope.allows())?;
     let hwnd = window.hwnd().map_err(|error| error.to_string())?.0;
+    // SAFETY: GetForegroundWindow takes no arguments; its handle is only compared.
     if window.label() != "main" || !std::ptr::eq(unsafe { GetForegroundWindow() }, hwnd) {
         return Err("Update installation is available only in the foreground main window.".into());
     }

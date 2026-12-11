@@ -52,6 +52,10 @@ pub(super) async fn prepare_local_backend(
 }
 
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned app, state, window, and scope command arguments."
+)]
 pub(super) fn select_connection(
     app: AppHandle,
     bootstrap: State<'_, Bootstrap>,
