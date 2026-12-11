@@ -25,27 +25,35 @@ fn foreground(window: &tauri::WebviewWindow) -> io::Result<bool> {
     let hwnd = window
         .hwnd()
         .map_err(|error| io::Error::other(error.to_string()))?;
-    Ok(window.label() == "main" && window_owner::is_foreground(hwnd.0 as isize))
+    Ok(window.label() == "main" && window_owner::is_foreground(hwnd.0.addr().cast_signed()))
 }
 
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned state, window, and scope command arguments."
+)]
 pub(super) fn feedback_remember_ordered(
     bootstrap: State<'_, Bootstrap>,
     window: tauri::WebviewWindow,
     scope: CommandScope<String>,
-    document: String,
-    sequence: String,
+    document: &str,
+    sequence: &str,
     message: String,
     details: Option<AnnouncementDetails>,
 ) -> Result<(), String> {
     authorize(&bootstrap, &window, &scope)?;
     bootstrap
         .feedback()
-        .remember_ordered(id(&document)?, id(&sequence)?, message, details)
+        .remember_ordered(id(document)?, id(sequence)?, message, details)
         .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned state, window, and scope command arguments."
+)]
 pub(super) fn feedback_latest(
     bootstrap: State<'_, Bootstrap>,
     window: tauri::WebviewWindow,
@@ -59,27 +67,32 @@ pub(super) fn feedback_latest(
 }
 
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned state, window, and scope command arguments."
+)]
 pub(super) fn feedback_repeat_reply(
     bootstrap: State<'_, Bootstrap>,
     window: tauri::WebviewWindow,
     scope: CommandScope<String>,
-    request: String,
-    document: Option<String>,
-    sequence: Option<String>,
+    request: &str,
+    document: Option<&str>,
+    sequence: Option<&str>,
 ) -> Result<bool, String> {
     authorize(&bootstrap, &window, &scope)?;
     let identity = match (document, sequence) {
-        (Some(document), Some(sequence)) => Some((id(&document)?, id(&sequence)?)),
+        (Some(document), Some(sequence)) => Some((id(document)?, id(sequence)?)),
         (None, None) => None,
         _ => return Err("Invalid repeat response.".into()),
     };
     bootstrap
         .repeat_sync()
-        .respond(id(&request)?, || match identity {
-            Some((document, sequence)) => bootstrap
-                .feedback()
-                .repeat_latest_if_current(document, sequence),
-            None => {
+        .respond(id(request)?, || {
+            if let Some((document, sequence)) = identity {
+                bootstrap
+                    .feedback()
+                    .repeat_latest_if_current(document, sequence)
+            } else {
                 bootstrap.feedback().repeat_unavailable()?;
                 Ok(true)
             }
@@ -88,20 +101,28 @@ pub(super) fn feedback_repeat_reply(
 }
 
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned state, window, and scope command arguments."
+)]
 pub(super) fn feedback_provider_presented(
     bootstrap: State<'_, Bootstrap>,
     window: tauri::WebviewWindow,
     scope: CommandScope<String>,
-    operation: String,
+    operation: &str,
 ) -> Result<bool, String> {
     authorize(&bootstrap, &window, &scope)?;
     bootstrap
         .feedback()
-        .provider_presented(&operation)
+        .provider_presented(operation)
         .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned state, window, and scope command arguments."
+)]
 pub(super) fn feedback_connect(
     bootstrap: State<'_, Bootstrap>,
     window: tauri::WebviewWindow,
@@ -116,81 +137,105 @@ pub(super) fn feedback_connect(
 }
 
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned state, window, and scope command arguments."
+)]
 pub(super) fn feedback_connection_active(
     bootstrap: State<'_, Bootstrap>,
     window: tauri::WebviewWindow,
     scope: CommandScope<String>,
-    connection: String,
+    connection: &str,
 ) -> Result<bool, String> {
     authorize(&bootstrap, &window, &scope)?;
     bootstrap
         .feedback()
-        .connection_active(id(&connection)?)
+        .connection_active(id(connection)?)
         .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned state, window, and scope command arguments."
+)]
 pub(super) fn feedback_disconnect(
     bootstrap: State<'_, Bootstrap>,
     window: tauri::WebviewWindow,
     scope: CommandScope<String>,
-    connection: String,
+    connection: &str,
 ) -> Result<(), String> {
     authorize(&bootstrap, &window, &scope)?;
     bootstrap
         .feedback()
-        .disconnect(id(&connection)?)
+        .disconnect(id(connection)?)
         .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned state, window, and scope command arguments."
+)]
 pub(super) fn feedback_claim(
     bootstrap: State<'_, Bootstrap>,
     window: tauri::WebviewWindow,
     scope: CommandScope<String>,
-    connection: String,
-    delivery: String,
+    connection: &str,
+    delivery: &str,
 ) -> Result<bool, String> {
     authorize(&bootstrap, &window, &scope)?;
     bootstrap
         .feedback()
-        .claim(id(&connection)?, id(&delivery)?, || foreground(&window))
+        .claim(id(connection)?, id(delivery)?, || foreground(&window))
         .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned state, window, and scope command arguments."
+)]
 pub(super) fn feedback_typing(
     bootstrap: State<'_, Bootstrap>,
     window: tauri::WebviewWindow,
     scope: CommandScope<String>,
-    connection: String,
-    sequence: String,
-    theme: Option<String>,
+    connection: &str,
+    sequence: &str,
+    theme: Option<&str>,
     pause_ms: Option<u32>,
 ) -> Result<(), String> {
     authorize(&bootstrap, &window, &scope)?;
     bootstrap.feedback().typing(
-        id(&connection)?,
-        id(&sequence)?,
-        theme.as_deref(),
+        id(connection)?,
+        id(sequence)?,
+        theme,
         pause_ms.unwrap_or(0),
         || foreground(&window),
     )
 }
 
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned state, window, and scope command arguments."
+)]
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "The command preserves the frontend's delivered and shortened IPC fields."
+)]
 pub(super) fn feedback_acknowledge(
     bootstrap: State<'_, Bootstrap>,
     window: tauri::WebviewWindow,
     scope: CommandScope<String>,
-    connection: String,
-    delivery: String,
+    connection: &str,
+    delivery: &str,
     delivered: bool,
     shortened: bool,
 ) -> Result<(), String> {
     authorize(&bootstrap, &window, &scope)?;
     bootstrap
         .feedback()
-        .acknowledge(id(&connection)?, id(&delivery)?, delivered, shortened)
+        .acknowledge(id(connection)?, id(delivery)?, delivered, shortened)
         .map_err(|error| error.to_string())
 }
