@@ -14,7 +14,6 @@ import { useDeferredErrorToast } from "../feedback/use-deferred-error-toast";
 import { InputDialog, type InputDraft } from "./input-dialog";
 import { useDeferredInput } from "./deferred-input-context";
 import { isUnhandledEscape } from "../escape-key";
-import { QuestionRequest } from "../questions/question-request";
 import { QuestionFormRequestView } from "../questions/question-form-request";
 import { modalOpen } from "../sessions/session-shortcuts";
 
@@ -179,10 +178,7 @@ export function InputRequests({
     ...liveForms,
     ...[...submittedForms.values()].filter((item) => !liveFormIds.has(item.id)),
   ];
-  const questions = [
-    ...(session?.inputs ?? []).filter((request) => request.method === "question"),
-    ...forms.filter((request) => request.sessionId === session?.sessionId),
-  ];
+  const questions = forms.filter((request) => request.sessionId === session?.sessionId);
   const questionOpen =
     questionPresentation === "modal" && questions.some((request) => request.id === openQuestion);
   const extension = session?.inputs.find((request) => request.method !== "question");
@@ -402,9 +398,7 @@ export function InputRequests({
                   variant="outline"
                   onClick={(event) => chooseQuestion(request, event.currentTarget)}
                 >
-                  {request.method === "question-form"
-                    ? request.form.message
-                    : `${request.title}: ${request.questions[0]?.question}`}
+                  {request.form.message}
                 </Button>
               </li>
             ))}
@@ -429,33 +423,8 @@ export function InputRequests({
           if (removedWhileAnswering.current.delete(request.id)) reportRemoval(request.id);
           reportAnswerFailure(message, message, request.id);
         };
-        return request.method === "question" ? (
-          <QuestionRequest
-            key={request.id}
-            request={request}
-            foreground={session?.sessionId === request.sessionId}
-            connected={connected}
-            presentation={questionPresentation}
-            inlineTarget={inlineQuestionsTarget}
-            open={questionOpen && openQuestion === request.id}
-            returnFocus={returnFocus}
-            onHeading={(heading) => {
-              if (heading) headings.current.set(request.id, heading);
-              else headings.current.delete(request.id);
-            }}
-            onClose={() => {
-              if (returnToList && questions.length > 1) {
-                setShowList(true);
-              } else if (!returnFocus.current?.isConnected) {
-                returnFocus.current = answerButton.current;
-              }
-              setOpenQuestion(undefined);
-            }}
-            onAnswerStart={onAnswerStart}
-            onAnswerSuccess={onAnswerSuccess}
-            onAnswerFailure={onAnswerFailure}
-          />
-        ) : (
+        if (request.method === "question") throw new Error("Unsupported question request format.");
+        return (
           <PendingRequest
             key={request.id}
             request={request}

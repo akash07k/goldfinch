@@ -2,34 +2,45 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
-import type { ConversationState, InputRequest } from "contracts";
+import type { ConversationState, InputRequest, QuestionFormRequest } from "contracts";
 import { InputRequests } from "./input-requests";
-import { respondToInput } from "../conversation/conversation";
+import { submitQuestionForm } from "../conversation/question-form";
 import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
 import { Toaster } from "../components/ui/toast";
 import { toast } from "../components/ui/toast-manager";
 
-vi.mock("../conversation/conversation", () => ({ respondToInput: vi.fn() }));
+vi.mock("../conversation/question-form", () => ({ submitQuestionForm: vi.fn() }));
 vi.mock("../feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
 vi.mock("../feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-const question: Extract<InputRequest, { method: "question" }> = {
+const question: QuestionFormRequest = {
   id: "one",
   sessionId: "first",
-  method: "question",
-  title: "First question",
-  questions: [{ kind: "text", question: "Why?" }],
+  method: "question-form",
+  toolCallId: "tool",
+  form: {
+    message: "First question",
+    requestedSchema: { properties: { reason: { type: "string", title: "Why?" } } },
+  },
 };
 
-function session(sessionId: string, inputs: InputRequest[] = []): ConversationState["session"] {
+function session(
+  sessionId: string,
+  requests: (InputRequest | QuestionFormRequest)[] = [],
+): ConversationState["session"] {
   return {
     sessionId,
     cwd: "C:\\project",
     status: "ready",
-    idle: !inputs.length,
-    inputs,
+    idle: !requests.length,
+    inputs: requests.filter(
+      (request): request is InputRequest => request.method !== "question-form",
+    ),
+    questions: requests.filter(
+      (request): request is QuestionFormRequest => request.method === "question-form",
+    ),
     diagnostics: [],
     entries: [],
   };
@@ -41,12 +52,10 @@ function button(name: string) {
   return found;
 }
 
-it("retains a failed question answer and its removal notice until focus returns", async () => {
+it("retains a failed question answer without guessing its removal outcome", async () => {
   let reject!: (error: Error) => void;
-  let foreground = false;
-  vi.mocked(toastForeground).mockImplementation(() => foreground);
-  vi.mocked(respondToInput).mockReturnValue(
-    new Promise<void>((_, fail) => {
+  vi.mocked(submitQuestionForm).mockReturnValue(
+    new Promise<"accepted">((_, fail) => {
       reject = fail;
     }),
   );
@@ -54,7 +63,7 @@ it("retains a failed question answer and its removal notice until focus returns"
   const transcript = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   try {
-    const render = (inputs: InputRequest[]) =>
+    const render = (inputs: (InputRequest | QuestionFormRequest)[]) =>
       root.render(
         <InputRequests
           session={session("first", inputs)}
@@ -73,14 +82,11 @@ it("retains a failed question answer and its removal notice until focus returns"
     await act(async () => button("Submit answers").click());
     await act(async () => render([]));
     await act(async () => reject(new Error("Cannot submit question")));
-    vi.mocked(toastForeground).mockClear();
-    foreground = true;
-    await act(async () => window.dispatchEvent(new Event("focus")));
-    expect(toastForeground).toHaveBeenCalledWith(
+    expect(transcript.textContent).toContain("The submission outcome may be unknown.");
+    expect(toastForeground).not.toHaveBeenCalledWith(
       "An input request is no longer pending; it was answered, expired, or canceled.",
       "info",
     );
-    expect(toastForeground).toHaveBeenCalledWith("Cannot submit question", "error");
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -164,7 +170,8 @@ it("defers a modal without losing its session-owned draft", async () => {
       status: "ready",
       idle: false,
       waiting: true,
-      inputs: [question],
+      inputs: [],
+      questions: [question],
       diagnostics: [],
     },
   ];
@@ -211,7 +218,7 @@ it("lists multiple inline requests and focuses the selected panel in the transcr
   const transcript = document.createElement("div");
   document.body.append(container, transcript);
   const root = createRoot(container);
-  const second = { ...question, id: "two", title: "Second question" };
+  const second = { ...question, id: "two", form: { ...question.form, message: "Second question" } };
   try {
     await act(async () =>
       root.render(
@@ -226,7 +233,7 @@ it("lists multiple inline requests and focuses the selected panel in the transcr
     expect(transcript.querySelectorAll("textarea")).toHaveLength(2);
     await act(async () => button("Answer questions").click());
     expect(document.activeElement?.textContent).toBe("Pending questions");
-    await act(async () => button("Second question: Why?").click());
+    await act(async () => button("Second question").click());
     expect(document.activeElement?.textContent).toBe("Second question");
     expect(transcript.contains(document.activeElement)).toBe(true);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -325,7 +332,11 @@ it.each(["modal", "inline"] as const)(
     const transcript = document.createElement("div");
     document.body.append(container, transcript);
     const root = createRoot(container);
-    const second = { ...question, id: "two", title: "Second question" };
+    const second = {
+      ...question,
+      id: "two",
+      form: { ...question.form, message: "Second question" },
+    };
     const escape = async (target: HTMLElement, options: KeyboardEventInit = {}) => {
       await act(async () =>
         target.dispatchEvent(
@@ -361,7 +372,7 @@ it.each(["modal", "inline"] as const)(
       expect(document.activeElement).toBe(answer);
 
       await act(async () => answer.click());
-      await act(async () => button("Second question: Why?").click());
+      await act(async () => button("Second question").click());
       if (presentation === "inline") {
         expect(document.activeElement?.textContent).toBe("Second question");
         return;
@@ -374,13 +385,11 @@ it.each(["modal", "inline"] as const)(
       });
       await escape(field);
       expect(document.querySelector('[role="dialog"]')).toBeNull();
-      await vi.waitFor(() =>
-        expect(document.activeElement?.textContent).toBe("Second question: Why?"),
-      );
-      await escape(button("Second question: Why?"));
+      await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Second question"));
+      await escape(button("Second question"));
       expect(document.activeElement).toBe(answer);
       await act(async () => answer.click());
-      await act(async () => button("Second question: Why?").click());
+      await act(async () => button("Second question").click());
       expect(document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')?.value).toBe(
         "Draft",
       );
@@ -397,7 +406,7 @@ it("closes the pending list and restores focus when requests expire", async () =
   const elsewhere = document.createElement("button");
   document.body.append(container, elsewhere);
   const root = createRoot(container);
-  const second = { ...question, id: "two", title: "Second question" };
+  const second = { ...question, id: "two", form: { ...question.form, message: "Second question" } };
   try {
     await act(async () =>
       root.render(<InputRequests session={session("first", [question, second])} connected />),
@@ -465,7 +474,7 @@ it("defers on Escape and returns focus after submitting", async () => {
   composer.id = "conversation-draft";
   document.body.append(container, previous, composer);
   const root = createRoot(container);
-  vi.mocked(respondToInput).mockResolvedValue();
+  vi.mocked(submitQuestionForm).mockResolvedValue("accepted");
   try {
     previous.focus();
     await act(async () =>
@@ -484,7 +493,7 @@ it("defers on Escape and returns focus after submitting", async () => {
     );
     await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
     await vi.waitFor(() => expect(document.activeElement).toBe(previous));
-    expect(respondToInput).not.toHaveBeenCalled();
+    expect(submitQuestionForm).not.toHaveBeenCalled();
 
     await act(async () => {
       button("Answer question").focus();
@@ -498,11 +507,13 @@ it("defers on Escape and returns focus after submitting", async () => {
       textarea.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () => button("Submit answers").click());
-    expect(respondToInput).toHaveBeenCalledWith({
+    expect(submitQuestionForm).toHaveBeenCalledWith({
       sessionId: "first",
       id: "one",
-      value: {
-        answers: [{ selected: [], custom: "Answer", comment: "", skipped: false }],
+      submissionId: expect.any(String),
+      response: {
+        outcome: "answered",
+        answers: { reason: { kind: "value", value: "Answer" } },
       },
     });
     await act(async () => root.render(<InputRequests session={session("first")} connected />));

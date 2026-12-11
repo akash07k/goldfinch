@@ -32,6 +32,7 @@ it("retains a removed question while an uncertain answer can be retried", async 
     diagnostics: [],
     entries: [],
   });
+
   let reject!: (error: Error) => void;
   const send = vi.mocked(submitQuestionForm);
   send.mockReset();
@@ -79,3 +80,65 @@ it("retains a removed question while an uncertain answer can be retried", async 
     vi.resetAllMocks();
   }
 });
+
+it.each(["removed first", "answered first"] as const)(
+  "does not announce removal of an accepted question when %s",
+  async (order) => {
+    const question: QuestionFormRequest = {
+      method: "question-form",
+      id: "request",
+      sessionId: "session",
+      toolCallId: "tool",
+      form: {
+        message: "Choose",
+        requestedSchema: { properties: { enabled: { type: "boolean", default: false } } },
+      },
+    };
+    const session = (questions: QuestionFormRequest[]): ConversationState["session"] => ({
+      sessionId: "session",
+      cwd: "C:\\project",
+      status: "ready",
+      idle: false,
+      inputs: [],
+      questions,
+      diagnostics: [],
+      entries: [],
+    });
+    let resolve!: (status: "accepted") => void;
+    vi.mocked(submitQuestionForm).mockReturnValue(
+      new Promise((complete) => {
+        resolve = complete;
+      }),
+    );
+    vi.mocked(toastForeground).mockClear();
+    const container = document.body.appendChild(document.createElement("div"));
+    const target = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    const render = (questions: QuestionFormRequest[]) =>
+      root.render(
+        <InputRequests
+          session={session(questions)}
+          connected
+          questionPresentation="inline"
+          inlineQuestionsTarget={target}
+        />,
+      );
+    try {
+      await act(async () => render([question]));
+      const submit = [...target.querySelectorAll("button")].find(
+        (item) => item.textContent === "Submit answers",
+      );
+      if (!submit) throw new Error("Missing submit action");
+      await act(async () => submit.click());
+      if (order === "removed first") await act(async () => render([]));
+      await act(async () => resolve("accepted"));
+      if (order === "answered first") await act(async () => render([]));
+      expect(toastForeground).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      target.remove();
+      vi.resetAllMocks();
+    }
+  },
+);
