@@ -10,6 +10,11 @@ use crate::{control_message::QuitSession, draft_quit::AttachmentDraft};
 
 use super::show_main;
 
+/// Describes active sessions and any omitted sessions before quitting.
+///
+/// # Panics
+///
+/// Panics if a session count cannot fit in a `u64`; Windows supports at most 64-bit counts.
 pub fn active_quit_message(
     sessions: &[QuitSession],
     omitted: Option<&crate::control_message::QuitOmitted>,
@@ -34,8 +39,10 @@ pub fn active_quit_message(
         format!(
             "\n\nShowing {} of {} sessions. {} session(s) have queued or recalled messages, including {} omitted session(s).",
             sessions.len(),
-            sessions.len() as u64 + u64::from(omitted.sessions),
-            sessions.iter().filter(|session| session.queued).count() as u64
+            u64::try_from(sessions.len()).expect("Windows session counts fit in u64")
+                + u64::from(omitted.sessions),
+            u64::try_from(sessions.iter().filter(|session| session.queued).count())
+                .expect("Windows session counts fit in u64")
                 + u64::from(omitted.queued),
             omitted.queued
         )
@@ -45,6 +52,11 @@ pub fn active_quit_message(
     )
 }
 
+/// Asks whether to quit despite active sessions.
+///
+/// # Errors
+///
+/// Returns an error if the confirmation cannot be displayed.
 pub fn confirm_active_quit(
     app: &AppHandle,
     sessions: &[QuitSession],
@@ -53,6 +65,11 @@ pub fn confirm_active_quit(
     confirm_quit_warning(app, &active_quit_message(sessions, omitted))
 }
 
+/// Asks whether to quit while a deletion is pending.
+///
+/// # Errors
+///
+/// Returns an error if the confirmation cannot be displayed.
 pub fn confirm_pending_deletion_quit(app: &AppHandle) -> io::Result<bool> {
     confirm_quit_warning(
         app,
@@ -60,6 +77,11 @@ pub fn confirm_pending_deletion_quit(app: &AppHandle) -> io::Result<bool> {
     )
 }
 
+/// Asks whether to disconnect other frontends by quitting.
+///
+/// # Errors
+///
+/// Returns an error if the confirmation cannot be displayed.
 pub fn confirm_connected_frontends_quit(app: &AppHandle, count: u32) -> io::Result<bool> {
     confirm_quit_warning(
         app,
@@ -69,6 +91,11 @@ pub fn confirm_connected_frontends_quit(app: &AppHandle, count: u32) -> io::Resu
     )
 }
 
+/// Asks whether to quit without checking local drafts.
+///
+/// # Errors
+///
+/// Returns an error if the confirmation cannot be displayed.
 pub fn confirm_unchecked_local_drafts_quit(app: &AppHandle) -> io::Result<bool> {
     confirm_quit_warning(
         app,
@@ -76,6 +103,11 @@ pub fn confirm_unchecked_local_drafts_quit(app: &AppHandle) -> io::Result<bool> 
     )
 }
 
+/// Asks whether to quit despite unsent drafts at risk.
+///
+/// # Errors
+///
+/// Returns an error if the confirmation cannot be displayed.
 pub fn confirm_draft_quit(app: &AppHandle, at_risk: u32) -> io::Result<bool> {
     confirm_quit_warning(
         app,
@@ -85,6 +117,11 @@ pub fn confirm_draft_quit(app: &AppHandle, at_risk: u32) -> io::Result<bool> {
     )
 }
 
+/// Asks whether to quit when local drafts may require manual recovery.
+///
+/// # Errors
+///
+/// Returns an error if the confirmation cannot be displayed.
 pub fn confirm_local_draft_quit(app: &AppHandle, count: u32) -> io::Result<bool> {
     confirm_quit_warning(
         app,
@@ -110,6 +147,11 @@ fn attachment_quit_message(drafts: &[AttachmentDraft]) -> String {
     )
 }
 
+/// Asks whether to quit despite unsent attachments.
+///
+/// # Errors
+///
+/// Returns an error if the confirmation cannot be displayed.
 pub fn confirm_attachment_quit(app: &AppHandle, drafts: &[AttachmentDraft]) -> io::Result<bool> {
     confirm_quit_warning(app, &attachment_quit_message(drafts))
 }
@@ -125,9 +167,10 @@ fn confirm_quit_warning(app: &AppHandle, message: &str) -> io::Result<bool> {
         .map_err(|error| io::Error::other(error.to_string()))?;
     let message: Vec<u16> = message.encode_utf16().chain([0]).collect();
     let title: Vec<u16> = "Quit Goldfinch?".encode_utf16().chain([0]).collect();
+    // SAFETY: The handle is owned by the live window; both UTF-16 strings are NUL-terminated.
     match unsafe {
         MessageBoxW(
-            hwnd.0 as _,
+            hwnd.0.cast(),
             message.as_ptr(),
             title.as_ptr(),
             MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND,
@@ -139,6 +182,11 @@ fn confirm_quit_warning(app: &AppHandle, message: &str) -> io::Result<bool> {
     }
 }
 
+/// Asks whether to force quit when the backend does not answer.
+///
+/// # Errors
+///
+/// Returns an error if the confirmation cannot be displayed.
 pub fn confirm_unresponsive_quit(app: &AppHandle) -> io::Result<bool> {
     confirm_force_quit(
         app,
@@ -146,6 +194,11 @@ pub fn confirm_unresponsive_quit(app: &AppHandle) -> io::Result<bool> {
     )
 }
 
+/// Asks whether to force quit when a send or draft check does not finish.
+///
+/// # Errors
+///
+/// Returns an error if the confirmation cannot be displayed.
 pub fn confirm_unresponsive_settlement(app: &AppHandle) -> io::Result<bool> {
     confirm_force_quit(
         app,
@@ -153,6 +206,11 @@ pub fn confirm_unresponsive_settlement(app: &AppHandle) -> io::Result<bool> {
     )
 }
 
+/// Asks whether to force quit after shutdown stalls.
+///
+/// # Errors
+///
+/// Returns an error if the confirmation cannot be displayed.
 pub fn confirm_stalled_shutdown_force(app: &AppHandle) -> io::Result<bool> {
     confirm_force_quit(
         app,
@@ -171,9 +229,10 @@ fn confirm_force_quit(app: &AppHandle, message: &str) -> io::Result<bool> {
         .map_err(|error| io::Error::other(error.to_string()))?;
     let message: Vec<u16> = message.encode_utf16().chain([0]).collect();
     let title: Vec<u16> = "Force quit Goldfinch?".encode_utf16().chain([0]).collect();
+    // SAFETY: The handle is owned by the live window; both UTF-16 strings are NUL-terminated.
     match unsafe {
         MessageBoxW(
-            hwnd.0 as _,
+            hwnd.0.cast(),
             message.as_ptr(),
             title.as_ptr(),
             MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND,

@@ -32,6 +32,11 @@ pub use quit_dialog::{
 const OWNERSHIP_WAIT: Duration = Duration::from_secs(10);
 const SHOW_WAIT: Duration = Duration::from_secs(2);
 
+/// Runs the desktop shell or focuses the existing owner window.
+///
+/// # Errors
+///
+/// Returns an error if ownership, window configuration, or the application run fails.
 pub fn run() -> Result<(), Box<dyn Error>> {
     let _owner = match startup_owner::acquire(OWNER_NAME, WINDOW_MARKER, OWNERSHIP_WAIT)? {
         StartupOwner::Owner(owner) => owner,
@@ -82,6 +87,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// Handles focus changes and hides the main window on close.
 pub fn close_to_tray(window: &tauri::Window, event: &WindowEvent) {
     if window.label() == "main"
         && matches!(event, WindowEvent::Focused(true))
@@ -90,7 +96,7 @@ pub fn close_to_tray(window: &tauri::Window, event: &WindowEvent) {
             let hwnd = window
                 .hwnd()
                 .map_err(|error| io::Error::other(error.to_string()))?;
-            Ok(window_owner::is_foreground(hwnd.0 as isize))
+            Ok(window_owner::is_foreground(hwnd.0.addr().cast_signed()))
         })
     {
         report_failure(&format!("Cannot resume generation sound: {error}"));
@@ -131,6 +137,11 @@ pub fn close_to_tray(window: &tauri::Window, event: &WindowEvent) {
     }
 }
 
+/// Installs the tray icon and its show and quit actions.
+///
+/// # Errors
+///
+/// Returns an error if the menu, icon, or tray cannot be created.
 pub fn create_tray(app: &tauri::App) -> Result<(), Box<dyn Error>> {
     let show = MenuItem::with_id(app, "show", "Show Goldfinch", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Goldfinch", true, None::<&str>)?;
@@ -163,6 +174,11 @@ fn request_quit(app: &AppHandle) {
     }
 }
 
+/// Shows and focuses the main window or its active deletion warning.
+///
+/// # Errors
+///
+/// Returns an error if the window or warning cannot be shown or focused.
 pub fn show_main(app: &AppHandle) -> Result<(), Box<dyn Error>> {
     let window = app
         .get_webview_window("main")
@@ -172,9 +188,12 @@ pub fn show_main(app: &AppHandle) -> Result<(), Box<dyn Error>> {
     if let Some(bootstrap) = app.try_state::<Bootstrap>()
         && bootstrap.deletion_active()?
     {
-        let owner = window.hwnd()?.0 as _;
+        let owner = window.hwnd()?.0.cast();
+        // SAFETY: The handle comes from the live main window.
         let popup = unsafe { GetLastActivePopup(owner) };
+        // SAFETY: Win32 validates the opaque popup handle.
         if popup != owner && unsafe { IsWindowVisible(popup) } != 0 {
+            // SAFETY: Win32 validates the opaque popup handle.
             if unsafe { SetForegroundWindow(popup) } == 0 {
                 return Err(io::Error::other("Cannot focus the deletion warning").into());
             }
@@ -185,6 +204,11 @@ pub fn show_main(app: &AppHandle) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// Navigates the main window to the embedded startup document if needed.
+///
+/// # Errors
+///
+/// Returns an error if the window, URL, or navigation is unavailable.
 pub fn show_bootstrap(app: &AppHandle) -> Result<(), Box<dyn Error>> {
     let window = app
         .get_webview_window("main")
@@ -198,6 +222,11 @@ pub fn show_bootstrap(app: &AppHandle) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// Allows embedded documents and the selected ready backend origin.
+#[expect(
+    clippy::print_stderr,
+    reason = "Navigation can fail before application logging is initialized"
+)]
 pub fn allow_navigation(app: &AppHandle, url: &tauri::Url) -> bool {
     let origin = url.origin().ascii_serialization();
     if origin == "http://tauri.localhost" {
@@ -214,12 +243,18 @@ pub fn allow_navigation(app: &AppHandle, url: &tauri::Url) -> bool {
     }
 }
 
+/// Reveals the main window after shutdown fails.
 pub fn show_shutdown_failure(app: &AppHandle) {
     if let Err(error) = show_main(app) {
         report_failure(&format!("Cannot show the shutdown failure: {error}"));
     }
 }
 
+/// Builds the owner window and registers its lifecycle callbacks.
+///
+/// # Errors
+///
+/// Returns an error if window creation or native ownership registration fails.
 pub fn create_owner_window(
     app: &tauri::App,
     config: &WindowConfig,
@@ -269,7 +304,7 @@ pub fn create_owner_window(
             }
         })
         .build()?;
-    let hwnd = window.hwnd()?.0 as isize;
+    let hwnd = window.hwnd()?.0.addr().cast_signed();
     let show_handle = app.handle().clone();
     let quit_handle = app.handle().clone();
     window_owner::mark_until_destroyed(
@@ -285,12 +320,18 @@ pub fn create_owner_window(
     Ok(())
 }
 
+/// Displays a fatal desktop error, falling back to stderr if the dialog fails.
+#[expect(
+    clippy::print_stderr,
+    reason = "The native error dialog can fail before logging is initialized"
+)]
 pub fn report_failure(detail: &str) {
     let message: Vec<u16> = format!("Goldfinch encountered an error.\n\n{detail}")
         .encode_utf16()
         .chain([0])
         .collect();
     let title: Vec<u16> = "Goldfinch".encode_utf16().chain([0]).collect();
+    // SAFETY: Both strings are NUL-terminated and the null owner requests an unowned dialog.
     if unsafe {
         MessageBoxW(
             ptr::null_mut(),
