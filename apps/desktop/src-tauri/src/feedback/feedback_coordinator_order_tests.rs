@@ -9,12 +9,14 @@ fn acknowledgment_does_not_replace_a_newer_event() {
     let Route::Foreground(first) = coordinator.accept(event, true).unwrap() else {
         panic!("expected foreground offer");
     };
-    coordinator.claim(first.id, true).unwrap();
+    coordinator.claim(first.id, Focus::Foreground).unwrap();
     let Route::Native(second) = coordinator.accept(feedback("second"), false).unwrap() else {
         panic!("expected native delivery");
     };
     assert_eq!(
-        coordinator.acknowledge(first.id, true, true).unwrap(),
+        coordinator
+            .acknowledge(first.id, DeliveryReport::Shortened)
+            .unwrap(),
         Acknowledgment::Delivered(first)
     );
     assert_eq!(
@@ -28,7 +30,10 @@ fn delayed_sound_does_not_change_announcement_acceptance_order() {
     let mut coordinator = FeedbackCoordinator::default();
     let first = coordinator.prepare(feedback("first"), None).unwrap();
     coordinator.accept(feedback("second"), false).unwrap();
-    assert!(matches!(coordinator.route(first, false), Route::Native(_)));
+    assert!(matches!(
+        coordinator.route(first, Focus::Background),
+        Route::Native(_)
+    ));
     assert_eq!(coordinator.latest().unwrap().message, "second");
 }
 
@@ -39,7 +44,7 @@ fn foreground_history_and_native_events_share_acceptance_order() {
     let Route::Foreground(first) = coordinator.accept(feedback("first"), true).unwrap() else {
         panic!("expected foreground offer");
     };
-    coordinator.claim(first.id, true).unwrap();
+    coordinator.claim(first.id, Focus::Foreground).unwrap();
     let details = AnnouncementDetails::Text {
         title: "Status".into(),
         text: "Details".into(),
@@ -47,7 +52,9 @@ fn foreground_history_and_native_events_share_acceptance_order() {
     coordinator
         .remember_foreground("Status".into(), Some(details.clone()))
         .unwrap();
-    coordinator.acknowledge(first.id, true, false).unwrap();
+    coordinator
+        .acknowledge(first.id, DeliveryReport::Delivered)
+        .unwrap();
     let latest = coordinator.latest().unwrap();
     assert!(latest.id > first.id);
     assert_eq!(latest.message, "Status");

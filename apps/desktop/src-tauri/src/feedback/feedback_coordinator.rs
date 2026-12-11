@@ -191,6 +191,41 @@ enum Pending {
     Claimed(Delivery),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Focus {
+    Foreground,
+    Background,
+}
+
+impl From<bool> for Focus {
+    fn from(foreground: bool) -> Self {
+        if foreground {
+            Self::Foreground
+        } else {
+            Self::Background
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DeliveryReport {
+    Delivered,
+    Shortened,
+    Undelivered,
+    Invalid,
+}
+
+impl From<(bool, bool)> for DeliveryReport {
+    fn from((delivered, shortened): (bool, bool)) -> Self {
+        match (delivered, shortened) {
+            (true, false) => Self::Delivered,
+            (true, true) => Self::Shortened,
+            (false, false) => Self::Undelivered,
+            (false, true) => Self::Invalid,
+        }
+    }
+}
+
 /// Coordinates feedback routing, ownership, and repeat history.
 #[derive(Default)]
 pub struct FeedbackCoordinator {
@@ -245,6 +280,10 @@ impl FeedbackCoordinator {
     /// # Errors
     ///
     /// Returns an error if the connection is stale or the delivery was already claimed.
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "The public method preserves the established foreground flag interface."
+    )]
     pub fn claim_frontend(
         &mut self,
         frontend: u64,
@@ -255,7 +294,7 @@ impl FeedbackCoordinator {
         if !self.pending.contains_key(&id) {
             return Ok(Claim::Unavailable);
         }
-        self.claim(id, foreground)
+        self.claim(id, foreground.into())
     }
 
     /// Acknowledges a claimed delivery for the current frontend.
@@ -263,6 +302,10 @@ impl FeedbackCoordinator {
     /// # Errors
     ///
     /// Returns an error if the connection is stale or the acknowledgment is invalid.
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "The public method preserves the established acknowledgment flags."
+    )]
     pub fn acknowledge_frontend(
         &mut self,
         frontend: u64,
@@ -271,7 +314,7 @@ impl FeedbackCoordinator {
         shortened: bool,
     ) -> io::Result<Acknowledgment> {
         self.require_frontend(frontend)?;
-        self.acknowledge(id, delivered, shortened)
+        self.acknowledge(id, (delivered, shortened).into())
     }
 
     fn require_frontend(&self, frontend: u64) -> io::Result<()> {
@@ -290,13 +333,17 @@ impl FeedbackCoordinator {
     /// # Errors
     ///
     /// Returns an error if the event is invalid or its sequence cannot be allocated.
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "The public method preserves the established foreground flag interface."
+    )]
     pub fn accept(
         &mut self,
         feedback: ConversationFeedback,
         foreground: bool,
     ) -> io::Result<Route> {
         let delivery = self.prepare(feedback, None)?;
-        Ok(self.route(delivery, foreground))
+        Ok(self.route(delivery, foreground.into()))
     }
 
     pub(crate) fn prepare(
@@ -341,11 +388,11 @@ impl FeedbackCoordinator {
         Ok(delivery)
     }
 
-    pub(crate) fn route(&mut self, delivery: Delivery, foreground: bool) -> Route {
+    pub(crate) fn route(&mut self, delivery: Delivery, focus: Focus) -> Route {
         if !delivery.feedback.speech {
             return Route::Stored(delivery);
         }
-        if self.frontend.is_some() && foreground {
+        if self.frontend.is_some() && focus == Focus::Foreground {
             self.pending
                 .insert(delivery.id, Pending::Offered(delivery.clone()));
             Route::Foreground(delivery)
@@ -354,10 +401,10 @@ impl FeedbackCoordinator {
         }
     }
 
-    fn claim(&mut self, id: u64, foreground: bool) -> io::Result<Claim> {
+    fn claim(&mut self, id: u64, focus: Focus) -> io::Result<Claim> {
         let pending = self.pending.remove(&id).ok_or_else(invalid_transition)?;
         match pending {
-            Pending::Offered(delivery) if foreground => {
+            Pending::Offered(delivery) if focus == Focus::Foreground => {
                 self.pending.insert(id, Pending::Claimed(delivery));
                 Ok(Claim::Granted)
             }
@@ -369,27 +416,22 @@ impl FeedbackCoordinator {
         }
     }
 
-    fn acknowledge(
-        &mut self,
-        id: u64,
-        delivered: bool,
-        shortened: bool,
-    ) -> io::Result<Acknowledgment> {
-        if shortened
-            && (!delivered
-                || !matches!(self.pending.get(&id), Some(Pending::Claimed(delivery))
+    fn acknowledge(&mut self, id: u64, report: DeliveryReport) -> io::Result<Acknowledgment> {
+        if report == DeliveryReport::Invalid
+            || (report == DeliveryReport::Shortened
+                && !matches!(self.pending.get(&id), Some(Pending::Claimed(delivery))
                     if delivery.feedback.foreground_message.is_some()))
         {
             return Err(invalid_transition());
         }
         let pending = self.pending.remove(&id).ok_or_else(invalid_transition)?;
         match pending {
-            Pending::Claimed(delivery) if delivered => {
-                if shortened
+            Pending::Claimed(delivery) if report != DeliveryReport::Undelivered => {
+                if report == DeliveryReport::Shortened
                     && let Some(message) = &delivery.feedback.foreground_message
                     && let Some(latest) = self.latest.as_mut().filter(|latest| latest.id == id)
                 {
-                    latest.message = message.clone();
+                    latest.message.clone_from(message);
                 }
                 Ok(Acknowledgment::Delivered(delivery))
             }

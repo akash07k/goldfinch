@@ -324,7 +324,7 @@ impl FeedbackDelivery {
         } else {
             None
         };
-        let route = state.coordinator.route(delivery, foreground);
+        let route = state.coordinator.route(delivery, foreground.into());
         if let Route::Foreground(delivery) = &route {
             let feedback = rendered.expect("foreground delivery was rendered");
             let (connection, channel) = state.channel.as_ref().ok_or_else(|| {

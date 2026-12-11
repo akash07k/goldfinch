@@ -32,26 +32,43 @@ fn focus_transitions_have_one_owner() {
     let Route::Foreground(first) = coordinator.accept(feedback("first"), true).unwrap() else {
         panic!("expected foreground offer");
     };
-    assert!(coordinator.acknowledge(first.id, true, false).is_err());
+    assert!(
+        coordinator
+            .acknowledge(first.id, DeliveryReport::Delivered)
+            .is_err()
+    );
     assert_eq!(
-        coordinator.claim(first.id, false).unwrap(),
+        coordinator.claim(first.id, Focus::Background).unwrap(),
         Claim::Native(first.clone())
     );
-    assert!(coordinator.claim(first.id, true).is_err());
+    assert!(coordinator.claim(first.id, Focus::Foreground).is_err());
     let Route::Foreground(second) = coordinator.accept(feedback("second"), true).unwrap() else {
         panic!("expected foreground offer");
     };
-    assert_eq!(coordinator.claim(second.id, true).unwrap(), Claim::Granted);
-    assert!(coordinator.acknowledge(second.id, true, true).is_err());
     assert_eq!(
-        coordinator.acknowledge(second.id, false, false).unwrap(),
+        coordinator.claim(second.id, Focus::Foreground).unwrap(),
+        Claim::Granted
+    );
+    assert!(
+        coordinator
+            .acknowledge(second.id, DeliveryReport::Shortened)
+            .is_err()
+    );
+    assert_eq!(
+        coordinator
+            .acknowledge(second.id, DeliveryReport::Undelivered)
+            .unwrap(),
         Acknowledgment::Native(second.clone())
     );
-    assert!(coordinator.acknowledge(second.id, true, false).is_err());
+    assert!(
+        coordinator
+            .acknowledge(second.id, DeliveryReport::Delivered)
+            .is_err()
+    );
     let Route::Native(third) = coordinator.accept(feedback("third"), false).unwrap() else {
         panic!("expected native delivery");
     };
-    assert!(coordinator.claim(third.id, true).is_err());
+    assert!(coordinator.claim(third.id, Focus::Foreground).is_err());
     assert_eq!(
         coordinator.latest().unwrap().message,
         third.feedback.message
@@ -68,7 +85,7 @@ fn disconnect_retries_only_unclaimed_offers() {
     let Route::Foreground(second) = coordinator.accept(feedback("second"), true).unwrap() else {
         panic!("expected foreground offer");
     };
-    coordinator.claim(second.id, true).unwrap();
+    coordinator.claim(second.id, Focus::Foreground).unwrap();
     assert_eq!(
         coordinator.frontend_disconnected(),
         vec![
@@ -76,7 +93,11 @@ fn disconnect_retries_only_unclaimed_offers() {
             Interrupted::Uncertain(second.clone())
         ]
     );
-    assert!(coordinator.acknowledge(second.id, true, false).is_err());
+    assert!(
+        coordinator
+            .acknowledge(second.id, DeliveryReport::Delivered)
+            .is_err()
+    );
     assert_eq!(
         coordinator.latest().unwrap().message,
         second.feedback.message
@@ -155,6 +176,32 @@ fn failed_reconnect_keeps_the_existing_connection_and_claim() {
 }
 
 #[test]
+fn invalid_acknowledgment_leaves_the_claim_available() {
+    let mut coordinator = FeedbackCoordinator::default();
+    let (frontend, _) = coordinator.connect_frontend().unwrap();
+    let Route::Foreground(delivery) = coordinator.accept(feedback("claimed"), true).unwrap() else {
+        panic!("expected foreground offer");
+    };
+    assert_eq!(
+        coordinator
+            .claim_frontend(frontend, delivery.id, true)
+            .unwrap(),
+        Claim::Granted
+    );
+    assert!(
+        coordinator
+            .acknowledge_frontend(frontend, delivery.id, false, true)
+            .is_err()
+    );
+    assert_eq!(
+        coordinator
+            .acknowledge_frontend(frontend, delivery.id, true, false)
+            .unwrap(),
+        Acknowledgment::Delivered(delivery)
+    );
+}
+
+#[test]
 fn focus_loss_moves_unclaimed_offers_without_waiting_for_the_webview() {
     let mut coordinator = FeedbackCoordinator::default();
     let (frontend, _) = coordinator.connect_frontend().unwrap();
@@ -164,9 +211,9 @@ fn focus_loss_moves_unclaimed_offers_without_waiting_for_the_webview() {
     let Route::Foreground(second) = coordinator.accept(feedback("second"), true).unwrap() else {
         panic!("expected foreground offer");
     };
-    coordinator.claim(second.id, true).unwrap();
+    coordinator.claim(second.id, Focus::Foreground).unwrap();
     assert_eq!(coordinator.foreground_lost(), vec![first.clone()]);
-    assert!(coordinator.claim(first.id, true).is_err());
+    assert!(coordinator.claim(first.id, Focus::Foreground).is_err());
     assert_eq!(
         coordinator
             .claim_frontend(frontend, first.id, true)
@@ -174,7 +221,9 @@ fn focus_loss_moves_unclaimed_offers_without_waiting_for_the_webview() {
         Claim::Unavailable
     );
     assert_eq!(
-        coordinator.acknowledge(second.id, false, false).unwrap(),
+        coordinator
+            .acknowledge(second.id, DeliveryReport::Undelivered)
+            .unwrap(),
         Acknowledgment::Native(second)
     );
 }
