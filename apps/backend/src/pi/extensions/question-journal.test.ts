@@ -22,7 +22,10 @@ afterEach(async () => {
 function record() {
   const form = validateQuestionForm({
     message: "Choose",
-    requestedSchema: { properties: { choice: { type: "string", enum: ["a"] } } },
+    requestedSchema: {
+      fieldOrder: ["choice"],
+      properties: { choice: { type: "string", enum: ["a"] } },
+    },
   });
   return {
     sessionId: "session",

@@ -79,7 +79,10 @@ provider.setResponses([
         name: "ask_user",
         arguments: {
           message: "Question",
-          requestedSchema: { properties: { reason: { type: "string", title: "Why?" } } },
+          requestedSchema: {
+            fieldOrder: ["reason"],
+            properties: { reason: { type: "string", title: "Why?" } },
+          },
         },
       },
       ...(mode === "answered"

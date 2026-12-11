@@ -17,7 +17,7 @@ export function createQuestionFormTool(
     name: "ask_user",
     label: "Ask user",
     description:
-      "Ask the user for keyed fields. Supply a message and requestedSchema.properties; choices may include labels, descriptions, recommendations, defaults, and optional comments.",
+      "Ask the user for keyed fields. Supply a message and requestedSchema with fieldOrder and properties; choices may include labels, descriptions, recommendations, defaults, and optional comments.",
     parameters: questionFormSchema,
     async execute(toolCallId, params, signal) {
       const canAsk = captureAdmission();

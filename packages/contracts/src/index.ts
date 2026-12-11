@@ -67,6 +67,7 @@ export type {
 } from "./settings/pi-settings.js";
 export {
   questionFormAnswerSchema,
+  questionFormEntries,
   questionFormFieldSchema,
   questionFormOptions,
   questionFormRequestSchema,

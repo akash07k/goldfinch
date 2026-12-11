@@ -62,6 +62,7 @@ it("uses the SDK question tool over a same-name extension and records the answer
             arguments: {
               message: "Choose",
               requestedSchema: {
+                fieldOrder: ["choice", "alternative", "choices", "reason"],
                 properties: {
                   choice: { type: "string", enum: ["A", "B"], allowComment: true },
                   alternative: { type: "string", enum: ["A"] },
@@ -139,7 +140,10 @@ it("uses the SDK question tool over a same-name extension and records the answer
             name: "ask_user",
             arguments: {
               message: "After reload",
-              requestedSchema: { properties: { reason: { type: "string", title: "Why?" } } },
+              requestedSchema: {
+                fieldOrder: ["reason"],
+                properties: { reason: { type: "string", title: "Why?" } },
+              },
             },
           },
         ],

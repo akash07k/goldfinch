@@ -1,5 +1,9 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import { type QuestionFormRequest, type QuestionFormResponse } from "contracts";
+import {
+  questionFormEntries,
+  type QuestionFormRequest,
+  type QuestionFormResponse,
+} from "contracts";
 import { Button } from "@/components/ui/button";
 import { DialogTitle } from "@/components/ui/dialog";
 import { isUnhandledEscape } from "../escape-key";
@@ -41,7 +45,7 @@ export function QuestionFormPanel({
   const submitButton = useRef<HTMLButtonElement>(null);
   const reviewIntro = useRef<HTMLParagraphElement>(null);
   const previous = useRef({ review, confirming });
-  const fields = Object.entries(request.form.requestedSchema.properties);
+  const fields = questionFormEntries(request.form);
 
   useLayoutEffect(() => {
     const focusLost =
@@ -144,7 +148,7 @@ export function QuestionFormPanel({
             field={field}
             draft={draft[name]!}
             disabled={submitting}
-            error={errors[name]}
+            error={Object.hasOwn(errors, name) ? errors[name] : undefined}
             contextId={`${id}-title`}
             onChange={(next) => {
               onChange({ ...draft, [name]: next });

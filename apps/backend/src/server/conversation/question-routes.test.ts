@@ -30,7 +30,7 @@ it("returns the persisted question outcome and permits an identical retry", asyn
   const routes = conversationRoutes(conversation, (error) => failures.push(error));
   const form = validateQuestionForm({
     message: "Choose",
-    requestedSchema: { properties: { enabled: { type: "boolean" } } },
+    requestedSchema: { fieldOrder: ["enabled"], properties: { enabled: { type: "boolean" } } },
   });
   const ready = Promise.withResolvers<void>();
   const result = requests.ask("session", "tool-call", form, ready.resolve);
@@ -74,7 +74,7 @@ it("lists and explicitly dismisses saved answers, including unavailable sessions
   const journal = createQuestionJournal(root);
   const form = validateQuestionForm({
     message: "Choose",
-    requestedSchema: { properties: { enabled: { type: "boolean" } } },
+    requestedSchema: { fieldOrder: ["enabled"], properties: { enabled: { type: "boolean" } } },
   });
   const record = {
     sessionId: "unavailable-session",

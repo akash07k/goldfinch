@@ -26,7 +26,10 @@ it("relays a question between sessions only after both approvals", async () => {
           name: "ask_user",
           arguments: {
             message: "Choose",
-            requestedSchema: { properties: { choice: { type: "string", enum: ["a"] } } },
+            requestedSchema: {
+              fieldOrder: ["choice"],
+              properties: { choice: { type: "string", enum: ["a"] } },
+            },
           },
         },
       ],

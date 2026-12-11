@@ -1,5 +1,6 @@
 import {
   questionFormOptions,
+  questionFormEntries,
   validateQuestionFormResponse,
   type QuestionForm,
   type QuestionFormAnswer,
@@ -32,7 +33,7 @@ function initialAnswer(field: QuestionFormField): QuestionFormAnswer | undefined
 
 export function createQuestionFormDraft(form: QuestionForm): QuestionFormDraft {
   return Object.fromEntries(
-    Object.entries(form.requestedSchema.properties).map(([key, field]) => {
+    questionFormEntries(form).map(([key, field]) => {
       const answer = initialAnswer(field);
       return [key, answer ? { answer } : {}];
     }),
@@ -43,7 +44,7 @@ export function prepareQuestionFormResponse(form: QuestionForm, draft: QuestionF
   const answers: Array<[string, QuestionFormAnswer]> = [];
   const errors: Array<[string, string]> = [];
   const skipped: string[] = [];
-  for (const [key, field] of Object.entries(form.requestedSchema.properties)) {
+  for (const [key, field] of questionFormEntries(form)) {
     const entry = draft[key];
     if (!entry || !Object.hasOwn(draft, key)) throw new Error("Question draft is incomplete.");
     if (entry.numericText !== undefined && entry.answer?.kind !== "value") {
@@ -61,7 +62,10 @@ export function prepareQuestionFormResponse(form: QuestionForm, draft: QuestionF
         : answer;
     try {
       validateQuestionFormResponse(
-        { message: form.message, requestedSchema: { properties: { [key]: field } } },
+        {
+          message: form.message,
+          requestedSchema: { fieldOrder: [key], properties: { [key]: field } },
+        },
         { outcome: "answered", answers: { [key]: value } },
       );
       answers.push([key, value]);

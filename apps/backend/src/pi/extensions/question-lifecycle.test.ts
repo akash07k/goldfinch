@@ -5,7 +5,10 @@ const identity = { sessionId: "session", requestId: "request", toolCallId: "tool
 const user = { kind: "user" } as const;
 const form = {
   message: "Choose",
-  requestedSchema: { properties: { choice: { type: "string", enum: ["a"] } } },
+  requestedSchema: {
+    fieldOrder: ["choice"],
+    properties: { choice: { type: "string", enum: ["a"] } },
+  },
 };
 const answer = {
   outcome: "answered",

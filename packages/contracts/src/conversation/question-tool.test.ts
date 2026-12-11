@@ -1,6 +1,10 @@
 import { expect, it } from "vite-plus/test";
 import { prepareQuestionToolArguments, questionFormFromToolArguments } from "./question-tool.js";
-import { questionFormOptions } from "./question-form.js";
+import {
+  questionFormOptions,
+  validateQuestionForm,
+  validateQuestionFormResponse,
+} from "./question-form.js";
 
 it("preserves ordered keys, labels, metadata, and typed defaults", () => {
   const form = questionFormFromToolArguments({
@@ -38,6 +42,22 @@ it("preserves ordered keys, labels, metadata, and typed defaults", () => {
   expect(questionFormOptions(fields["2"]!)).toEqual([
     { value: "navy", label: "Dark blue", description: "Dark", recommended: true },
   ]);
+  const answers = Object.fromEntries(
+    form.requestedSchema.fieldOrder.map((key) => [
+      key,
+      key === "2" ? { kind: "selected", value: "navy" } : { kind: "skipped" },
+    ]),
+  );
+  expect(validateQuestionFormResponse(form, { outcome: "answered", answers })).toEqual({
+    outcome: "answered",
+    answers,
+  });
+  expect(() =>
+    validateQuestionForm({
+      ...form,
+      requestedSchema: { ...form.requestedSchema, fieldOrder: ["2", "2"] },
+    }),
+  ).toThrow("Question field order");
 });
 
 it("treats null optional values as absent without losing empty values", () => {

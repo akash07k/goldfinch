@@ -13,7 +13,10 @@ import { createQuestionRelay } from "./question-relay";
 const roots: string[] = [];
 const form = validateQuestionForm({
   message: "Choose",
-  requestedSchema: { properties: { choice: { type: "string", enum: ["a"] } } },
+  requestedSchema: {
+    fieldOrder: ["choice"],
+    properties: { choice: { type: "string", enum: ["a"] } },
+  },
 });
 const response = {
   outcome: "answered" as const,

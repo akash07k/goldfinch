@@ -17,7 +17,10 @@ it("retries an uncertain submission with the exact same identity and answer", as
     toolCallId: "tool",
     form: {
       message: "Choose",
-      requestedSchema: { properties: { enabled: { type: "boolean", default: false } } },
+      requestedSchema: {
+        fieldOrder: ["enabled"],
+        properties: { enabled: { type: "boolean", default: false } },
+      },
     },
   });
 
@@ -86,7 +89,10 @@ it.each(["modal", "inline"] as const)(
       toolCallId: "tool",
       form: {
         message: "Choose",
-        requestedSchema: { properties: { enabled: { type: "boolean", default: false } } },
+        requestedSchema: {
+          fieldOrder: ["enabled"],
+          properties: { enabled: { type: "boolean", default: false } },
+        },
       },
     });
     let resolve!: (status: "accepted") => void;
@@ -151,7 +157,7 @@ it("keeps a disconnected answer editable until submission becomes available", as
     toolCallId: "tool",
     form: {
       message: "Choose",
-      requestedSchema: { properties: { note: { type: "string" } } },
+      requestedSchema: { fieldOrder: ["note"], properties: { note: { type: "string" } } },
     },
   });
   vi.mocked(submitQuestionForm).mockResolvedValue("accepted");
@@ -211,7 +217,7 @@ it("keeps a deferred answer when switching from modal to inline presentation", a
     toolCallId: "tool",
     form: {
       message: "Choose",
-      requestedSchema: { properties: { note: { type: "string" } } },
+      requestedSchema: { fieldOrder: ["note"], properties: { note: { type: "string" } } },
     },
   });
   vi.mocked(submitQuestionForm).mockResolvedValue("accepted");
@@ -282,6 +288,7 @@ it.each(["modal", "inline"] as const)(
       form: {
         message: "Choose",
         requestedSchema: {
+          fieldOrder: ["enabled", "note", "optional"],
           properties: {
             enabled: { type: "boolean", default: false },
             note: { type: "string" },

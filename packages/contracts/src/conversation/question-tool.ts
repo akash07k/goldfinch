@@ -181,6 +181,8 @@ export function questionFormFromToolArguments(value: unknown) {
   const properties = Object.fromEntries(
     args.fields.map((field) => [field.key, fieldFromDescriptor(field)]),
   );
-  const form = validateQuestionForm({ message: args.message, requestedSchema: { properties } });
-  return { ...form, requestedSchema: { ...form.requestedSchema, fieldOrder } };
+  return validateQuestionForm({
+    message: args.message,
+    requestedSchema: { fieldOrder, properties },
+  });
 }

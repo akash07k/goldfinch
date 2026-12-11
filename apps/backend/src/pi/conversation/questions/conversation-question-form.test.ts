@@ -28,7 +28,10 @@ it.each(["answer", "stop", "close"] as const)(
             name: "ask_user",
             arguments: {
               message: "Choose",
-              requestedSchema: { properties: { enabled: { type: "boolean", default: false } } },
+              requestedSchema: {
+                fieldOrder: ["enabled"],
+                properties: { enabled: { type: "boolean", default: false } },
+              },
             },
           },
         ],
@@ -174,7 +177,10 @@ it.each(["answer", "stop", "close"] as const)(
               throw new Error("Missing assistant message.");
             const call = assistant.message.content.find((part) => part.type === "toolCall");
             if (!call || call.type !== "toolCall") throw new Error("Missing tool call.");
-            call.arguments = { message: "Another question", requestedSchema: { properties: {} } };
+            call.arguments = {
+              message: "Another question",
+              requestedSchema: { fieldOrder: [], properties: {} },
+            };
           }
           const rejected = createQuestionRequests(journal, (error) => failures.push(error));
           const rejectedErrors: Error[] = [];
@@ -234,7 +240,7 @@ it("does not publish a question that finishes initializing after stop", async ()
           type: "toolCall",
           id: "question-call",
           name: "ask_user",
-          arguments: { message: "Choose", requestedSchema: { properties: {} } },
+          arguments: { message: "Choose", requestedSchema: { fieldOrder: [], properties: {} } },
         },
       ],
       { stopReason: "toolUse" },

@@ -29,7 +29,10 @@ it.each(["before", "after"] as const)(
               name: "ask_user",
               arguments: {
                 message: "Question",
-                requestedSchema: { properties: { reason: { type: "string" } } },
+                requestedSchema: {
+                  fieldOrder: ["reason"],
+                  properties: { reason: { type: "string" } },
+                },
               },
             },
           ],

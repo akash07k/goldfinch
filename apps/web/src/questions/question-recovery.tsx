@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { QuestionRecoveryRecord } from "contracts";
+import { questionFormEntries, type QuestionRecoveryRecord } from "contracts";
 import { Button } from "@/components/ui/button";
 import { writeClipboardText } from "../platform/clipboard";
 import { captureRequestOwner } from "../platform/http";
@@ -112,7 +112,7 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
                   : `Session ${record.provenance.sessionId}`}
               </p>
               {record.response.outcome === "answered" ? (
-                Object.entries(record.form.requestedSchema.properties).map(([name, field]) => {
+                questionFormEntries(record.form).map(([name, field]) => {
                   const answer =
                     record.response.outcome === "answered" ? record.response.answers[name] : null;
                   if (!answer) return null;

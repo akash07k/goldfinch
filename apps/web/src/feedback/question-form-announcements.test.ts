@@ -20,7 +20,7 @@ it("announces each pending question form once", () => {
           sessionId: "session",
           id: "request",
           toolCallId: "tool",
-          form: { message: "Choose", requestedSchema: { properties: {} } },
+          form: { message: "Choose", requestedSchema: { fieldOrder: [], properties: {} } },
         },
       ],
     },

@@ -12,6 +12,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const form = {
   message: "Questions",
   requestedSchema: {
+    fieldOrder: ["choice", "enabled", "count", "note"],
     properties: {
       choice: {
         type: "string",

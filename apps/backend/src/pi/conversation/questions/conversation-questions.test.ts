@@ -30,7 +30,10 @@ it("routes native questions to their owning sessions and continues after answers
             name: "ask_user",
             arguments: {
               message: "Question",
-              requestedSchema: { properties: { reason: { type: "string", title: "Why?" } } },
+              requestedSchema: {
+                fieldOrder: ["reason"],
+                properties: { reason: { type: "string", title: "Why?" } },
+              },
             },
           },
         ],
@@ -166,7 +169,10 @@ it.each(["stop", "quit"] as const)(
             name: "ask_user",
             arguments: {
               message: "Question",
-              requestedSchema: { properties: { reason: { type: "string", title: "Why?" } } },
+              requestedSchema: {
+                fieldOrder: ["reason"],
+                properties: { reason: { type: "string", title: "Why?" } },
+              },
             },
           },
         ],

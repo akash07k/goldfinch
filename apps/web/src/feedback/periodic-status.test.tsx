@@ -22,7 +22,10 @@ it("pauses waiting announcements only while the matching question dialog is open
     toolCallId: "tool",
     form: {
       message: "Question",
-      requestedSchema: { properties: { reason: { type: "string" as const, title: "Why?" } } },
+      requestedSchema: {
+        fieldOrder: ["reason"],
+        properties: { reason: { type: "string" as const, title: "Why?" } },
+      },
     },
   };
   const session: NonNullable<ConversationState["session"]> = {
@@ -109,7 +112,10 @@ it("pauses waiting while an inline question has focus and resumes for other acti
     toolCallId: "tool",
     form: {
       message: "Question",
-      requestedSchema: { properties: { reason: { type: "string" as const, title: "Why?" } } },
+      requestedSchema: {
+        fieldOrder: ["reason"],
+        properties: { reason: { type: "string" as const, title: "Why?" } },
+      },
     },
   };
   const session: NonNullable<ConversationState["session"]> = {
@@ -200,7 +206,10 @@ it("does not suppress waiting for a different session or request", async () => {
         toolCallId: "tool",
         form: {
           message: "Question",
-          requestedSchema: { properties: { reason: { type: "string", title: "Why?" } } },
+          requestedSchema: {
+            fieldOrder: ["reason"],
+            properties: { reason: { type: "string", title: "Why?" } },
+          },
         },
       },
     ],

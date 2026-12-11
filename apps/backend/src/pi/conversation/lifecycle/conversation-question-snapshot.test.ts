@@ -28,7 +28,7 @@ it("includes pending question forms in session snapshots and activity", async ()
     id: "request",
     sessionId: id,
     toolCallId: "tool",
-    form: { message: "Choose", requestedSchema: { properties: {} } },
+    form: { message: "Choose", requestedSchema: { fieldOrder: [], properties: {} } },
   });
   record.questions = { pending: () => [question], interruptAll: async () => {} };
   const retained = new Map([[id, record]]);

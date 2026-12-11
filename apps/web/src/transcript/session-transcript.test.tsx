@@ -21,7 +21,7 @@ it("provides an inline question target even without transcript messages", async 
         id: "request",
         sessionId: "session",
         toolCallId: "tool",
-        form: { message: "Question", requestedSchema: { properties: {} } },
+        form: { message: "Question", requestedSchema: { fieldOrder: [], properties: {} } },
       },
     ],
     diagnostics: [],

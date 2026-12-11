@@ -1,12 +1,68 @@
 // @vitest-environment happy-dom
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { validateQuestionFormRequest } from "contracts";
+import { questionFormFromToolArguments, validateQuestionFormRequest } from "contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { createQuestionFormDraft } from "./question-form-draft";
 import { QuestionFormPanel } from "./question-form-panel";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+it("renders and submits unusual field keys in their declared order", async () => {
+  const form = questionFormFromToolArguments({
+    message: "Choose",
+    fields: [
+      { key: "2", kind: "text", title: "Second", defaultValue: "" },
+      { key: "__proto__", kind: "text", title: "Prototype", defaultValue: "" },
+      { key: "1", kind: "text", title: "First", defaultValue: "" },
+    ],
+  });
+  const request = validateQuestionFormRequest({
+    method: "question-form",
+    id: "request",
+    sessionId: "session",
+    toolCallId: "tool",
+    form,
+  });
+  const submit = vi.fn();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <QuestionFormPanel
+          request={request}
+          draft={createQuestionFormDraft(form)}
+          onChange={() => {}}
+          onSubmit={submit}
+          disabled={false}
+        />,
+      ),
+    );
+    expect([...container.querySelectorAll("legend")].map((item) => item.textContent)).toEqual([
+      "Second",
+      "Prototype",
+      "First",
+    ]);
+    const button = [...container.querySelectorAll("button")].find(
+      (item) => item.textContent === "Submit answers",
+    );
+    if (!button) throw new Error("Missing submit button.");
+    await act(async () => button.click());
+    const answers: unknown = submit.mock.calls[0]?.[0]?.answers;
+    expect(answers).toEqual(
+      Object.fromEntries(
+        form.requestedSchema.fieldOrder.map((key) => [key, { kind: "value", value: "" }]),
+      ),
+    );
+    if (!answers || typeof answers !== "object") throw new Error("Missing answers.");
+    expect(Object.hasOwn(answers, "__proto__")).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
 
 it("validates fields, reviews labeled defaults, and confirms skipped answers", async () => {
   const request = validateQuestionFormRequest({
@@ -17,6 +73,7 @@ it("validates fields, reviews labeled defaults, and confirms skipped answers", a
     form: {
       message: "Choose settings",
       requestedSchema: {
+        fieldOrder: ["theme", "note", "optional"],
         properties: {
           theme: {
             type: "string",
@@ -104,7 +161,7 @@ it("distinguishes confirmed decline and cancellation", async () => {
     id: "request",
     sessionId: "session",
     toolCallId: "tool",
-    form: { message: "Choose", requestedSchema: { properties: {} } },
+    form: { message: "Choose", requestedSchema: { fieldOrder: [], properties: {} } },
   });
 
   const submit = vi.fn();
@@ -152,7 +209,10 @@ it("revalidates changes made while skip confirmation is open", async () => {
     toolCallId: "tool",
     form: {
       message: "Choose",
-      requestedSchema: { properties: { note: { type: "string", allowComment: true } } },
+      requestedSchema: {
+        fieldOrder: ["note"],
+        properties: { note: { type: "string", allowComment: true } },
+      },
     },
   });
   const submit = vi.fn();

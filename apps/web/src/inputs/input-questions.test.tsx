@@ -22,7 +22,10 @@ const question: QuestionFormRequest = {
   toolCallId: "tool",
   form: {
     message: "First question",
-    requestedSchema: { properties: { reason: { type: "string", title: "Why?" } } },
+    requestedSchema: {
+      fieldOrder: ["reason"],
+      properties: { reason: { type: "string", title: "Why?" } },
+    },
   },
 };
 

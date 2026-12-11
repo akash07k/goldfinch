@@ -102,6 +102,7 @@ export const questionFormSchema = Type.Object(
     message: Type.String(),
     requestedSchema: Type.Object(
       {
+        fieldOrder: Type.Array(Type.String()),
         properties: Type.Record(
           Type.String({ pattern: "^[\\s\\S]*$" }),
           questionFormFieldSchema,
@@ -196,6 +197,10 @@ export type QuestionFormRequest = Static<typeof questionFormRequestSchema>;
 export type QuestionFormSubmission = Static<typeof questionFormSubmissionSchema>;
 export type QuestionFormSubmissionResult = Static<typeof questionFormSubmissionResultSchema>;
 
+export function questionFormEntries(form: QuestionForm): Array<[string, QuestionFormField]> {
+  return form.requestedSchema.fieldOrder.map((key) => [key, form.requestedSchema.properties[key]!]);
+}
+
 export function questionFormOptions(field: QuestionFormField) {
   const choices =
     "enum" in field
@@ -221,6 +226,13 @@ export function questionFormOptions(field: QuestionFormField) {
 
 export function validateQuestionForm(value: unknown): QuestionForm {
   if (!Value.Check(questionFormSchema, value)) throw new Error("Invalid question form.");
+  const { fieldOrder, properties } = value.requestedSchema;
+  if (
+    fieldOrder.length !== Object.keys(properties).length ||
+    new Set(fieldOrder).size !== fieldOrder.length ||
+    fieldOrder.some((key) => !Object.hasOwn(properties, key))
+  )
+    throw new Error("Question field order must match the field keys.");
   for (const field of Object.values(value.requestedSchema.properties)) {
     const options = questionFormOptions(field)?.map((option) => option.value);
     if (options && new Set(options).size !== options.length)

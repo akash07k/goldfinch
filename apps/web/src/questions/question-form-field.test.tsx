@@ -12,6 +12,7 @@ it("edits choices, numeric and boolean values, and explicit empty selections", a
   const form = validateQuestionForm({
     message: "Choose",
     requestedSchema: {
+      fieldOrder: ["theme", "count", "tags", "enabled"],
       properties: {
         theme: {
           type: "string",
@@ -133,6 +134,7 @@ it("preserves choice labels, custom drafts, multiple selections, and comments", 
   const form = validateQuestionForm({
     message: "Choose",
     requestedSchema: {
+      fieldOrder: ["theme", "tags"],
       properties: {
         theme: {
           type: "string",

@@ -29,6 +29,7 @@ it("preserves question fields through Pi's Google schema translation", async () 
   const form = validateQuestionForm({
     message: "Choose",
     requestedSchema: {
+      fieldOrder: ["choice"],
       properties: {
         choice: { type: "string", oneOf: [{ const: "value", title: "Label" }] },
       },

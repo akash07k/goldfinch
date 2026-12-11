@@ -12,6 +12,17 @@ it("preserves host-shaped fields, labels, defaults, and extensions", () => {
   const form = {
     message: "Choose",
     requestedSchema: {
+      fieldOrder: [
+        "text",
+        "choice",
+        "labeled",
+        "multiple",
+        "labeledMultiple",
+        "flag",
+        "number",
+        "integer",
+        "line\nbreak",
+      ],
       properties: {
         text: { type: "string", title: "Text", description: "Details", default: "" },
         choice: {
@@ -42,6 +53,7 @@ it("preserves selected values, custom text, empty values, and skips", () => {
   const form = validateQuestionForm({
     message: "Choose",
     requestedSchema: {
+      fieldOrder: ["choice", "multiple", "flag", "number", "text", "skipped"],
       properties: {
         choice: { type: "string", enum: ["a"], allowComment: true },
         multiple: { type: "array", items: { type: "string", enum: ["a"] } },
@@ -78,7 +90,10 @@ it("rejects malformed schemas instead of dropping their meaning", () => {
     { type: "number", minimum: 1 },
   ]) {
     expect(() =>
-      validateQuestionForm({ message: "Choose", requestedSchema: { properties: { field } } }),
+      validateQuestionForm({
+        message: "Choose",
+        requestedSchema: { fieldOrder: ["field"], properties: { field } },
+      }),
     ).toThrow();
   }
 });
@@ -87,6 +102,7 @@ it("applies opted-in strict and required rules and rejects mismatched answers", 
   const form = validateQuestionForm({
     message: "Choose",
     requestedSchema: {
+      fieldOrder: ["choice", "number"],
       properties: {
         choice: { type: "string", enum: ["a"], validation: { required: true, strict: true } },
         number: { type: "integer", validation: { strict: true } },
@@ -109,6 +125,7 @@ it("preserves permissive custom answers and rejects unknown response keys", () =
   const form = validateQuestionForm({
     message: "Choose",
     requestedSchema: {
+      fieldOrder: ["choice", "flag", "number"],
       properties: {
         choice: { type: "string", oneOf: [{ const: "a", title: "A" }] },
         flag: { type: "boolean" },
@@ -137,6 +154,7 @@ it("preserves multiple unlisted defaults in permissive multi-select fields", () 
   const form = validateQuestionForm({
     message: "Choose",
     requestedSchema: {
+      fieldOrder: ["tags"],
       properties: {
         tags: {
           type: "array",
@@ -154,7 +172,7 @@ it("preserves multiple unlisted defaults in permissive multi-select fields", () 
 });
 
 it("preserves request and submission identities and explicit outcomes", () => {
-  const form = { message: "Choose", requestedSchema: { properties: {} } };
+  const form = { message: "Choose", requestedSchema: { fieldOrder: [], properties: {} } };
   const request = {
     method: "question-form" as const,
     id: "request",
@@ -181,6 +199,7 @@ it("preserves option values, labels, and independent recommendation metadata", (
   const form = validateQuestionForm({
     message: "Choose",
     requestedSchema: {
+      fieldOrder: ["theme", "tags"],
       properties: {
         theme: {
           type: "string",

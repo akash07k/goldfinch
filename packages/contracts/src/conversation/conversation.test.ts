@@ -55,7 +55,10 @@ it("preserves session-owned question forms in conversation snapshots", () => {
     toolCallId: "tool",
     form: {
       message: "Choose",
-      requestedSchema: { properties: { choice: { type: "string", enum: ["one"] } } },
+      requestedSchema: {
+        fieldOrder: ["choice"],
+        properties: { choice: { type: "string", enum: ["one"] } },
+      },
     },
   };
   const session = {

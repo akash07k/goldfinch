@@ -6,6 +6,7 @@ it("preserves defaults, explicit empty values, and untouched fields", () => {
   const form = validateQuestionForm({
     message: "Choose",
     requestedSchema: {
+      fieldOrder: ["enabled", "count", "text", "tags", "choice"],
       properties: {
         enabled: { type: "boolean", default: false },
         count: { type: "integer", default: 0 },
@@ -42,6 +43,7 @@ it("preserves custom text and comments without coercion", () => {
   const form = validateQuestionForm({
     message: "Choose",
     requestedSchema: {
+      fieldOrder: ["count", "choice", "tags"],
       properties: {
         count: { type: "number", allowComment: true },
         choice: { type: "string", enum: ["a"] },
@@ -74,6 +76,7 @@ it("reports required, strict, and skipped-comment errors by field", () => {
   const form = validateQuestionForm({
     message: "Choose",
     requestedSchema: {
+      fieldOrder: ["required", "strict", "commented"],
       properties: {
         required: { type: "string", validation: { required: true } },
         strict: { type: "boolean", validation: { strict: true } },
@@ -99,7 +102,7 @@ it("reports required, strict, and skipped-comment errors by field", () => {
 it("does not turn an unfinished numeric answer into a skip", () => {
   const form = validateQuestionForm({
     message: "Choose",
-    requestedSchema: { properties: { count: { type: "number" } } },
+    requestedSchema: { fieldOrder: ["count"], properties: { count: { type: "number" } } },
   });
   const draft = createQuestionFormDraft(form);
   draft.count = { numericText: "" };

@@ -10,7 +10,10 @@ import { createQuestionRequests } from "./question-requests";
 const roots: string[] = [];
 const form = validateQuestionForm({
   message: "Choose",
-  requestedSchema: { properties: { choice: { type: "string", enum: ["a"] } } },
+  requestedSchema: {
+    fieldOrder: ["choice"],
+    properties: { choice: { type: "string", enum: ["a"] } },
+  },
 });
 const response = {
   outcome: "answered" as const,
@@ -97,7 +100,7 @@ it("recovers an acknowledged answer after the submitting process exits", async (
         "const { createQuestionRequests } = await import(process.argv[3]);",
         "const service = createQuestionRequests(createQuestionJournal(process.argv[1]), console.error);",
         "const ready = Promise.withResolvers();",
-        'const form = { message: "Choose", requestedSchema: { properties: {} } };',
+        'const form = { message: "Choose", requestedSchema: { fieldOrder: [], properties: {} } };',
         'const completion = service.ask("session", "tool-call", form, ready.resolve);',
         "await ready.promise;",
         'const request = service.pending("session")[0];',

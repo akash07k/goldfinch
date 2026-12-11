@@ -13,7 +13,7 @@ it("reports invalid field shapes without opening a question", async () => {
     throw error;
   });
   const tool = createQuestionFormTool(requests, manager.getSessionId(), () => {});
-  expect(tool.description).toContain("requestedSchema.properties");
+  expect(tool.description).toContain("requestedSchema");
   const { session } = await createAgentSession({
     cwd,
     agentDir,
@@ -32,7 +32,10 @@ it("reports invalid field shapes without opening a question", async () => {
             name: "ask_user",
             arguments: {
               message: "Question",
-              requestedSchema: { properties: { choice: { type: "checkbox" } } },
+              requestedSchema: {
+                fieldOrder: ["choice"],
+                properties: { choice: { type: "checkbox" } },
+              },
             },
           },
           {
@@ -41,7 +44,10 @@ it("reports invalid field shapes without opening a question", async () => {
             name: "ask_user",
             arguments: {
               message: "Question",
-              requestedSchema: { properties: { field: { type: "invalid" } } },
+              requestedSchema: {
+                fieldOrder: ["field"],
+                properties: { field: { type: "invalid" } },
+              },
             },
           },
           {
@@ -50,7 +56,7 @@ it("reports invalid field shapes without opening a question", async () => {
             name: "ask_user",
             arguments: {
               message: "Question",
-              requestedSchema: { properties: { field: { type: "array" } } },
+              requestedSchema: { fieldOrder: ["field"], properties: { field: { type: "array" } } },
             },
           },
           {
@@ -59,7 +65,10 @@ it("reports invalid field shapes without opening a question", async () => {
             name: "ask_user",
             arguments: {
               message: "Question",
-              requestedSchema: { properties: { field: { type: "string", unsupported: true } } },
+              requestedSchema: {
+                fieldOrder: ["field"],
+                properties: { field: { type: "string", unsupported: true } },
+              },
             },
           },
         ],

@@ -19,7 +19,10 @@ it("retains a removed question while an uncertain answer can be retried", async 
     toolCallId: "tool",
     form: {
       message: "Choose",
-      requestedSchema: { properties: { enabled: { type: "boolean", default: false } } },
+      requestedSchema: {
+        fieldOrder: ["enabled"],
+        properties: { enabled: { type: "boolean", default: false } },
+      },
     },
   };
   const session = (questions: QuestionFormRequest[]): ConversationState["session"] => ({
@@ -91,7 +94,10 @@ it.each(["removed first", "answered first"] as const)(
       toolCallId: "tool",
       form: {
         message: "Choose",
-        requestedSchema: { properties: { enabled: { type: "boolean", default: false } } },
+        requestedSchema: {
+          fieldOrder: ["enabled"],
+          properties: { enabled: { type: "boolean", default: false } },
+        },
       },
     };
     const session = (questions: QuestionFormRequest[]): ConversationState["session"] => ({

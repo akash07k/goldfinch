@@ -39,6 +39,7 @@ it("records the request, submission, and Pi tool call with the accepted answer",
             arguments: {
               message: "Choose",
               requestedSchema: {
+                fieldOrder: ["enabled", "count"],
                 properties: {
                   enabled: { type: "boolean", default: false },
                   count: { type: "integer", default: 0 },

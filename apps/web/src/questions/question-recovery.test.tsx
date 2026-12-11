@@ -23,6 +23,7 @@ it("offers explicit review, copying, and dismissal of an unavailable session ans
     form: {
       message: "Choose",
       requestedSchema: {
+        fieldOrder: ["theme", "enabled"],
         properties: {
           theme: { type: "string", oneOf: [{ const: "navy", title: "Dark blue" }] },
           enabled: { type: "boolean" },
@@ -88,7 +89,7 @@ it("keeps the answer and reports a dismissal failure", async () => {
     requestId: "request",
     toolCallId: "tool",
     submissionId: "submission",
-    form: { message: "Question", requestedSchema: { properties: {} } },
+    form: { message: "Question", requestedSchema: { fieldOrder: [], properties: {} } },
     response: { outcome: "declined" },
     provenance: { kind: "user" },
   });
