@@ -53,6 +53,7 @@ import { StopControl } from "./stop-control";
 import { QueuedMessages } from "./queued-messages";
 import { SessionTranscript } from "../transcript/session-transcript";
 import { InputRequests } from "../inputs/input-requests";
+import { QuestionRecovery } from "../questions/question-recovery";
 import { useSessionVisits } from "../sessions/navigation/use-session-visits";
 import type { TranscriptMessage } from "../transcript/data/transcript-messages";
 
@@ -420,6 +421,7 @@ export function ConversationView({
         }}
         onProviderSetup={onProviderSetup}
       />
+      <QuestionRecovery connected={connected} />
       {newSession.dialog}
       <SessionInformation sessionId={session?.sessionId} controlRef={sessionInformation} />
       <SessionTrustDialog sessionId={session?.sessionId} controlRef={sessionTrust} />

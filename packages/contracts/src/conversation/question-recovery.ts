@@ -28,6 +28,19 @@ export const questionRecoveryRecordSchema = Type.Object(
 
 export type QuestionRecoveryRecord = Static<typeof questionRecoveryRecordSchema>;
 
+export const questionRecoveryListSchema = Type.Object(
+  {
+    records: Type.Array(questionRecoveryRecordSchema),
+    unreadable: Type.Integer({ minimum: 0 }),
+  },
+  { additionalProperties: false },
+);
+
+export const questionRecoveryDismissResultSchema = Type.Object(
+  { status: Type.Union([Type.Literal("removed"), Type.Literal("unknown")]) },
+  { additionalProperties: false },
+);
+
 export function validateQuestionRecoveryRecord(value: unknown): QuestionRecoveryRecord {
   if (!Value.Check(questionRecoveryRecordSchema, value))
     throw new Error("Invalid question recovery record.");
@@ -35,5 +48,18 @@ export function validateQuestionRecoveryRecord(value: unknown): QuestionRecovery
   const response = validateQuestionFormResponse(form, value.response);
   if (response.outcome === "interrupted")
     throw new Error("An interrupted question is not an accepted answer.");
+  return value;
+}
+
+export function validateQuestionRecoveryList(value: unknown) {
+  if (!Value.Check(questionRecoveryListSchema, value))
+    throw new Error("Invalid question recovery list.");
+  for (const record of value.records) validateQuestionRecoveryRecord(record);
+  return value;
+}
+
+export function validateQuestionRecoveryDismissResult(value: unknown) {
+  if (!Value.Check(questionRecoveryDismissResultSchema, value))
+    throw new Error("Invalid question recovery dismissal.");
   return value;
 }

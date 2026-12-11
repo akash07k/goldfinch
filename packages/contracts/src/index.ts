@@ -97,7 +97,11 @@ export type {
 } from "./conversation/question-form.js";
 export {
   questionRecoveryRecordSchema,
+  questionRecoveryListSchema,
+  questionRecoveryDismissResultSchema,
   validateQuestionRecoveryRecord,
+  validateQuestionRecoveryList,
+  validateQuestionRecoveryDismissResult,
 } from "./conversation/question-recovery.js";
 export type { QuestionRecoveryRecord } from "./conversation/question-recovery.js";
 export {

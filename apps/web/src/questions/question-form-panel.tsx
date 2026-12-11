@@ -1,38 +1,12 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import {
-  questionFormOptions,
-  type QuestionFormAnswer,
-  type QuestionFormField,
-  type QuestionFormRequest,
-  type QuestionFormResponse,
-} from "contracts";
+import { type QuestionFormRequest, type QuestionFormResponse } from "contracts";
 import { Button } from "@/components/ui/button";
 import { DialogTitle } from "@/components/ui/dialog";
 import { isUnhandledEscape } from "../escape-key";
 import { handleActionShortcut } from "../action-shortcuts";
 import { prepareQuestionFormResponse, type QuestionFormDraft } from "./question-form-draft";
 import { QuestionFormFieldControl } from "./question-form-field";
-
-function answerText(field: QuestionFormField, answer: QuestionFormAnswer) {
-  const options = questionFormOptions(field);
-  const label = (value: string) =>
-    options?.find((option) => option.value === value)?.label ?? value;
-  switch (answer.kind) {
-    case "skipped":
-      return "Skipped";
-    case "selected":
-      return label(answer.value) || "(Empty value)";
-    case "custom":
-      return answer.text || "(Empty custom answer)";
-    case "value":
-      return String(answer.value) || "(Empty value)";
-    case "multi": {
-      const values = answer.values.map((value) => label(value) || "(Empty value)");
-      if (answer.custom !== undefined) values.push(answer.custom || "(Empty custom answer)");
-      return values.length ? values.join(", ") : "(No options selected)";
-    }
-  }
-}
+import { questionAnswerText } from "./question-answer-text";
 
 export function QuestionFormPanel({
   request,
@@ -154,7 +128,7 @@ export function QuestionFormPanel({
         reviewAnswers ? (
           <div key={name}>
             <h3>{field.title || name || "Question"}</h3>
-            <p>{answerText(field, reviewAnswers[name]!)}</p>
+            <p>{questionAnswerText(field, reviewAnswers[name]!)}</p>
             {"comment" in reviewAnswers[name]! && <p>Comment: {reviewAnswers[name]!.comment}</p>}
           </div>
         ) : (

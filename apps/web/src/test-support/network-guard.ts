@@ -18,6 +18,8 @@ Object.defineProperties(globalThis, {
         if (input === "/api/notifications/pending") return Promise.resolve(Response.json([]));
         if (input === "/api/notifications/status")
           return Promise.resolve(Response.json({ writeFailures: 0 }));
+        if (input === "/api/conversation/question-recovery")
+          return Promise.resolve(Response.json({ records: [], unreadable: 0 }));
       }
       return block("fetch");
     },

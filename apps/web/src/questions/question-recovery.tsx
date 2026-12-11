@@ -1,0 +1,156 @@
+import { useEffect, useRef, useState } from "react";
+import type { QuestionRecoveryRecord } from "contracts";
+import { Button } from "@/components/ui/button";
+import { writeClipboardText } from "../platform/clipboard";
+import { captureRequestOwner } from "../platform/http";
+import { questionAnswerText } from "./question-answer-text";
+import { dismissQuestionRecovery, loadQuestionRecovery } from "./question-recovery-api";
+
+type Recovery = Awaited<ReturnType<typeof loadQuestionRecovery>>;
+
+function identity(record: QuestionRecoveryRecord) {
+  return JSON.stringify([
+    record.sessionId,
+    record.requestId,
+    record.toolCallId,
+    record.submissionId,
+  ]);
+}
+
+export function QuestionRecovery({ connected }: { connected: boolean }) {
+  const [snapshot, setSnapshot] = useState<{ data: Recovery; owner: () => boolean }>();
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState<QuestionRecoveryRecord>();
+  const generation = useRef(0);
+  const recovery = snapshot?.owner() ? snapshot.data : undefined;
+
+  useEffect(() => {
+    if (!connected) return;
+    let active = true;
+    const request = ++generation.current;
+    const owner = captureRequestOwner();
+    void loadQuestionRecovery().then(
+      (result) => {
+        if (!active || !owner() || request !== generation.current) return;
+        setSnapshot({ data: result, owner });
+        setConfirm(undefined);
+        setError("");
+      },
+      (failure: unknown) => {
+        if (!active || !owner() || request !== generation.current) return;
+        setSnapshot(undefined);
+        setError(failure instanceof Error ? failure.message : "Cannot load saved answers.");
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [connected, refresh]);
+
+  async function dismiss(record: QuestionRecoveryRecord) {
+    generation.current++;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    const owner = captureRequestOwner();
+    try {
+      const status = await dismissQuestionRecovery(record);
+      if (!owner()) return;
+      if (status === "unknown") {
+        setNotice("The saved answer is no longer available; its removal could not be confirmed.");
+      } else {
+        setNotice("Saved answer dismissed.");
+      }
+      setConfirm(undefined);
+      setRefresh((value) => value + 1);
+    } catch (failure) {
+      if (owner())
+        setError(failure instanceof Error ? failure.message : "Cannot dismiss saved answer.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copy(record: QuestionRecoveryRecord) {
+    setError("");
+    try {
+      if (await writeClipboardText(JSON.stringify(record.response, null, 2)))
+        setNotice("Answer copied.");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Cannot copy answer.");
+    }
+  }
+
+  if (!connected) return null;
+  return (
+    <section aria-label="Saved question answers">
+      <Button type="button" disabled={busy} onClick={() => setRefresh((value) => value + 1)}>
+        Check saved answers
+      </Button>
+      {error && <p role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
+      {recovery?.unreadable ? (
+        <p role="alert">Some saved answers could not be read. They have not been dismissed.</p>
+      ) : null}
+      {recovery?.records.length ? (
+        <details>
+          <summary>Review saved answers ({recovery.records.length})</summary>
+          <p>These answers may already have reached the session. Review before using them.</p>
+          {recovery.records.map((record) => (
+            <section key={identity(record)}>
+              <h3>{record.form.message}</h3>
+              <p>Session: {record.sessionId}</p>
+              <p>Request: {record.requestId}</p>
+              <p>Tool call: {record.toolCallId}</p>
+              <p>
+                Answered by:{" "}
+                {record.provenance.kind === "user"
+                  ? "User"
+                  : `Session ${record.provenance.sessionId}`}
+              </p>
+              {record.response.outcome === "answered" ? (
+                Object.entries(record.form.requestedSchema.properties).map(([name, field]) => {
+                  const answer =
+                    record.response.outcome === "answered" ? record.response.answers[name] : null;
+                  if (!answer) return null;
+                  return (
+                    <div key={name}>
+                      <h4>{field.title || name || "Question"}</h4>
+                      <p>{questionAnswerText(field, answer)}</p>
+                      {"comment" in answer && answer.comment !== undefined && (
+                        <p>Comment: {answer.comment}</p>
+                      )}
+                    </div>
+                  );
+                })
+              ) : (
+                <p>Outcome: {record.response.outcome}</p>
+              )}
+              <Button type="button" disabled={busy} onClick={() => void copy(record)}>
+                Copy answer
+              </Button>
+              {confirm === record ? (
+                <>
+                  <p>This answer may not be recorded in the session. Dismiss it anyway?</p>
+                  <Button type="button" disabled={busy} onClick={() => void dismiss(record)}>
+                    Confirm dismissal
+                  </Button>
+                  <Button type="button" disabled={busy} onClick={() => setConfirm(undefined)}>
+                    Keep answer
+                  </Button>
+                </>
+              ) : (
+                <Button type="button" disabled={busy} onClick={() => setConfirm(record)}>
+                  Dismiss saved answer
+                </Button>
+              )}
+            </section>
+          ))}
+        </details>
+      ) : null}
+    </section>
+  );
+}
