@@ -5,14 +5,18 @@ fn run_without_local_backend(test: &str, script: &str) -> (Option<String>, Optio
     let root = isolated::root("goldfinch-remote-only");
     let package = root.join("package");
     let frontend = package.join("app").join("frontend");
-    fs::create_dir_all(&frontend).unwrap();
+    fs::create_dir_all(&frontend).expect("create remote-only frontend directory");
     fs::write(
         frontend.join("index.html"),
         format!("<script>{script}</script>"),
     )
-    .unwrap();
+    .expect("write remote-only frontend");
     let executable = package.join("remote-only-test.exe");
-    fs::copy(std::env::current_exe().unwrap(), &executable).unwrap();
+    fs::copy(
+        std::env::current_exe().expect("locate current test executable"),
+        &executable,
+    )
+    .expect("copy remote-only test executable");
     let environment = isolated::environment(&root);
     let (status, output) = isolated::run_with_env(
         &root,

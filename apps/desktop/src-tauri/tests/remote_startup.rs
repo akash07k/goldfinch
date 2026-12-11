@@ -24,13 +24,21 @@ mod isolated;
 mod local_switch;
 
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects managed state as an owned State command argument"
+)]
 fn observe_local_ready(bootstrap: State<'_, Bootstrap>) {
-    let root = PathBuf::from(std::env::var_os("GOLDFINCH_REMOTE_STARTUP_TEST").unwrap());
+    let root = PathBuf::from(
+        std::env::var_os("GOLDFINCH_REMOTE_STARTUP_TEST")
+            .expect("remote startup test root must be set"),
+    );
     fs::write(
         root.join("local-ready.json"),
-        serde_json::to_vec(&bootstrap.snapshot().unwrap()).unwrap(),
+        serde_json::to_vec(&bootstrap.snapshot().expect("read bootstrap state"))
+            .expect("serialize bootstrap state"),
     )
-    .unwrap();
+    .expect("write local ready observation");
 }
 
 #[tauri::command]
@@ -43,7 +51,9 @@ fn run_remote_fixture(root: &Path, endpoint: String) {
         "Local\\goldfinch-remote-startup-test-{}",
         std::process::id()
     );
-    let _owner = try_acquire(&owner).unwrap().unwrap();
+    let _owner = try_acquire(&owner)
+        .expect("acquire test owner mutex")
+        .expect("test owner mutex must be available");
     let mut context = tauri::generate_context!();
     embedded_fixture::use_frontend(&mut context, &root.join("package"));
     context.config_mut().app.app_directories_override =
@@ -82,10 +92,14 @@ fn run_remote_fixture(root: &Path, endpoint: String) {
             Ok(())
         })
         .run(context)
-        .unwrap();
+        .expect("run remote test desktop");
 }
 
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects AppHandle and State as owned command arguments"
+)]
 fn observe_remote(
     app: AppHandle,
     bootstrap: State<'_, Bootstrap>,
@@ -96,57 +110,60 @@ fn observe_remote(
     let root = PathBuf::from(
         std::env::var_os("GOLDFINCH_REMOTE_STARTUP_TEST")
             .or_else(|| std::env::var_os("GOLDFINCH_PROXY_WINDOW_TEST"))
-            .unwrap(),
+            .expect("remote or proxy test root must be set"),
     );
-    let snapshot = bootstrap.snapshot().unwrap();
+    let snapshot = bootstrap.snapshot().expect("read bootstrap state");
     fs::write(
         root.join("observed.json"),
-        serde_json::to_vec(
-            &serde_json::json!({ "snapshot": snapshot, "mode": mode, "outcome": outcome, "path": path }),
-        )
-        .unwrap(),
+        serde_json::to_vec(&serde_json::json!({
+            "snapshot": snapshot,
+            "mode": serde_json::Value::String(mode),
+            "outcome": serde_json::Value::String(outcome),
+            "path": serde_json::Value::String(path),
+        }))
+        .expect("serialize remote observation"),
     )
-    .unwrap();
+    .expect("write remote observation");
     app.exit(0);
 }
 
 #[test]
 fn remembered_remote_starts_without_a_local_backend() {
-    run_case(false, "remembered_remote_starts_without_a_local_backend");
+    run_case(
+        RemoteCase::Direct,
+        "remembered_remote_starts_without_a_local_backend",
+    );
 }
 
 #[test]
 fn proxy_sign_in_redirect_does_not_open_a_login_page() {
-    run_case(true, "proxy_sign_in_redirect_does_not_open_a_login_page");
+    run_case(
+        RemoteCase::Proxy,
+        "proxy_sign_in_redirect_does_not_open_a_login_page",
+    );
 }
 
-#[test]
-fn embedded_proxy_sign_in_shares_cookies_without_native_access() {
-    const ROOT: &str = "GOLDFINCH_PROXY_WINDOW_TEST";
-    if let Some(root) = std::env::var_os(ROOT) {
-        let root = PathBuf::from(root);
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let endpoint = format!("http://{}", listener.local_addr().unwrap());
-        thread::spawn(move || {
-            let mut denied = false;
-            for mut stream in listener.incoming().flatten() {
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(3)))
-                    .unwrap();
-                let mut request = Vec::new();
-                let mut chunk = [0; 1024];
-                while !request.windows(4).any(|window| window == b"\r\n\r\n") {
-                    let size = stream.read(&mut chunk).unwrap();
-                    if size == 0 {
-                        break;
-                    }
-                    request.extend_from_slice(&chunk[..size]);
+fn serve_proxy_sign_in(listener: TcpListener) {
+    thread::spawn(move || {
+        let mut denied = false;
+        for mut stream in listener.incoming().flatten() {
+            stream
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .expect("set proxy fixture read timeout");
+            let mut request = Vec::new();
+            let mut chunk = [0; 1024];
+            while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                let size = stream.read(&mut chunk).expect("read proxy fixture request");
+                if size == 0 {
+                    break;
                 }
-                let request = String::from_utf8_lossy(&request);
-                let (content_type, body) = if request.starts_with("GET / ") {
-                    (
-                        "text/html",
-                        r#"<script>
+                request.extend_from_slice(&chunk[..size]);
+            }
+            let request = String::from_utf8_lossy(&request);
+            let (content_type, body) = if request.starts_with("GET / ") {
+                (
+                    "text/html",
+                    r#"<script>
                         (async () => {
                           document.cookie = "proxy=granted; Path=/; SameSite=None; Secure";
                           let denied = true;
@@ -159,27 +176,37 @@ fn embedded_proxy_sign_in_shares_cookies_without_native_access() {
                           await fetch(`/mark?denied=${denied}`);
                         })();
                         </script>"#
-                            .to_owned(),
-                    )
-                } else if request.starts_with("GET /mark?") {
-                    denied = request.starts_with("GET /mark?denied=true ");
-                    ("text/plain", "ok".to_owned())
-                } else if request.starts_with("GET /cookie ") {
-                    let cookie = request.to_ascii_lowercase().contains("proxy=granted");
-                    (
-                        "application/json",
-                        format!(r#"{{"ok":{}}}"#, cookie && denied),
-                    )
-                } else {
-                    ("text/plain", "unexpected".to_owned())
-                };
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: http://tauri.localhost\r\nAccess-Control-Allow-Credentials: true\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = stream.write_all(response.as_bytes());
-            }
-        });
+                        .to_owned(),
+                )
+            } else if request.starts_with("GET /mark?") {
+                denied = request.starts_with("GET /mark?denied=true ");
+                ("text/plain", "ok".to_owned())
+            } else if request.starts_with("GET /cookie ") {
+                let cookie = request.to_ascii_lowercase().contains("proxy=granted");
+                (
+                    "application/json",
+                    format!(r#"{{"ok":{}}}"#, cookie && denied),
+                )
+            } else {
+                ("text/plain", "unexpected".to_owned())
+            };
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: http://tauri.localhost\r\nAccess-Control-Allow-Credentials: true\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(response.as_bytes());
+        }
+    });
+}
+
+#[test]
+fn embedded_proxy_sign_in_shares_cookies_without_native_access() {
+    const ROOT: &str = "GOLDFINCH_PROXY_WINDOW_TEST";
+    if let Some(root) = std::env::var_os(ROOT) {
+        let root = PathBuf::from(root);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        serve_proxy_sign_in(listener);
         run_remote_fixture(&root, endpoint);
         return;
     }
@@ -233,67 +260,88 @@ fn embedded_proxy_sign_in_shares_cookies_without_native_access() {
     assert_eq!(result["outcome"], "cookie-shared-ipc-denied", "{result}");
 }
 
-fn run_case(proxy: bool, test_name: &str) {
-    const ROOT: &str = "GOLDFINCH_REMOTE_STARTUP_TEST";
-    if let Some(root) = std::env::var_os(ROOT) {
-        let root = PathBuf::from(root);
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let endpoint = format!("http://{}", listener.local_addr().unwrap());
-        thread::spawn(move || {
-            for mut stream in listener.incoming().take(2).flatten() {
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(3)))
-                    .unwrap();
-                let mut request = Vec::new();
-                let mut chunk = [0; 1024];
-                while !request.windows(4).any(|window| window == b"\r\n\r\n") {
-                    let size = stream.read(&mut chunk).unwrap();
-                    if size == 0 {
-                        break;
-                    }
-                    request.extend_from_slice(&chunk[..size]);
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RemoteCase {
+    Direct,
+    Proxy,
+}
+
+fn serve_remote_case(listener: TcpListener, mode: RemoteCase) {
+    thread::spawn(move || {
+        for mut stream in listener.incoming().take(2).flatten() {
+            stream
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .expect("set remote fixture read timeout");
+            let mut request = Vec::new();
+            let mut chunk = [0; 1024];
+            while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                let size = stream
+                    .read(&mut chunk)
+                    .expect("read remote fixture request");
+                if size == 0 {
+                    break;
                 }
-                let request = String::from_utf8_lossy(&request);
-                if proxy && request.starts_with("POST /api/controller ") {
-                    stream
+                request.extend_from_slice(&chunk[..size]);
+            }
+            let request = String::from_utf8_lossy(&request);
+            if mode == RemoteCase::Proxy && request.starts_with("POST /api/controller ") {
+                stream
                         .write_all(
                             b"HTTP/1.1 302 Found\r\nLocation: /login\r\nAccess-Control-Allow-Origin: http://tauri.localhost\r\nAccess-Control-Allow-Credentials: true\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
                         )
-                        .unwrap();
-                    continue;
-                }
-                let body = if request.starts_with("POST /api/controller ") {
-                    r#"{"id":"fixture"}"#
-                } else if request.starts_with("GET /api/events?controller=fixture ") {
-                    "event: foundation-state\ndata: {}\n\n"
-                } else if proxy && request.starts_with("GET /login ") {
-                    "<h1>Proxy sign-in</h1>"
-                } else {
-                    panic!("Unexpected fixture request: {request}");
-                };
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: http://tauri.localhost\r\nAccess-Control-Allow-Credentials: true\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    if body.starts_with("<h1>") {
-                        "text/html"
-                    } else if body.starts_with("event:") {
-                        "text/event-stream"
-                    } else {
-                        "application/json"
-                    },
-                    body.len()
-                );
-                stream.write_all(response.as_bytes()).unwrap();
+                        .expect("send proxy redirect");
+                continue;
             }
-        });
+            let body = if request.starts_with("POST /api/controller ") {
+                r#"{"id":"fixture"}"#
+            } else if request.starts_with("GET /api/events?controller=fixture ") {
+                "event: foundation-state\ndata: {}\n\n"
+            } else if mode == RemoteCase::Proxy && request.starts_with("GET /login ") {
+                "<h1>Proxy sign-in</h1>"
+            } else {
+                panic!("Unexpected fixture request: {request}");
+            };
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: http://tauri.localhost\r\nAccess-Control-Allow-Credentials: true\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                if body.starts_with("<h1>") {
+                    "text/html"
+                } else if body.starts_with("event:") {
+                    "text/event-stream"
+                } else {
+                    "application/json"
+                },
+                body.len()
+            );
+            stream
+                .write_all(response.as_bytes())
+                .expect("send remote fixture response");
+        }
+    });
+}
+
+fn run_case(mode: RemoteCase, test_name: &str) {
+    const ROOT: &str = "GOLDFINCH_REMOTE_STARTUP_TEST";
+    if let Some(root) = std::env::var_os(ROOT) {
+        let root = PathBuf::from(root);
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind remote fixture listener");
+        let endpoint = format!(
+            "http://{}",
+            listener.local_addr().expect("get remote fixture address")
+        );
+        serve_remote_case(listener, mode);
         run_remote_fixture(&root, endpoint);
         return;
     }
 
     let root = isolated::root("goldfinch-remote-startup");
     let executable = root.join("remote-startup-test.exe");
-    fs::copy(std::env::current_exe().unwrap(), &executable).unwrap();
+    fs::copy(
+        std::env::current_exe().expect("locate current test executable"),
+        &executable,
+    )
+    .expect("copy remote startup test executable");
     let frontend = root.join("package").join("app").join("frontend");
-    fs::create_dir_all(&frontend).unwrap();
+    fs::create_dir_all(&frontend).expect("create remote fixture frontend directory");
     fs::write(
         frontend.join("index.html"),
         r#"<!doctype html><script>
@@ -322,7 +370,7 @@ fn run_case(proxy: bool, test_name: &str) {
           });
         </script>"#,
     )
-    .unwrap();
+    .expect("write remote fixture frontend");
     let environment = isolated::environment(&root);
     let (status, output) = isolated::run_with_env(
         &root,
@@ -336,18 +384,28 @@ fn run_case(proxy: bool, test_name: &str) {
     cleanup::cleanup(&root, &output);
     assert!(status.is_some_and(|status| status.success()), "{output}");
     let snapshot: serde_json::Value =
-        serde_json::from_str(&observed.expect("Remote startup was not observed")).unwrap();
-    assert_eq!(snapshot["snapshot"]["phase"], "ready");
+        serde_json::from_str(&observed.expect("Remote startup was not observed"))
+            .expect("parse remote startup observation");
+    assert_eq!(
+        snapshot["snapshot"]["phase"], "ready",
+        "remote startup did not reach ready"
+    );
     assert!(
         snapshot["snapshot"]["endpoint"]
             .as_str()
-            .unwrap()
-            .starts_with("http://127.0.0.1:")
+            .expect("observed endpoint must be a string")
+            .starts_with("http://127.0.0.1:"),
+        "remote startup must use the fixture endpoint"
     );
-    assert_eq!(snapshot["mode"], "remote");
+    assert_eq!(snapshot["mode"], "remote", "incorrect connection mode");
     assert_eq!(
         snapshot["outcome"],
-        if proxy { "login-hidden" } else { "connected" }
+        if mode == RemoteCase::Proxy {
+            "login-hidden"
+        } else {
+            "connected"
+        },
+        "unexpected remote connection outcome"
     );
-    assert_eq!(snapshot["path"], "/index.html");
+    assert_eq!(snapshot["path"], "/index.html", "incorrect frontend path");
 }
