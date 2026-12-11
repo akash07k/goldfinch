@@ -3,7 +3,8 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-#[derive(Default)]
+/// Allocates ordered feedback identifiers across frontend document changes.
+#[derive(Debug, Default)]
 pub struct FeedbackSequence {
     local: AtomicU64,
     #[cfg(windows)]
@@ -21,10 +22,16 @@ impl FeedbackSequence {
         &self.local
     }
 
+    /// Returns the latest allocated identifier.
     pub fn current(&self) -> u64 {
         self.counter().load(Ordering::SeqCst)
     }
 
+    /// Allocates the next identifier without wrapping.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the identifier sequence is exhausted.
     pub fn next(&self) -> io::Result<u64> {
         let counter = self.counter();
         let mut current = counter.load(Ordering::SeqCst);
@@ -40,11 +47,17 @@ impl FeedbackSequence {
     }
 
     #[cfg(windows)]
+    /// Returns the current frontend document identifier.
     pub fn document(&self) -> u64 {
         self.document
     }
 
     #[cfg(windows)]
+    /// Advances to a new document while preserving the feedback sequence.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the document identifier is exhausted.
     pub fn reset_document(&mut self) -> io::Result<()> {
         let next = self
             .document
@@ -57,6 +70,11 @@ impl FeedbackSequence {
     }
 
     #[cfg(windows)]
+    /// Installs a shared counter for the current document.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the document is stale or already has a shared counter.
     pub fn install_shared(&mut self, document: u64, shared: SharedCounter) -> io::Result<()> {
         if self.document != document {
             return Err(io::Error::other(
@@ -73,14 +91,26 @@ impl FeedbackSequence {
 }
 
 #[cfg(windows)]
+/// Owns a mapped view containing one shared atomic feedback counter.
+#[derive(Debug)]
 pub struct SharedCounter(std::ptr::NonNull<AtomicU64>);
 
 #[cfg(windows)]
 impl SharedCounter {
+    /// Maps and initializes a newly created shared counter.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the mapping cannot be viewed.
+    ///
     /// # Safety
-    /// The mapping must be newly created and inaccessible to other users until installation.
+    ///
+    /// `handle` must identify a new, writable mapping of at least eight bytes,
+    /// inaccessible to other users during initialization. Subsequent concurrent
+    /// accesses to the counter must use compatible 64-bit atomic operations.
     pub unsafe fn map_new(handle: windows_sys::Win32::Foundation::HANDLE) -> io::Result<Self> {
         use windows_sys::Win32::System::Memory::{FILE_MAP_READ, FILE_MAP_WRITE, MapViewOfFile};
+        // SAFETY: The caller supplies a writable mapping handle; a failed map is checked below.
         let view = unsafe {
             MapViewOfFile(
                 handle,
@@ -93,25 +123,31 @@ impl SharedCounter {
         let Some(address) = std::ptr::NonNull::new(view.Value.cast::<AtomicU64>()) else {
             return Err(io::Error::last_os_error());
         };
+        // SAFETY: The fresh writable view is page-aligned and at least eight bytes long.
+        // The caller guarantees exclusive access during initialization.
         unsafe { address.as_ptr().write(AtomicU64::new(0)) };
         Ok(Self(address))
     }
 
     fn counter(&self) -> &AtomicU64 {
+        // SAFETY: The view contains an initialized atomic and remains mapped for self's lifetime.
         unsafe { self.0.as_ref() }
     }
 }
 
-// The mapping remains owned by this value, and all accesses use atomics.
 #[cfg(windows)]
+// SAFETY: The owned mapping can move between threads; counter accesses are atomic.
 unsafe impl Send for SharedCounter {}
 #[cfg(windows)]
+// SAFETY: Shared references expose only atomic counter operations, and the mapping
+// remains live until all references to this value have ended.
 unsafe impl Sync for SharedCounter {}
 
 #[cfg(windows)]
 impl Drop for SharedCounter {
     fn drop(&mut self) {
         use windows_sys::Win32::System::Memory::{MEMORY_MAPPED_VIEW_ADDRESS, UnmapViewOfFile};
+        // SAFETY: This is the original base address from MapViewOfFile, unmapped once.
         if unsafe {
             UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS {
                 Value: self.0.as_ptr().cast(),
