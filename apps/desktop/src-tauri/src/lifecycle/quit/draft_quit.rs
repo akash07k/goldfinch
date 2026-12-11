@@ -8,34 +8,50 @@ use std::{
     time::Duration,
 };
 
+/// Attachment drafts associated with a session.
 #[derive(Clone, Debug, serde::Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AttachmentDraft {
+    /// Session working directory.
     pub cwd: String,
+    /// Session file containing the draft.
     pub session_file: String,
+    /// Number of attachment drafts.
     pub count: u32,
 }
 
+/// Drafts reported by the frontend during quit preparation.
 #[derive(Debug, PartialEq, Eq)]
 pub struct DraftCheck {
+    /// Attachment drafts associated with sessions.
     pub attachments: Vec<AttachmentDraft>,
+    /// Number of local drafts, if reported.
     pub local_drafts: Option<u32>,
 }
 
 type Reply = (Option<String>, DraftCheck);
 
-#[derive(Default)]
+/// Coordinates a single pending frontend draft check.
+#[derive(Debug, Default)]
 pub struct DraftQuit {
     next: AtomicU64,
     pending: Mutex<Option<(String, Sender<Reply>)>>,
 }
 
+/// Pending draft check and its response channel.
+#[derive(Debug)]
 pub struct DraftQuitRequest {
+    /// Identifier used to match the frontend response.
     pub id: String,
     reply: Receiver<Reply>,
 }
 
 impl DraftQuit {
+    /// Starts a draft check and returns its request.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if another check is pending or the control lock is poisoned.
     pub fn begin(&self) -> io::Result<DraftQuitRequest> {
         let mut pending = self
             .pending
@@ -50,6 +66,12 @@ impl DraftQuit {
         Ok(DraftQuitRequest { id, reply })
     }
 
+    /// Delivers the frontend's response to a matching pending request.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request is no longer active, its receiver has ended,
+    /// or the control lock is poisoned.
     pub fn respond(
         &self,
         id: &str,
@@ -61,10 +83,9 @@ impl DraftQuit {
             .pending
             .lock()
             .map_err(|_| "Draft Quit control is unavailable".to_owned())?;
-        if !pending.as_ref().is_some_and(|(current, _)| current == id) {
+        let Some((_, sender)) = pending.take_if(|(current, _)| current == id) else {
             return Err("The draft Quit request is no longer active.".into());
-        }
-        let (_, sender) = pending.take().expect("checked above");
+        };
         sender
             .send((
                 error,
@@ -76,6 +97,11 @@ impl DraftQuit {
             .map_err(|_| "The draft Quit request has already ended.".into())
     }
 
+    /// Cancels a pending request if its identifier matches.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the control lock is poisoned.
     pub fn cancel(&self, id: &str) -> io::Result<()> {
         let mut pending = self
             .pending
@@ -87,6 +113,11 @@ impl DraftQuit {
         Ok(())
     }
 
+    /// Waits for the frontend response and clears the pending request.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error on timeout, disconnection, frontend failure, or a poisoned control lock.
     pub fn wait(&self, request: &DraftQuitRequest, timeout: Duration) -> io::Result<DraftCheck> {
         let result = request.reply.recv_timeout(timeout);
         self.cancel(&request.id)?;
