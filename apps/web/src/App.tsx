@@ -53,6 +53,7 @@ import { SessionReferencesProvider } from "./sessions/session-references-provide
 
 function App() {
   const [sessionReferences] = useState(createSessionReferences);
+  const [openQuestion, setOpenQuestion] = useState<{ sessionId: string; id: string } | null>(null);
   const { report: reportNotice } = useDeferredErrorToast();
   const focusStartupComposer = useStartupComposerFocus();
   const [state, setState] = useState<FoundationStateEvent>();
@@ -531,6 +532,7 @@ function App() {
           sendKey={state?.settings.composer?.sendKey ?? "enter"}
           busySend={state?.settings.composer?.busySend ?? "steer"}
           questionPresentation={state?.settings.composer?.questionPresentation ?? "modal"}
+          onQuestionDialogChange={setOpenQuestion}
           feedback={state?.settings.feedback}
           discovery={discovery}
           background={conversation.background}
@@ -566,6 +568,7 @@ function App() {
         reportTyping={reportTyping}
         remoteSoundPlayer={!hasDesktop() || isRemoteMode() ? remoteSounds.player : undefined}
         remoteSoundRevision={remoteSounds.revision}
+        openQuestion={openQuestion}
       />
       <SessionModels
         controlRef={sessionControls}

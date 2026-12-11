@@ -131,6 +131,7 @@ export function SessionStatus({
   reportTyping,
   remoteSoundPlayer,
   remoteSoundRevision = 0,
+  openQuestion,
 }: {
   session: Session;
   connected: boolean;
@@ -139,6 +140,7 @@ export function SessionStatus({
   reportTyping?: (message: string) => void;
   remoteSoundPlayer?: RemoteSoundPlayer;
   remoteSoundRevision?: number;
+  openQuestion?: { sessionId: string; id: string } | null;
 }) {
   const [details, setDetails] = useState<ForegroundDetails | null>(null);
   const returnFocus = useRef<HTMLElement>(null);
@@ -149,6 +151,7 @@ export function SessionStatus({
     details: Promise<ForegroundDetails | null>;
   } | null>(null);
   const currentSession = useRef(session);
+  const currentQuestion = useRef(openQuestion);
   const {
     periodicStatus,
     periodicIntervalSeconds,
@@ -185,7 +188,8 @@ export function SessionStatus({
   );
   useLayoutEffect(() => {
     currentSession.current = session;
-  }, [session]);
+    currentQuestion.current = openQuestion;
+  }, [session, openQuestion]);
   useEffect(() => {
     function invalidateFocus() {
       focusVersion.current += 1;
@@ -222,6 +226,15 @@ export function SessionStatus({
           !current.idle
         ) {
           const activity = current.activity ?? "working";
+          const question = currentQuestion.current;
+          if (
+            activity === "waiting" &&
+            question?.sessionId === current.sessionId &&
+            current.inputs.some((input) => input.method === "question" && input.id === question.id)
+          ) {
+            schedule(interval);
+            return;
+          }
           let message: string;
           if (activity === "streaming" || activity === "working") {
             message = current.extensionUI?.workingMessage || progressMessages[progressIndex]!;

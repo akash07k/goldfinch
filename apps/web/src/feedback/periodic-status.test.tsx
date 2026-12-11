@@ -1,11 +1,144 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import type { ConversationState } from "contracts";
 import { SessionStatus } from "../sessions/presentation/session-status";
+import { InputRequests } from "../inputs/input-requests";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+it("pauses waiting announcements only while the matching question dialog is open", async () => {
+  vi.useFakeTimers();
+  const notify = vi.fn();
+  const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  Object.defineProperty(document, "ariaNotify", { configurable: true, value: notify });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const question = {
+    id: "question",
+    sessionId: "one",
+    method: "question" as const,
+    title: "Question",
+    questions: [{ kind: "text" as const, question: "Why?" }],
+  };
+  const session: NonNullable<ConversationState["session"]> = {
+    sessionId: "one",
+    cwd: "C:\\project",
+    status: "ready",
+    idle: false,
+    activity: "waiting",
+    inputs: [question],
+    diagnostics: [],
+    entries: [],
+  };
+  function Surface({ current }: { current: NonNullable<ConversationState["session"]> }) {
+    const [openQuestion, setOpenQuestion] = useState<{ sessionId: string; id: string } | null>(
+      null,
+    );
+    return (
+      <>
+        <InputRequests session={current} connected onQuestionDialogChange={setOpenQuestion} />
+        <SessionStatus
+          session={current}
+          connected
+          openQuestion={openQuestion}
+          feedback={{ periodicIntervalSeconds: 2 }}
+        />
+      </>
+    );
+  }
+  const click = async (label: string) => {
+    const button = [...document.querySelectorAll("button")].find(
+      (item) => item.textContent === label,
+    );
+    if (!button) throw new Error(`Missing ${label}`);
+    await act(async () => button.click());
+  };
+  try {
+    await act(async () => root.render(<Surface current={session} />));
+    await act(async () => vi.advanceTimersByTime(2000));
+    expect(notify).toHaveBeenLastCalledWith("Waiting for input.");
+    notify.mockClear();
+    await click("Answer question");
+    await act(async () => vi.advanceTimersByTime(6000));
+    expect(notify).not.toHaveBeenCalled();
+    await act(async () => root.render(<Surface current={{ ...session, activity: "streaming" }} />));
+    await act(async () => vi.advanceTimersByTime(2000));
+    expect(notify).toHaveBeenCalledOnce();
+    notify.mockClear();
+    await act(async () => root.render(<Surface current={session} />));
+    await click("Handle later");
+    await act(async () => vi.advanceTimersByTime(2000));
+    expect(notify).toHaveBeenLastCalledWith("Waiting for input.");
+    notify.mockClear();
+    await click("Answer question");
+    await act(async () =>
+      root.render(<Surface current={{ ...session, activity: "idle", idle: true, inputs: [] }} />),
+    );
+    await act(async () => vi.advanceTimersByTime(6000));
+    expect(notify).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    Reflect.deleteProperty(document, "ariaNotify");
+    focus.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+it("does not suppress waiting for a different session or request", async () => {
+  vi.useFakeTimers();
+  const notify = vi.fn();
+  const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  Object.defineProperty(document, "ariaNotify", { configurable: true, value: notify });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const session: NonNullable<ConversationState["session"]> = {
+    sessionId: "one",
+    cwd: "C:\\project",
+    status: "ready",
+    idle: false,
+    activity: "waiting",
+    inputs: [
+      {
+        id: "question",
+        sessionId: "one",
+        method: "question",
+        title: "Question",
+        questions: [{ kind: "text", question: "Why?" }],
+      },
+    ],
+    diagnostics: [],
+    entries: [],
+  };
+  try {
+    for (const openQuestion of [
+      { sessionId: "other", id: "question" },
+      { sessionId: "one", id: "other" },
+    ]) {
+      await act(async () =>
+        root.render(
+          <SessionStatus
+            session={session}
+            connected
+            openQuestion={openQuestion}
+            feedback={{ periodicIntervalSeconds: 2 }}
+          />,
+        ),
+      );
+      await act(async () => vi.advanceTimersByTime(2000));
+      expect(notify).toHaveBeenLastCalledWith("Waiting for input.");
+    }
+    expect(notify).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    Reflect.deleteProperty(document, "ariaNotify");
+    focus.mockRestore();
+    vi.useRealTimers();
+  }
+});
 
 it("presents the active extension's working and status text without live regions", async () => {
   vi.useFakeTimers();

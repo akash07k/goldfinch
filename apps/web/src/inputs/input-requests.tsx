@@ -131,6 +131,7 @@ export function InputRequests({
   feedback,
   questionPresentation = "modal",
   inlineQuestionsTarget = null,
+  onQuestionDialogChange,
 }: {
   session: ConversationState["session"];
   background?: ConversationState["background"];
@@ -138,9 +139,12 @@ export function InputRequests({
   feedback?: FeedbackSettings;
   questionPresentation?: QuestionPresentation;
   inlineQuestionsTarget?: HTMLElement | null;
+  onQuestionDialogChange?: (question: { sessionId: string; id: string } | null) => void;
 }) {
   const tracked = useRef(new Set<string>());
   const handled = useRef(new Set<string>());
+  const answering = useRef(new Set<string>());
+  const removedWhileAnswering = useRef(new Set<string>());
   const deferredNotices = useRef(new Set<string>());
   const { report: reportAnswerFailure } = useDeferredErrorToast();
   const activeSession = useRef(session?.sessionId);
@@ -162,6 +166,12 @@ export function InputRequests({
   const questionOpen =
     questionPresentation === "modal" && questions.some((request) => request.id === openQuestion);
   const extension = session?.inputs.find((request) => request.method !== "question");
+
+  useLayoutEffect(() => {
+    if (!questionOpen || !session?.sessionId || !openQuestion || !onQuestionDialogChange) return;
+    onQuestionDialogChange({ sessionId: session.sessionId, id: openQuestion });
+    return () => onQuestionDialogChange(null);
+  }, [questionOpen, session?.sessionId, openQuestion, onQuestionDialogChange]);
 
   if (questionSession !== session?.sessionId) {
     setQuestionSession(session?.sessionId);
@@ -278,6 +288,16 @@ export function InputRequests({
     return () => window.removeEventListener("keydown", onKeyDown, true);
   });
 
+  const reportRemoval = useCallback((id: string) => {
+    if (
+      !toastForeground(
+        "An input request is no longer pending; it was answered, expired, or canceled.",
+        "info",
+      )
+    )
+      deferredNotices.current.add(id);
+  }, []);
+
   useEffect(() => {
     activeSession.current = session?.sessionId;
     const pending = new Set([
@@ -288,17 +308,12 @@ export function InputRequests({
       if (pending.has(id)) continue;
       tracked.current.delete(id);
       if (!handled.current.delete(id)) {
-        if (
-          !toastForeground(
-            "An input request is no longer pending; it was answered, expired, or canceled.",
-            "info",
-          )
-        )
-          deferredNotices.current.add(id);
+        if (answering.current.has(id)) removedWhileAnswering.current.add(id);
+        else reportRemoval(id);
       }
     }
     for (const id of pending) tracked.current.add(id);
-  }, [session, background]);
+  }, [session, background, reportRemoval]);
 
   return (
     <>
@@ -357,13 +372,18 @@ export function InputRequests({
         const onAnswerStart = (noticeReported = false) => {
           if (!returnFocus.current?.isConnected) returnFocus.current = answerButton.current;
           if (noticeReported) handled.current.add(request.id);
+          else answering.current.add(request.id);
         };
         const onAnswerSuccess = () => {
+          answering.current.delete(request.id);
+          removedWhileAnswering.current.delete(request.id);
           deferredNotices.current.delete(request.id);
           if (tracked.current.has(request.id)) handled.current.add(request.id);
         };
         const onAnswerFailure = (message: string) => {
+          answering.current.delete(request.id);
           handled.current.delete(request.id);
+          if (removedWhileAnswering.current.delete(request.id)) reportRemoval(request.id);
           reportAnswerFailure(message, message, request.id);
         };
         return request.method === "question" ? (

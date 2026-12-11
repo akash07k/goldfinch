@@ -73,6 +73,7 @@ export function ConversationView({
   reading,
   feedback,
   questionPresentation = "modal",
+  onQuestionDialogChange,
 }: {
   session: Session;
   connected: boolean;
@@ -87,6 +88,7 @@ export function ConversationView({
   reading?: ReadingSettings;
   feedback?: FeedbackSettings;
   questionPresentation?: QuestionPresentation;
+  onQuestionDialogChange?: (question: { sessionId: string; id: string } | null) => void;
   onSessionControl?: SessionControlHandler;
   onProviderSetup?: () => void;
 }) {
@@ -509,6 +511,7 @@ export function ConversationView({
         feedback={feedback}
         questionPresentation={questionPresentation}
         inlineQuestionsTarget={inlineQuestionsTarget}
+        onQuestionDialogChange={onQuestionDialogChange}
       />
       {drafts.map((draft) => {
         const active = Boolean(

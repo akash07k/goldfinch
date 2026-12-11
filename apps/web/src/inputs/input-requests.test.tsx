@@ -292,7 +292,7 @@ it("defers the notice when an expired submission could not be announced", async 
   }
 });
 
-it("retains a removed in-flight request notice and its later failure while unfocused", async () => {
+it("reports a removed in-flight request and its failure only after the answer fails", async () => {
   let foreground = false;
   let reject!: (error: Error) => void;
   vi.mocked(toastForeground).mockImplementation(() => foreground);
@@ -312,18 +312,74 @@ it("retains a removed in-flight request notice and its later failure while unfoc
     vi.mocked(toastForeground).mockClear();
     foreground = true;
     await act(async () => window.dispatchEvent(new Event("focus")));
-    expect(toastForeground).toHaveBeenCalledExactlyOnceWith(
-      "An input request is no longer pending; it was answered, expired, or canceled.",
-      "info",
-    );
+    expect(toastForeground).not.toHaveBeenCalled();
     foreground = false;
     await act(async () => reject(new Error("Cannot submit")));
     vi.mocked(toastForeground).mockClear();
     foreground = true;
     await act(async () => window.dispatchEvent(new Event("focus")));
-    expect(toastForeground).toHaveBeenCalledExactlyOnceWith("Cannot submit", "error");
+    expect(toastForeground).toHaveBeenCalledWith(
+      "An input request is no longer pending; it was answered, expired, or canceled.",
+      "info",
+    );
+    expect(toastForeground).toHaveBeenCalledWith("Cannot submit", "error");
     await act(async () => document.dispatchEvent(new Event("visibilitychange")));
-    expect(toastForeground).toHaveBeenCalledTimes(1);
+    expect(toastForeground).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.resetAllMocks();
+  }
+});
+
+it.each([
+  ["input", "removed first"],
+  ["input", "answered first"],
+  ["question", "removed first"],
+  ["question", "answered first"],
+] as const)("does not announce a successful %s answer when %s", async (method, order) => {
+  let resolve!: () => void;
+  vi.mocked(respondToInput).mockReturnValue(
+    new Promise<void>((complete) => {
+      resolve = complete;
+    }),
+  );
+  vi.mocked(toastForeground).mockReturnValue(true);
+  const pending: InputRequest =
+    method === "input"
+      ? request
+      : {
+          id: "request",
+          sessionId: "first",
+          method: "question",
+          title: "Question",
+          questions: [{ kind: "text", question: "Why?" }],
+        };
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(<InputRequests session={session("first", [pending])} connected />),
+    );
+    if (method === "question") {
+      await act(async () => button("Answer question").click());
+      const field = document.querySelector<HTMLTextAreaElement>("textarea");
+      if (!field) throw new Error("Missing answer field");
+      await act(async () => {
+        Reflect.set(HTMLTextAreaElement.prototype, "value", "Because", field);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+    await act(async () => button(method === "input" ? "Submit" : "Submit answers").click());
+    if (order === "removed first") {
+      await act(async () => root.render(<InputRequests session={session("first")} connected />));
+      expect(toastForeground).not.toHaveBeenCalled();
+      await act(async () => resolve());
+    } else {
+      await act(async () => resolve());
+      await act(async () => root.render(<InputRequests session={session("first")} connected />));
+    }
+    expect(toastForeground).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
     container.remove();
