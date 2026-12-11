@@ -34,6 +34,10 @@ export function QuestionFormFieldControl({
   const id = useId();
   const title = field.title || name || "Question";
   const options = questionFormOptions(field);
+  let customOptionLabel = "Other (custom answer)";
+  let customOptionNumber = 1;
+  while (options?.some((option) => option.label === customOptionLabel))
+    customOptionLabel = `Other (custom answer ${++customOptionNumber})`;
   const answer = draft.answer;
   const strict = field.validation?.strict === true;
   const descriptionId = field.description ? `${id}-description` : undefined;
@@ -77,7 +81,7 @@ export function QuestionFormFieldControl({
         aria-invalid={Boolean(error)}
         onChange={selectCustom}
       />
-      <FieldLabel htmlFor={`${id}-other`}>Other (custom answer)</FieldLabel>
+      <FieldLabel htmlFor={`${id}-other`}>{customOptionLabel}</FieldLabel>
     </Field>
   );
 

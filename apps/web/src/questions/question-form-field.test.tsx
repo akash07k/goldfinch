@@ -128,3 +128,106 @@ it("edits choices, numeric and boolean values, and explicit empty selections", a
     container.remove();
   }
 });
+
+it("preserves choice labels, custom drafts, multiple selections, and comments", async () => {
+  const form = validateQuestionForm({
+    message: "Choose",
+    requestedSchema: {
+      properties: {
+        theme: {
+          type: "string",
+          title: "Theme",
+          description: "Choose a theme",
+          oneOf: [
+            { const: "navy", title: "Other (custom answer)" },
+            { const: "cream", title: "Other (custom answer 2)" },
+          ],
+          default: "navy",
+          optionMetadata: [{ value: "cream", description: "Bright", recommended: true }],
+        },
+        tags: {
+          type: "array",
+          title: "Tags",
+          items: { type: "string", anyOf: [{ const: "api", title: "API" }] },
+          allowComment: true,
+        },
+      },
+    },
+  });
+  const submit = vi.fn();
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  function Example() {
+    const [draft, setDraft] = useState(() => createQuestionFormDraft(form));
+    return (
+      <>
+        {Object.entries(form.requestedSchema.properties).map(([name, field]) => (
+          <QuestionFormFieldControl
+            key={name}
+            name={name}
+            field={field}
+            draft={draft[name]!}
+            onChange={(next) => setDraft((current) => ({ ...current, [name]: next }))}
+            disabled={false}
+          />
+        ))}
+        <button type="button" onClick={() => submit(prepareQuestionFormResponse(form, draft))}>
+          Submit
+        </button>
+      </>
+    );
+  }
+  const change = (field: HTMLTextAreaElement, value: string) => {
+    Reflect.set(HTMLTextAreaElement.prototype, "value", value, field);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  try {
+    await act(async () => root.render(<Example />));
+    const [theme, tags] = container.querySelectorAll("fieldset");
+    if (!theme || !tags) throw new Error("Missing fields");
+    const radios = theme.querySelectorAll<HTMLInputElement>('input[type="radio"]');
+    expect(radios[0]?.checked).toBe(true);
+    expect(radios[1]?.checked).toBe(false);
+    expect(theme.textContent).toContain("Other (custom answer 2) (Recommended)");
+    expect(container.querySelector(`label[for="${radios[2]?.id}"]`)?.textContent).toBe(
+      "Other (custom answer 3)",
+    );
+    const described = radios[1]?.getAttribute("aria-describedby")?.split(" ") ?? [];
+    expect(described.map((id) => document.getElementById(id)?.textContent)).toEqual([
+      "Choose a theme",
+      "Bright",
+    ]);
+    await act(async () => radios[2]!.click());
+    const custom = theme.querySelector<HTMLTextAreaElement>("textarea");
+    if (!custom) throw new Error("Missing custom answer");
+    await act(async () => change(custom, "My theme"));
+    await act(async () => radios[0]!.click());
+    await act(async () => radios[2]!.click());
+    expect(custom.value).toBe("My theme");
+    const checkbox = tags.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    const [additional, comment] = tags.querySelectorAll("textarea");
+    if (!checkbox || !additional || !comment) throw new Error("Missing multiple-choice controls");
+    await act(async () => checkbox.click());
+    await act(async () => change(additional, "docs"));
+    await act(async () => change(comment, "Include both"));
+    const button = [...container.querySelectorAll("button")].find(
+      (item) => item.textContent === "Submit",
+    );
+    if (!button) throw new Error("Missing submit action");
+    await act(async () => button.click());
+    expect(submit).toHaveBeenLastCalledWith({
+      status: "ready",
+      response: {
+        outcome: "answered",
+        answers: {
+          theme: { kind: "custom", text: "My theme" },
+          tags: { kind: "multi", values: ["api"], custom: "docs", comment: "Include both" },
+        },
+      },
+      skipped: [],
+    });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
