@@ -83,3 +83,13 @@ it("surfaces storage failures rather than accepting an answer", async () => {
   const failure: unknown = await journal.persist(record()).catch((error: unknown) => error);
   expect(failure).toBeInstanceOf(Error);
 });
+
+it("does not journal interruptions as accepted answers", async () => {
+  const journal = createQuestionJournal(await fixture());
+  const failure: unknown = await journal
+    .persist({ ...record(), response: { outcome: "interrupted" } })
+    .catch((error: unknown) => error);
+  expect(failure).toBeInstanceOf(Error);
+  expect(String(failure)).toContain("not an accepted answer");
+  expect((await journal.list()).records).toEqual([]);
+});

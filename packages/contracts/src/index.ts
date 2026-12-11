@@ -96,6 +96,11 @@ export type {
   QuestionFormSubmissionResult,
 } from "./conversation/question-form.js";
 export {
+  questionRecoveryRecordSchema,
+  validateQuestionRecoveryRecord,
+} from "./conversation/question-recovery.js";
+export type { QuestionRecoveryRecord } from "./conversation/question-recovery.js";
+export {
   backendControlSchema,
   parentControlSchema,
   validateBackendControl,
