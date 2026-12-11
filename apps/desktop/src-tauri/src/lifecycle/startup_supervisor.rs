@@ -5,7 +5,6 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc::Receiver,
     },
-    thread,
     time::Duration,
 };
 
@@ -24,7 +23,7 @@ mod quit;
 #[path = "startup_supervisor_support.rs"]
 mod support;
 pub use command::RuntimeCommand;
-use support::{fail, lock};
+use support::{Pending, lock};
 
 use crate::{
     backend_attempt::{BackendAttempt, BackendEvent},
@@ -32,9 +31,18 @@ use crate::{
     startup_state::{StartupPhase, StartupState},
 };
 
+/// Supervises a backend attempt and coordinates commands, feedback, and shutdown.
+///
+/// # Errors
+///
+/// Returns an error if startup state becomes unavailable or backend control fails irrecoverably.
 #[expect(
     clippy::too_many_arguments,
     reason = "The independent supervisor callbacks are separate event handlers"
+)]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "The existing public supervisor API owns its shared state and command receiver"
 )]
 pub fn supervise(
     mut attempt: BackendAttempt,
@@ -46,45 +54,35 @@ pub fn supervise(
     on_feedback: impl Fn(ConversationFeedback) -> io::Result<()>,
     on_session_name: impl Fn(String, Option<String>) -> io::Result<()>,
 ) -> io::Result<()> {
-    let mut pending_quit = None;
-    let mut pending_deletion = None;
-    let mut pending_endpoint = None;
-    let mut request_id = 0;
+    let mut pending = Pending::default();
     let mut last_phase = StartupPhase::Starting;
     loop {
-        if (attempt.can_force_quit() || attempt.shutdown_requested())
-            && let Ok(command) = shutdown.try_recv()
-            && dispatch::dispatch(
-                &mut attempt,
-                &state,
-                &mut pending_quit,
-                &mut pending_deletion,
-                &mut request_id,
-                &notify_failure,
-                command,
-            )?
-            .is_break()
+        if dispatch::poll(
+            &mut attempt,
+            &state,
+            &shutdown,
+            &mut pending,
+            &notify_failure,
+        )?
+        .is_break()
         {
             continue;
         }
-        let phase = lock(&state)?.snapshot().phase;
-        if !matches!(phase, StartupPhase::Error | StartupPhase::Stopped) {
-            last_phase = phase;
-        }
+        support::record_phase(&state, &mut last_phase)?;
         match attempt.poll() {
             Ok(Some(BackendEvent::LogLevel(value))) => debug.store(value, Ordering::Relaxed),
             Ok(Some(BackendEvent::LocalNetworkStatus(active, error))) => {
-                lock(&state)?.set_local_network_status(active, error)
+                lock(&state)?.set_local_network_status(active, error);
             }
             Ok(Some(BackendEvent::Ready(endpoint))) => feedback::ready(
                 &mut attempt,
                 &state,
-                &mut pending_endpoint,
+                &mut pending.endpoint,
                 &notify_failure,
                 endpoint,
             )?,
             Ok(Some(BackendEvent::ConversationFeedbackEnabled)) => {
-                feedback::enabled(&mut attempt, &state, &mut pending_endpoint, &notify_failure)?
+                feedback::enabled(&mut attempt, &state, &mut pending.endpoint, &notify_failure)?;
             }
             Ok(Some(BackendEvent::ConversationFeedback(feedback))) => {
                 feedback::deliver(&state, &on_feedback, feedback)?;
@@ -102,18 +100,18 @@ pub fn supervise(
             Ok(Some(BackendEvent::QuitState(session))) => quit::state_received(
                 &mut attempt,
                 &state,
-                &mut pending_quit,
+                &mut pending.quit,
                 &notify_failure,
                 session,
             )?,
             Ok(Some(BackendEvent::QuitCanceled)) => {
-                quit::canceled(&mut attempt, &state, &mut pending_quit, &notify_failure)?
+                quit::canceled(&mut attempt, &state, &mut pending.quit, &notify_failure)?;
             }
             Ok(Some(BackendEvent::SessionDeletionBegun(id, result))) => deletion::begun(
                 &mut attempt,
                 &state,
-                &mut pending_deletion,
-                &mut request_id,
+                &mut pending.deletion,
+                &mut pending.request_id,
                 &notify_failure,
                 id,
                 result,
@@ -121,7 +119,7 @@ pub fn supervise(
             Ok(Some(BackendEvent::SessionDeletionFinished(id, result))) => deletion::finished(
                 &mut attempt,
                 &state,
-                &mut pending_deletion,
+                &mut pending.deletion,
                 &notify_failure,
                 &id,
                 result,
@@ -137,7 +135,7 @@ pub fn supervise(
                 stderr_tail,
                 forced,
             })) => {
-                exit::exited(
+                return exit::exited(
                     &attempt,
                     &state,
                     &notify_failure,
@@ -147,28 +145,12 @@ pub fn supervise(
                         stderr_tail,
                         forced,
                     },
-                )?;
-                return Ok(());
+                );
             }
             Ok(None) => {}
-            Err(error) => {
-                fail(
-                    &state,
-                    format!("Backend control failed: {error}"),
-                    &notify_failure,
-                )?;
-                if attempt.is_finished() {
-                    lock(&state)?.finish();
-                    return Err(error);
-                }
-                attempt.stop_after_error();
-            }
+            Err(error) => exit::control_error(&mut attempt, &state, &notify_failure, error)?,
         }
-        let timed_out = lock(&state)?.shutdown_timed_out(shutdown_timeout);
-        if timed_out {
-            notify_failure(true);
-        }
-        thread::sleep(Duration::from_millis(10));
+        support::finish_cycle(&state, shutdown_timeout, &notify_failure)?;
     }
 }
 

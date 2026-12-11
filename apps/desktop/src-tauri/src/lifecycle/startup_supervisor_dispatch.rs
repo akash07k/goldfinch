@@ -1,4 +1,8 @@
-use std::{io, ops::ControlFlow, sync::Mutex};
+use std::{
+    io,
+    ops::ControlFlow,
+    sync::{Mutex, mpsc::Receiver},
+};
 
 use crate::{
     backend_attempt::BackendAttempt,
@@ -7,15 +11,28 @@ use crate::{
 
 use super::{
     RuntimeCommand, deletion, quit,
-    support::{PendingDeletion, PendingQuit, fail, lock},
+    support::{Pending, fail, lock},
 };
+
+pub(super) fn poll(
+    attempt: &mut BackendAttempt,
+    state: &Mutex<StartupState>,
+    shutdown: &Receiver<RuntimeCommand>,
+    pending: &mut Pending,
+    notify_failure: &impl Fn(bool),
+) -> io::Result<ControlFlow<()>> {
+    if (attempt.can_force_quit() || attempt.shutdown_requested())
+        && let Ok(command) = shutdown.try_recv()
+    {
+        return dispatch(attempt, state, pending, notify_failure, command);
+    }
+    Ok(ControlFlow::Continue(()))
+}
 
 pub(super) fn dispatch(
     attempt: &mut BackendAttempt,
     state: &Mutex<StartupState>,
-    pending_quit: &mut Option<PendingQuit>,
-    pending_deletion: &mut Option<PendingDeletion>,
-    request_id: &mut u64,
+    pending: &mut Pending,
     notify_failure: &impl Fn(bool),
     command: RuntimeCommand,
 ) -> io::Result<ControlFlow<()>> {
@@ -45,9 +62,9 @@ pub(super) fn dispatch(
             }
         }
         RuntimeCommand::CheckQuit(reply) => {
-            quit::check(attempt, pending_quit, pending_deletion.as_ref(), reply);
+            quit::check(attempt, &mut pending.quit, pending.deletion.as_ref(), reply);
         }
-        RuntimeCommand::CancelQuit(reply) => quit::cancel(attempt, pending_quit, reply),
+        RuntimeCommand::CancelQuit(reply) => quit::cancel(attempt, &mut pending.quit, reply),
         RuntimeCommand::BeginDeletion {
             id,
             cwd,
@@ -57,8 +74,8 @@ pub(super) fn dispatch(
             reply,
         } => deletion::begin(
             attempt,
-            pending_deletion,
-            pending_quit.as_ref(),
+            &mut pending.deletion,
+            pending.quit.as_ref(),
             deletion::Begin {
                 id,
                 cwd,
@@ -72,8 +89,8 @@ pub(super) fn dispatch(
             return deletion::abandon(
                 attempt,
                 state,
-                pending_deletion,
-                request_id,
+                &mut pending.deletion,
+                &mut pending.request_id,
                 notify_failure,
                 deletion::Abandon { id, confirmed },
             );
@@ -84,8 +101,8 @@ pub(super) fn dispatch(
             reply,
         } => deletion::finish(
             attempt,
-            pending_deletion,
-            request_id,
+            &mut pending.deletion,
+            &mut pending.request_id,
             deletion::Finish {
                 token,
                 deleted,

@@ -8,6 +8,25 @@ use crate::{
 
 use super::support::{fail, lock, set_failure};
 
+pub(super) fn control_error(
+    attempt: &mut BackendAttempt,
+    state: &Mutex<StartupState>,
+    notify_failure: &impl Fn(bool),
+    error: io::Error,
+) -> io::Result<()> {
+    fail(
+        state,
+        format!("Backend control failed: {error}"),
+        notify_failure,
+    )?;
+    if attempt.is_finished() {
+        lock(state)?.finish();
+        return Err(error);
+    }
+    attempt.stop_after_error();
+    Ok(())
+}
+
 pub(super) fn failure(
     attempt: &mut BackendAttempt,
     state: &Mutex<StartupState>,

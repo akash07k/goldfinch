@@ -1,8 +1,20 @@
-use std::io;
-use std::sync::{Mutex, MutexGuard, mpsc::Sender};
+use std::{
+    io,
+    sync::{Mutex, MutexGuard, mpsc::Sender},
+    thread,
+    time::Duration,
+};
 
 use crate::control_message::QuitState;
 use crate::startup_state::{StartupPhase, StartupState};
+
+#[derive(Default)]
+pub(super) struct Pending {
+    pub endpoint: Option<String>,
+    pub deletion: Option<PendingDeletion>,
+    pub quit: Option<PendingQuit>,
+    pub request_id: u64,
+}
 
 pub(super) enum PendingQuit {
     Checking {
@@ -41,6 +53,30 @@ pub(super) fn lock(state: &Mutex<StartupState>) -> io::Result<MutexGuard<'_, Sta
     state
         .lock()
         .map_err(|_| io::Error::other("Startup state is unavailable"))
+}
+
+pub(super) fn record_phase(
+    state: &Mutex<StartupState>,
+    last_phase: &mut StartupPhase,
+) -> io::Result<()> {
+    let phase = lock(state)?.snapshot().phase;
+    if !matches!(phase, StartupPhase::Error | StartupPhase::Stopped) {
+        *last_phase = phase;
+    }
+    Ok(())
+}
+
+pub(super) fn finish_cycle(
+    state: &Mutex<StartupState>,
+    shutdown_timeout: Duration,
+    notify_failure: &impl Fn(bool),
+) -> io::Result<()> {
+    let timed_out = lock(state)?.shutdown_timed_out(shutdown_timeout);
+    if timed_out {
+        notify_failure(true);
+    }
+    thread::sleep(Duration::from_millis(10));
+    Ok(())
 }
 
 pub(super) fn set_failure(state: &mut StartupState, message: String) -> bool {
