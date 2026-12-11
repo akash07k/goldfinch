@@ -233,10 +233,11 @@ fn ready_endpoint(handle: &AppHandle, deadline: Instant) -> String {
     }
 }
 
+const DRAFT_QUIT_ROOT: &str = "GOLDFINCH_DRAFT_QUIT_TEST_ROOT";
+
 #[test]
 fn draft_loss_warning_is_cancelable_from_external_and_visible_quit() {
-    const ROOT: &str = "GOLDFINCH_DRAFT_QUIT_TEST_ROOT";
-    if let Some(root) = std::env::var_os(ROOT) {
+    if let Some(root) = std::env::var_os(DRAFT_QUIT_ROOT) {
         let root = PathBuf::from(root);
         let worker_root = root.clone();
         run_test_desktop(&root, "draft-quit", "DraftQuit", move |handle| {
@@ -303,6 +304,10 @@ fn draft_loss_warning_is_cancelable_from_external_and_visible_quit() {
         });
         return;
     }
+    run_draft_quit_test();
+}
+
+fn run_draft_quit_test() {
     let root = isolated::root("goldfinch-draft-quit-test");
     let version = common::prepare_payload(&root);
     let package = root.join("package");
@@ -326,22 +331,26 @@ window.addEventListener("goldfinch:release-quit", () => {
 window.location.hash = "ready";
 </script>"#,
     )
-    .unwrap();
-    fs::create_dir_all(root.join("project")).unwrap();
-    fs::create_dir_all(root.join("home").join("agent")).unwrap();
-    fs::create_dir_all(package.join("data")).unwrap();
-    fs::write(package.join("portable"), "").unwrap();
+    .expect("write draft quit frontend");
+    fs::create_dir_all(root.join("project")).expect("create test project");
+    fs::create_dir_all(root.join("home").join("agent")).expect("create test agent");
+    fs::create_dir_all(package.join("data")).expect("create test data directory");
+    fs::write(package.join("portable"), "").expect("mark test package portable");
     fs::write(
         package.join("app").join("manifest.json"),
         format!(r#"{{"formatVersion":1,"nativeApiVersion":1,"appVersion":"test","bunVersion":"{version}"}}"#),
-    ).unwrap();
+    ).expect("write test manifest");
     let executable = package.join("draft-quit-test.exe");
-    fs::copy(std::env::current_exe().unwrap(), &executable).unwrap();
+    fs::copy(
+        std::env::current_exe().expect("locate current test executable"),
+        &executable,
+    )
+    .expect("copy draft quit test executable");
     let environment = isolated::environment(&root);
     let (status, output) = isolated::run_with_env(
         &root,
         &executable,
-        ROOT,
+        DRAFT_QUIT_ROOT,
         "draft_loss_warning_is_cancelable_from_external_and_visible_quit",
         Duration::from_secs(45),
         Some(&environment),
@@ -351,9 +360,12 @@ window.location.hash = "ready";
     let endpoint = fs::read_to_string(root.join("endpoint")).ok();
     let owner_released = owner
         .as_ref()
-        .is_some_and(|name| try_acquire(name).unwrap().is_some());
+        .is_some_and(|name| try_acquire(name).expect("check owner mutex").is_some());
     let listener_closed = endpoint.as_ref().is_some_and(|endpoint| {
-        let address: SocketAddr = endpoint.trim_start_matches("http://").parse().unwrap();
+        let address: SocketAddr = endpoint
+            .trim_start_matches("http://")
+            .parse()
+            .expect("backend endpoint must contain a socket address");
         TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_err()
     });
     cleanup::cleanup(&root, &output);
@@ -363,10 +375,11 @@ window.location.hash = "ready";
     assert!(listener_closed, "The backend listener is still reachable");
 }
 
+const ACTIVE_QUIT_ROOT: &str = "GOLDFINCH_ACTIVE_QUIT_TEST_ROOT";
+
 #[test]
 fn external_cancel_then_bootstrap_confirm_preserve_pending_input() {
-    const ROOT: &str = "GOLDFINCH_ACTIVE_QUIT_TEST_ROOT";
-    if let Some(root) = std::env::var_os(ROOT) {
+    if let Some(root) = std::env::var_os(ACTIVE_QUIT_ROOT) {
         let root = PathBuf::from(root);
         let worker_root = root.clone();
         run_test_desktop(&root, "active-quit", "ActiveQuit", move |handle| {
@@ -425,6 +438,10 @@ fn external_cancel_then_bootstrap_confirm_preserve_pending_input() {
         return;
     }
 
+    run_active_quit_test();
+}
+
+fn run_active_quit_test() {
     let root = isolated::root("goldfinch-active-quit-test");
     let version = common::prepare_payload(&root);
     let package = root.join("package");
@@ -442,9 +459,10 @@ for (const phase of ["prepare", "settle"]) window.addEventListener(`goldfinch:${
 window.location.hash = "ready";
 </script>"#,
     )
-    .unwrap();
-    fs::create_dir_all(root.join("project").join(".pi").join("extensions")).unwrap();
-    fs::create_dir_all(root.join("home").join("agent")).unwrap();
+    .expect("write active quit frontend");
+    fs::create_dir_all(root.join("project").join(".pi").join("extensions"))
+        .expect("create test extensions directory");
+    fs::create_dir_all(root.join("home").join("agent")).expect("create test agent");
     fs::write(
         root.join("project")
             .join(".pi")
@@ -452,19 +470,23 @@ window.location.hash = "ready";
             .join("fixture.js"),
         "export default () => {};",
     )
-    .unwrap();
-    fs::write(package.join("portable"), "").unwrap();
+    .expect("write test extension");
+    fs::write(package.join("portable"), "").expect("mark test package portable");
     fs::write(
         package.join("app").join("manifest.json"),
         format!(r#"{{"formatVersion":1,"nativeApiVersion":1,"appVersion":"test","bunVersion":"{version}"}}"#),
-    ).unwrap();
+    ).expect("write test manifest");
     let executable = package.join("active-quit-test.exe");
-    fs::copy(std::env::current_exe().unwrap(), &executable).unwrap();
+    fs::copy(
+        std::env::current_exe().expect("locate current test executable"),
+        &executable,
+    )
+    .expect("copy active quit test executable");
     let environment = isolated::environment(&root);
     let (status, output) = isolated::run_with_env(
         &root,
         &executable,
-        ROOT,
+        ACTIVE_QUIT_ROOT,
         "external_cancel_then_bootstrap_confirm_preserve_pending_input",
         Duration::from_secs(60),
         Some(&environment),
@@ -474,9 +496,12 @@ window.location.hash = "ready";
     let endpoint = fs::read_to_string(root.join("endpoint")).ok();
     let owner_released = owner
         .as_ref()
-        .is_some_and(|name| try_acquire(name).unwrap().is_some());
+        .is_some_and(|name| try_acquire(name).expect("check owner mutex").is_some());
     let listener_closed = endpoint.as_ref().is_some_and(|endpoint| {
-        let address: SocketAddr = endpoint.trim_start_matches("http://").parse().unwrap();
+        let address: SocketAddr = endpoint
+            .trim_start_matches("http://")
+            .parse()
+            .expect("backend endpoint must contain a socket address");
         TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_err()
     });
     cleanup::cleanup(&root, &output);
