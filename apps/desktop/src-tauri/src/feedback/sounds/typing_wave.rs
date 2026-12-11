@@ -17,9 +17,13 @@ use windows_sys::Win32::Media::Audio::{
 
 use crate::sound_wave::parse_wave;
 
-const HEADER_SIZE: u32 = mem::size_of::<WAVEHDR>() as u32;
 const MAX_SILENCE_BYTES: u64 = 16 * 1024 * 1024;
 pub(crate) const MAX_PAUSE_MS: u32 = 20_000;
+
+fn header_size() -> Result<u32, String> {
+    u32::try_from(mem::size_of::<WAVEHDR>())
+        .map_err(|_| "Generation sound header is too large.".to_owned())
+}
 
 fn result(operation: &str, code: u32) -> Result<(), String> {
     if code == 0 {
@@ -29,6 +33,7 @@ fn result(operation: &str, code: u32) -> Result<(), String> {
     }
 }
 
+/// Owns the audio device and buffers used for looping generation sounds.
 pub struct TypingWave {
     device: HWAVEOUT,
     header: Option<Box<WAVEHDR>>,
@@ -37,7 +42,22 @@ pub struct TypingWave {
     queued: bool,
 }
 
+impl std::fmt::Debug for TypingWave {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("TypingWave").finish_non_exhaustive()
+    }
+}
+
 impl TypingWave {
+    /// Opens and starts a looping wave with the requested pause.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for invalid audio, excessive silence, allocation, or device failures.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the newly constructed playback unexpectedly lacks its header.
     pub fn start(wave: &[u8], pause_ms: u32) -> Result<Self, String> {
         if pause_ms > MAX_PAUSE_MS {
             return Err("Generation sound pause must be at most 20000 milliseconds.".into());
@@ -58,20 +78,30 @@ impl TypingWave {
         if silence > MAX_SILENCE_BYTES {
             return Err("Generation sound pause requires too much audio memory.".into());
         }
+        let silence = usize::try_from(silence).map_err(|_| "Generation sound is too large.")?;
         let size = pcm
             .data
             .len()
-            .checked_add(silence as usize)
+            .checked_add(silence)
             .ok_or("Generation sound is too large.")?;
         let length = u32::try_from(size).map_err(|_| "Generation sound is too large.")?;
+        let header_size = header_size()?;
         let mut data = Vec::new();
         data.try_reserve_exact(size)
             .map_err(|error| format!("Cannot allocate generation sound: {error}"))?;
         data.extend_from_slice(pcm.data);
         data.resize(size, if pcm.bits_per_sample == 8 { 128 } else { 0 });
         let mut device = ptr::null_mut();
+        // SAFETY: Device and format point to valid storage, and CALLBACK_NULL requires no callback.
         result("Opening the generation sound device", unsafe {
-            waveOutOpen(&mut device, WAVE_MAPPER, &format, 0, 0, CALLBACK_NULL)
+            waveOutOpen(
+                &raw mut device,
+                WAVE_MAPPER,
+                &raw const format,
+                0,
+                0,
+                CALLBACK_NULL,
+            )
         })?;
         let header = Box::new(WAVEHDR {
             lpData: data.as_mut_ptr(),
@@ -86,21 +116,33 @@ impl TypingWave {
             queued: false,
         };
         let header = playback.header.as_mut().expect("typing sound header");
+        // SAFETY: The device is open; the boxed header and its data remain owned by playback.
         result("Preparing the generation sound", unsafe {
-            waveOutPrepareHeader(device, &mut **header, HEADER_SIZE)
+            waveOutPrepareHeader(device, &raw mut **header, header_size)
         })?;
         playback.prepared = true;
         header.dwFlags |= WHDR_BEGINLOOP | WHDR_ENDLOOP;
         header.dwLoops = u32::MAX;
+        // SAFETY: The prepared header and its data remain allocated until playback is released.
         result("Playing the generation sound", unsafe {
-            waveOutWrite(device, &mut **header, HEADER_SIZE)
+            waveOutWrite(device, &raw mut **header, header_size)
         })?;
         playback.queued = true;
         Ok(playback)
     }
 
+    /// Stops playback and releases the prepared buffer and device.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if resetting, unpreparing, or closing the device fails.
+    ///
+    /// # Panics
+    ///
+    /// Panics if prepared playback unexpectedly lacks its header.
     pub fn stop(&mut self) -> Result<(), String> {
         if self.queued {
+            // SAFETY: A queued buffer implies that this playback owns an open device.
             result("Stopping the generation sound", unsafe {
                 waveOutReset(self.device)
             })?;
@@ -108,12 +150,15 @@ impl TypingWave {
         }
         if self.prepared {
             let header = self.header.as_mut().expect("typing sound header");
+            let header_size = header_size()?;
+            // SAFETY: The device remains open and the boxed header was prepared on it.
             result("Releasing the generation sound buffer", unsafe {
-                waveOutUnprepareHeader(self.device, &mut **header, HEADER_SIZE)
+                waveOutUnprepareHeader(self.device, &raw mut **header, header_size)
             })?;
             self.prepared = false;
         }
         if !self.device.is_null() {
+            // SAFETY: This playback owns the open device and has released its queued buffer.
             result("Closing the generation sound device", unsafe {
                 waveOutClose(self.device)
             })?;
