@@ -5,7 +5,6 @@ import {
   validateInputResponse,
   type InputRequest,
   type InputResponse,
-  type QuestionResponse,
 } from "contracts";
 
 type RequestDetails<T = InputRequest> = T extends InputRequest
@@ -15,33 +14,10 @@ type QuestionDetails = Extract<RequestDetails, { method: "question" }>;
 type OtherDetails = Exclude<RequestDetails, QuestionDetails>;
 type PendingValue = Exclude<InputResponse["value"], null> | undefined;
 
-function validateQuestionAnswer(
-  request: Extract<InputRequest, { method: "question" }>,
-  value: QuestionResponse,
-) {
-  if (value.answers.length !== request.questions.length)
-    throw new Error("Response does not match the questions.");
-  for (const [index, question] of request.questions.entries()) {
-    const answer = value.answers[index]!;
-    const selected = answer.selected;
-    if (
-      new Set(selected).size !== selected.length ||
-      (question.kind === "text" && selected.length > 0) ||
-      (question.kind === "single" && selected.length > 1) ||
-      (question.kind !== "text" &&
-        selected.some((label) => !question.options.some((option) => option.label === label))) ||
-      (answer.skipped && (selected.length > 0 || answer.custom.trim() || answer.comment.trim())) ||
-      (!answer.skipped && selected.length === 0 && !answer.custom.trim())
-    ) {
-      throw new Error("Response does not match the questions.");
-    }
-  }
-}
-
 export function createInputRequests(
   sessionId: string,
   onChange: () => void,
-  canAsk: (details: RequestDetails) => boolean = () => true,
+  canAsk: (details: OtherDetails) => boolean = () => true,
 ) {
   let closed = false;
   const pending = new Map<
@@ -49,7 +25,7 @@ export function createInputRequests(
     { request: InputRequest; finish: (value: PendingValue) => void }
   >();
 
-  function askAny(details: RequestDetails, options?: ExtensionUIDialogOptions) {
+  function askAny(details: OtherDetails, options?: ExtensionUIDialogOptions) {
     if (closed || !canAsk(details) || options?.signal?.aborted) return Promise.resolve(undefined);
     const request = validateInputRequest({
       ...details,
@@ -80,22 +56,6 @@ export function createInputRequests(
     return value;
   }
 
-  async function askQuestions(
-    details: Omit<QuestionDetails, "method">,
-    options?: ExtensionUIDialogOptions,
-  ) {
-    for (const question of details.questions) {
-      if (question.kind === "text") continue;
-      const labels = question.options.map((option) => option.label);
-      if (new Set(labels).size !== labels.length)
-        throw new Error("Question options must be distinct.");
-    }
-    const value = await askAny({ ...details, method: "question" }, options);
-    if (value !== undefined && typeof value !== "object")
-      throw new Error("Invalid question response.");
-    return value;
-  }
-
   function respond(responseSessionId: string, id: string, value: InputResponse["value"]) {
     const item = pending.get(id);
     if (responseSessionId !== sessionId || !item) {
@@ -115,13 +75,9 @@ export function createInputRequests(
           value !== "trust-session" &&
           value !== "deny-session" &&
           !(value === "trust-parent" && request.parent)) ||
-        (request.method === "question" && typeof value !== "object"))
+        typeof value === "object")
     ) {
       throw new Error("Response does not match the input request.");
-    }
-    if (request.method === "question" && value !== null) {
-      if (typeof value !== "object") throw new Error("Response does not match the questions.");
-      validateQuestionAnswer(request, value);
     }
     item.finish(value === null ? undefined : value);
   }
@@ -132,7 +88,6 @@ export function createInputRequests(
 
   return {
     ask,
-    askQuestions,
     respond,
     cancelAll,
     pending: () => [...pending.values()].map(({ request }) => request),

@@ -244,7 +244,7 @@ export function createConversation(
     const inputs = createInputRequests(
       manager.getSessionId(),
       () => send(snapshot()),
-      (details) => !record.stopping && (!finalizingQuit || details.method !== "question"),
+      () => !record.stopping,
     );
     const record = createConversationRuntime(
       manager,
@@ -589,11 +589,7 @@ export function createConversation(
         throw new Error("The Quit confirmation has changed.");
       if (
         !warnedQuestions &&
-        [...retained.values()].some(
-          (record) =>
-            record.inputs.pending().some((input) => input.method === "question") ||
-            Boolean(record.questions?.pending().length),
-        )
+        [...retained.values()].some((record) => Boolean(record.questions?.pending().length))
       )
         throw new Error("A question arrived while quitting. Cancel and try quitting again.");
       editorActions.prepareShutdown();
