@@ -136,3 +136,63 @@ it("keeps the modal open and its answer unchanged while submitting", async () =>
     vi.resetAllMocks();
   }
 });
+
+it("keeps a disconnected answer editable until submission becomes available", async () => {
+  const request = validateQuestionFormRequest({
+    method: "question-form",
+    id: "request",
+    sessionId: "session",
+    toolCallId: "tool",
+    form: {
+      message: "Choose",
+      requestedSchema: { properties: { note: { type: "string" } } },
+    },
+  });
+  vi.mocked(submitQuestionForm).mockResolvedValue("accepted");
+  const container = document.body.appendChild(document.createElement("div"));
+  const target = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const render = (connected: boolean) =>
+    root.render(
+      <QuestionFormRequestView
+        request={request}
+        foreground
+        connected={connected}
+        presentation="inline"
+        inlineTarget={target}
+        open={false}
+        returnFocus={createRef<HTMLElement>()}
+        onHeading={() => {}}
+        onClose={() => {}}
+        onAnswerStart={() => {}}
+        onAnswerOutcome={() => {}}
+        onAnswerFailure={() => {}}
+      />,
+    );
+  try {
+    await act(async () => render(false));
+    const field = target.querySelector<HTMLTextAreaElement>("textarea");
+    const submit = [...target.querySelectorAll("button")].find(
+      (item) => item.textContent === "Submit answers",
+    );
+    if (!field || !submit) throw new Error("Missing answer controls");
+    expect(field.disabled).toBe(false);
+    expect(submit.disabled).toBe(true);
+    await act(async () => {
+      Reflect.set(HTMLTextAreaElement.prototype, "value", "Draft", field);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => render(true));
+    await act(async () => submit.click());
+    expect(submitQuestionForm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        response: { outcome: "answered", answers: { note: { kind: "value", value: "Draft" } } },
+      }),
+    );
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    target.remove();
+    vi.resetAllMocks();
+  }
+});

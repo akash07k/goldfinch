@@ -271,39 +271,3 @@ it("confirms cancellation and a skipped single question", async () => {
     container.remove();
   }
 });
-
-it("keeps answers editable while submissions are unavailable", async () => {
-  const request: Extract<InputRequest, { method: "question" }> = {
-    id: "request",
-    sessionId: "session",
-    method: "question",
-    title: "Question",
-    questions: [{ kind: "text", question: "Why?" }],
-  };
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  try {
-    await act(async () =>
-      root.render(
-        <QuestionPanel
-          request={request}
-          answers={emptyQuestionDraft(request)}
-          onChange={() => {}}
-          onSubmit={() => {}}
-          onCancel={() => {}}
-          disabled
-        />,
-      ),
-    );
-    expect(container.querySelector("textarea")?.disabled).toBe(false);
-    expect(
-      [...container.querySelectorAll("button")].find(
-        (item) => item.textContent === "Submit answers",
-      )?.disabled,
-    ).toBe(true);
-  } finally {
-    await act(async () => root.unmount());
-    container.remove();
-  }
-});

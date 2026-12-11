@@ -137,7 +137,7 @@ export function QuestionFormPanel({
             name={name}
             field={field}
             draft={draft[name]!}
-            disabled={disabled}
+            disabled={submitting}
             error={errors[name]}
             onChange={(next) => {
               onChange({ ...draft, [name]: next });
