@@ -3,8 +3,8 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU64, Ordering},
-        mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError},
+        atomic::{AtomicBool, AtomicU64},
+        mpsc::{self, Receiver, Sender, TryRecvError},
     },
     thread,
     time::Duration,
@@ -13,6 +13,8 @@ use std::{
 use tauri::{AppHandle, Manager};
 use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
+#[path = "desktop_runtime_control.rs"]
+mod control;
 #[path = "desktop_runtime_types.rs"]
 mod types;
 pub use types::{DeletionReservation, StartupPaths};
@@ -20,7 +22,6 @@ pub use types::{DeletionReservation, StartupPaths};
 use crate::{
     backend_attempt::{BackendAttempt, BackendLaunch},
     bootstrap::Bootstrap,
-    control_message::QuitState,
     desktop_startup,
     feedback_delivery::FeedbackDelivery,
     log_runs::{LogRun, create_log_run},
@@ -42,6 +43,7 @@ struct Resources {
     debug: Option<Arc<AtomicBool>>,
 }
 
+/// Owns desktop backend startup, shutdown, feedback, and deletion coordination.
 pub struct DesktopRuntime {
     state: Arc<Mutex<StartupState>>,
     resources: Mutex<Resources>,
@@ -50,6 +52,26 @@ pub struct DesktopRuntime {
     deletion_id: AtomicU64,
     feedback: Arc<FeedbackDelivery>,
     owner: String,
+}
+
+impl std::fmt::Debug for DesktopRuntime {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("DesktopRuntime")
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, Copy)]
+enum FailureKind {
+    Startup,
+    Shutdown,
+}
+
+#[derive(Clone, Copy)]
+enum StopKind {
+    Regular,
+    FailedShutdown,
 }
 
 fn text(path: &Path) -> io::Result<String> {
@@ -65,10 +87,11 @@ fn is_foreground(app: &AppHandle) -> io::Result<bool> {
     let hwnd = window
         .hwnd()
         .map_err(|error| io::Error::other(error.to_string()))?;
+    // SAFETY: GetForegroundWindow takes no pointers and returns an opaque window handle.
     Ok(std::ptr::eq(unsafe { GetForegroundWindow() }, hwnd.0))
 }
 
-fn show_runtime_failure(app: &AppHandle, stopping: bool) {
+fn show_runtime_failure(app: &AppHandle, kind: FailureKind) {
     let remote_selected = match app.try_state::<Bootstrap>() {
         Some(bootstrap) => match bootstrap.remote_endpoint() {
             Ok(endpoint) => endpoint.is_some(),
@@ -79,17 +102,18 @@ fn show_runtime_failure(app: &AppHandle, stopping: bool) {
         },
         None => false,
     };
-    if (stopping || !remote_selected)
+    if (matches!(kind, FailureKind::Shutdown) || !remote_selected)
         && let Err(error) = desktop_startup::show_bootstrap(app)
     {
         desktop_startup::report_failure(&error.to_string());
     }
-    if stopping {
+    if matches!(kind, FailureKind::Shutdown) {
         desktop_startup::show_shutdown_failure(app);
     }
 }
 
 impl DesktopRuntime {
+    /// Creates a runtime for the given owner and remote endpoint.
     pub fn new(owner: String, remote_endpoint: Arc<Mutex<Option<String>>>) -> Self {
         let state = Arc::new(Mutex::new(StartupState::default()));
         Self {
@@ -106,6 +130,11 @@ impl DesktopRuntime {
         }
     }
 
+    /// Returns the current startup state.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if startup state is unavailable.
     pub fn snapshot(&self) -> io::Result<StartupSnapshot> {
         Ok(self
             .state
@@ -118,6 +147,15 @@ impl DesktopRuntime {
         &self.feedback
     }
 
+    /// Starts a backend attempt on a worker thread.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the attempt cannot be prepared or the worker cannot start.
+    #[expect(
+        clippy::print_stderr,
+        reason = "Startup may fail before native logging is installed"
+    )]
     pub fn start(
         self: &Arc<Self>,
         app: AppHandle,
@@ -162,7 +200,7 @@ impl DesktopRuntime {
                         state.finish();
                         drop(state);
                         if phase == StartupPhase::Ready {
-                            show_runtime_failure(&app, false);
+                            show_runtime_failure(&app, FailureKind::Startup);
                         }
                         if phase == StartupPhase::Stopping {
                             desktop_startup::show_shutdown_failure(&app);
@@ -170,11 +208,9 @@ impl DesktopRuntime {
                     } else {
                         eprintln!("Goldfinch startup failed: {error}");
                     }
-                } else {
-                    if let Err(error) = runtime.finish_attempt(&app) {
-                        desktop_startup::show_shutdown_failure(&app);
-                        desktop_startup::report_failure(&error.to_string());
-                    }
+                } else if let Err(error) = runtime.finish_attempt(&app) {
+                    desktop_startup::show_shutdown_failure(&app);
+                    desktop_startup::report_failure(&error.to_string());
                 }
             })
         {
@@ -189,22 +225,47 @@ impl DesktopRuntime {
         Ok(())
     }
 
+    /// Requests graceful backend shutdown.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if shutdown cannot be requested.
     pub fn request_shutdown(&self) -> io::Result<()> {
-        self.request_stop(RuntimeCommand::Shutdown, false, None)
+        self.request_stop(RuntimeCommand::Shutdown, StopKind::Regular, None)
     }
 
+    /// Requests shutdown before launching a prepared update.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if shutdown cannot be requested.
     pub fn request_update_shutdown(&self, update: PreparedUpdate) -> io::Result<()> {
-        self.request_stop(RuntimeCommand::Shutdown, false, Some(update))
+        self.request_stop(RuntimeCommand::Shutdown, StopKind::Regular, Some(update))
     }
 
+    /// Requests immediate backend termination.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if termination cannot be requested.
     pub fn request_force_quit(&self) -> io::Result<()> {
-        self.request_stop(RuntimeCommand::ForceQuit, false, None)
+        self.request_stop(RuntimeCommand::ForceQuit, StopKind::Regular, None)
     }
 
+    /// Forces termination after an earlier shutdown failure.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if termination cannot be requested.
     pub fn force_failed_shutdown(&self) -> io::Result<()> {
-        self.request_stop(RuntimeCommand::ForceQuit, true, None)
+        self.request_stop(RuntimeCommand::ForceQuit, StopKind::FailedShutdown, None)
     }
 
+    /// Waits for the shutdown deadline and checks whether it has expired.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if startup state is unavailable.
     pub fn wait_for_shutdown_timeout(&self) -> io::Result<bool> {
         thread::sleep(SHUTDOWN_TIMEOUT);
         Ok(self
@@ -217,7 +278,7 @@ impl DesktopRuntime {
     fn request_stop(
         &self,
         command: RuntimeCommand,
-        failed_shutdown: bool,
+        kind: StopKind,
         update: Option<PreparedUpdate>,
     ) -> io::Result<()> {
         let shutdown = self
@@ -235,7 +296,7 @@ impl DesktopRuntime {
             .pending_update
             .lock()
             .map_err(|_| io::Error::other("Pending update state is unavailable"))?;
-        let preserve_pending = if failed_shutdown {
+        let preserve_pending = if matches!(kind, StopKind::FailedShutdown) {
             state.force_stopping()?;
             false
         } else if update.is_some() {
@@ -256,110 +317,11 @@ impl DesktopRuntime {
         Ok(())
     }
 
-    pub fn check_quit(&self) -> io::Result<QuitState> {
-        let (reply, result) = mpsc::channel();
-        self.send_control(RuntimeCommand::CheckQuit(reply))?;
-        match result.recv_timeout(SHUTDOWN_TIMEOUT) {
-            Ok(result) => result,
-            Err(RecvTimeoutError::Disconnected) => {
-                Err(io::Error::other("The backend Quit check was interrupted"))
-            }
-            Err(RecvTimeoutError::Timeout) => Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "The backend did not answer the Quit check.",
-            )),
-        }
-    }
-
-    pub fn cancel_quit(&self) -> io::Result<()> {
-        let (reply, result) = mpsc::channel();
-        self.send_control(RuntimeCommand::CancelQuit(reply))?;
-        result.recv_timeout(SHUTDOWN_TIMEOUT).map_err(|error| {
-            io::Error::other(format!("Cannot confirm Quit cancellation: {error}"))
-        })?
-    }
-
-    pub fn begin_session_deletion(
-        &self,
-        cwd: String,
-        session_file: String,
-        session_id: String,
-        token: Option<String>,
-    ) -> io::Result<DeletionReservation> {
-        let id = format!(
-            "delete-{}",
-            self.deletion_id.fetch_add(1, Ordering::Relaxed)
-        );
-        let (reply, result) = mpsc::channel();
-        self.send_control(RuntimeCommand::BeginDeletion {
-            id: id.clone(),
-            cwd,
-            session_file,
-            session_id,
-            token,
-            reply,
-        })?;
-        match result.recv_timeout(SHUTDOWN_TIMEOUT) {
-            Ok(result) => result.map(|token| DeletionReservation { id, token }),
-            Err(error) => {
-                self.send_control(RuntimeCommand::AbandonDeletion {
-                    id,
-                    confirmed: false,
-                })
-                    .map_err(|release| io::Error::other(format!(
-                        "Cannot prepare session deletion: {error}; cannot cancel the request: {release}"
-                    )))?;
-                Err(io::Error::other(format!(
-                    "Cannot prepare session deletion: {error}. No file was deleted."
-                )))
-            }
-        }
-    }
-
-    pub fn finish_session_deletion(
-        &self,
-        reservation: DeletionReservation,
-        deleted: bool,
-    ) -> io::Result<()> {
-        let (reply, result) = mpsc::channel();
-        self.send_control(RuntimeCommand::FinishDeletion {
-            token: reservation.token,
-            deleted,
-            reply,
-        })?;
-        let outcome = result
-            .recv_timeout(SHUTDOWN_TIMEOUT)
-            .map_err(|error| {
-                io::Error::other(format!(
-                    "Cannot confirm session deletion was released: {error}"
-                ))
-            })
-            .and_then(|result| result);
-        if outcome.is_err() {
-            self.send_control(RuntimeCommand::AbandonDeletion {
-                id: reservation.id,
-                confirmed: deleted,
-            })
-            .map_err(|error| {
-                io::Error::other(format!(
-                    "{}; cannot cancel the reservation: {error}",
-                    outcome.as_ref().unwrap_err()
-                ))
-            })?;
-        }
-        outcome
-    }
-
-    fn send_control(&self, command: RuntimeCommand) -> io::Result<()> {
-        self.shutdown
-            .lock()
-            .map_err(|_| io::Error::other("Shutdown control is unavailable"))?
-            .as_ref()
-            .ok_or_else(|| io::Error::other("No backend attempt is active"))?
-            .send(command)
-            .map_err(|error| io::Error::other(format!("Cannot send backend control: {error}")))
-    }
-
+    /// Cancels shutdown and clears any pending update.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if state is unavailable or shutdown cannot be canceled.
     pub fn cancel_shutdown(&self) -> io::Result<()> {
         let mut state = self
             .state
@@ -477,6 +439,10 @@ impl DesktopRuntime {
         Ok((paths, id, directory, debug, payload))
     }
 
+    #[expect(
+        clippy::match_same_arms,
+        reason = "Deletion replies use distinct success types and cannot share a match binding"
+    )]
     fn run_attempt(
         &self,
         app: &AppHandle,
@@ -533,7 +499,16 @@ impl DesktopRuntime {
             debug,
             shutdown,
             SHUTDOWN_TIMEOUT,
-            |stopping| show_runtime_failure(app, stopping),
+            |stopping| {
+                show_runtime_failure(
+                    app,
+                    if stopping {
+                        FailureKind::Shutdown
+                    } else {
+                        FailureKind::Startup
+                    },
+                );
+            },
             |feedback| {
                 let app = app.clone();
                 self.feedback.deliver(feedback, move || is_foreground(&app))
