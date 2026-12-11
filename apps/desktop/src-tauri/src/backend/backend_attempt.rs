@@ -1,6 +1,6 @@
 use std::{
     ffi::OsString,
-    io,
+    fmt, io,
     path::PathBuf,
     process::ExitStatus,
     sync::mpsc::RecvTimeoutError,
@@ -18,38 +18,71 @@ use crate::{
     startup_handshake::{HandshakeAction, StartupHandshake},
 };
 
+/// Inputs required to spawn a backend and send its start message.
+#[derive(Debug)]
 pub struct BackendLaunch {
+    /// Backend executable path.
     pub executable: PathBuf,
+    /// Arguments passed to the executable.
     pub arguments: Vec<OsString>,
+    /// Directory containing bundled Pi resources.
     pub pi_resources: PathBuf,
+    /// Ownership marker name.
     pub owner: String,
+    /// Control pipe name.
     pub pipe: String,
+    /// Application data root.
     pub data_root: String,
+    /// Directory for logs from this run.
     pub run_directory: String,
+    /// Identifier for this run.
     pub run_id: String,
+    /// Directory containing bundled sounds.
     pub sounds_directory: String,
+    /// Directory containing the frontend.
     pub frontend_directory: String,
+    /// Desktop application version.
     pub app_version: String,
 }
 
+/// Event observed while starting or supervising a backend.
+#[derive(Debug)]
+#[non_exhaustive]
 pub enum BackendEvent {
+    /// Backend debug logging setting.
     LogLevel(bool),
+    /// Backend endpoint after startup.
     Ready(String),
+    /// Local network listener state and optional error.
     LocalNetworkStatus(bool, Option<String>),
+    /// Conversation feedback has been enabled.
     ConversationFeedbackEnabled,
+    /// Feedback associated with a conversation or provider operation.
     ConversationFeedback(ConversationFeedback),
+    /// Updated session display name.
     ConversationSessionName(String, Option<String>),
+    /// State needed for a quit decision.
     QuitState(QuitState),
+    /// Quit preparation was canceled.
     QuitCanceled,
+    /// Result of reserving a session deletion.
     SessionDeletionBegun(String, BeginDeletionResult),
+    /// Result of finishing a session deletion.
     SessionDeletionFinished(String, FinishDeletionResult),
+    /// Startup or operational failure reported by the backend.
     Failure(BackendControl),
+    /// Startup timed out and termination was attempted.
     TimedOut {
+        /// Failure to terminate the child, if any.
         termination_error: Option<io::Error>,
     },
+    /// Child exited and its control reader and output were collected.
     Exited {
+        /// Child process exit status.
         status: ExitStatus,
+        /// Retained standard-error output.
         stderr_tail: Vec<u8>,
+        /// Whether startup timeout caused termination.
         forced: bool,
     },
 }
@@ -62,6 +95,7 @@ enum StopReason {
     Timeout,
 }
 
+/// Owns one backend child process and its startup handshake.
 pub struct BackendAttempt {
     child: BackendChild,
     reader: Option<ControlReader>,
@@ -73,7 +107,22 @@ pub struct BackendAttempt {
     reader_closed: bool,
 }
 
+impl fmt::Debug for BackendAttempt {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("BackendAttempt")
+            .field("reader_closed", &self.reader_closed)
+            .field("exit", &self.exit)
+            .finish_non_exhaustive()
+    }
+}
+
 impl BackendAttempt {
+    /// Spawns the backend and starts its control reader.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the timeout is invalid or the pipe or child cannot be created.
     pub fn spawn(launch: BackendLaunch, timeout: Duration) -> io::Result<Self> {
         let deadline = Instant::now().checked_add(timeout).ok_or_else(|| {
             io::Error::new(
@@ -102,6 +151,16 @@ impl BackendAttempt {
         })
     }
 
+    /// Polls the child and control reader for the next event.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the attempt has finished or an operation on the child,
+    /// control pipe, or output fails.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the active control reader is missing, violating the attempt invariant.
     pub fn poll(&mut self) -> io::Result<Option<BackendEvent>> {
         if self.is_finished() {
             return Err(io::Error::other("Backend attempt is already finished"));
@@ -264,6 +323,12 @@ impl BackendAttempt {
         Ok(None)
     }
 
+    /// Requests conversation feedback after the backend becomes ready.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the backend is stopping, feedback cannot be enabled,
+    /// or the request cannot be sent.
     pub fn enable_conversation_feedback(&mut self) -> io::Result<()> {
         if !self.can_request_shutdown() {
             return Err(io::Error::other("Backend is stopping"));
@@ -276,6 +341,11 @@ impl BackendAttempt {
         Ok(())
     }
 
+    /// Requests the state needed for a quit decision.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the backend is not ready or the request cannot be sent.
     pub fn prepare_quit(&mut self) -> io::Result<()> {
         if !self.can_request_shutdown() || !self.handshake.is_ready() {
             return Err(io::Error::other("Backend is not ready to check Quit"));
@@ -283,6 +353,11 @@ impl BackendAttempt {
         self.child.send(&ParentControl::PrepareQuit)
     }
 
+    /// Requests cancellation of quit preparation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the backend is not ready or the request cannot be sent.
     pub fn cancel_quit(&mut self) -> io::Result<()> {
         if !self.can_request_shutdown() || !self.handshake.is_ready() {
             return Err(io::Error::other("Backend is not ready to cancel Quit"));
@@ -290,6 +365,11 @@ impl BackendAttempt {
         self.child.send(&ParentControl::CancelQuit)
     }
 
+    /// Requests a session deletion reservation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the backend is not ready or the request cannot be sent.
     pub fn begin_session_deletion(
         &mut self,
         request_id: &str,
@@ -310,6 +390,15 @@ impl BackendAttempt {
         })
     }
 
+    /// Requests completion of a session deletion reservation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the backend is not ready or the request cannot be sent.
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "The public method preserves the control protocol's deleted flag."
+    )]
     pub fn finish_session_deletion(
         &mut self,
         request_id: &str,
@@ -326,6 +415,11 @@ impl BackendAttempt {
         })
     }
 
+    /// Sends a graceful shutdown request to the backend.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the backend is already stopping or the request cannot be sent.
     pub fn request_shutdown(&mut self) -> io::Result<()> {
         if !self.can_request_shutdown() {
             return Err(io::Error::other("Backend is already stopping"));
@@ -338,6 +432,11 @@ impl BackendAttempt {
         Ok(())
     }
 
+    /// Terminates the backend if it is still running.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if force quit is unavailable or the child cannot be queried or terminated.
     pub fn force_quit(&mut self) -> io::Result<()> {
         if !self.can_force_quit() {
             return Err(io::Error::other("Backend is already stopping"));
@@ -350,6 +449,7 @@ impl BackendAttempt {
         Ok(())
     }
 
+    /// Closes the backend input after an error if the attempt is still active.
     pub fn stop_after_error(&mut self) {
         if !self.is_finished() && self.stop.is_none() {
             self.stop = Some(StopReason::Error);
@@ -357,10 +457,12 @@ impl BackendAttempt {
         }
     }
 
+    /// Reports whether the control reader has been collected.
     pub fn is_finished(&self) -> bool {
         self.reader.is_none()
     }
 
+    /// Reports whether the backend can accept a shutdown request.
     pub fn can_request_shutdown(&self) -> bool {
         self.stop.is_none()
             && !self.handshake.has_failed()
@@ -368,10 +470,12 @@ impl BackendAttempt {
             && !self.is_finished()
     }
 
+    /// Reports whether force quit is still available.
     pub fn can_force_quit(&self) -> bool {
         self.stop != Some(StopReason::ForceQuit) && self.exit.is_none() && !self.is_finished()
     }
 
+    /// Reports whether graceful shutdown or force quit was requested.
     pub fn shutdown_requested(&self) -> bool {
         matches!(
             self.stop,
@@ -379,6 +483,7 @@ impl BackendAttempt {
         )
     }
 
+    /// Reports whether force quit was requested.
     pub fn force_quit_requested(&self) -> bool {
         self.stop == Some(StopReason::ForceQuit)
     }
