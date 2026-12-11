@@ -13,6 +13,8 @@ use std::{
 mod command;
 #[path = "startup_supervisor_deletion.rs"]
 mod deletion;
+#[path = "startup_supervisor_quit.rs"]
+mod quit;
 #[path = "startup_supervisor_support.rs"]
 mod support;
 pub use command::RuntimeCommand;
@@ -295,51 +297,16 @@ pub fn supervise(
                     attempt.stop_after_error();
                 }
             }
-            Ok(Some(BackendEvent::QuitState(session))) => match pending_quit.take() {
-                Some(PendingQuit::Checking { reply, cancel }) => {
-                    let abandoned = reply.send(Ok(session)).is_err();
-                    if abandoned || cancel.is_some() {
-                        if let Err(error) = attempt.cancel_quit() {
-                            if let Some(cancel) = cancel {
-                                let _ = cancel.send(Err(error));
-                            } else {
-                                fail(
-                                    &state,
-                                    format!("Cannot restore conversation admission: {error}"),
-                                    &notify_failure,
-                                )?;
-                            }
-                        } else {
-                            pending_quit = Some(PendingQuit::Canceling(cancel));
-                        }
-                    } else {
-                        pending_quit = Some(PendingQuit::Prepared);
-                    }
-                }
-                _ => {
-                    fail(
-                        &state,
-                        "Unexpected backend Quit response".into(),
-                        &notify_failure,
-                    )?;
-                    attempt.stop_after_error();
-                }
-            },
-            Ok(Some(BackendEvent::QuitCanceled)) => match pending_quit.take() {
-                Some(PendingQuit::Canceling(reply)) => {
-                    if let Some(reply) = reply {
-                        let _ = reply.send(Ok(()));
-                    }
-                }
-                _ => {
-                    fail(
-                        &state,
-                        "Unexpected backend Quit cancellation".into(),
-                        &notify_failure,
-                    )?;
-                    attempt.stop_after_error();
-                }
-            },
+            Ok(Some(BackendEvent::QuitState(session))) => quit::state_received(
+                &mut attempt,
+                &state,
+                &mut pending_quit,
+                &notify_failure,
+                session,
+            )?,
+            Ok(Some(BackendEvent::QuitCanceled)) => {
+                quit::canceled(&mut attempt, &state, &mut pending_quit, &notify_failure)?
+            }
             Ok(Some(BackendEvent::SessionDeletionBegun(id, result))) => deletion::begun(
                 &mut attempt,
                 &state,
