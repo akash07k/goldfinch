@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
 import { createConversationAnnouncements } from "contracts";
 import { createConversation } from "../conversation";
+import { createQuestionJournal } from "../../extensions/question-journal";
+import { createQuestionRequests } from "../../extensions/question-requests";
 import * as piSession from "../../sessions/session";
 import { cleanupFixtures, fixture, loadFaux } from "../../test-fixture";
 
@@ -27,8 +29,8 @@ it("routes native questions to their owning sessions and continues after answers
             id: `question-${id}`,
             name: "ask_user",
             arguments: {
-              title: "Question",
-              questions: [{ kind: "text", question: "Why?" }],
+              message: "Question",
+              requestedSchema: { properties: { reason: { type: "string", title: "Why?" } } },
             },
           },
         ],
@@ -53,7 +55,7 @@ it("routes native questions to their owning sessions and continues after answers
       observer.receive(event);
       if (event.type !== "conversation-state") return;
       for (const session of [event.session, ...(event.background ?? [])]) {
-        if (!session?.inputs.some((input) => input.method === "question")) continue;
+        if (!session?.questions?.length) continue;
         if (session.sessionId === first.getSessionId()) firstReady.resolve();
         if (session.sessionId === second.getSessionId()) secondReady.resolve();
       }
@@ -61,6 +63,11 @@ it("routes native questions to their owning sessions and continues after answers
     (error) => {
       throw error;
     },
+    undefined,
+    undefined,
+    createQuestionRequests(createQuestionJournal(root), (error) => {
+      throw error;
+    }),
   );
   try {
     expect(await conversation.open(first)).toBe(true);
@@ -71,7 +78,7 @@ it("routes native questions to their owning sessions and continues after answers
         throw new Error("First session finished without asking.");
       }),
     ]);
-    const firstRequest = conversation.snapshot().session?.inputs[0];
+    const firstRequest = conversation.snapshot().session?.questions?.[0];
     if (!firstRequest) throw new Error("Missing first question.");
     expect(await conversation.open(second)).toBe(true);
     const secondPrompt = conversation.prompt(second.getSessionId(), "Second");
@@ -81,28 +88,40 @@ it("routes native questions to their owning sessions and continues after answers
         throw new Error("Second session finished without asking.");
       }),
     ]);
-    const secondRequest = conversation.snapshot().session?.inputs[0];
+    const secondRequest = conversation.snapshot().session?.questions?.[0];
     if (!secondRequest) throw new Error("Missing second question.");
-    expect(() =>
-      conversation.respond({
+    expect(
+      await conversation.respondQuestion({
         sessionId: secondRequest.sessionId,
         id: firstRequest.id,
-        value: null,
+        submissionId: "wrong-session",
+        response: { outcome: "cancelled" },
       }),
-    ).toThrow(/no longer pending/i);
-    conversation.respond({
-      sessionId: firstRequest.sessionId,
-      id: firstRequest.id,
-      value: {
-        answers: [{ selected: [], custom: "Because", comment: "", skipped: false }],
-      },
-    });
-    conversation.respond({ sessionId: secondRequest.sessionId, id: secondRequest.id, value: null });
+    ).toEqual({ status: "unknown" });
+    expect(
+      await conversation.respondQuestion({
+        sessionId: firstRequest.sessionId,
+        id: firstRequest.id,
+        submissionId: "first-answer",
+        response: {
+          outcome: "answered",
+          answers: { reason: { kind: "value", value: "Because" } },
+        },
+      }),
+    ).toEqual({ status: "accepted" });
+    expect(
+      await conversation.respondQuestion({
+        sessionId: secondRequest.sessionId,
+        id: secondRequest.id,
+        submissionId: "second-answer",
+        response: { outcome: "cancelled" },
+      }),
+    ).toEqual({ status: "accepted" });
     await Promise.all([firstPrompt, secondPrompt]);
     expect(announcements.filter((message) => message.includes("Input requested."))).toHaveLength(2);
     for (const [manager, status] of [
       [first, "answered"],
-      [second, "canceled"],
+      [second, "cancelled"],
     ] as const) {
       const restored = SessionManager.open(manager.getSessionFile()!, undefined, cwd);
       expect(restored.getBranch()).toContainEqual(
@@ -111,7 +130,9 @@ it("routes native questions to their owning sessions and continues after answers
           message: expect.objectContaining({
             role: "toolResult",
             toolName: "ask_user",
-            details: expect.objectContaining({ status }),
+            details: expect.objectContaining({
+              response: expect.objectContaining({ outcome: status }),
+            }),
           }),
         }),
       );
@@ -144,8 +165,8 @@ it.each(["stop", "quit"] as const)(
             id: "interrupted-question",
             name: "ask_user",
             arguments: {
-              title: "Question",
-              questions: [{ kind: "text", question: "Why?" }],
+              message: "Question",
+              requestedSchema: { properties: { reason: { type: "string", title: "Why?" } } },
             },
           },
         ],
@@ -162,17 +183,28 @@ it.each(["stop", "quit"] as const)(
     const ready = Promise.withResolvers<void>();
     const conversation = createConversation(
       (event) => {
-        if (event.type === "conversation-state" && event.session?.inputs.length) ready.resolve();
+        if (event.type === "conversation-state" && event.session?.questions?.length)
+          ready.resolve();
       },
       (error) => {
         throw error;
       },
+      undefined,
+      undefined,
+      createQuestionRequests(createQuestionJournal(root), (error) => {
+        throw error;
+      }),
     );
     const reopened = createConversation(
       () => {},
       (error) => {
         throw error;
       },
+      undefined,
+      undefined,
+      createQuestionRequests(createQuestionJournal(root), (error) => {
+        throw error;
+      }),
     );
     try {
       expect(await conversation.open(manager)).toBe(true);
@@ -187,7 +219,7 @@ it.each(["stop", "quit"] as const)(
       if (interruption === "stop") {
         await conversation.stop(manager.getSessionId());
         await prompting;
-        expect(conversation.snapshot().session?.inputs).toEqual([]);
+        expect(conversation.snapshot().session?.questions).toEqual([]);
         await conversation.close();
       } else {
         expect(conversation.prepareQuit()).toHaveLength(1);
@@ -198,14 +230,16 @@ it.each(["stop", "quit"] as const)(
       const callsBeforeReopen = provider.state.callCount;
       const restored = SessionManager.open(manager.getSessionFile()!, undefined, cwd);
       expect(await reopened.open(restored)).toBe(true);
-      expect(reopened.snapshot().session?.inputs).toEqual([]);
+      expect(reopened.snapshot().session?.questions ?? []).toEqual([]);
       expect(provider.state.callCount).toBe(callsBeforeReopen);
       expect(restored.getBranch()).not.toContainEqual(
         expect.objectContaining({
           message: expect.objectContaining({
             role: "toolResult",
             toolName: "ask_user",
-            details: expect.objectContaining({ status: "answered" }),
+            details: expect.objectContaining({
+              response: expect.objectContaining({ outcome: "answered" }),
+            }),
           }),
         }),
       );

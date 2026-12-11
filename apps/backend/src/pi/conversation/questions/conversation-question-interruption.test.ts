@@ -3,6 +3,8 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
 import { createConversation } from "../conversation";
+import { createQuestionJournal } from "../../extensions/question-journal";
+import { createQuestionRequests } from "../../extensions/question-requests";
 import * as piSession from "../../sessions/session";
 import { cleanupFixtures, fixture, loadFaux } from "../../test-fixture";
 
@@ -34,6 +36,7 @@ it.each(["pending", "answered"] as const)(
         cwd,
         sessionFile,
         mode,
+        root,
       ],
       { env: process.env, stdout: "pipe", stderr: "pipe" },
     );
@@ -50,10 +53,30 @@ it.each(["pending", "answered"] as const)(
         message: expect.objectContaining({
           role: "toolResult",
           toolName: "ask_user",
-          details: expect.objectContaining({ status: "answered" }),
+          details: expect.objectContaining({
+            response: expect.objectContaining({ outcome: "answered" }),
+          }),
         }),
       }),
     );
+    const journal = createQuestionJournal(root);
+    const recovered = await journal.list();
+    expect(recovered.errors).toEqual([]);
+    if (mode === "answered") {
+      expect(recovered.records).toEqual([
+        expect.objectContaining({
+          sessionId: manager.getSessionId(),
+          toolCallId: "question",
+          submissionId: "answer",
+          response: {
+            outcome: "answered",
+            answers: { reason: { kind: "value", value: "Because" } },
+          },
+        }),
+      ]);
+    } else {
+      expect(recovered.records).toEqual([]);
+    }
     const { fauxProvider, fauxAssistantMessage } = await loadFaux();
     const provider = fauxProvider();
     provider.setResponses([fauxAssistantMessage("After reopening.")]);
@@ -68,10 +91,15 @@ it.each(["pending", "answered"] as const)(
       (error) => {
         throw error;
       },
+      undefined,
+      undefined,
+      createQuestionRequests(journal, (error) => {
+        throw error;
+      }),
     );
     try {
       expect(await conversation.open(restored)).toBe(true);
-      expect(conversation.snapshot().session?.inputs).toEqual([]);
+      expect(conversation.snapshot().session?.questions ?? []).toEqual([]);
       expect(provider.state.callCount).toBe(0);
       await conversation.prompt(restored.getSessionId(), "Continue");
       expect(restored.getBranch().at(-1)).toMatchObject({

@@ -4,6 +4,7 @@ import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-age
 import {
   defaultSettings,
   validateConversationEvent,
+  validateQuestionFormSubmissionResult,
   type ClassifiedConversationFeedback,
 } from "contracts";
 import * as piSession from "../../pi/sessions/session";
@@ -27,8 +28,8 @@ it("streams a background question and accepts its answer through the conversatio
           id: "question-call",
           name: "ask_user",
           arguments: {
-            title: "Question",
-            questions: [{ kind: "text", question: "Why?" }],
+            message: "Question",
+            requestedSchema: { properties: { reason: { type: "string", title: "Why?" } } },
           },
         },
       ],
@@ -110,7 +111,7 @@ it("streams a background question and accepts its answer through the conversatio
           state.session?.sessionId !== owner.getSessionId()
         )
           continue;
-        const question = state.session.inputs.find((request) => request.method === "question");
+        const question = state.session.questions?.[0];
         if (Boolean(question) === present) return question?.id;
       }
     }
@@ -132,10 +133,10 @@ it("streams a background question and accepts its answer through the conversatio
       if (event.type !== "conversation-state") continue;
       const pending = event.background?.find(
         (session) => session.sessionId === owner.getSessionId(),
-      )?.inputs[0];
-      if (pending?.method === "question") input = pending;
+      )?.questions?.[0];
+      if (pending) input = pending;
     }
-    expect(input.questions[0]?.question).toBe("Why?");
+    expect(input.form.requestedSchema.properties.reason?.title).toBe("Why?");
     expect(selectedAtInput).toEqual([other.getSessionId()]);
     expect(feedback.filter((event) => event.kind === "input")).toEqual([
       expect.objectContaining({
@@ -146,30 +147,44 @@ it("streams a background question and accepts its answer through the conversatio
       }),
     ]);
     expect(await pendingViews).toEqual([input.id, input.id]);
-    const answer = { answers: [{ selected: [], custom: "Because", comment: "", skipped: false }] };
     expect(
-      (await post("input", { sessionId: other.getSessionId(), id: input.id, value: answer }))
-        .status,
-    ).toBe(409);
+      await (
+        await post("question-response", {
+          sessionId: other.getSessionId(),
+          id: input.id,
+          submissionId: "wrong-session",
+          response: { outcome: "cancelled" },
+        })
+      ).json(),
+    ).toEqual({ status: "unknown" });
     const resolvedViews = Promise.all(viewers.map((viewer) => waitForInput(viewer, false)));
     const responses = await Promise.all(
       ["first", "second"].map(async (controller) =>
-        handler.app.request("http://127.0.0.1:1234/api/conversation/input", {
+        handler.app.request("http://127.0.0.1:1234/api/conversation/question-response", {
           method: "POST",
           headers: { "content-type": "application/json", "x-goldfinch-controller": controller },
           body: JSON.stringify({
             sessionId: owner.getSessionId(),
             id: input.id,
-            value: {
-              answers: [
-                { selected: [], custom: `Answer from ${controller}`, comment: "", skipped: false },
-              ],
+            submissionId: controller,
+            response: {
+              outcome: "answered",
+              answers: { reason: { kind: "value", value: `Answer from ${controller}` } },
             },
           }),
         }),
       ),
     );
-    expect(responses.map((response) => response.status).sort((a, b) => a - b)).toEqual([200, 409]);
+    expect(responses.map((response) => response.status)).toEqual([200, 200]);
+    const outcomes = await Promise.all(
+      responses.map(async (response) =>
+        validateQuestionFormSubmissionResult(await response.json()),
+      ),
+    );
+    expect(outcomes.map((outcome) => outcome.status).sort((a, b) => a.localeCompare(b))).toEqual([
+      "accepted",
+      "settled",
+    ]);
     await resolvedViews;
     while (true) {
       const chunk = await eventReader.read();
@@ -192,7 +207,7 @@ it("streams a background question and accepts its answer through the conversatio
     expect(owner.getBranch().at(-1)).toMatchObject({
       message: { role: "assistant", content: [{ type: "text", text: "Continuing." }] },
     });
-    const winner = responses.findIndex((response) => response.status === 200);
+    const winner = outcomes.findIndex((outcome) => outcome.status === "accepted");
     const branch = JSON.stringify(owner.getBranch());
     expect(branch).toContain(`Answer from ${["first", "second"][winner]}`);
     expect(branch).not.toContain(`Answer from ${["first", "second"][1 - winner]}`);

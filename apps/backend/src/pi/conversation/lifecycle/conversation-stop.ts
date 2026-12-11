@@ -14,19 +14,30 @@ export function releaseConversationRuntime(record: ConversationRuntime) {
   const opening = record.opening;
   const release = Promise.resolve().then(async () => {
     if (opening) await opening;
-    const [interruption] = await Promise.allSettled([
-      Promise.resolve().then(() => record.questions?.interruptAll()),
-    ]);
+    const hasPendingQuestions = Boolean(record.questions?.pending().length);
+    let interruption: Promise<void>;
+    try {
+      interruption = Promise.resolve(record.questions?.interruptAll());
+    } catch (error) {
+      interruption = Promise.reject(error);
+    }
     const session = record.session;
     if (!session) {
       record.transcript?.close();
-      if (interruption.status === "rejected") throw interruption.reason;
+      await interruption;
       return [];
     }
     try {
       session.abortBash();
+      const abort = hasPendingQuestions
+        ? interruption.then(
+            () => session.abort(),
+            () => session.abort(),
+          )
+        : session.abort();
       const results = await Promise.allSettled([
-        session.abort(),
+        abort,
+        interruption,
         ...record.submissions,
         ...record.modelChanges,
         ...(record.navigation ? [record.navigation] : []),
@@ -35,16 +46,16 @@ export function releaseConversationRuntime(record: ConversationRuntime) {
         // Request callers report operation failures; shutdown only waits for settlement.
         Promise.allSettled(record.operations),
       ]);
-      const abort = results[0];
-      if (abort.status === "rejected") {
-        if (interruption.status === "rejected")
-          throw new AggregateError([interruption.reason, abort.reason], "Cannot release session");
-        throw abort.reason;
+      const [aborted, interrupted] = results;
+      if (aborted.status === "rejected") {
+        if (interrupted.status === "rejected")
+          throw new AggregateError([interrupted.reason, aborted.reason], "Cannot release session");
+        throw aborted.reason;
       }
       const failure =
-        interruption.status === "rejected"
-          ? interruption
-          : results.slice(1).find((result) => result.status === "rejected");
+        interrupted.status === "rejected"
+          ? interrupted
+          : results.slice(2).find((result) => result.status === "rejected");
       if (failure?.status !== "rejected") return await shutdownSession(session);
       try {
         await shutdownSession(session);

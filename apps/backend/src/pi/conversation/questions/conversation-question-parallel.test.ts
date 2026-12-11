@@ -3,6 +3,8 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
 import { createConversation } from "../conversation";
+import { createQuestionJournal } from "../../extensions/question-journal";
+import { createQuestionRequests } from "../../extensions/question-requests";
 import * as piSession from "../../sessions/session";
 import { cleanupFixtures, fixture, loadFaux } from "../../test-fixture";
 
@@ -39,8 +41,8 @@ it("records an answered question only after parallel tools settle", async () => 
           id: "question",
           name: "ask_user",
           arguments: {
-            title: "Question",
-            questions: [{ kind: "text", question: "Why?" }],
+            message: "Question",
+            requestedSchema: { properties: { reason: { type: "string", title: "Why?" } } },
           },
         },
         { type: "toolCall", id: "wait", name: "wait_fixture", arguments: {} },
@@ -59,7 +61,7 @@ it("records an answered question only after parallel tools settle", async () => 
   const answered = Promise.withResolvers<void>();
   const conversation = createConversation(
     (event) => {
-      if (event.type === "conversation-state" && event.session?.inputs.length) ready.resolve();
+      if (event.type === "conversation-state" && event.session?.questions?.length) ready.resolve();
       if (
         event.type === "conversation-event" &&
         event.event.type === "tool_execution_end" &&
@@ -71,20 +73,29 @@ it("records an answered question only after parallel tools settle", async () => 
     (error) => {
       throw error;
     },
+    undefined,
+    undefined,
+    createQuestionRequests(createQuestionJournal(root), (error) => {
+      throw error;
+    }),
   );
   try {
     expect(await conversation.open(manager)).toBe(true);
     const prompt = conversation.prompt(manager.getSessionId(), "Ask");
     await Promise.all([ready.promise, entered.promise]);
-    const request = conversation.snapshot().session?.inputs[0];
+    const request = conversation.snapshot().session?.questions?.[0];
     if (!request) throw new Error("Missing question.");
-    conversation.respond({
-      sessionId: request.sessionId,
-      id: request.id,
-      value: {
-        answers: [{ selected: [], custom: "Because", comment: "", skipped: false }],
-      },
-    });
+    expect(
+      await conversation.respondQuestion({
+        sessionId: request.sessionId,
+        id: request.id,
+        submissionId: "answer",
+        response: {
+          outcome: "answered",
+          answers: { reason: { kind: "value", value: "Because" } },
+        },
+      }),
+    ).toEqual({ status: "accepted" });
     await answered.promise;
     const before = SessionManager.open(manager.getSessionFile()!, undefined, cwd);
     expect(before.getBranch()).not.toContainEqual(
@@ -100,7 +111,9 @@ it("records an answered question only after parallel tools settle", async () => 
         message: expect.objectContaining({
           role: "toolResult",
           toolName: "ask_user",
-          details: expect.objectContaining({ status: "answered" }),
+          details: expect.objectContaining({
+            response: expect.objectContaining({ outcome: "answered" }),
+          }),
         }),
       }),
     );

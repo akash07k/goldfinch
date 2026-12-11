@@ -1,10 +1,11 @@
 import { createAgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
-import { createAskUserTool } from "../../../extensions/ask-user";
-import { createInputRequests } from "../../../extensions/input";
+import { createQuestionFormTool } from "../../../extensions/question-form-tool";
+import { createQuestionJournal } from "../../../extensions/question-journal";
+import { createQuestionRequests } from "../../../extensions/question-requests";
 import { guardFixtureNetwork, loadFaux } from "../../../test-fixture";
 
-const [cwd, sessionFile, mode] = process.argv.slice(2);
-if (!cwd || !sessionFile || (mode !== "pending" && mode !== "answered")) {
+const [cwd, sessionFile, mode, root] = process.argv.slice(2);
+if (!cwd || !sessionFile || !root || (mode !== "pending" && mode !== "answered")) {
   throw new Error("Missing interrupted-question fixture arguments.");
 }
 guardFixtureNetwork();
@@ -22,18 +23,30 @@ function exitAfterAnswer() {
   if (waitStarted && questionFinished) exitAtBoundary();
 }
 const manager = SessionManager.open(sessionFile, undefined, cwd);
-const inputs = createInputRequests(manager.getSessionId(), () => {
-  const request = inputs.pending()[0];
+const requests = createQuestionRequests(createQuestionJournal(root), (error) => {
+  throw error;
+});
+const notify = () => {
+  const request = requests.pending(manager.getSessionId())[0];
   if (!request) return;
   if (mode === "pending") exitAtBoundary();
   else {
-    queueMicrotask(() =>
-      inputs.respond(request.sessionId, request.id, {
-        answers: [{ selected: [], custom: "Because", comment: "", skipped: false }],
-      }),
-    );
+    queueMicrotask(() => {
+      void requests.submit(
+        {
+          sessionId: request.sessionId,
+          id: request.id,
+          submissionId: "answer",
+          response: {
+            outcome: "answered",
+            answers: { reason: { kind: "value", value: "Because" } },
+          },
+        },
+        { kind: "user" },
+      );
+    });
   }
-});
+};
 Reflect.set(globalThis, "__goldfinchWaitTool", () => {
   waitStarted = true;
   exitAfterAnswer();
@@ -42,7 +55,7 @@ Reflect.set(globalThis, "__goldfinchWaitTool", () => {
 const { session } = await createAgentSession({
   cwd,
   sessionManager: manager,
-  customTools: [createAskUserTool(inputs)],
+  customTools: [createQuestionFormTool(requests, manager.getSessionId(), notify)],
 });
 await session.bindExtensions({
   onError: ({ error }) => {
@@ -64,7 +77,10 @@ provider.setResponses([
         type: "toolCall",
         id: "question",
         name: "ask_user",
-        arguments: { title: "Question", questions: [{ kind: "text", question: "Why?" }] },
+        arguments: {
+          message: "Question",
+          requestedSchema: { properties: { reason: { type: "string", title: "Why?" } } },
+        },
       },
       ...(mode === "answered"
         ? [{ type: "toolCall" as const, id: "wait", name: "wait_fixture", arguments: {} }]

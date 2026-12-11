@@ -7,7 +7,6 @@ import { randomUUID } from "node:crypto";
 import type { ConversationEvent, InputResponse, QuestionFormSubmission } from "contracts";
 import { createExtensionUI, unsupportedUIErrorName } from "../extensions/extension-ui";
 import { createInputRequests } from "../extensions/input";
-import { createAskUserTool } from "../extensions/ask-user";
 import type { createQuestionRequests } from "../extensions/question-requests";
 import { attachQuestionSession } from "./questions/conversation-question-session";
 import { createTranscript } from "./messaging/transcript";
@@ -277,7 +276,7 @@ export function createConversation(
           sessionManager: manager,
           sessionStartEvent,
           initialSelection: options?.initialSelection,
-          askUserTool: questionTool ?? createAskUserTool(inputs),
+          askUserTool: questionTool,
           onCredentialWrites: (settle) => credentialSettlements.add(settle),
           onModelRuntime: (runtime) =>
             providerRefresh.initialize(record, runtime, providerRevision),
