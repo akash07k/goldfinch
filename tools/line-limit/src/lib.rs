@@ -1,3 +1,5 @@
+//! Checks source trees against a limit on nonblank lines.
+
 use std::{
     collections::HashSet,
     fs,
@@ -21,20 +23,34 @@ const NON_SOURCE_EXTENSIONS: &[&str] = &[
     "webp", "svg", "ico", "icns", "woff", "woff2", "ttf", "otf", "wav",
 ];
 
+/// An approved higher line limit for a specific source file.
 #[derive(Debug)]
 pub struct Exception {
+    /// Path to the source file, relative to the checked root.
     pub path: PathBuf,
+    /// Maximum number of nonblank lines allowed for this file.
     pub max_lines: usize,
+    /// Reason for allowing the higher limit.
     pub reason: String,
 }
 
+/// A source file that exceeds its applicable line limit.
 #[derive(Debug)]
 pub struct Violation {
+    /// Path to the source file, relative to the checked root.
     pub path: PathBuf,
+    /// Number of nonblank lines found in the file.
     pub lines: usize,
+    /// Maximum number of nonblank lines allowed for this file.
     pub max_lines: usize,
 }
 
+/// Checks a source tree and returns violations sorted by relative path.
+///
+/// # Errors
+///
+/// Returns an error when an exception is invalid or unused, or when the tree
+/// cannot be inspected or a source file cannot be read as UTF-8.
 pub fn check_tree(root: &Path, exceptions: &[Exception]) -> Result<Vec<Violation>, String> {
     let mut paths = HashSet::new();
     for exception in exceptions {
@@ -144,11 +160,10 @@ fn check_file(
     let max_lines = exceptions
         .iter()
         .find(|exception| exception.path == relative)
-        .map(|exception| {
+        .map_or(DEFAULT_LIMIT, |exception| {
             used.insert(exception.path.clone());
             exception.max_lines
-        })
-        .unwrap_or(DEFAULT_LIMIT);
+        });
     if lines > max_lines {
         violations.push(Violation {
             path: relative.to_path_buf(),

@@ -1,3 +1,5 @@
+//! Exercises source-line counting, exclusions, exceptions, and errors.
+
 use std::{
     fs,
     path::{Path, PathBuf},

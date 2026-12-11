@@ -1,7 +1,14 @@
+//! Reports source files that exceed the project line limit.
+
 use std::{path::Path, process::ExitCode};
 
 use goldfinch_line_limit::check_tree;
 
+#[expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "The command reports check results to its caller through standard streams"
+)]
 fn main() -> ExitCode {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
