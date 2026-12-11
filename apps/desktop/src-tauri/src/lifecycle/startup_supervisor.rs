@@ -11,6 +11,8 @@ use std::{
 
 #[path = "startup_supervisor_command.rs"]
 mod command;
+#[path = "startup_supervisor_deletion.rs"]
+mod deletion;
 #[path = "startup_supervisor_support.rs"]
 mod support;
 pub use command::RuntimeCommand;
@@ -18,7 +20,7 @@ use support::{PendingDeletion, PendingQuit, fail, lock, next_request_id, set_fai
 
 use crate::{
     backend_attempt::{BackendAttempt, BackendEvent},
-    control_message::{BackendControl, BeginDeletionResult, FinishDeletionResult},
+    control_message::BackendControl,
     feedback_coordinator::ConversationFeedback,
     startup_state::{StartupPhase, StartupState},
 };
@@ -338,103 +340,23 @@ pub fn supervise(
                     attempt.stop_after_error();
                 }
             },
-            Ok(Some(BackendEvent::SessionDeletionBegun(id, result))) => {
-                match pending_deletion.take() {
-                    Some(PendingDeletion::Beginning {
-                        id: expected,
-                        reply,
-                    }) if id == expected => match result {
-                        BeginDeletionResult::Error { message } => {
-                            if let Some(reply) = reply {
-                                let _ = reply.send(Err(io::Error::other(message)));
-                            }
-                        }
-                        BeginDeletionResult::Ready { token } => {
-                            if reply.is_some_and(|reply| reply.send(Ok(token.clone())).is_ok()) {
-                                pending_deletion = Some(PendingDeletion::Active {
-                                    id,
-                                    token,
-                                    cleanup_failed: false,
-                                });
-                            } else {
-                                let finish_id = next_request_id(&mut request_id);
-                                if let Err(error) =
-                                    attempt.finish_session_deletion(&finish_id, &token, false)
-                                {
-                                    fail(
-                                        &state,
-                                        format!("Cannot release abandoned deletion: {error}"),
-                                        &notify_failure,
-                                    )?;
-                                    attempt.stop_after_error();
-                                } else {
-                                    pending_deletion = Some(PendingDeletion::Finishing {
-                                        id: finish_id,
-                                        operation_id: id,
-                                        token,
-                                        confirmed: false,
-                                        reply: None,
-                                    });
-                                }
-                            }
-                        }
-                    },
-                    _ => {
-                        fail(
-                            &state,
-                            "Unexpected backend deletion reservation".into(),
-                            &notify_failure,
-                        )?;
-                        attempt.stop_after_error();
-                    }
-                }
-            }
-            Ok(Some(BackendEvent::SessionDeletionFinished(id, result))) => {
-                match pending_deletion.take() {
-                    Some(PendingDeletion::Finishing {
-                        id: expected,
-                        operation_id,
-                        token,
-                        confirmed,
-                        reply,
-                    }) if id == expected => match result {
-                        FinishDeletionResult::Finished {} => {
-                            if let Some(reply) = reply {
-                                let _ = reply.send(Ok(()));
-                            }
-                        }
-                        FinishDeletionResult::Error { message } => {
-                            if let Some(reply) = reply {
-                                pending_deletion = Some(PendingDeletion::Active {
-                                    id: operation_id,
-                                    token,
-                                    cleanup_failed: confirmed,
-                                });
-                                let _ = reply.send(Err(io::Error::other(message)));
-                            } else if confirmed {
-                                log::error!(
-                                    "Confirmed session deletion cleanup failed after its request timed out."
-                                );
-                            } else {
-                                fail(
-                                    &state,
-                                    format!("Cannot release abandoned deletion: {message}"),
-                                    &notify_failure,
-                                )?;
-                                attempt.stop_after_error();
-                            }
-                        }
-                    },
-                    _ => {
-                        fail(
-                            &state,
-                            "Unexpected backend deletion completion".into(),
-                            &notify_failure,
-                        )?;
-                        attempt.stop_after_error();
-                    }
-                }
-            }
+            Ok(Some(BackendEvent::SessionDeletionBegun(id, result))) => deletion::begun(
+                &mut attempt,
+                &state,
+                &mut pending_deletion,
+                &mut request_id,
+                &notify_failure,
+                id,
+                result,
+            )?,
+            Ok(Some(BackendEvent::SessionDeletionFinished(id, result))) => deletion::finished(
+                &mut attempt,
+                &state,
+                &mut pending_deletion,
+                &notify_failure,
+                &id,
+                result,
+            )?,
             Ok(Some(BackendEvent::Failure(failure))) => match failure {
                 BackendControl::StartupFailure { message, path, .. } => {
                     let message = match path {
