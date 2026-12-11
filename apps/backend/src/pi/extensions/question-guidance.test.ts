@@ -1,26 +1,24 @@
 import { afterEach, expect, it } from "bun:test";
 import { createAgentSession } from "@earendil-works/pi-coding-agent";
-import { createAskUserTool } from "./ask-user";
-import { createInputRequests } from "./input";
+import { createQuestionFormTool } from "./question-form-tool";
+import { createQuestionJournal } from "./question-journal";
+import { createQuestionRequests } from "./question-requests";
 import { cleanupFixtures, fixture, loadFaux } from "../test-fixture";
 
 afterEach(cleanupFixtures);
 
-it("describes every supported question kind to the model", () => {
-  const tool = createAskUserTool(createInputRequests("session", () => {}));
-  expect(tool.description).toContain("single");
-  expect(tool.description).toContain("multiple");
-  expect(tool.description).toContain("text");
-});
-
-it("reports all supported kinds when Pi rejects an invalid kind", async () => {
-  const { cwd, agentDir, manager } = await fixture();
-  const inputs = createInputRequests(manager.getSessionId(), () => {});
+it("reports invalid field shapes without opening a question", async () => {
+  const { root, cwd, agentDir, manager } = await fixture();
+  const requests = createQuestionRequests(createQuestionJournal(root), (error) => {
+    throw error;
+  });
+  const tool = createQuestionFormTool(requests, manager.getSessionId(), () => {});
+  expect(tool.description).toContain("requestedSchema.properties");
   const { session } = await createAgentSession({
     cwd,
     agentDir,
     sessionManager: manager,
-    customTools: [createAskUserTool(inputs)],
+    customTools: [tool],
   });
   try {
     const { fauxProvider, fauxAssistantMessage } = await loadFaux();
@@ -33,29 +31,35 @@ it("reports all supported kinds when Pi rejects an invalid kind", async () => {
             id: "invalid-choice",
             name: "ask_user",
             arguments: {
-              title: "Question",
-              questions: [{ kind: "checkbox", question: "Which?", options: [{ label: "A" }] }],
+              message: "Question",
+              requestedSchema: { properties: { choice: { type: "checkbox" } } },
             },
           },
           {
             type: "toolCall",
             id: "invalid-text",
             name: "ask_user",
-            arguments: { title: "Question", questions: [{ kind: "invalid", question: "Why?" }] },
+            arguments: {
+              message: "Question",
+              requestedSchema: { properties: { field: { type: "invalid" } } },
+            },
           },
           {
             type: "toolCall",
             id: "missing-options",
             name: "ask_user",
-            arguments: { title: "Question", questions: [{ kind: "multiple", question: "Which?" }] },
+            arguments: {
+              message: "Question",
+              requestedSchema: { properties: { field: { type: "array" } } },
+            },
           },
           {
             type: "toolCall",
             id: "text-with-options",
             name: "ask_user",
             arguments: {
-              title: "Question",
-              questions: [{ kind: "text", question: "Why?", options: [{ label: "A" }] }],
+              message: "Question",
+              requestedSchema: { properties: { field: { type: "string", unsupported: true } } },
             },
           },
         ],
@@ -73,17 +77,10 @@ it("reports all supported kinds when Pi rejects an invalid kind", async () => {
           : [],
       );
     expect(errors).toHaveLength(4);
-    for (const error of errors.slice(0, 2)) {
-      const diagnostic = error.split("\n\nReceived arguments:")[0];
-      expect(diagnostic).toContain('"single"');
-      expect(diagnostic).toContain('"multiple"');
-      expect(diagnostic).toContain('"text"');
-    }
-    expect(errors[2]).toContain("Validation failed");
-    expect(errors[3]).toContain("Validation failed");
-    expect(inputs.pending()).toEqual([]);
+    for (const error of errors) expect(error).toContain("Validation failed");
+    expect(requests.pending(manager.getSessionId())).toEqual([]);
   } finally {
-    inputs.close();
+    await requests.interruptSession(manager.getSessionId());
     session.dispose();
   }
 }, 15_000);

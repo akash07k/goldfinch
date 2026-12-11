@@ -2,14 +2,15 @@ import { afterEach, expect, it } from "bun:test";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createAgentSession, ProjectTrustStore } from "@earendil-works/pi-coding-agent";
-import { createAskUserTool } from "./ask-user";
-import { createInputRequests } from "./input";
+import { createQuestionFormTool } from "./question-form-tool";
+import { createQuestionJournal } from "./question-journal";
+import { createQuestionRequests } from "./question-requests";
 import { cleanupFixtures, fixture, loadFaux } from "../test-fixture";
 
 afterEach(cleanupFixtures);
 
 it("uses the SDK question tool over a same-name extension and records the answer", async () => {
-  const { cwd, agentDir, manager } = await fixture();
+  const { root, cwd, agentDir, manager } = await fixture();
   new ProjectTrustStore(agentDir).set(cwd, true);
   await writeFile(
     join(cwd, ".pi", "extensions", "fixture.js"),
@@ -29,14 +30,18 @@ it("uses the SDK question tool over a same-name extension and records the answer
   );
   const ready = Promise.withResolvers<void>();
   let onReady = () => ready.resolve();
-  const inputs = createInputRequests(manager.getSessionId(), () => {
-    if (inputs.pending().length) onReady();
+  const requests = createQuestionRequests(createQuestionJournal(root), (error) => {
+    throw error;
   });
+  const sessionId = manager.getSessionId();
+  const notify = () => {
+    if (requests.pending(sessionId).length) onReady();
+  };
   const { session } = await createAgentSession({
     cwd,
     agentDir,
     sessionManager: manager,
-    customTools: [createAskUserTool(inputs)],
+    customTools: [createQuestionFormTool(requests, sessionId, notify)],
   });
   try {
     await session.bindExtensions({
@@ -55,17 +60,15 @@ it("uses the SDK question tool over a same-name extension and records the answer
             id: "question-call",
             name: "ask_user",
             arguments: {
-              title: "Choose",
-              questions: [
-                { kind: "single", question: "Which?", options: [{ label: "A" }, { label: "B" }] },
-                { kind: "single", question: "Alternative?", options: [{ label: "A" }] },
-                {
-                  kind: "multiple",
-                  question: "Which ones?",
-                  options: [{ label: "A" }, { label: "B" }],
+              message: "Choose",
+              requestedSchema: {
+                properties: {
+                  choice: { type: "string", enum: ["A", "B"], allowComment: true },
+                  alternative: { type: "string", enum: ["A"] },
+                  choices: { type: "array", items: { type: "string", enum: ["A", "B"] } },
+                  reason: { type: "string" },
                 },
-                { kind: "text", question: "Why?" },
-              ],
+              },
             },
           },
         ],
@@ -81,16 +84,27 @@ it("uses the SDK question tool over a same-name extension and records the answer
         throw new Error("Pi finished before asking the question.");
       }),
     ]);
-    const request = inputs.pending()[0]!;
-    expect(request.method).toBe("question");
-    inputs.respond(request.sessionId, request.id, {
-      answers: [
-        { selected: ["A"], custom: "Extra", comment: "Note", skipped: false },
-        { selected: [], custom: "Custom choice", comment: "", skipped: false },
-        { selected: ["A", "B"], custom: "Additional", comment: "", skipped: false },
-        { selected: [], custom: "Because", comment: "", skipped: false },
-      ],
-    });
+    const request = requests.pending(sessionId)[0]!;
+    const response = {
+      outcome: "answered" as const,
+      answers: {
+        choice: { kind: "selected" as const, value: "A", comment: "Note" },
+        alternative: { kind: "custom" as const, text: "Custom choice" },
+        choices: { kind: "multi" as const, values: ["A", "B"], custom: "Additional" },
+        reason: { kind: "value" as const, value: "Because" },
+      },
+    };
+    expect(
+      await requests.submit(
+        {
+          sessionId,
+          id: request.id,
+          submissionId: "first",
+          response,
+        },
+        { kind: "user" },
+      ),
+    ).toEqual({ status: "accepted" });
     await prompting;
     expect(Reflect.get(globalThis, "goldfinchConflictingQuestionTool")).toBeUndefined();
     const result = manager
@@ -103,13 +117,9 @@ it("uses the SDK question tool over a same-name extension and records the answer
         toolName: "ask_user",
         isError: false,
         details: {
-          status: "answered",
-          answers: [
-            { selected: ["A"], custom: "Extra", comment: "Note", skipped: false },
-            { selected: [], custom: "Custom choice", comment: "", skipped: false },
-            { selected: ["A", "B"], custom: "Additional", comment: "", skipped: false },
-            { selected: [], custom: "Because", comment: "", skipped: false },
-          ],
+          requestId: request.id,
+          submissionId: "first",
+          response,
         },
       },
     });
@@ -128,8 +138,8 @@ it("uses the SDK question tool over a same-name extension and records the answer
             id: "after-reload",
             name: "ask_user",
             arguments: {
-              title: "After reload",
-              questions: [{ kind: "text", question: "Why?" }],
+              message: "After reload",
+              requestedSchema: { properties: { reason: { type: "string", title: "Why?" } } },
             },
           },
         ],
@@ -144,15 +154,25 @@ it("uses the SDK question tool over a same-name extension and records the answer
         throw new Error("Pi finished before asking the reloaded question.");
       }),
     ]);
-    const reloadedRequest = inputs.pending()[0]!;
-    inputs.respond(reloadedRequest.sessionId, reloadedRequest.id, null);
+    const reloadedRequest = requests.pending(sessionId)[0]!;
+    expect(
+      await requests.submit(
+        {
+          sessionId,
+          id: reloadedRequest.id,
+          submissionId: "second",
+          response: { outcome: "cancelled" },
+        },
+        { kind: "user" },
+      ),
+    ).toEqual({ status: "accepted" });
     await reloaded;
     expect(Reflect.get(globalThis, "goldfinchConflictingQuestionTool")).toBeUndefined();
     expect(manager.getBranch().at(-1)).toMatchObject({
       message: { role: "assistant", content: [{ type: "text", text: "After reload." }] },
     });
   } finally {
-    inputs.close();
+    await requests.interruptSession(sessionId);
     session.dispose();
     Reflect.deleteProperty(globalThis, "goldfinchConflictingQuestionRegistered");
     Reflect.deleteProperty(globalThis, "goldfinchConflictingQuestionTool");
