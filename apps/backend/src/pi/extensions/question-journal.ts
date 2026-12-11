@@ -57,8 +57,8 @@ export function createQuestionJournal(dataRoot: string) {
       }
       try {
         records.push(await read(name));
-      } catch (error) {
-        errors.push(new Error(`Cannot read question journal entry: ${name}`, { cause: error }));
+      } catch {
+        errors.push(new Error(`Cannot read question journal entry: ${name}`));
       }
     }
     return { records, errors };
@@ -138,7 +138,12 @@ export function createQuestionJournal(dataRoot: string) {
       throw error;
     }
     if (!isDeepStrictEqual(current, expected)) throw new Error("Question journal record changed.");
-    await unlink(join(directory, name));
+    try {
+      await unlink(join(directory, name));
+    } catch (error) {
+      if (isErrorCode(error, "ENOENT")) return "unknown";
+      throw error;
+    }
     return "removed";
   }
 

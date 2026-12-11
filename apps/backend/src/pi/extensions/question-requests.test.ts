@@ -41,6 +41,7 @@ it("preserves accepted answers and bound retry identity across restart", async (
   const service = createQuestionRequests(journal, (error) => {
     throw error;
   });
+
   const ready = Promise.withResolvers<void>();
   const completion = service.ask("session", "tool-call", form, ready.resolve);
   await ready.promise;
@@ -81,6 +82,26 @@ it("preserves accepted answers and bound retry identity across restart", async (
   expect(
     await failureOf(reopened.submit({ ...submission, sessionId: "other" }, user)),
   ).toBeInstanceOf(Error);
+});
+
+it("can retry recovery after a journal read failure", async () => {
+  const journal = await fixture();
+  let first = true;
+  const service = createQuestionRequests(
+    {
+      ...journal,
+      async list() {
+        if (first) {
+          first = false;
+          throw new Error("Cannot read journal.");
+        }
+        return journal.list();
+      },
+    },
+    () => {},
+  );
+  expect(await failureOf(service.recovery())).toBeInstanceOf(Error);
+  expect(await service.recovery()).toEqual({ records: [], unreadable: 0 });
 });
 
 it("waits for settlement before resolving a competing interruption", async () => {

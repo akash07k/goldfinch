@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   validateQuestionFormRequest,
   validateQuestionFormSubmission,
+  validateQuestionRecoveryRecord,
   type QuestionForm,
   type QuestionFormRequest,
   type QuestionFormResponse,
@@ -52,7 +53,10 @@ export function createQuestionRequests(journal: Journal, reportError: (error: Er
           toolCallId: record.toolCallId,
         });
       }
-    })();
+    })().catch((error: unknown) => {
+      initializing = undefined;
+      throw error;
+    });
     return initializing;
   }
 
@@ -149,11 +153,26 @@ export function createQuestionRequests(journal: Journal, reportError: (error: Er
     if (errors.length > 1) throw new AggregateError(errors, "Cannot interrupt questions");
   }
 
+  async function recovery() {
+    await initialize();
+    const { records, errors } = await journal.list();
+    for (const error of errors) report(error);
+    return { records, unreadable: errors.length };
+  }
+
+  async function dismissRecovery(input: unknown) {
+    const record = validateQuestionRecoveryRecord(input);
+    await initialize();
+    return { status: await journal.dismiss(record) };
+  }
+
   return {
     ask,
     submit,
     interrupt,
     interruptSession,
+    recovery,
+    dismissRecovery,
     pending(sessionId: string) {
       return [...pending.values()]
         .filter((request) => request.sessionId === sessionId)

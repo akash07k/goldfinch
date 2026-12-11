@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { validateQuestionForm } from "contracts";
@@ -65,5 +65,71 @@ it("returns the persisted question outcome and permits an identical retry", asyn
   expect((await post({ ...submission, response: { outcome: "declined" } })).status).toBe(409);
   expect((await post({ ...submission, submissionId: "" })).status).toBe(400);
   expect(failures).toHaveLength(1);
+  await conversation.close();
+});
+
+it("lists and explicitly dismisses saved answers, including unavailable sessions", async () => {
+  const root = await mkdtemp(join(tmpdir(), "goldfinch-question-route-"));
+  roots.push(root);
+  const journal = createQuestionJournal(root);
+  const form = validateQuestionForm({
+    message: "Choose",
+    requestedSchema: { properties: { enabled: { type: "boolean" } } },
+  });
+  const record = {
+    sessionId: "unavailable-session",
+    requestId: "request",
+    toolCallId: "tool-call",
+    submissionId: "submission",
+    form,
+    response: {
+      outcome: "answered" as const,
+      answers: { enabled: { kind: "value" as const, value: false } },
+    },
+    provenance: { kind: "user" as const },
+  };
+  await journal.persist(record);
+  await mkdir(join(root, "question-answers"), { recursive: true });
+  await writeFile(join(root, "question-answers", `${"0".repeat(64)}.json`), "invalid");
+  const failures: Error[] = [];
+  const requests = createQuestionRequests(journal, (error) => failures.push(error));
+  const conversation = createConversation(
+    () => {},
+    (error) => failures.push(error),
+    undefined,
+    undefined,
+    requests,
+  );
+  const routes = conversationRoutes(conversation, (error) => failures.push(error));
+  const post = (body: unknown) =>
+    routes.request("/question-recovery-dismiss", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  expect(await (await routes.request("/question-recovery")).json()).toEqual({
+    records: [record],
+    unreadable: 1,
+  });
+  expect((await post({ ...record, toolCallId: "another-call" })).status).toBe(409);
+  expect(await (await routes.request("/question-recovery")).json()).toEqual({
+    records: [record],
+    unreadable: 1,
+  });
+  expect(await (await post(record)).json()).toEqual({ status: "removed" });
+  expect(await (await post(record)).json()).toEqual({ status: "unknown" });
+  expect((await post({ ...record, submissionId: "" })).status).toBe(400);
+  expect(
+    await requests.submit(
+      {
+        sessionId: record.sessionId,
+        id: record.requestId,
+        submissionId: record.submissionId,
+        response: record.response,
+      },
+      record.provenance,
+    ),
+  ).toEqual({ status: "accepted" });
+  expect(failures.length).toBeGreaterThan(0);
   await conversation.close();
 });

@@ -4,11 +4,12 @@ import {
   type SessionStartEvent,
 } from "@earendil-works/pi-coding-agent";
 import { randomUUID } from "node:crypto";
-import type { ConversationEvent, InputResponse, QuestionFormSubmission } from "contracts";
+import type { ConversationEvent, InputResponse } from "contracts";
 import { createExtensionUI, unsupportedUIErrorName } from "../extensions/extension-ui";
 import { createInputRequests } from "../extensions/input";
 import type { createQuestionRequests } from "../extensions/question-requests";
 import { attachQuestionSession } from "./questions/conversation-question-session";
+import { questionActions } from "./questions/question-actions";
 import { createTranscript } from "./messaging/transcript";
 import {
   assertRetainedHistory,
@@ -564,10 +565,7 @@ export function createConversation(
     open,
     prompt,
     respond,
-    respondQuestion(submission: QuestionFormSubmission) {
-      if (!questions) throw new Error("Question storage is unavailable.");
-      return questions.submit(submission, { kind: "user" });
-    },
+    ...questionActions(questions),
     stop,
     recallQueues(sessionId: string, owner: string | null = null) {
       const file = retained.get(sessionId)?.manager.getSessionFile();
