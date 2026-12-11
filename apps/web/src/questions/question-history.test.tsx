@@ -9,24 +9,21 @@ import { readQuestionHistory } from "./question-history-data";
 vi.mock("../feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-const form = {
+const input = {
   message: "Questions",
-  requestedSchema: {
-    fieldOrder: ["choice", "enabled", "count", "note"],
-    properties: {
-      choice: {
-        type: "string",
-        title: "Choose",
-        description: "Context",
-        oneOf: [{ const: "a", title: "A" }],
-        optionMetadata: [{ value: "a", description: "About A", recommended: true }],
-        allowComment: true,
-      },
-      enabled: { type: "boolean", title: "Enabled" },
-      count: { type: "integer", title: "Count" },
-      note: { type: "string", title: "Explain" },
+  fields: [
+    {
+      key: "2",
+      kind: "single",
+      title: "Choose",
+      description: "Context",
+      options: [{ value: "a", label: "A", description: "About A", recommended: true }],
+      allowComment: true,
     },
-  },
+    { key: "__proto__", kind: "boolean", title: "Enabled", defaultValue: null },
+    { key: "1", kind: "integer", title: "Count" },
+    { key: "note", kind: "text", title: "Explain" },
+  ],
 };
 const result = {
   requestId: "request",
@@ -35,12 +32,12 @@ const result = {
   provenance: { kind: "user" },
   response: {
     outcome: "answered",
-    answers: {
-      choice: { kind: "selected", value: "a", comment: "Note" },
-      enabled: { kind: "value", value: false },
-      count: { kind: "value", value: 0 },
-      note: { kind: "skipped" },
-    },
+    answers: Object.fromEntries([
+      ["2", { kind: "selected", value: "a", comment: "Note" }],
+      ["__proto__", { kind: "value", value: false }],
+      ["1", { kind: "value", value: 0 }],
+      ["note", { kind: "skipped" }],
+    ]),
   },
 };
 
@@ -54,7 +51,7 @@ function transcript(output: string) {
           type: "message",
           message: {
             role: "assistant",
-            content: [{ type: "toolCall", id: "call", name: "ask_user", arguments: form }],
+            content: [{ type: "toolCall", id: "call", name: "ask_user", arguments: input }],
           },
         },
       },
@@ -83,6 +80,13 @@ it("renders recorded keyed answers as read-only history", async () => {
       root.render(<Transcript messages={transcript(JSON.stringify(result))} />),
     );
     const history = container.querySelector('[aria-label="Recorded questions: Questions"]');
+    if (!history) throw new Error("Missing recorded question history.");
+    expect([...history.querySelectorAll("h4")].map((heading) => heading.textContent)).toEqual([
+      "Choose",
+      "Enabled",
+      "Count",
+      "Explain",
+    ]);
     expect(history?.textContent).toContain("Context");
     expect(history?.textContent).toContain("A (Recommended): About A");
     expect(history?.textContent).toContain("Answer: A");
@@ -98,14 +102,23 @@ it("renders recorded keyed answers as read-only history", async () => {
 });
 
 it("distinguishes interruption and rejects malformed or unrecorded results", async () => {
-  expect(readQuestionHistory("ask_user", form, undefined, "unknown", "call")).toBeUndefined();
+  expect(readQuestionHistory("ask_user", input, undefined, "unknown", "call")).toBeUndefined();
   expect(
-    readQuestionHistory("ask_user", form, JSON.stringify(result), "success", "other"),
+    readQuestionHistory("ask_user", input, JSON.stringify(result), "success", "other"),
   ).toBeUndefined();
   expect(
     readQuestionHistory(
       "ask_user",
-      form,
+      { message: "Questions", fields: [{ key: "2", kind: "single" }] },
+      JSON.stringify(result),
+      "success",
+      "call",
+    ),
+  ).toBeUndefined();
+  expect(
+    readQuestionHistory(
+      "ask_user",
+      input,
       JSON.stringify({
         requestId: "request",
         toolCallId: "call",

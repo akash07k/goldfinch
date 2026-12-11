@@ -1,5 +1,5 @@
 import {
-  validateQuestionForm,
+  questionFormFromToolArguments,
   validateQuestionFormResponse,
   type QuestionForm,
   type QuestionFormResponse,
@@ -19,7 +19,7 @@ export function readQuestionHistory(
 ): QuestionHistoryData | undefined {
   if (name !== "ask_user" || outcome !== "success" || result === undefined) return;
   try {
-    const form = validateQuestionForm(args);
+    const form = questionFormFromToolArguments(args);
     const output: unknown = JSON.parse(result);
     if (
       !output ||

@@ -627,8 +627,10 @@ Warnings already passed before a dialog is shown are not announced.
 
 Goldfinch registers its native `ask_user` tool through Pi's SDK, which gives it
 precedence over an extension tool with the same name. Uninstall a conflicting
-extension to avoid the collision. Some providers or models may not accept the
-question tool schema.
+extension to avoid the collision. Goldfinch requests preferred strict schema
+sampling; Pi can use its non-strict path when strict sampling is unsupported.
+For supported Google models, Pi's validated tool-calling mode can apply to all
+tools in the request. Provider and model support can vary.
 
 Composer commands `/settings`, `/hotkeys`, `/login`, `/logout` and `/debug`
 open the corresponding desktop settings, shortcut help, provider management or

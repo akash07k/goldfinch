@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { validateQuestionRecoveryRecord } from "contracts";
+import { questionFormFromToolArguments, validateQuestionRecoveryRecord } from "contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { writeClipboardText } from "../platform/clipboard";
 import { dismissQuestionRecovery, loadQuestionRecovery } from "./question-recovery-api";
@@ -20,22 +20,26 @@ it("offers explicit review, copying, and dismissal of an unavailable session ans
     requestId: "request",
     toolCallId: "tool-call",
     submissionId: "submission",
-    form: {
+    form: questionFormFromToolArguments({
       message: "Choose",
-      requestedSchema: {
-        fieldOrder: ["theme", "enabled"],
-        properties: {
-          theme: { type: "string", oneOf: [{ const: "navy", title: "Dark blue" }] },
-          enabled: { type: "boolean" },
+      fields: [
+        {
+          key: "2",
+          kind: "single",
+          title: "Theme",
+          options: [{ value: "navy", label: "Dark blue" }],
         },
-      },
-    },
+        { key: "__proto__", kind: "boolean", title: "Enabled" },
+        { key: "1", kind: "text", title: "Note" },
+      ],
+    }),
     response: {
       outcome: "answered",
-      answers: {
-        theme: { kind: "selected", value: "navy" },
-        enabled: { kind: "value", value: false },
-      },
+      answers: Object.fromEntries([
+        ["2", { kind: "selected", value: "navy" }],
+        ["__proto__", { kind: "value", value: false }],
+        ["1", { kind: "value", value: "" }],
+      ]),
     },
     provenance: { kind: "user" },
   });
@@ -65,6 +69,11 @@ it("offers explicit review, copying, and dismissal of an unavailable session ans
     expect(details.textContent).toContain("Tool call: tool-call");
     expect(details.textContent).toContain("Dark blue");
     expect(details.textContent).toContain("false");
+    expect([...details.querySelectorAll("h4")].map((heading) => heading.textContent)).toEqual([
+      "Theme",
+      "Enabled",
+      "Note",
+    ]);
     expect(details.querySelector("pre")?.textContent).toBe(
       JSON.stringify(record.response, null, 2),
     );
