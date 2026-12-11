@@ -34,7 +34,7 @@ fn unique() -> String {
         std::process::id(),
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .unwrap()
+            .expect("system clock must be after the Unix epoch")
             .as_nanos()
     )
 }
@@ -91,27 +91,33 @@ fn backend() -> PathBuf {
         .join("src")
         .join("main.ts")
         .canonicalize()
-        .unwrap()
+        .expect("backend entry point must exist")
 }
 
 fn bun() -> PathBuf {
     let output = Command::new("bun")
         .args(["-p", "process.execPath"])
         .output()
-        .unwrap();
-    assert!(output.status.success());
-    PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
+        .expect("run Bun to locate its executable");
+    assert!(output.status.success(), "Bun failed: {:?}", output.status);
+    PathBuf::from(
+        String::from_utf8(output.stdout)
+            .expect("Bun path must be UTF-8")
+            .trim(),
+    )
 }
 
 fn wait_for_exit(child: &mut BackendChild) -> ExitStatus {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        if let Some(status) = child.try_wait().unwrap() {
+        if let Some(status) = child.try_wait().expect("poll backend child") {
             return status;
         }
         if Instant::now() >= deadline {
-            child.terminate().unwrap();
-            child.wait().unwrap();
+            child
+                .terminate()
+                .expect("terminate timed-out backend child");
+            child.wait().expect("reap timed-out backend child");
             panic!("Backend did not exit within the test deadline");
         }
         thread::sleep(Duration::from_millis(10));
@@ -141,7 +147,7 @@ fn supplies_bundled_resources_without_overriding_configured_pi_path() {
         )
         .unwrap();
         assert!(wait_for_exit(&mut child).success());
-        assert!(child.collect_output().unwrap().is_empty());
+        assert_eq!(child.collect_output().unwrap(), Vec::<u8>::new());
         return;
     }
 
@@ -181,31 +187,34 @@ fn supplies_bundled_resources_without_overriding_configured_pi_path() {
     }
 }
 
+fn run_real_child_isolated() {
+    const ISOLATED: &str = "GOLDFINCH_REAL_CHILD_TEST_ROOT";
+    let root = isolated::root("goldfinch-real-child-isolated");
+    fs::copy(bun(), root.join("bun.exe")).expect("copy Bun into isolated test root");
+    let mut environment = isolated::environment(&root);
+    let path = environment
+        .iter_mut()
+        .find(|(name, _)| *name == "PATH")
+        .expect("isolated environment must include PATH");
+    path.1 =
+        std::env::join_paths(std::iter::once(root.clone()).chain(std::env::split_paths(&path.1)))
+            .expect("prepend isolated test root to PATH");
+    let (status, output) = isolated::run_with_env(
+        &root,
+        &std::env::current_exe().expect("locate current test executable"),
+        ISOLATED,
+        "real_child_uses_authenticated_control_and_shuts_down",
+        Duration::from_secs(30),
+        Some(&environment),
+    );
+    cleanup::cleanup(&root, &output);
+    assert!(status.is_some_and(|status| status.success()), "{output}");
+}
+
 #[test]
 fn real_child_uses_authenticated_control_and_shuts_down() {
-    const ISOLATED: &str = "GOLDFINCH_REAL_CHILD_TEST_ROOT";
-    if std::env::var_os(ISOLATED).is_none() {
-        let root = isolated::root("goldfinch-real-child-isolated");
-        fs::copy(bun(), root.join("bun.exe")).unwrap();
-        let mut environment = isolated::environment(&root);
-        let path = environment
-            .iter_mut()
-            .find(|(name, _)| *name == "PATH")
-            .unwrap();
-        path.1 = std::env::join_paths(
-            std::iter::once(root.clone()).chain(std::env::split_paths(&path.1)),
-        )
-        .unwrap();
-        let (status, output) = isolated::run_with_env(
-            &root,
-            &std::env::current_exe().unwrap(),
-            ISOLATED,
-            "real_child_uses_authenticated_control_and_shuts_down",
-            Duration::from_secs(30),
-            Some(&environment),
-        );
-        cleanup::cleanup(&root, &output);
-        assert!(status.is_some_and(|status| status.success()), "{output}");
+    if std::env::var_os("GOLDFINCH_REAL_CHILD_TEST_ROOT").is_none() {
+        run_real_child_isolated();
         return;
     }
     let id = unique();
@@ -285,7 +294,7 @@ fn real_child_uses_authenticated_control_and_shuts_down() {
     assert!(response.starts_with("HTTP/1.1 404"), "{response}");
     child.send(&ParentControl::Shutdown).unwrap();
     assert!(wait_for_exit(&mut child).success());
-    assert!(child.collect_output().unwrap().is_empty());
+    assert_eq!(child.collect_output().unwrap(), Vec::<u8>::new());
     reader.finish().unwrap();
     assert!(TcpStream::connect(address).is_err());
     fs::remove_dir_all(root).unwrap();
@@ -395,7 +404,7 @@ fn compiled_child_uses_authenticated_control_and_shuts_down() {
     child.discard_startup_tail().unwrap();
     child.send(&ParentControl::Shutdown).unwrap();
     assert!(wait_for_exit(&mut child).success());
-    assert!(child.collect_output().unwrap().is_empty());
+    assert_eq!(child.collect_output().unwrap(), Vec::<u8>::new());
     reader.finish().unwrap();
     fs::remove_dir_all(root).unwrap();
 }
