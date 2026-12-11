@@ -9,6 +9,29 @@ import { parseReadingDraft, readingDraft } from "./reading/reading-draft";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
+it("saves the opt-in Pi reasoning preference", async () => {
+  let saved: ReturnType<typeof parseReadingDraft> | undefined;
+  function Example() {
+    const [value, setValue] = useState(readingDraft());
+    saved = parseReadingDraft(value);
+    return <ReadingFields value={value} onChange={setValue} errors={{}} disabled={false} />;
+  }
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<Example />));
+    const checkbox = container.querySelector<HTMLInputElement>("#respect-pi-reasoning-visibility");
+    if (!checkbox) throw new Error("Missing Pi reasoning preference");
+    expect(checkbox.checked).toBe(false);
+    await act(async () => checkbox.click());
+    expect(saved?.value?.respectPiReasoningVisibility).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 it("retains and describes invalid reading input", async () => {
   function Example() {
     const [value, setValue] = useState(readingDraft());

@@ -84,6 +84,9 @@ it("applies the heading preference to message text and reasoning", async () => {
   ];
   try {
     await act(async () => root.render(<Transcript messages={messages} />));
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-reasoning-trigger="a:0"]')?.click(),
+    );
     expect(
       [...container.querySelectorAll("h3")]
         .map((item) => item.textContent)
@@ -176,16 +179,17 @@ it("labels reasoning and tool regions and closes only the focused disclosure on 
         />,
       ),
     );
-    const reason = container.querySelector<HTMLElement>(
-      '[role="region"][aria-label="Reasoning in assistant message 1, part 1"]',
-    );
     const reasonTrigger = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
       (item) => item.textContent?.includes("Thinking"),
     );
-    const link = reason?.querySelector<HTMLAnchorElement>("a");
-    if (!reason || !link || !reasonTrigger) throw new Error("Missing reasoning disclosure");
+    await act(async () => reasonTrigger?.click());
+    const openedReason = container.querySelector<HTMLElement>(
+      '[role="region"][aria-label="Reasoning in assistant message 1, part 1"]',
+    );
+    const link = openedReason?.querySelector<HTMLAnchorElement>("a");
+    if (!openedReason || !link || !reasonTrigger) throw new Error("Missing reasoning disclosure");
     expect(
-      reason.querySelector(
+      openedReason.querySelector(
         '[role="region"][aria-label="Code block in segment 2, line 1 in reasoning in assistant message 1, part 1"]',
       ),
     ).not.toBeNull();
@@ -320,7 +324,7 @@ it("renders non-live semantic messages, ordered activity and a whole-message cop
   const thinking = [...container.querySelectorAll("button")].find((item) =>
     item.textContent?.includes("Thinking"),
   );
-  expect(thinking?.getAttribute("aria-expanded")).toBe("true");
+  expect(thinking?.getAttribute("aria-expanded")).toBe("false");
   const tool = [...container.querySelectorAll("button")].find((item) =>
     item.textContent?.includes("Outcome unknown: read"),
   );
@@ -471,7 +475,7 @@ it("keeps long wrapped tool input and output focusable and copies the original v
   }
 });
 
-it.each(["untouched", "closed", "reopened"] as const)(
+it.each(["untouched", "opened", "reclosed"] as const)(
   "preserves %s reasoning when thinking ends",
   async (choice) => {
     const container = document.createElement("div");
@@ -490,14 +494,14 @@ it.each(["untouched", "closed", "reopened"] as const)(
     const before = [...container.querySelectorAll("button")].find((item) =>
       item.textContent?.includes("Thinking"),
     );
-    expect(before?.getAttribute("aria-expanded")).toBe("true");
+    expect(before?.getAttribute("aria-expanded")).toBe("false");
     if (choice !== "untouched") await act(async () => before?.click());
-    if (choice === "reopened") await act(async () => before?.click());
+    if (choice === "reclosed") await act(async () => before?.click());
     await act(async () => root.render(<Transcript messages={messages(false)} />));
     const after = [...container.querySelectorAll("button")].find((item) =>
       item.textContent?.includes("Reasoning"),
     );
-    expect(after?.getAttribute("aria-expanded")).toBe(choice === "closed" ? "false" : "true");
+    expect(after?.getAttribute("aria-expanded")).toBe(choice === "opened" ? "true" : "false");
     await act(async () => root.unmount());
     container.remove();
   },
@@ -558,7 +562,7 @@ it.each([true, false])("preserves early manual choice: %s", async (touched) => {
     await act(async () =>
       root.render(<Transcript messages={messages} hideThinkingBlock={!touched} />),
     );
-    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(trigger.getAttribute("aria-expanded")).toBe(String(touched));
   } finally {
     await act(async () => root.unmount());
     container.remove();

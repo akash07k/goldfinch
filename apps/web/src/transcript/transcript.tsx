@@ -90,28 +90,16 @@ function Reasoning({
   label: string;
   hideThinkingBlock?: boolean;
 }) {
-  const [state, setState] = useState({
-    open: hideThinkingBlock === undefined ? part.streaming : !hideThinkingBlock,
-    touched: false,
-    initialized: hideThinkingBlock !== undefined,
-  });
+  const [manualOpen, setManualOpen] = useState<boolean>();
+  const open = manualOpen ?? hideThinkingBlock === false;
   const trigger = useRef<HTMLButtonElement>(null);
-  if (!state.initialized && hideThinkingBlock !== undefined) {
-    setState({
-      ...state,
-      initialized: true,
-      open: state.touched ? state.open : !hideThinkingBlock,
-    });
-  }
   return (
     <Trace>
       <TraceCollapsible
-        open={state.open}
-        onOpenChange={(open) => setState((current) => ({ ...current, open, touched: true }))}
+        open={open}
+        onOpenChange={setManualOpen}
         onKeyDown={(event) =>
-          closeDisclosureOnEscape(event, state.open, trigger.current, () =>
-            setState((current) => ({ ...current, open: false, touched: true })),
-          )
+          closeDisclosureOnEscape(event, open, trigger.current, () => setManualOpen(false))
         }
       >
         <TraceCollapsibleTrigger

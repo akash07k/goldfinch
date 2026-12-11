@@ -191,6 +191,20 @@ export function ReadingFields({
           </FieldDescription>
         )}
       </Field>
+      <Field orientation="horizontal">
+        <input
+          id="respect-pi-reasoning-visibility"
+          type="checkbox"
+          checked={value.respectPiReasoningVisibility}
+          disabled={disabled}
+          onChange={(event) =>
+            onChange({ ...value, respectPiReasoningVisibility: event.currentTarget.checked })
+          }
+        />
+        <FieldLabel htmlFor="respect-pi-reasoning-visibility">
+          Follow Pi's configured reasoning visibility
+        </FieldLabel>
+      </Field>
       <Field>
         <FieldLabel htmlFor="heading-levels">Markdown heading levels</FieldLabel>
         <NativeSelect

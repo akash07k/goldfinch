@@ -54,6 +54,7 @@ describe("settings contract", () => {
       previewWordLimit: 50,
       announceWordCount: true,
       transcriptLoadSize: 50,
+      respectPiReasoningVisibility: false,
       headingLevels: "nested",
       doublePressIntervalMs: 500,
     });

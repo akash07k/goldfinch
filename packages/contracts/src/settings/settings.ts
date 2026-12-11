@@ -27,6 +27,7 @@ export const readingSettingsSchema = Type.Partial(
       previewWordLimit: Type.Integer({ minimum: 1 }),
       announceWordCount: Type.Boolean(),
       transcriptLoadSize: Type.Integer({ minimum: 1 }),
+      respectPiReasoningVisibility: Type.Boolean(),
       headingLevels: Type.Union([Type.Literal("nested"), Type.Literal("authored")]),
       doublePressIntervalMs: Type.Number({ exclusiveMinimum: 0 }),
     },
@@ -109,6 +110,7 @@ export const defaultReadingSettings = {
   previewWordLimit: 50,
   announceWordCount: true,
   transcriptLoadSize: 50,
+  respectPiReasoningVisibility: false,
   headingLevels: "nested",
   doublePressIntervalMs: 500,
 } as const;

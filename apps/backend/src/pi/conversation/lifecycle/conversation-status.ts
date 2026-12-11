@@ -24,7 +24,7 @@ export function conversationStatus(record: ConversationRuntime) {
     ...(model ? { model: { provider: model.provider, id: model.id, name: model.name } } : {}),
     ...(session
       ? {
-          hideThinkingBlock: session.settingsManager.getHideThinkingBlock(),
+          hideThinkingBlock: session.settingsManager.getSettings().hideThinkingBlock,
           thinkingLevel: session.thinkingLevel,
           thinkingLevels: session.getAvailableThinkingLevels(),
         }

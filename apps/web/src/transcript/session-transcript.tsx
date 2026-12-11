@@ -39,7 +39,9 @@ export function SessionTranscript({
     <Transcript
       key={`transcript:${session.sessionId}`}
       messages={messages}
-      hideThinkingBlock={session.hideThinkingBlock}
+      hideThinkingBlock={
+        reading?.respectPiReasoningVisibility ? session.hideThinkingBlock : undefined
+      }
       headingLevels={reading?.headingLevels}
       loadSize={reading?.transcriptLoadSize}
       reading={reading}
