@@ -66,7 +66,9 @@ export function QuestionFormRequestView({
     setError("");
     onAnswerStart(submission);
     try {
-      onAnswerOutcome(await submitQuestionForm(submission));
+      const status = await submitQuestionForm(submission);
+      if (status === "unknown") setError("The question outcome is unknown.");
+      onAnswerOutcome(status);
     } catch (failure) {
       const message = failure instanceof Error ? failure.message : "Cannot answer the question.";
       setError(message);

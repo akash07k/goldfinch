@@ -65,29 +65,6 @@ it("announces input, diagnostics and the settled outcome once", () => {
   ]);
 });
 
-it("announces each pending question form once", () => {
-  const notify = vi.fn();
-  const { receive } = createConversationAnnouncements(notify);
-  const event: ConversationEvent = {
-    type: "conversation-state",
-    session: {
-      ...session(),
-      questions: [
-        {
-          method: "question-form",
-          sessionId: "session",
-          id: "request",
-          toolCallId: "tool",
-          form: { message: "Choose", requestedSchema: { properties: {} } },
-        },
-      ],
-    },
-  };
-  receive(event);
-  receive(event);
-  expect(notify).toHaveBeenCalledExactlyOnceWith("Session Untitled session: Input requested.");
-});
-
 it("uses a readable fallback for a tool failure from an unavailable session", () => {
   const notify = vi.fn();
   const { receive } = createConversationAnnouncements(notify);

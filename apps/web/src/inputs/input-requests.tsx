@@ -4,6 +4,7 @@ import {
   type ConversationState,
   type FeedbackSettings,
   type InputRequest,
+  type QuestionFormRequest,
   type QuestionPresentation,
 } from "contracts";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import { InputDialog, type InputDraft } from "./input-dialog";
 import { useDeferredInput } from "./deferred-input-context";
 import { isUnhandledEscape } from "../escape-key";
 import { QuestionRequest } from "../questions/question-request";
+import { QuestionFormRequestView } from "../questions/question-form-request";
 import { modalOpen } from "../sessions/session-shortcuts";
 
 function PendingRequest({
@@ -146,6 +148,12 @@ export function InputRequests({
   const answering = useRef(new Set<string>());
   const removedWhileAnswering = useRef(new Set<string>());
   const deferredNotices = useRef(new Set<string>());
+  const deferredFormNotices = useRef(new Map<string, string>());
+  const formTracked = useRef(new Set<string>());
+  const formHandled = useRef(new Set<string>());
+  const [submittedForms, setSubmittedForms] = useState<Map<string, QuestionFormRequest>>(
+    () => new Map(),
+  );
   const { report: reportAnswerFailure } = useDeferredErrorToast();
   const activeSession = useRef(session?.sessionId);
   const [openQuestion, setOpenQuestion] = useState<string>();
@@ -162,7 +170,19 @@ export function InputRequests({
     ...(session?.inputs ?? []),
     ...(background?.flatMap((item) => item.inputs) ?? []),
   ];
-  const questions = (session?.inputs ?? []).filter((request) => request.method === "question");
+  const liveForms = [
+    ...(session?.questions ?? []),
+    ...(background?.flatMap((item) => item.questions ?? []) ?? []),
+  ];
+  const liveFormIds = new Set(liveForms.map((request) => request.id));
+  const forms = [
+    ...liveForms,
+    ...[...submittedForms.values()].filter((item) => !liveFormIds.has(item.id)),
+  ];
+  const questions = [
+    ...(session?.inputs ?? []).filter((request) => request.method === "question"),
+    ...forms.filter((request) => request.sessionId === session?.sessionId),
+  ];
   const questionOpen =
     questionPresentation === "modal" && questions.some((request) => request.id === openQuestion);
   const extension = session?.inputs.find((request) => request.method !== "question");
@@ -204,7 +224,7 @@ export function InputRequests({
     (target?.isConnected ? target : listHeading.current)?.focus();
   }, [showList, returnToList]);
 
-  function chooseQuestion(request: InputRequest, opener?: HTMLElement) {
+  function chooseQuestion(request: Pick<InputRequest, "id">, opener?: HTMLElement) {
     if (modalOpen()) {
       announceForeground("Handle the open dialog before opening another request.");
       return;
@@ -258,6 +278,10 @@ export function InputRequests({
         if (!toastForeground(message, "info")) return;
         deferredNotices.current.delete(id);
       }
+      for (const [id, notice] of deferredFormNotices.current) {
+        if (!toastForeground(notice, "info")) return;
+        deferredFormNotices.current.delete(id);
+      }
     }
     window.addEventListener("focus", flush);
     document.addEventListener("visibilitychange", flush);
@@ -297,6 +321,9 @@ export function InputRequests({
     )
       deferredNotices.current.add(id);
   }, []);
+  const reportFormNotice = useCallback((id: string, message: string) => {
+    if (!toastForeground(message, "info")) deferredFormNotices.current.set(id, message);
+  }, []);
 
   useEffect(() => {
     activeSession.current = session?.sessionId;
@@ -314,6 +341,20 @@ export function InputRequests({
     }
     for (const id of pending) tracked.current.add(id);
   }, [session, background, reportRemoval]);
+
+  useEffect(() => {
+    const pending = new Set([
+      ...(session?.questions?.map((request) => request.id) ?? []),
+      ...(background?.flatMap((item) => item.questions?.map((request) => request.id) ?? []) ?? []),
+    ]);
+    for (const id of formTracked.current) {
+      if (pending.has(id) || submittedForms.has(id)) continue;
+      formTracked.current.delete(id);
+      if (!formHandled.current.delete(id))
+        reportFormNotice(id, "A question is no longer pending; its outcome is unknown.");
+    }
+    for (const id of pending) formTracked.current.add(id);
+  }, [session, background, submittedForms, reportFormNotice]);
 
   return (
     <>
@@ -361,7 +402,9 @@ export function InputRequests({
                   variant="outline"
                   onClick={(event) => chooseQuestion(request, event.currentTarget)}
                 >
-                  {request.title}: {request.questions[0]?.question}
+                  {request.method === "question-form"
+                    ? request.form.message
+                    : `${request.title}: ${request.questions[0]?.question}`}
                 </Button>
               </li>
             ))}
@@ -426,6 +469,55 @@ export function InputRequests({
           />
         );
       })}
+      {forms.map((request) => (
+        <QuestionFormRequestView
+          key={request.id}
+          request={request}
+          foreground={session?.sessionId === request.sessionId}
+          connected={connected}
+          presentation={questionPresentation}
+          inlineTarget={inlineQuestionsTarget}
+          open={questionOpen && openQuestion === request.id}
+          returnFocus={returnFocus}
+          onHeading={(heading) => {
+            if (heading) headings.current.set(request.id, heading);
+            else headings.current.delete(request.id);
+          }}
+          onClose={() => {
+            if (returnToList && questions.length > 1) setShowList(true);
+            else if (!returnFocus.current?.isConnected) returnFocus.current = answerButton.current;
+            setOpenQuestion(undefined);
+          }}
+          onAnswerStart={() => {
+            if (!returnFocus.current?.isConnected) returnFocus.current = answerButton.current;
+            setSubmittedForms((current) => new Map(current).set(request.id, request));
+          }}
+          onAnswerOutcome={(status) => {
+            if (status === "unknown") {
+              reportFormNotice(request.id, "The question outcome is unknown.");
+              return;
+            }
+            formHandled.current.add(request.id);
+            setSubmittedForms((current) => {
+              const next = new Map(current);
+              next.delete(request.id);
+              return next;
+            });
+            if (status === "settled")
+              reportFormNotice(
+                request.id,
+                "This question was already resolved by another submission.",
+              );
+            else if (status === "interrupted")
+              reportFormNotice(
+                request.id,
+                "This question was interrupted before the answer was accepted.",
+              );
+            else deferredFormNotices.current.delete(request.id);
+          }}
+          onAnswerFailure={() => {}}
+        />
+      ))}
     </>
   );
 }
