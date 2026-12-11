@@ -1,5 +1,5 @@
 use std::{
-    io,
+    fmt, io,
     sync::mpsc::{self, Receiver, Sender},
     thread::{self, JoinHandle},
 };
@@ -16,12 +16,20 @@ use windows::{
     core::w,
 };
 
+/// Outcome of an attempt to deliver native screen-reader speech.
 #[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SpeechDelivery {
-    Delivered { reader: String },
+    /// A screen reader accepted the speech request.
+    Delivered {
+        /// Name of the selected reader.
+        reader: String,
+    },
+    /// No supported screen reader is available.
     NoReader,
 }
 
+/// Speech delivery outcome or a description of the failure.
 pub type SpeechResult = Result<SpeechDelivery, String>;
 
 enum Request {
@@ -32,9 +40,18 @@ enum Request {
     Stop,
 }
 
+/// Owns the thread that serializes native screen-reader requests.
 pub struct SpeechWorker {
     sender: Sender<Request>,
     worker: Option<JoinHandle<()>>,
+}
+
+impl fmt::Debug for SpeechWorker {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("SpeechWorker")
+            .finish_non_exhaustive()
+    }
 }
 
 impl SpeechWorker {
@@ -50,17 +67,23 @@ impl SpeechWorker {
         })
     }
 
+    /// Starts the native speech thread.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the worker thread cannot be created.
     pub fn start() -> io::Result<Self> {
         let (sender, receiver) = mpsc::channel();
         let worker = thread::Builder::new()
             .name("goldfinch-speech".into())
             .spawn(move || {
+                // SAFETY: The reserved argument is null, and COM is initialized on this worker thread.
                 let apartment = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok() };
                 let mut libraries = ReaderLibraries::default();
                 let prism = apartment
                     .as_ref()
                     .map_err(|error| format!("Cannot initialize COM: {error}"))
-                    .and_then(|_| {
+                    .and_then(|()| {
                         Prism::new().map_err(|error| format!("Cannot initialize Prism: {error}"))
                     });
                 {
@@ -73,6 +96,8 @@ impl SpeechWorker {
                 drop(prism);
                 drop(libraries);
                 if apartment.is_ok() {
+                    // SAFETY: This balances the successful initialization on this same thread,
+                    // after the reader backends and Prism have been dropped.
                     unsafe { CoUninitialize() };
                 }
             })?;
@@ -82,6 +107,11 @@ impl SpeechWorker {
         })
     }
 
+    /// Queues speech and returns a receiver for its delivery outcome.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the worker is no longer available.
     pub fn speak(&self, text: String) -> io::Result<Receiver<SpeechResult>> {
         let (reply, result) = mpsc::channel();
         self.speak_with_report(text, move |outcome| {
@@ -90,6 +120,11 @@ impl SpeechWorker {
         Ok(result)
     }
 
+    /// Queues speech and invokes `report` on the worker with its outcome.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the worker is no longer available.
     pub fn speak_with_report(
         &self,
         text: String,
@@ -103,6 +138,15 @@ impl SpeechWorker {
             .map_err(|_| io::Error::other("Native speech worker is unavailable"))
     }
 
+    /// Stops the worker and waits for its thread to exit.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the worker stopped unexpectedly or its thread panicked.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the worker thread handle is missing, violating the worker invariant.
     pub fn shutdown(mut self) -> io::Result<()> {
         self.sender
             .send(Request::Stop)
@@ -148,6 +192,7 @@ impl ReaderLibraries {
         if self.0.iter().any(|(loaded, _)| *loaded == id) {
             return Ok(());
         }
+        // SAFETY: Each constant is a valid, null-terminated UTF-16 library name.
         let library = unsafe { LoadLibraryW(name) }
             .map_err(|error| format!("Cannot load reader library for {id:?}: {error}"))?;
         self.0.push((id, library));
@@ -158,6 +203,8 @@ impl ReaderLibraries {
 impl Drop for ReaderLibraries {
     fn drop(&mut self) {
         for (_, library) in self.0.drain(..) {
+            // SAFETY: Each handle came from a successful LoadLibraryW call and is freed once;
+            // reader backends have already been dropped before these handles are released.
             let _ = unsafe { FreeLibrary(library) };
         }
     }
