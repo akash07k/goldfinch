@@ -74,6 +74,7 @@ export type { Question, QuestionResponse } from "./conversation/questions.js";
 export {
   questionFormAnswerSchema,
   questionFormFieldSchema,
+  questionFormOptions,
   questionFormRequestSchema,
   questionFormResponseSchema,
   questionFormSchema,

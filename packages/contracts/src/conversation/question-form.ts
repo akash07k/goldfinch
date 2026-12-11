@@ -196,21 +196,33 @@ export type QuestionFormRequest = Static<typeof questionFormRequestSchema>;
 export type QuestionFormSubmission = Static<typeof questionFormSubmissionSchema>;
 export type QuestionFormSubmissionResult = Static<typeof questionFormSubmissionResultSchema>;
 
-function optionValues(field: QuestionFormField): string[] | undefined {
-  if ("enum" in field) return field.enum;
-  if ("oneOf" in field) return field.oneOf.map((option) => option.const);
-  if (field.type === "array") {
-    return "enum" in field.items
-      ? field.items.enum
-      : field.items.anyOf.map((option) => option.const);
-  }
-  return undefined;
+export function questionFormOptions(field: QuestionFormField) {
+  const choices =
+    "enum" in field
+      ? field.enum.map((value, index) => ({ value, label: field.enumNames?.[index] ?? value }))
+      : "oneOf" in field
+        ? field.oneOf.map((option) => ({ value: option.const, label: option.title }))
+        : field.type === "array"
+          ? "enum" in field.items
+            ? field.items.enum.map((value) => ({ value, label: value }))
+            : field.items.anyOf.map((option) => ({ value: option.const, label: option.title }))
+          : undefined;
+  if (!choices) return undefined;
+  const metadata = "optionMetadata" in field ? field.optionMetadata : undefined;
+  return choices.map((choice) => {
+    const option = metadata?.find((item) => item.value === choice.value);
+    return {
+      ...choice,
+      ...(option?.description !== undefined ? { description: option.description } : {}),
+      ...(option?.recommended !== undefined ? { recommended: option.recommended } : {}),
+    };
+  });
 }
 
 export function validateQuestionForm(value: unknown): QuestionForm {
   if (!Value.Check(questionFormSchema, value)) throw new Error("Invalid question form.");
   for (const field of Object.values(value.requestedSchema.properties)) {
-    const options = optionValues(field);
+    const options = questionFormOptions(field)?.map((option) => option.value);
     if (options && new Set(options).size !== options.length)
       throw new Error("Question options must have distinct values.");
     if ("enumNames" in field && field.enumNames && field.enumNames.length !== field.enum.length)
@@ -263,7 +275,7 @@ export function validateQuestionFormResponse(
   for (const key of keys) {
     const field = fields[key]!;
     const answer = value.answers[key]!;
-    const options = optionValues(field);
+    const options = questionFormOptions(field)?.map((option) => option.value);
     const strict = field.validation?.strict === true;
     if ("comment" in answer && answer.comment !== undefined && !field.allowComment)
       throw new Error("Comments are not allowed for this field.");

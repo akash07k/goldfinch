@@ -5,6 +5,7 @@ import {
   validateQuestionFormResponse,
   validateQuestionFormSubmission,
   validateQuestionFormSubmissionResult,
+  questionFormOptions,
 } from "./question-form.js";
 
 it("preserves host-shaped fields, labels, defaults, and extensions", () => {
@@ -174,4 +175,32 @@ it("preserves request and submission identities and explicit outcomes", () => {
   }
   expect(() => validateQuestionFormSubmission({ ...submission, submissionId: "" })).toThrow();
   expect(() => validateQuestionFormSubmissionResult({ status: "expired" })).toThrow();
+});
+
+it("preserves option values, labels, and independent recommendation metadata", () => {
+  const form = validateQuestionForm({
+    message: "Choose",
+    requestedSchema: {
+      properties: {
+        theme: {
+          type: "string",
+          enum: ["navy", "cream"],
+          enumNames: ["Dark blue", "Light cream"],
+          default: "cream",
+          optionMetadata: [{ value: "navy", recommended: true, description: "Dark" }],
+        },
+        tags: {
+          type: "array",
+          items: { type: "string", anyOf: [{ const: "ui", title: "Interface" }] },
+        },
+      },
+    },
+  });
+  expect(questionFormOptions(form.requestedSchema.properties.theme!)).toEqual([
+    { value: "navy", label: "Dark blue", recommended: true, description: "Dark" },
+    { value: "cream", label: "Light cream" },
+  ]);
+  expect(questionFormOptions(form.requestedSchema.properties.tags!)).toEqual([
+    { value: "ui", label: "Interface" },
+  ]);
 });
