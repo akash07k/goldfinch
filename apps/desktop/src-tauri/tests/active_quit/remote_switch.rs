@@ -7,9 +7,10 @@ use std::{
     },
 };
 
+const ROOT: &str = "GOLDFINCH_REMOTE_LOCAL_QUIT_TEST";
+
 #[test]
 fn remote_selection_keeps_local_alive_and_guards_quit() {
-    const ROOT: &str = "GOLDFINCH_REMOTE_LOCAL_QUIT_TEST";
     if let Some(root) = std::env::var_os(ROOT) {
         let root = PathBuf::from(root);
         let worker_root = root.clone();
@@ -41,42 +42,18 @@ fn remote_selection_keeps_local_alive_and_guards_quit() {
                     serde_json::to_string(&remote).unwrap()
                 ))
                 .unwrap();
-                while !window
-                    .url()
-                    .is_ok_and(|url| url.fragment() == Some("remote-ready"))
-                {
-                    assert!(Instant::now() < deadline, "Remote frontend did not load");
-                    thread::sleep(Duration::from_millis(20));
-                }
+                wait_for_fragment(&window, "remote-ready", deadline);
                 eprintln!("Remote-switch fixture: remote frontend ready");
                 assert!(get(&local, "/api/conversation/selection").contains("200 OK"));
                 bootstrap::request_quit(handle.clone(), handle.state()).unwrap();
                 eprintln!("Remote-switch fixture: requested initial quit");
                 dialog::dismiss_error("The draft was not saved", deadline);
-                while !window
-                    .url()
-                    .is_ok_and(|url| url.fragment() == Some("released"))
-                {
-                    assert!(
-                        Instant::now() < deadline,
-                        "The failed draft was not released"
-                    );
-                    thread::sleep(Duration::from_millis(20));
-                }
+                wait_for_fragment(&window, "released", deadline);
                 assert!(get(&local, "/api/conversation/selection").contains("200 OK"));
                 window
                     .eval("window.allowQuit = true; location.hash = 'quit-ready';")
                     .unwrap();
-                while !window
-                    .url()
-                    .is_ok_and(|url| url.fragment() == Some("quit-ready"))
-                {
-                    assert!(
-                        Instant::now() < deadline,
-                        "The frontend did not prepare a retry"
-                    );
-                    thread::sleep(Duration::from_millis(20));
-                }
+                wait_for_fragment(&window, "quit-ready", deadline);
                 bootstrap::request_quit(handle.clone(), handle.state()).unwrap();
                 let confirmation = wait_for_dialog();
                 eprintln!("Remote-switch fixture: active quit confirmation ready");
@@ -98,13 +75,7 @@ fn remote_selection_keeps_local_alive_and_guards_quit() {
                 }
                 wait_for_input(&local, &session_id);
                 eprintln!("Remote-switch fixture: local admission restored");
-                while !window
-                    .url()
-                    .is_ok_and(|url| url.fragment() == Some("released"))
-                {
-                    assert!(Instant::now() < deadline, "Canceled Quit was not released");
-                    thread::sleep(Duration::from_millis(20));
-                }
+                wait_for_fragment(&window, "released", deadline);
                 bootstrap::request_quit(handle.clone(), handle.state()).unwrap();
                 answer_dialog(wait_for_dialog(), IDOK);
                 let finish_deadline = Instant::now() + Duration::from_secs(12);
@@ -121,10 +92,31 @@ fn remote_selection_keeps_local_alive_and_guards_quit() {
         );
         return;
     }
+    run_remote_switch_case();
+}
 
-    let remote = TcpListener::bind("127.0.0.1:0").unwrap();
-    remote.set_nonblocking(true).unwrap();
-    let endpoint = format!("http://{}", remote.local_addr().unwrap());
+fn wait_for_fragment(window: &tauri::WebviewWindow, fragment: &str, deadline: Instant) {
+    while !window
+        .url()
+        .is_ok_and(|url| url.fragment() == Some(fragment))
+    {
+        assert!(
+            Instant::now() < deadline,
+            "Remote frontend did not reach {fragment}"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn run_remote_switch_case() {
+    let remote = TcpListener::bind("127.0.0.1:0").expect("bind remote fixture listener");
+    remote
+        .set_nonblocking(true)
+        .expect("set remote fixture nonblocking");
+    let endpoint = format!(
+        "http://{}",
+        remote.local_addr().expect("get remote fixture address")
+    );
     let stopping = Arc::new(AtomicBool::new(false));
     let server_stopping = Arc::clone(&stopping);
     let server = thread::spawn(move || {
@@ -148,7 +140,8 @@ fn remote_selection_keeps_local_alive_and_guards_quit() {
     let version = common::prepare_payload(&root);
     let package = root.join("package");
     common::guard_payload(&package);
-    fs::create_dir_all(root.join("project").join(".pi").join("extensions")).unwrap();
+    fs::create_dir_all(root.join("project").join(".pi").join("extensions"))
+        .expect("create test extensions directory");
     fs::write(
         root.join("project")
             .join(".pi")
@@ -156,14 +149,52 @@ fn remote_selection_keeps_local_alive_and_guards_quit() {
             .join("fixture.js"),
         "export default () => {};",
     )
-    .unwrap();
-    fs::create_dir_all(package.join("data")).unwrap();
-    fs::write(package.join("portable"), "").unwrap();
+    .expect("write test extension");
+    fs::create_dir_all(package.join("data")).expect("create test data directory");
+    fs::write(package.join("portable"), "").expect("mark test package portable");
     fs::write(
         package.join("app").join("manifest.json"),
         format!(r#"{{"formatVersion":1,"nativeApiVersion":1,"appVersion":"test","bunVersion":"{version}"}}"#),
     )
-    .unwrap();
+    .expect("write test manifest");
+    write_remote_frontend(&package);
+    let executable = package.join("remote-local-quit-test.exe");
+    fs::copy(
+        std::env::current_exe().expect("locate current test executable"),
+        &executable,
+    )
+    .expect("copy remote switch test executable");
+    let mut environment = isolated::environment(&root);
+    environment.push(("GOLDFINCH_TEST_REMOTE", endpoint.clone().into()));
+    let (status, output) = isolated::run_with_env(
+        &root,
+        &executable,
+        ROOT,
+        "remote_switch::remote_selection_keeps_local_alive_and_guards_quit",
+        Duration::from_secs(60),
+        Some(&environment),
+    );
+    let local = fs::read_to_string(root.join("local-endpoint")).ok();
+    let local_closed = local.as_ref().is_some_and(|endpoint| {
+        let address: SocketAddr = endpoint
+            .trim_start_matches("http://")
+            .parse()
+            .expect("backend endpoint must contain a socket address");
+        TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_err()
+    });
+    let remote_alive = get(&endpoint, "/ping").contains("200 OK");
+    stopping.store(true, Ordering::SeqCst);
+    server.join().expect("join remote fixture server");
+    cleanup::cleanup(&root, &output);
+    assert!(
+        status.is_some_and(|status| status.success()),
+        "Remote-switch child status: {status:?}\n{output}"
+    );
+    assert!(local_closed, "Local did not shut down: {output}");
+    assert!(remote_alive, "The remote backend stopped: {output}");
+}
+
+fn write_remote_frontend(package: &Path) {
     fs::write(
         package.join("app").join("frontend").join("index.html"),
         r#"<script>
@@ -204,32 +235,5 @@ if (remote) {
 location.hash = remote ? "remote-ready" : "ready";
 </script>"#,
     )
-    .unwrap();
-    let executable = package.join("remote-local-quit-test.exe");
-    fs::copy(std::env::current_exe().unwrap(), &executable).unwrap();
-    let mut environment = isolated::environment(&root);
-    environment.push(("GOLDFINCH_TEST_REMOTE", endpoint.clone().into()));
-    let (status, output) = isolated::run_with_env(
-        &root,
-        &executable,
-        ROOT,
-        "remote_switch::remote_selection_keeps_local_alive_and_guards_quit",
-        Duration::from_secs(60),
-        Some(&environment),
-    );
-    let local = fs::read_to_string(root.join("local-endpoint")).ok();
-    let local_closed = local.as_ref().is_some_and(|endpoint| {
-        let address: SocketAddr = endpoint.trim_start_matches("http://").parse().unwrap();
-        TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_err()
-    });
-    let remote_alive = get(&endpoint, "/ping").contains("200 OK");
-    stopping.store(true, Ordering::SeqCst);
-    server.join().unwrap();
-    cleanup::cleanup(&root, &output);
-    assert!(
-        status.is_some_and(|status| status.success()),
-        "Remote-switch child status: {status:?}\n{output}"
-    );
-    assert!(local_closed, "Local did not shut down: {output}");
-    assert!(remote_alive, "The remote backend stopped: {output}");
+    .expect("write remote switch frontend");
 }
