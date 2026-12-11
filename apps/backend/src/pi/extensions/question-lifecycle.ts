@@ -1,0 +1,128 @@
+import { isDeepStrictEqual } from "node:util";
+import {
+  validateQuestionForm,
+  validateQuestionFormResponse,
+  type QuestionForm,
+  type QuestionFormResponse,
+} from "contracts";
+
+type QuestionIdentity = { sessionId: string; requestId: string; toolCallId: string };
+type QuestionProvenance = { kind: "user" } | { kind: "agent"; sessionId: string };
+type AcceptedQuestion = QuestionIdentity & {
+  submissionId: string;
+  response: QuestionFormResponse;
+  provenance: QuestionProvenance;
+};
+type Outcome = "accepted" | "settled" | "interrupted" | "unknown";
+type RequestState =
+  | { status: "pending" }
+  | { status: "settling"; attempt: Promise<Outcome> }
+  | { status: "accepted" }
+  | { status: "interrupted" };
+
+type Request = {
+  identity: QuestionIdentity;
+  form: QuestionForm;
+  state: RequestState;
+  finish: (response: QuestionFormResponse) => void;
+};
+
+type Submission = {
+  identity: QuestionIdentity;
+  response: QuestionFormResponse;
+  provenance: QuestionProvenance;
+  attempt: Promise<Outcome>;
+};
+
+export function createQuestionLifecycle(persist: (accepted: AcceptedQuestion) => Promise<void>) {
+  const requests = new Map<string, Request>();
+  const submissions = new Map<string, Submission>();
+
+  function find(identity: QuestionIdentity): Request | undefined {
+    const request = requests.get(identity.requestId);
+    return request && isDeepStrictEqual(request.identity, identity) ? request : undefined;
+  }
+
+  function open(identity: QuestionIdentity, input: unknown): Promise<QuestionFormResponse> {
+    if (!identity.sessionId || !identity.requestId || !identity.toolCallId)
+      throw new Error("Question identity is incomplete.");
+    if (requests.has(identity.requestId)) throw new Error("Question request already exists.");
+    const form = structuredClone(validateQuestionForm(input));
+    const completion = Promise.withResolvers<QuestionFormResponse>();
+    requests.set(identity.requestId, {
+      identity: { ...identity },
+      form,
+      state: { status: "pending" },
+      finish: completion.resolve,
+    });
+    return completion.promise;
+  }
+
+  async function submit(
+    identity: QuestionIdentity,
+    submissionId: string,
+    input: unknown,
+    provenance: QuestionProvenance,
+  ): Promise<Outcome> {
+    if (!submissionId) throw new Error("Question submission ID is required.");
+    const previous = submissions.get(submissionId);
+    if (previous) {
+      if (
+        !isDeepStrictEqual(previous.identity, identity) ||
+        !isDeepStrictEqual(previous.response, input) ||
+        !isDeepStrictEqual(previous.provenance, provenance)
+      )
+        throw new Error("Question submission ID is already bound to another response.");
+      return previous.attempt;
+    }
+
+    const request = find(identity);
+    if (!request) return "unknown";
+    if (request.state.status === "accepted") return "settled";
+    if (request.state.status === "interrupted") return "interrupted";
+    if (request.state.status === "settling") {
+      await request.state.attempt;
+      return submit(identity, submissionId, input, provenance);
+    }
+
+    const response = structuredClone(validateQuestionFormResponse(request.form, input));
+    const origin = structuredClone(provenance);
+    const accepted = { ...request.identity, submissionId, response, provenance: origin };
+    const attempt = Promise.resolve().then(async (): Promise<Outcome> => {
+      try {
+        await persist(accepted);
+      } catch (error) {
+        request.state = { status: "pending" };
+        submissions.delete(submissionId);
+        throw error;
+      }
+      request.state = { status: "accepted" };
+      request.finish(response);
+      return "accepted";
+    });
+    request.state = { status: "settling", attempt };
+    submissions.set(submissionId, {
+      identity: { ...identity },
+      response,
+      provenance: origin,
+      attempt,
+    });
+    return attempt;
+  }
+
+  async function interrupt(identity: QuestionIdentity): Promise<Outcome> {
+    const request = find(identity);
+    if (!request) return "unknown";
+    try {
+      if (request.state.status === "settling") await request.state.attempt;
+    } finally {
+      if (request.state.status === "pending") {
+        request.state = { status: "interrupted" };
+        request.finish({ outcome: "interrupted" });
+      }
+    }
+    return request.state.status === "accepted" ? "settled" : "interrupted";
+  }
+
+  return { open, submit, interrupt };
+}
