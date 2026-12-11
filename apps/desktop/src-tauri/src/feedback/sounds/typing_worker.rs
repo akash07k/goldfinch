@@ -16,18 +16,29 @@ struct Request {
     pause_ms: u32,
 }
 
+/// Background worker that coordinates generation-sound playback.
+#[derive(Debug)]
 pub struct TypingWorker {
     revision: Arc<AtomicU64>,
     sender: Sender<Request>,
 }
 
+/// A playback failure or the resolution of a previously reported failure.
 #[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TypingNotice {
+    /// Playback failed with this message.
     Failed(String),
+    /// A previously reported failure with this message was resolved.
     Resolved(String),
 }
 
 impl TypingWorker {
+    /// Starts a worker and calls `report` when playback failure status changes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the worker thread cannot be started.
     pub fn start(report: impl Fn(TypingNotice) + Send + 'static) -> io::Result<Self> {
         Self::start_with(TypingWave::start, TypingWave::stop, report)
     }
@@ -42,10 +53,17 @@ impl TypingWorker {
         let current = Arc::clone(&revision);
         thread::Builder::new()
             .name("goldfinch-typing-sound".into())
-            .spawn(move || run(receiver, current, start, stop, report))?;
+            .spawn(move || run(receiver, &current, start, stop, report))?;
         Ok(Self { revision, sender })
     }
 
+    /// Requests playback of `wave`, or stops playback when it is absent.
+    ///
+    /// New requests supersede earlier requests that have not yet been applied.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the revision is exhausted or the worker is unavailable.
     pub fn set(&self, wave: Option<Arc<[u8]>>, pause_ms: u32) -> io::Result<()> {
         let revision = self
             .revision
@@ -115,7 +133,7 @@ fn stop_playback<T>(
 
 fn run<T>(
     receiver: Receiver<Request>,
-    revision: Arc<AtomicU64>,
+    revision: &AtomicU64,
     mut start: impl FnMut(&[u8], u32) -> Result<T, String>,
     mut stop: impl FnMut(&mut T) -> Result<(), String>,
     report: impl Fn(TypingNotice),
@@ -217,7 +235,7 @@ mod tests {
             let stopped = events.clone();
             run(
                 receiver,
-                current,
+                &current,
                 move |wave, _| {
                     started.send(wave[0]).unwrap();
                     released.recv().unwrap();
@@ -259,7 +277,7 @@ mod tests {
             let stopped = events.clone();
             run(
                 receiver,
-                current,
+                &current,
                 move |wave, _| {
                     started.send(format!("start {}", wave[0])).unwrap();
                     Ok(())
@@ -326,7 +344,7 @@ mod tests {
             let mut failed_stops = 2;
             run(
                 receiver,
-                current,
+                &current,
                 move |wave, _| {
                     started.send(format!("start {}", wave[0])).unwrap();
                     Ok(())
