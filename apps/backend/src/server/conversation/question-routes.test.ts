@@ -55,7 +55,7 @@ it("returns the persisted question outcome and permits an identical retry", asyn
   const accepted = await post(submission);
   expect(accepted.status).toBe(200);
   expect(await accepted.json()).toEqual({ status: "accepted" });
-  expect(await result).toEqual(submission.response);
+  expect((await result).response).toEqual(submission.response);
   expect((await journal.list()).records[0]).toMatchObject({
     requestId: request.id,
     toolCallId: "tool-call",

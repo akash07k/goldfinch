@@ -53,7 +53,13 @@ it("preserves accepted answers and bound retry identity across restart", async (
     response,
   };
   expect(await service.submit(submission, user)).toEqual({ status: "accepted" });
-  expect(await completion).toEqual(response);
+  expect(await completion).toEqual({
+    requestId: request.id,
+    toolCallId: "tool-call",
+    response,
+    submissionId: "submission",
+    provenance: user,
+  });
   expect(service.pending("session")).toEqual([]);
   expect((await journal.list()).records[0]).toMatchObject({
     sessionId: "session",
@@ -108,7 +114,7 @@ it("waits for settlement before resolving a competing interruption", async () =>
   release.resolve();
   expect(await submission).toEqual({ status: "accepted" });
   expect(await interruption).toBe("settled");
-  expect(await completion).toEqual(response);
+  expect((await completion).response).toEqual(response);
 });
 
 it("keeps failed settlements pending and rejects late responses after interruption", async () => {
@@ -135,7 +141,7 @@ it("keeps failed settlements pending and rejects late responses after interrupti
   );
   expect(service.pending("session")).toHaveLength(1);
   expect(await service.interrupt("session", request.id)).toBe("interrupted");
-  expect(await completion).toEqual({ outcome: "interrupted" });
+  expect((await completion).response).toEqual({ outcome: "interrupted" });
   expect(await service.submit(submission, user)).toEqual({ status: "interrupted" });
   expect((await journal.list()).records).toEqual([]);
 });
@@ -166,7 +172,7 @@ it("reconciles an answer published by another writer", async () => {
     response: { outcome: "declined" as const },
   };
   expect(await service.submit(losing, user)).toEqual({ status: "settled" });
-  expect(await completion).toEqual(response);
+  expect((await completion).response).toEqual(response);
   expect(await service.submit({ ...losing, submissionId: "winner", response }, user)).toEqual({
     status: "accepted",
   });
@@ -198,7 +204,7 @@ it("interrupts a pending request when a stored identity conflicts with its tool 
     response,
   };
   expect(await failureOf(service.submit(submission, user))).toBeInstanceOf(Error);
-  expect(await completion).toEqual({ outcome: "interrupted" });
+  expect((await completion).response).toEqual({ outcome: "interrupted" });
   expect(await service.submit(submission, user)).toEqual({ status: "interrupted" });
 });
 
@@ -226,7 +232,7 @@ it("reports cleanup failures without rejecting an already published answer", asy
       user,
     ),
   ).toEqual({ status: "accepted" });
-  expect(await completion).toEqual(response);
+  expect((await completion).response).toEqual(response);
   expect(warnings).toEqual([new Error("Cannot clean up journal entry.")]);
   expect((await journal.list()).records).toHaveLength(1);
 });

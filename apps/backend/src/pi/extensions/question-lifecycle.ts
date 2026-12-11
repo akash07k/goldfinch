@@ -18,7 +18,7 @@ type Outcome = "accepted" | "settled" | "interrupted" | "unknown";
 type RequestState =
   | { status: "pending" }
   | { status: "settling"; attempt: Promise<Outcome> }
-  | { status: "accepted" }
+  | { status: "accepted"; record: AcceptedQuestion }
   | { status: "interrupted" };
 
 type Request = {
@@ -77,7 +77,7 @@ export function createQuestionLifecycle(
     requests.set(identity.requestId, {
       identity,
       form,
-      state: { status: "accepted" },
+      state: { status: "accepted", record },
       finish: () => {},
     });
     submissions.set(record.submissionId, {
@@ -170,13 +170,13 @@ export function createQuestionLifecycle(
           provenance: restored.provenance,
           attempt: Promise.resolve("accepted"),
         });
-        request.state = { status: "accepted" };
+        request.state = { status: "accepted", record: restored };
         request.finish(savedResponse);
         if (sameSubmission && !sameContent)
           throw new Error("Question submission ID is already bound to another response.");
         return sameSubmission ? "accepted" : "settled";
       }
-      request.state = { status: "accepted" };
+      request.state = { status: "accepted", record: accepted };
       request.finish(response);
       return "accepted";
     });
@@ -204,5 +204,10 @@ export function createQuestionLifecycle(
     return request.state.status === "accepted" ? "settled" : "interrupted";
   }
 
-  return { open, restore, submit, interrupt };
+  function accepted(identity: QuestionIdentity): AcceptedQuestion | undefined {
+    const request = find(identity);
+    return request?.state.status === "accepted" ? structuredClone(request.state.record) : undefined;
+  }
+
+  return { open, restore, submit, interrupt, accepted };
 }

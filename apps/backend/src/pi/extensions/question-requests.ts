@@ -62,9 +62,13 @@ export function createQuestionRequests(journal: Journal, reportError: (error: Er
     form: QuestionForm,
     notify: () => void,
     signal?: AbortSignal,
-  ): Promise<QuestionFormResponse> {
-    await initialize();
-    if (signal?.aborted) return { outcome: "interrupted" };
+  ): Promise<{
+    requestId: string;
+    toolCallId: string;
+    response: QuestionFormResponse;
+    submissionId?: string;
+    provenance?: QuestionProvenance;
+  }> {
     const request = structuredClone(
       validateQuestionFormRequest({
         method: "question-form",
@@ -75,6 +79,9 @@ export function createQuestionRequests(journal: Journal, reportError: (error: Er
       }),
     );
     const identity = { sessionId, requestId: request.id, toolCallId };
+    await initialize();
+    if (signal?.aborted)
+      return { requestId: request.id, toolCallId, response: { outcome: "interrupted" } };
     const completion = lifecycle.open(identity, request.form);
     identities.set(request.id, identity);
     pending.set(request.id, request);
@@ -86,7 +93,16 @@ export function createQuestionRequests(journal: Journal, reportError: (error: Er
     signal?.addEventListener("abort", interrupt, { once: true });
     notify();
     try {
-      return await completion;
+      const response = await completion;
+      const accepted = lifecycle.accepted(identity);
+      return {
+        requestId: request.id,
+        toolCallId,
+        response,
+        ...(accepted
+          ? { submissionId: accepted.submissionId, provenance: accepted.provenance }
+          : {}),
+      };
     } finally {
       signal?.removeEventListener("abort", interrupt);
       pending.delete(request.id);
