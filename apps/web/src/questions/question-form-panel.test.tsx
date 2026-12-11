@@ -1,0 +1,138 @@
+// @vitest-environment happy-dom
+import { act, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { validateQuestionFormRequest } from "contracts";
+import { expect, it, vi } from "vite-plus/test";
+import { createQuestionFormDraft } from "./question-form-draft";
+import { QuestionFormPanel } from "./question-form-panel";
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+it("validates fields, reviews labeled defaults, and confirms skipped answers", async () => {
+  const request = validateQuestionFormRequest({
+    method: "question-form",
+    id: "request",
+    sessionId: "session",
+    toolCallId: "tool",
+    form: {
+      message: "Choose settings",
+      requestedSchema: {
+        properties: {
+          theme: {
+            type: "string",
+            oneOf: [{ const: "navy", title: "Dark blue" }],
+            default: "navy",
+          },
+          note: { type: "string", validation: { required: true } },
+          optional: { type: "boolean" },
+        },
+      },
+    },
+  });
+  const submit = vi.fn();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  function Example() {
+    const [draft, setDraft] = useState(() => createQuestionFormDraft(request.form));
+    return (
+      <QuestionFormPanel
+        request={request}
+        draft={draft}
+        onChange={setDraft}
+        onSubmit={submit}
+        disabled={false}
+      />
+    );
+  }
+  const button = (text: string) => {
+    const found = [...container.querySelectorAll("button")].find(
+      (item) => item.textContent === text,
+    );
+    if (!found) throw new Error(`Missing button: ${text}`);
+    return found;
+  };
+  try {
+    await act(async () => root.render(<Example />));
+    await act(async () => button("Review answers").click());
+    expect(container.textContent).toContain("A required field cannot be skipped.");
+    expect(submit).not.toHaveBeenCalled();
+    const note = [...container.querySelectorAll("fieldset")].find((item) =>
+      item.querySelector("legend")?.textContent?.includes("note"),
+    );
+    if (!note) throw new Error("Missing required field.");
+    await act(async () => {
+      [...note.querySelectorAll("button")]
+        .find((item) => item.textContent === "Answer with an empty value")!
+        .click();
+    });
+    await act(async () => button("Review answers").click());
+    expect(container.textContent).toContain("Dark blue");
+    expect(container.textContent).toContain("(Empty value)");
+    expect(container.textContent).toContain("Skipped");
+    expect(document.activeElement?.textContent).toBe("Review your answers before submitting.");
+    await act(async () => button("Submit answers").click());
+    expect(submit).not.toHaveBeenCalled();
+    expect(document.activeElement?.textContent).toBe("Go back");
+    await act(async () => button("Go back").click());
+    expect(document.activeElement?.textContent).toBe("Submit answers");
+    await act(async () => button("Submit answers").click());
+    await act(async () => button("Submit with skips").click());
+    expect(submit).toHaveBeenCalledWith({
+      outcome: "answered",
+      answers: {
+        theme: { kind: "selected", value: "navy" },
+        note: { kind: "value", value: "" },
+        optional: { kind: "skipped" },
+      },
+    });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("distinguishes confirmed decline and cancellation", async () => {
+  const request = validateQuestionFormRequest({
+    method: "question-form",
+    id: "request",
+    sessionId: "session",
+    toolCallId: "tool",
+    form: { message: "Choose", requestedSchema: { properties: {} } },
+  });
+  const submit = vi.fn();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const button = (text: string) => {
+    const found = [...container.querySelectorAll("button")].find(
+      (item) => item.textContent === text,
+    );
+    if (!found) throw new Error(`Missing button: ${text}`);
+    return found;
+  };
+  try {
+    await act(async () =>
+      root.render(
+        <QuestionFormPanel
+          request={request}
+          draft={createQuestionFormDraft(request.form)}
+          onChange={() => {}}
+          onSubmit={submit}
+          disabled={false}
+        />,
+      ),
+    );
+    await act(async () => button("Decline question").click());
+    await act(async () => button("Confirm decline").click());
+    expect(submit).toHaveBeenLastCalledWith({ outcome: "declined" });
+    await act(async () => button("Go back").click());
+    expect(document.activeElement?.textContent).toBe("Decline question");
+    await act(async () => button("Cancel question").click());
+    await act(async () => button("Confirm cancellation").click());
+    expect(submit).toHaveBeenLastCalledWith({ outcome: "cancelled" });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
