@@ -60,6 +60,7 @@ proxy before enabling network access.
 
 ## License
 
-Goldfinch is licensed under the [GNU Affero General Public License v3.0](LICENSE).
+Goldfinch is licensed under the [GNU Affero General Public License, version 3 or
+any later version (AGPL-3.0-or-later)](LICENSE).
 See [credits](CREDITS.md) for Pi's license notice. Other bundled components
 have their own licensing terms.

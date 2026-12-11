@@ -3,10 +3,10 @@ name = "goldfinch"
 version = "0.1.0"
 description = "Modern generation AI companion"
 authors = ["Akash Kakkar"]
-license = "AGPL-3.0"
+license.workspace = true
 repository = "https://github.com/akash07k/goldfinch"
-edition = "2024"
-rust-version = "1.100"
+edition.workspace = true
+rust-version.workspace = true
 
 [lints]
 workspace = true
