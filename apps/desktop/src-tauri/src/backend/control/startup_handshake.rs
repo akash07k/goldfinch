@@ -5,7 +5,7 @@ use crate::control_message::{
 };
 use crate::feedback_coordinator::ConversationFeedback;
 
-#[derive(Default, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 enum Phase {
     #[default]
     WaitingForOwner,
@@ -14,23 +14,38 @@ enum Phase {
     Failed,
 }
 
+/// Action produced by a valid backend control message.
 #[derive(Debug, PartialEq)]
+#[non_exhaustive]
 pub enum HandshakeAction {
+    /// Send the start request after the backend acquires ownership.
     SendStart,
+    /// Apply the backend's debug logging setting.
     SetLogLevel(bool),
+    /// Publish the backend endpoint after startup completes.
     Ready(String),
+    /// Update local network listener status and any error.
     LocalNetworkStatus(bool, Option<String>),
+    /// Acknowledge that conversation feedback is enabled.
     ConversationFeedbackEnabled,
+    /// Deliver conversation feedback.
     ConversationFeedback(ConversationFeedback),
+    /// Update a conversation session's optional display name.
     ConversationSessionName(String, Option<String>),
+    /// Handle the backend's quit state.
     QuitState(QuitState),
+    /// Handle cancellation of backend quit preparation.
     QuitCanceled,
+    /// Handle the result of reserving a session deletion.
     SessionDeletionBegun(String, BeginDeletionResult),
+    /// Handle the result of finishing a session deletion.
     SessionDeletionFinished(String, FinishDeletionResult),
+    /// Report a backend startup or operational failure.
     Failure(BackendControl),
 }
 
-#[derive(Default)]
+/// Tracks control message ordering through backend startup and readiness.
+#[derive(Debug, Default)]
 pub struct StartupHandshake {
     phase: Phase,
     received_log_level: bool,
@@ -39,22 +54,31 @@ pub struct StartupHandshake {
 }
 
 impl StartupHandshake {
+    /// Reports whether a readiness message is currently expected.
     pub fn expects_ready(&self) -> bool {
         self.phase == Phase::Starting && self.received_log_level
     }
 
+    /// Reports whether the backend has completed startup.
     pub fn is_ready(&self) -> bool {
         self.phase == Phase::Ready
     }
 
+    /// Reports whether startup failed.
     pub fn has_failed(&self) -> bool {
         self.phase == Phase::Failed
     }
 
+    /// Reports whether a feedback-enable acknowledgment is pending.
     pub fn feedback_pending(&self) -> bool {
         self.feedback_requested
     }
 
+    /// Records a request to enable conversation feedback.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the backend is not ready or feedback was already requested or enabled.
     pub fn request_feedback(&mut self) -> io::Result<()> {
         if self.phase != Phase::Ready || self.feedback_requested || self.feedback_enabled {
             return Err(io::Error::other("Backend feedback cannot be enabled"));
@@ -63,6 +87,11 @@ impl StartupHandshake {
         Ok(())
     }
 
+    /// Accepts a control message and advances the handshake when appropriate.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the message is out of sequence.
     pub fn accept(&mut self, message: BackendControl) -> io::Result<HandshakeAction> {
         match message {
             BackendControl::OwnerHeld {} if self.phase == Phase::WaitingForOwner => {
