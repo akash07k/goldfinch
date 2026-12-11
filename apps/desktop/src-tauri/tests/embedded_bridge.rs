@@ -29,130 +29,7 @@ mod isolated;
 
 const ROOT: &str = "GOLDFINCH_EMBEDDED_BRIDGE_TEST_ROOT";
 
-#[test]
-#[ignore = "requires a Tauri context built with the staged frontend assets"]
-fn embedded_frontend_connects_and_recovers() {
-    if let Some(root) = std::env::var_os(ROOT) {
-        let root = PathBuf::from(root);
-        let owner = format!("Local\\goldfinch-embedded-test-{}", std::process::id());
-        let _owner = try_acquire(&owner).unwrap().unwrap();
-        let mut context: tauri::Context<tauri::Wry> = tauri::generate_context!();
-        assert!(
-            context
-                .assets()
-                .iter()
-                .any(|(path, _)| path == "/index.html")
-        );
-        context.config_mut().app.app_directories_override =
-            Some(AppDirectoriesOverride::Root(root.join("tauri")));
-        let config = &mut context.config_mut().app.windows[0];
-        config.visible = false;
-        config.focus = false;
-        config.create = false;
-        config.data_directory = Some(root.join("webview"));
-        let config = config.clone();
-        tauri::Builder::default()
-            .any_thread()
-            .manage(Bootstrap::new(owner))
-            .plugin(frontend::plugin())
-            .invoke_handler(tauri::generate_handler![
-                bootstrap::bootstrap_initialize,
-                bootstrap::bootstrap_snapshot,
-                bootstrap::bootstrap_open_frontend,
-                bootstrap::bootstrap_retry,
-                bootstrap::bootstrap_quit,
-                bootstrap::bootstrap_draft_quit_reply,
-                bootstrap::bootstrap_cancel_quit,
-                bootstrap::bootstrap_open_logs,
-                bootstrap::bootstrap_open_settings,
-            ])
-            .setup(move |app| {
-                let handle = app.handle().clone();
-                let navigation_handle = handle.clone();
-                let block_frontend = Arc::new(AtomicBool::new(true));
-                let blocked_frontend = Arc::clone(&block_frontend);
-                let frontend_attempted = Arc::new(AtomicBool::new(false));
-                let attempted = Arc::clone(&frontend_attempted);
-                let block_bootstrap = Arc::new(AtomicBool::new(false));
-                let blocked_bootstrap = Arc::clone(&block_bootstrap);
-                let window = WebviewWindowBuilder::from_config(app, &config)?
-                    .on_navigation(move |url| {
-                        if url.path() == "/index.html" && blocked_frontend.load(Ordering::SeqCst) {
-                            attempted.store(true, Ordering::SeqCst);
-                            return false;
-                        }
-                        if url.path() == "/bootstrap.html" && blocked_bootstrap.load(Ordering::SeqCst) {
-                            return false;
-                        }
-                        allow_navigation(&navigation_handle, url)
-                    })
-                    .build()?;
-                thread::spawn(move || {
-                    let deadline = Instant::now() + Duration::from_secs(40);
-                    let snapshot = || handle.state::<Bootstrap>().snapshot().unwrap();
-                    let wait = |description: &str, condition: &dyn Fn() -> bool| {
-                        while !condition() {
-                            if let Ok(url) = window.url()
-                                && let Some(reason) = url
-                                    .fragment()
-                                    .filter(|fragment| fragment.starts_with("proof-failed:"))
-                            {
-                                panic!("Embedded frontend fixture failed: {reason}");
-                            }
-                            assert!(Instant::now() < deadline, "Timed out waiting for {description}");
-                            thread::sleep(Duration::from_millis(20));
-                        }
-                    };
-                    wait("blocked initial navigation", &|| {
-                        snapshot().phase == StartupPhase::Ready
-                            && frontend_attempted.load(Ordering::SeqCst)
-                    });
-                    frontend::allow_origin(&handle, "http://tauri.localhost").unwrap();
-                    window.eval(
-                        r#"window.__TAURI__.core.invoke("plugin:desktop|action", { action: "probe" }).then(
-                            () => location.hash = "proof-failed:bootstrap-authorized",
-                            error => location.hash = String(error).includes("frontend document is no longer active")
-                                ? "bootstrap-denied"
-                                : `proof-failed:${encodeURIComponent(String(error))}`,
-                        );"#,
-                    ).unwrap();
-                    wait("native command denial on bootstrap", &|| {
-                        window.url().is_ok_and(|url| url.fragment() == Some("bootstrap-denied"))
-                    });
-                    fs::write(root.join("stop-backend"), b"stop").unwrap();
-                    wait("bootstrap error after blocked navigation", &|| {
-                        let state = snapshot();
-                        state.phase == StartupPhase::Error && state.retry_allowed
-                    });
-                    window.eval(
-                        r#"const observeFailure = setInterval(() => {
-                            const heading = document.getElementById("heading");
-                            const retry = document.getElementById("retry");
-                            if (heading?.textContent === "Goldfinch needs attention" && !retry.disabled) {
-                                clearInterval(observeFailure);
-                                location.hash = "error-seen";
-                            }
-                        }, 20);"#,
-                    ).unwrap();
-                    wait("bootstrap failure surface", &|| {
-                        window.url().is_ok_and(|url| url.fragment() == Some("error-seen"))
-                    });
-                    block_frontend.store(false, Ordering::SeqCst);
-                    window.show().unwrap();
-                    window.set_focus().unwrap();
-                    bootstrap::retry(handle.clone(), handle.state()).unwrap();
-                    let mut previous = None;
-                    for attempt in 0..2 {
-                        wait("the embedded frontend", &|| {
-                            let state = snapshot();
-                            state.phase == StartupPhase::Ready
-                                && state.endpoint != previous
-                                && window.url().is_ok_and(|url| url.path() == "/index.html")
-                        });
-                        previous = snapshot().endpoint;
-                        window
-                            .eval(
-                                r##"(async () => {
+const EMBEDDED_PROOF_SCRIPT: &str = r##"(async () => {
                                     try {
                                         for (let i = 0; i < 250 && !window.__TAURI__?.core; i++)
                                             await new Promise(resolve => setTimeout(resolve, 20));
@@ -291,7 +168,132 @@ fn embedded_frontend_connects_and_recovers() {
                                     } catch (error) {
                                         location.hash = `proof-failed:${encodeURIComponent(String(error))}`;
                                     }
-                                })();"##,
+                                })();"##;
+
+#[test]
+#[ignore = "requires a Tauri context built with the staged frontend assets"]
+fn embedded_frontend_connects_and_recovers() {
+    if let Some(root) = std::env::var_os(ROOT) {
+        let root = PathBuf::from(root);
+        let owner = format!("Local\\goldfinch-embedded-test-{}", std::process::id());
+        let _owner = try_acquire(&owner).unwrap().unwrap();
+        let mut context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+        assert!(
+            context
+                .assets()
+                .iter()
+                .any(|(path, _)| path == "/index.html")
+        );
+        context.config_mut().app.app_directories_override =
+            Some(AppDirectoriesOverride::Root(root.join("tauri")));
+        let config = &mut context.config_mut().app.windows[0];
+        config.visible = false;
+        config.focus = false;
+        config.create = false;
+        config.data_directory = Some(root.join("webview"));
+        let config = config.clone();
+        tauri::Builder::default()
+            .any_thread()
+            .manage(Bootstrap::new(owner))
+            .plugin(frontend::plugin())
+            .invoke_handler(tauri::generate_handler![
+                bootstrap::bootstrap_initialize,
+                bootstrap::bootstrap_snapshot,
+                bootstrap::bootstrap_open_frontend,
+                bootstrap::bootstrap_retry,
+                bootstrap::bootstrap_quit,
+                bootstrap::bootstrap_draft_quit_reply,
+                bootstrap::bootstrap_cancel_quit,
+                bootstrap::bootstrap_open_logs,
+                bootstrap::bootstrap_open_settings,
+            ])
+            .setup(move |app| {
+                let handle = app.handle().clone();
+                let navigation_handle = handle.clone();
+                let block_frontend = Arc::new(AtomicBool::new(true));
+                let blocked_frontend = Arc::clone(&block_frontend);
+                let frontend_attempted = Arc::new(AtomicBool::new(false));
+                let attempted = Arc::clone(&frontend_attempted);
+                let block_bootstrap = Arc::new(AtomicBool::new(false));
+                let blocked_bootstrap = Arc::clone(&block_bootstrap);
+                let window = WebviewWindowBuilder::from_config(app, &config)?
+                    .on_navigation(move |url| {
+                        if url.path() == "/index.html" && blocked_frontend.load(Ordering::SeqCst) {
+                            attempted.store(true, Ordering::SeqCst);
+                            return false;
+                        }
+                        if url.path() == "/bootstrap.html" && blocked_bootstrap.load(Ordering::SeqCst) {
+                            return false;
+                        }
+                        allow_navigation(&navigation_handle, url)
+                    })
+                    .build()?;
+                thread::spawn(move || {
+                    let deadline = Instant::now() + Duration::from_secs(40);
+                    let snapshot = || handle.state::<Bootstrap>().snapshot().unwrap();
+                    let wait = |description: &str, condition: &dyn Fn() -> bool| {
+                        while !condition() {
+                            if let Ok(url) = window.url()
+                                && let Some(reason) = url
+                                    .fragment()
+                                    .filter(|fragment| fragment.starts_with("proof-failed:"))
+                            {
+                                panic!("Embedded frontend fixture failed: {reason}");
+                            }
+                            assert!(Instant::now() < deadline, "Timed out waiting for {description}");
+                            thread::sleep(Duration::from_millis(20));
+                        }
+                    };
+                    wait("blocked initial navigation", &|| {
+                        snapshot().phase == StartupPhase::Ready
+                            && frontend_attempted.load(Ordering::SeqCst)
+                    });
+                    frontend::allow_origin(&handle, "http://tauri.localhost").unwrap();
+                    window.eval(
+                        r#"window.__TAURI__.core.invoke("plugin:desktop|action", { action: "probe" }).then(
+                            () => location.hash = "proof-failed:bootstrap-authorized",
+                            error => location.hash = String(error).includes("frontend document is no longer active")
+                                ? "bootstrap-denied"
+                                : `proof-failed:${encodeURIComponent(String(error))}`,
+                        );"#,
+                    ).unwrap();
+                    wait("native command denial on bootstrap", &|| {
+                        window.url().is_ok_and(|url| url.fragment() == Some("bootstrap-denied"))
+                    });
+                    fs::write(root.join("stop-backend"), b"stop").unwrap();
+                    wait("bootstrap error after blocked navigation", &|| {
+                        let state = snapshot();
+                        state.phase == StartupPhase::Error && state.retry_allowed
+                    });
+                    window.eval(
+                        r#"const observeFailure = setInterval(() => {
+                            const heading = document.getElementById("heading");
+                            const retry = document.getElementById("retry");
+                            if (heading?.textContent === "Goldfinch needs attention" && !retry.disabled) {
+                                clearInterval(observeFailure);
+                                location.hash = "error-seen";
+                            }
+                        }, 20);"#,
+                    ).unwrap();
+                    wait("bootstrap failure surface", &|| {
+                        window.url().is_ok_and(|url| url.fragment() == Some("error-seen"))
+                    });
+                    block_frontend.store(false, Ordering::SeqCst);
+                    window.show().unwrap();
+                    window.set_focus().unwrap();
+                    bootstrap::retry(handle.clone(), handle.state()).unwrap();
+                    let mut previous = None;
+                    for attempt in 0..2 {
+                        wait("the embedded frontend", &|| {
+                            let state = snapshot();
+                            state.phase == StartupPhase::Ready
+                                && state.endpoint != previous
+                                && window.url().is_ok_and(|url| url.path() == "/index.html")
+                        });
+                        previous = snapshot().endpoint;
+                        window
+                            .eval(
+                                EMBEDDED_PROOF_SCRIPT,
                             )
                             .unwrap();
                         wait("embedded native commands, HTTP and event stream", &|| {
