@@ -1,10 +1,63 @@
-use std::{io, sync::Mutex};
+use std::{
+    io,
+    sync::{Mutex, mpsc::Sender},
+};
 
 use crate::{
     backend_attempt::BackendAttempt, control_message::QuitState, startup_state::StartupState,
 };
 
-use super::support::{PendingQuit, fail};
+use super::support::{PendingDeletion, PendingQuit, fail};
+
+pub(super) fn check(
+    attempt: &mut BackendAttempt,
+    pending_quit: &mut Option<PendingQuit>,
+    pending_deletion: Option<&PendingDeletion>,
+    reply: Sender<io::Result<QuitState>>,
+) {
+    if pending_deletion.is_some() {
+        let _ = reply.send(Err(io::Error::other("Session deletion is pending")));
+    } else if pending_quit.is_some() {
+        let _ = reply.send(Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "A previous Quit check or cancellation is still pending",
+        )));
+    } else if let Err(error) = attempt.prepare_quit() {
+        let _ = reply.send(Err(error));
+    } else {
+        *pending_quit = Some(PendingQuit::Checking {
+            reply,
+            cancel: None,
+        });
+    }
+}
+
+pub(super) fn cancel(
+    attempt: &mut BackendAttempt,
+    pending_quit: &mut Option<PendingQuit>,
+    reply: Sender<io::Result<()>>,
+) {
+    match pending_quit {
+        Some(PendingQuit::Checking { cancel, .. } | PendingQuit::Canceling(cancel))
+            if cancel.is_none() =>
+        {
+            *cancel = Some(reply);
+        }
+        Some(PendingQuit::Prepared) => {
+            if let Err(error) = attempt.cancel_quit() {
+                let _ = reply.send(Err(error));
+            } else {
+                *pending_quit = Some(PendingQuit::Canceling(Some(reply)));
+            }
+        }
+        Some(_) => {
+            let _ = reply.send(Err(io::Error::other("Quit cancellation is pending")));
+        }
+        None => {
+            let _ = reply.send(Ok(()));
+        }
+    }
+}
 
 pub(super) fn state_received(
     attempt: &mut BackendAttempt,

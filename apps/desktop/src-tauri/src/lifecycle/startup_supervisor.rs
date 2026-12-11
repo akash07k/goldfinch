@@ -3,7 +3,7 @@ use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
-        mpsc::{Receiver, TryRecvError},
+        mpsc::Receiver,
     },
     thread,
     time::Duration,
@@ -13,6 +13,8 @@ use std::{
 mod command;
 #[path = "startup_supervisor_deletion.rs"]
 mod deletion;
+#[path = "startup_supervisor_dispatch.rs"]
+mod dispatch;
 #[path = "startup_supervisor_exit.rs"]
 mod exit;
 #[path = "startup_supervisor_quit.rs"]
@@ -20,7 +22,7 @@ mod quit;
 #[path = "startup_supervisor_support.rs"]
 mod support;
 pub use command::RuntimeCommand;
-use support::{PendingQuit, fail, lock};
+use support::{fail, lock};
 
 use crate::{
     backend_attempt::{BackendAttempt, BackendEvent},
@@ -48,120 +50,20 @@ pub fn supervise(
     let mut request_id = 0;
     let mut last_phase = StartupPhase::Starting;
     loop {
-        if attempt.can_force_quit() || attempt.shutdown_requested() {
-            match shutdown.try_recv() {
-                Ok(RuntimeCommand::Shutdown) => {
-                    let stopping = lock(&state)?.snapshot().phase == StartupPhase::Stopping;
-                    if stopping
-                        && !attempt.shutdown_requested()
-                        && let Err(error) = attempt.request_shutdown()
-                    {
-                        fail(
-                            &state,
-                            format!("Cannot request backend shutdown: {error}"),
-                            &notify_failure,
-                        )?;
-                        attempt.stop_after_error();
-                    }
-                }
-                Ok(RuntimeCommand::ForceQuit) => {
-                    let stopping = lock(&state)?.snapshot().phase == StartupPhase::Stopping;
-                    if stopping && let Err(error) = attempt.force_quit() {
-                        fail(
-                            &state,
-                            format!("Cannot force quit the backend: {error}"),
-                            &notify_failure,
-                        )?;
-                    }
-                }
-                Ok(RuntimeCommand::CheckQuit(reply)) => {
-                    if pending_deletion.is_some() {
-                        let _ = reply.send(Err(io::Error::other("Session deletion is pending")));
-                    } else if pending_quit.is_some() {
-                        let _ = reply.send(Err(io::Error::new(
-                            io::ErrorKind::TimedOut,
-                            "A previous Quit check or cancellation is still pending",
-                        )));
-                    } else if let Err(error) = attempt.prepare_quit() {
-                        let _ = reply.send(Err(error));
-                    } else {
-                        pending_quit = Some(PendingQuit::Checking {
-                            reply,
-                            cancel: None,
-                        });
-                    }
-                }
-                Ok(RuntimeCommand::CancelQuit(reply)) => match &mut pending_quit {
-                    Some(PendingQuit::Checking { cancel, .. }) if cancel.is_none() => {
-                        *cancel = Some(reply);
-                    }
-                    Some(PendingQuit::Canceling(cancel)) if cancel.is_none() => {
-                        *cancel = Some(reply);
-                    }
-                    Some(PendingQuit::Prepared) => {
-                        if let Err(error) = attempt.cancel_quit() {
-                            let _ = reply.send(Err(error));
-                        } else {
-                            pending_quit = Some(PendingQuit::Canceling(Some(reply)));
-                        }
-                    }
-                    Some(_) => {
-                        let _ = reply.send(Err(io::Error::other("Quit cancellation is pending")));
-                    }
-                    None => {
-                        let _ = reply.send(Ok(()));
-                    }
-                },
-                Ok(RuntimeCommand::BeginDeletion {
-                    id,
-                    cwd,
-                    session_file,
-                    session_id,
-                    token,
-                    reply,
-                }) => deletion::begin(
-                    &mut attempt,
-                    &mut pending_deletion,
-                    pending_quit.as_ref(),
-                    deletion::Begin {
-                        id,
-                        cwd,
-                        session_file,
-                        session_id,
-                        token,
-                        reply,
-                    },
-                ),
-                Ok(RuntimeCommand::AbandonDeletion { id, confirmed }) => {
-                    if deletion::abandon(
-                        &mut attempt,
-                        &state,
-                        &mut pending_deletion,
-                        &mut request_id,
-                        &notify_failure,
-                        deletion::Abandon { id, confirmed },
-                    )?
-                    .is_break()
-                    {
-                        continue;
-                    }
-                }
-                Ok(RuntimeCommand::FinishDeletion {
-                    token,
-                    deleted,
-                    reply,
-                }) => deletion::finish(
-                    &mut attempt,
-                    &mut pending_deletion,
-                    &mut request_id,
-                    deletion::Finish {
-                        token,
-                        deleted,
-                        reply,
-                    },
-                ),
-                Err(TryRecvError::Empty | TryRecvError::Disconnected) => {}
-            }
+        if (attempt.can_force_quit() || attempt.shutdown_requested())
+            && let Ok(command) = shutdown.try_recv()
+            && dispatch::dispatch(
+                &mut attempt,
+                &state,
+                &mut pending_quit,
+                &mut pending_deletion,
+                &mut request_id,
+                &notify_failure,
+                command,
+            )?
+            .is_break()
+        {
+            continue;
         }
         let phase = lock(&state)?.snapshot().phase;
         if !matches!(phase, StartupPhase::Error | StartupPhase::Stopped) {
