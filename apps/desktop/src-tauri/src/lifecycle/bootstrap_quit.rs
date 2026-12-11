@@ -13,8 +13,8 @@ use crate::{
 };
 
 pub(super) fn request_quit_with_update(
-    app: AppHandle,
-    bootstrap: State<'_, Bootstrap>,
+    app: &AppHandle,
+    bootstrap: &State<'_, Bootstrap>,
     update: Option<PreparedUpdate>,
 ) -> Result<(), String> {
     let remote = bootstrap.remote_endpoint()?.is_some();
@@ -36,7 +36,7 @@ pub(super) fn request_quit_with_update(
         .deletion_active()
         .map_err(|error| error.to_string())?
     {
-        crate::desktop_startup::show_main(&app).map_err(|error| error.to_string())?;
+        crate::desktop_startup::show_main(app).map_err(|error| error.to_string())?;
     }
     let runtime = Arc::clone(&bootstrap.runtime);
     let draft_quit = Arc::clone(&bootstrap.draft_quit);
@@ -66,8 +66,10 @@ pub(super) fn request_quit_with_update(
                     &worker_app,
                     &runtime,
                     &draft_quit,
-                    initialized,
-                    frontend_opened,
+                    QuitSnapshot {
+                        initialized,
+                        frontend_opened,
+                    },
                     quit,
                     update,
                 )
@@ -81,16 +83,29 @@ pub(super) fn request_quit_with_update(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+struct QuitSnapshot {
+    initialized: bool,
+    frontend_opened: bool,
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "The quit guard must be retained until the workflow finishes"
+)]
 fn quit_after_deletion(
     app: &AppHandle,
     runtime: &DesktopRuntime,
     draft_quit: &DraftQuit,
-    initialized: bool,
-    frontend_opened: bool,
+    snapshot: QuitSnapshot,
     quit: QuitGuard,
     update: Option<PreparedUpdate>,
 ) -> io::Result<()> {
     quit.wait_for_deletion()?;
+    let QuitSnapshot {
+        initialized,
+        frontend_opened,
+    } = snapshot;
     let snapshot = runtime.snapshot()?;
     if update.is_some() && (!initialized || snapshot.phase != StartupPhase::Ready) {
         return Err(io::Error::other(

@@ -41,6 +41,7 @@ fn is_bootstrap_document(label: &str, url: &tauri::Url) -> bool {
         && url.path() == "/bootstrap.html"
 }
 
+/// Coordinates the startup document and desktop lifecycle.
 pub struct Bootstrap {
     runtime: Arc<DesktopRuntime>,
     remote_endpoint: Arc<Mutex<Option<String>>>,
@@ -53,7 +54,14 @@ pub struct Bootstrap {
     repeat_sync: Arc<crate::global_repeat::RepeatSync>,
 }
 
+impl std::fmt::Debug for Bootstrap {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Bootstrap").finish_non_exhaustive()
+    }
+}
+
 impl Bootstrap {
+    /// Creates bootstrap state for the desktop owner.
     pub fn new(owner: String) -> Self {
         let remote_endpoint = Arc::new(Mutex::new(None));
         Self {
@@ -69,13 +77,18 @@ impl Bootstrap {
         }
     }
 
+    /// Returns the current local or remote startup state.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if connection or startup state is unavailable.
     pub fn snapshot(&self) -> Result<StartupSnapshot, String> {
         if let Some(endpoint) = self.remote_endpoint()? {
             let local = self.runtime.snapshot().map_err(|error| error.to_string())?;
             return Ok(Self::remote_snapshot(
                 endpoint,
                 local,
-                self.local_started.load(Ordering::SeqCst),
+                self.local_started.load(Ordering::SeqCst).into(),
             ));
         }
         self.runtime.snapshot().map_err(|error| error.to_string())
@@ -84,9 +97,9 @@ impl Bootstrap {
     fn remote_snapshot(
         endpoint: String,
         local: StartupSnapshot,
-        local_started: bool,
+        local_started: crate::quit::LocalBackend,
     ) -> StartupSnapshot {
-        if local_started
+        if matches!(local_started, crate::quit::LocalBackend::Started)
             && matches!(
                 local.phase,
                 StartupPhase::Stopping | StartupPhase::ShutdownError
@@ -95,7 +108,7 @@ impl Bootstrap {
             return local;
         }
         let mut warnings = local.warnings;
-        if local_started
+        if matches!(local_started, crate::quit::LocalBackend::Started)
             && local.phase == StartupPhase::Error
             && let Some(message) = local.message
         {
@@ -238,6 +251,15 @@ impl Bootstrap {
     }
 }
 
+/// Initializes the selected backend from the startup document.
+///
+/// # Errors
+///
+/// Returns an error if the document, connection, or local startup is invalid.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned command handles and state"
+)]
 #[tauri::command]
 pub fn bootstrap_initialize(
     app: AppHandle,
@@ -272,19 +294,22 @@ pub fn bootstrap_initialize(
                     .hwnd()
                     .map_err(|error| io::Error::other(error.to_string()))?;
                 let repeat_app = main_app.clone();
-                crate::global_repeat::register(hwnd.0 as isize, move || {
-                    let bootstrap = repeat_app.state::<Bootstrap>();
-                    if let Err(error) = crate::global_repeat::request(
-                        &repeat_app,
-                        Arc::clone(&bootstrap.repeat_sync),
-                        Arc::clone(bootstrap.runtime.feedback()),
-                    ) {
-                        bootstrap.feedback().report(
-                            "announcement-repeat",
-                            format!("Cannot repeat announcement: {error}"),
-                        );
-                    }
-                })
+                crate::global_repeat::register(
+                    hwnd.0.expose_provenance().cast_signed(),
+                    move || {
+                        let bootstrap = repeat_app.state::<Bootstrap>();
+                        if let Err(error) = crate::global_repeat::request(
+                            &repeat_app,
+                            Arc::clone(&bootstrap.repeat_sync),
+                            Arc::clone(bootstrap.runtime.feedback()),
+                        ) {
+                            bootstrap.feedback().report(
+                                "announcement-repeat",
+                                format!("Cannot repeat announcement: {error}"),
+                            );
+                        }
+                    },
+                )
             });
         if let Err(error) = result {
             bootstrap.feedback().report(
@@ -301,6 +326,15 @@ pub fn bootstrap_initialize(
     Ok(())
 }
 
+/// Returns the startup state to the startup document.
+///
+/// # Errors
+///
+/// Returns an error if the document is unauthorized or state is unavailable.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned command state"
+)]
 #[tauri::command]
 pub fn bootstrap_snapshot(
     bootstrap: State<'_, Bootstrap>,
@@ -310,6 +344,15 @@ pub fn bootstrap_snapshot(
     bootstrap.snapshot()
 }
 
+/// Builds the authorized embedded frontend URL.
+///
+/// # Errors
+///
+/// Returns an error if the document, backend, or frontend assets are unavailable.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned command handles and state"
+)]
 #[tauri::command]
 pub fn bootstrap_open_frontend(
     app: AppHandle,
@@ -341,6 +384,15 @@ pub fn bootstrap_open_frontend(
     Ok(url.into())
 }
 
+/// Retries local startup from the startup document.
+///
+/// # Errors
+///
+/// Returns an error if the document is unauthorized or retry is unavailable.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects the owned window handle"
+)]
 #[tauri::command]
 pub fn bootstrap_retry(
     app: AppHandle,
@@ -351,6 +403,15 @@ pub fn bootstrap_retry(
     retry(app, bootstrap)
 }
 
+/// Retries a finished local backend attempt.
+///
+/// # Errors
+///
+/// Returns an error if deletion is active, retry is unavailable, or startup fails.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "The existing public API takes Tauri state"
+)]
 pub fn retry(app: AppHandle, bootstrap: State<'_, Bootstrap>) -> Result<(), String> {
     if bootstrap
         .deletion_active()
@@ -368,6 +429,15 @@ pub fn retry(app: AppHandle, bootstrap: State<'_, Bootstrap>) -> Result<(), Stri
     bootstrap.start(app).map_err(|error| error.to_string())
 }
 
+/// Requests quit from the startup document.
+///
+/// # Errors
+///
+/// Returns an error if the document is unauthorized or quit cannot start.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects the owned window handle"
+)]
 #[tauri::command]
 pub fn bootstrap_quit(
     app: AppHandle,
@@ -378,18 +448,36 @@ pub fn bootstrap_quit(
     request_quit(app, bootstrap)
 }
 
+/// Starts the normal quit workflow.
+///
+/// # Errors
+///
+/// Returns an error if quit coordination cannot start.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "The existing public API takes Tauri handles and state by value"
+)]
 pub fn request_quit(app: AppHandle, bootstrap: State<'_, Bootstrap>) -> Result<(), String> {
-    quit_control::request_quit_with_update(app, bootstrap, None)
+    quit_control::request_quit_with_update(&app, &bootstrap, None)
 }
 
 pub(crate) fn request_update_install(
-    app: AppHandle,
-    bootstrap: State<'_, Bootstrap>,
+    app: &AppHandle,
+    bootstrap: &State<'_, Bootstrap>,
 ) -> Result<(), String> {
     let update = bootstrap.updates.prepare_install()?;
     quit_control::request_quit_with_update(app, bootstrap, Some(update))
 }
 
+/// Requests force-quit confirmation after a failed shutdown.
+///
+/// # Errors
+///
+/// Returns an error if the document is unauthorized or confirmation cannot start.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned command state and window handles"
+)]
 #[tauri::command]
 pub fn bootstrap_force_quit(
     app: AppHandle,
@@ -432,6 +520,15 @@ pub fn bootstrap_force_quit(
     Ok(())
 }
 
+/// Records the startup document's response to a draft quit check.
+///
+/// # Errors
+///
+/// Returns an error if the document or response is invalid.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned command state and window handles"
+)]
 #[tauri::command]
 pub fn bootstrap_draft_quit_reply(
     window: tauri::WebviewWindow,
@@ -444,6 +541,15 @@ pub fn bootstrap_draft_quit_reply(
     bootstrap.draft_quit_reply(&request_id, error, attachments.unwrap_or_default(), None)
 }
 
+/// Cancels a pending shutdown from the startup document.
+///
+/// # Errors
+///
+/// Returns an error if the document is unauthorized or cancellation fails.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned command state and window handles"
+)]
 #[tauri::command]
 pub fn bootstrap_cancel_quit(
     bootstrap: State<'_, Bootstrap>,
@@ -463,6 +569,7 @@ pub(crate) fn open_path(path: Option<String>, label: &str) -> Result<(), String>
         .encode_wide()
         .chain([0])
         .collect();
+    // SAFETY: The path is NUL-terminated and remains alive for the shell call.
     let result = unsafe {
         ShellExecuteW(
             ptr::null_mut(),
@@ -472,7 +579,9 @@ pub(crate) fn open_path(path: Option<String>, label: &str) -> Result<(), String>
             ptr::null(),
             SW_SHOWNORMAL,
         )
-    } as isize;
+    }
+    .expose_provenance()
+    .cast_signed();
     if result <= 32 {
         return Err(format!(
             "Cannot open {label}: {path} (Windows error {result})."
@@ -481,6 +590,15 @@ pub(crate) fn open_path(path: Option<String>, label: &str) -> Result<(), String>
     Ok(())
 }
 
+/// Opens the application log directory.
+///
+/// # Errors
+///
+/// Returns an error if the document is unauthorized or the path cannot be opened.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned command state and window handles"
+)]
 #[tauri::command]
 pub fn bootstrap_open_logs(
     bootstrap: State<'_, Bootstrap>,
@@ -494,6 +612,15 @@ pub fn bootstrap_open_logs(
     open_path(snapshot.logs_path, "logs")
 }
 
+/// Opens the application settings file.
+///
+/// # Errors
+///
+/// Returns an error if the document is unauthorized or the path cannot be opened.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned command state and window handles"
+)]
 #[tauri::command]
 pub fn bootstrap_open_settings(
     bootstrap: State<'_, Bootstrap>,

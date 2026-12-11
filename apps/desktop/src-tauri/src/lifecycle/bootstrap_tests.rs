@@ -45,12 +45,12 @@ fn remote_selection_retains_local_network_status() {
     local.ready("http://127.0.0.1:1234".into()).unwrap();
     local.set_local_network_status(true, None);
     let snapshot =
-        Bootstrap::remote_snapshot("https://example.test".into(), local.snapshot(), true);
+        Bootstrap::remote_snapshot("https://example.test".into(), local.snapshot(), true.into());
     assert_eq!(snapshot.endpoint.as_deref(), Some("https://example.test"));
     assert_eq!(snapshot.warnings, ["Local network access is enabled."]);
     local.set_local_network_status(false, None);
     assert!(
-        Bootstrap::remote_snapshot("https://example.test".into(), local.snapshot(), true)
+        Bootstrap::remote_snapshot("https://example.test".into(), local.snapshot(), true.into())
             .warnings
             .is_empty()
     );
@@ -63,24 +63,24 @@ fn remote_selection_keeps_local_shutdown_recovery_visible() {
     local.ready("http://127.0.0.1:1234".into()).unwrap();
     let remote = || "https://example.test".to_owned();
     assert_eq!(
-        Bootstrap::remote_snapshot(remote(), local.snapshot(), true)
+        Bootstrap::remote_snapshot(remote(), local.snapshot(), true.into())
             .endpoint
             .as_deref(),
         Some("https://example.test")
     );
     local.stopping().unwrap();
     assert_eq!(
-        Bootstrap::remote_snapshot(remote(), local.snapshot(), true).phase,
+        Bootstrap::remote_snapshot(remote(), local.snapshot(), true.into()).phase,
         StartupPhase::Stopping
     );
     local.shutdown_timed_out(std::time::Duration::ZERO);
     assert_eq!(
-        Bootstrap::remote_snapshot(remote(), local.snapshot(), true).phase,
+        Bootstrap::remote_snapshot(remote(), local.snapshot(), true.into()).phase,
         StartupPhase::ShutdownError
     );
     local.cancel_shutdown().unwrap();
     assert!(
-        Bootstrap::remote_snapshot(remote(), local.snapshot(), true).warnings[0]
+        Bootstrap::remote_snapshot(remote(), local.snapshot(), true.into()).warnings[0]
             .contains("Local backend: Quit canceled")
     );
 }

@@ -52,5 +52,5 @@ pub(super) fn install_update(
     if window.label() != "main" || !std::ptr::eq(unsafe { GetForegroundWindow() }, hwnd) {
         return Err("Update installation is available only in the foreground main window.".into());
     }
-    crate::bootstrap::request_update_install(app, bootstrap)
+    crate::bootstrap::request_update_install(&app, &bootstrap)
 }
