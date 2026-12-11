@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { link, mkdir, open, readdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { Database } from "bun:sqlite";
 import { validateQuestionRecoveryRecord } from "contracts";
 import { isErrorCode, readUtf8 } from "../../storage/atomic-file";
 import type { AcceptedQuestion, QuestionIdentity } from "./question-lifecycle";
@@ -31,6 +32,39 @@ function recordName(identity: QuestionIdentity) {
 
 export function createQuestionJournal(dataRoot: string) {
   const directory = join(dataRoot, "question-answers");
+
+  async function serialized<T>(operation: () => Promise<T>): Promise<T> {
+    await mkdir(dataRoot, { recursive: true });
+    const lock = new Database(join(dataRoot, "question-journal-lock.sqlite"));
+    try {
+      const deadline = performance.now() + 30_000;
+      while (true) {
+        try {
+          lock.exec("BEGIN IMMEDIATE");
+          break;
+        } catch (error) {
+          if (!isErrorCode(error, "SQLITE_BUSY")) throw error;
+          if (performance.now() >= deadline)
+            throw new Error("Cannot acquire question journal lock.", { cause: error });
+          await Bun.sleep(10);
+        }
+      }
+      try {
+        const result = await operation();
+        lock.exec("COMMIT");
+        return result;
+      } catch (error) {
+        try {
+          lock.exec("ROLLBACK");
+        } catch (rollbackError) {
+          throw new AggregateError([error, rollbackError], "Cannot release question journal lock.");
+        }
+        throw error;
+      }
+    } finally {
+      lock.close();
+    }
+  }
 
   async function read(name: string): Promise<AcceptedQuestion> {
     const record = validateQuestionRecoveryRecord(
@@ -147,5 +181,9 @@ export function createQuestionJournal(dataRoot: string) {
     return "removed";
   }
 
-  return { list, persist, dismiss };
+  return {
+    list,
+    persist: (input: AcceptedQuestion) => serialized(() => persist(input)),
+    dismiss: (input: AcceptedQuestion) => serialized(() => dismiss(input)),
+  };
 }

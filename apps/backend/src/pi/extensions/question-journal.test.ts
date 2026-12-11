@@ -1,5 +1,7 @@
 import { afterEach, expect, it } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { Database } from "bun:sqlite";
+import { createHash } from "node:crypto";
+import { mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { validateQuestionForm, validateQuestionFormResponse } from "contracts";
@@ -92,4 +94,113 @@ it("does not journal interruptions as accepted answers", async () => {
   expect(failure).toBeInstanceOf(Error);
   expect(String(failure)).toContain("not an accepted answer");
   expect((await journal.list()).records).toEqual([]);
+});
+
+it("serializes dismissal with another journal operation", async () => {
+  const root = await fixture();
+  const journal = createQuestionJournal(root);
+  const accepted = record();
+  await journal.persist(accepted);
+  const lock = new Database(join(root, "question-journal-lock.sqlite"));
+  lock.exec("BEGIN IMMEDIATE");
+  let completed = false;
+  const dismissal = journal.dismiss(accepted);
+  void dismissal.then(
+    () => {
+      completed = true;
+    },
+    () => {
+      completed = true;
+    },
+  );
+  try {
+    await Bun.sleep(75);
+    expect(completed).toBe(false);
+  } finally {
+    lock.exec("ROLLBACK");
+    lock.close();
+  }
+  expect(await dismissal).toBe("removed");
+});
+
+it("does not dismiss a replacement published while dismissal waits", async () => {
+  const root = await fixture();
+  const journal = createQuestionJournal(root);
+  const accepted = record();
+  const replacement = { ...accepted, submissionId: "replacement" };
+  await journal.persist(accepted);
+  const name = createHash("sha256")
+    .update(JSON.stringify([accepted.sessionId, accepted.requestId]))
+    .digest("hex");
+  const path = join(root, "question-answers", `${name}.json`);
+  const lock = new Database(join(root, "question-journal-lock.sqlite"));
+  lock.exec("BEGIN IMMEDIATE");
+  const dismissal = journal.dismiss(accepted);
+  const result = dismissal.catch((error: unknown) => error);
+  try {
+    await Bun.sleep(75);
+    await unlink(path);
+    await writeFile(path, JSON.stringify(replacement));
+  } finally {
+    lock.exec("ROLLBACK");
+    lock.close();
+  }
+  expect(String(await result)).toContain("Question journal record changed.");
+  expect(await journal.list()).toEqual({ records: [replacement], errors: [] });
+});
+
+it("releases the journal lock when another process exits", async () => {
+  const root = await fixture();
+  const journal = createQuestionJournal(root);
+  const child = Bun.spawn({
+    cmd: [
+      process.execPath,
+      "-e",
+      [
+        'import { Database } from "bun:sqlite";',
+        "const db = new Database(process.argv[1]);",
+        'db.exec("BEGIN IMMEDIATE");',
+        'process.stdout.write(db.filename);',
+        'process.stdin.once("data", () => { if (db.filename) process.exit(17); });',
+      ].join(" "),
+      join(root, "question-journal-lock.sqlite"),
+    ],
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  let released = false;
+  try {
+    const ready = await child.stdout.getReader().read();
+    expect(new TextDecoder().decode(ready.value)).toBe(join(root, "question-journal-lock.sqlite"));
+    expect(child.exitCode).toBeNull();
+    const probe = new Database(join(root, "question-journal-lock.sqlite"));
+    try {
+      expect(() => probe.exec("BEGIN IMMEDIATE")).toThrow();
+    } finally {
+      probe.close();
+    }
+    let completed = false;
+    const persistence = journal.persist(record());
+    void persistence.then(
+      () => {
+        completed = true;
+      },
+      () => {
+        completed = true;
+      },
+    );
+    await Bun.sleep(75);
+    expect(child.exitCode).toBeNull();
+    expect(completed).toBe(false);
+    child.stdin.write("exit");
+    released = true;
+    expect(await child.exited).toBe(17);
+    expect(await persistence).toEqual({});
+    expect((await journal.list()).records).toEqual([record()]);
+  } finally {
+    if (!released) child.stdin.write("exit");
+    child.stdin.end();
+    await child.exited;
+  }
 });
