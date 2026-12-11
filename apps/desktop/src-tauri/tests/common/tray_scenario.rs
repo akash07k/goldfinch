@@ -2,6 +2,99 @@ use super::*;
 
 const ROOT: &str = "GOLDFINCH_TRAY_TEST_ROOT";
 
+pub(super) fn context(
+    root: &std::path::Path,
+) -> (
+    tauri::Context<tauri::Wry>,
+    tauri::utils::config::WindowConfig,
+) {
+    let mut context = tauri::generate_context!();
+    embedded_fixture::use_frontend(&mut context, &root.join("package"));
+    context.set_default_window_icon(Some(tauri::image::Image::new_owned(
+        vec![255; 32 * 32 * 4],
+        32,
+        32,
+    )));
+    context.config_mut().app.app_directories_override =
+        Some(AppDirectoriesOverride::Root(root.join("tauri")));
+    let config = &mut context.config_mut().app.windows[0];
+    config.visible = false;
+    config.focus = false;
+    config.create = false;
+    config.data_directory = Some(root.join("webview"));
+    let config = config.clone();
+    (context, config)
+}
+
+pub(super) fn exercise_window(
+    handle: &AppHandle,
+    window: &tauri::WebviewWindow,
+    endpoint: &str,
+    deadline: Instant,
+) -> TcpStream {
+    for _ in 0..2 {
+        show_main(handle).expect("show main window");
+        assert!(
+            window.is_visible().expect("check window visibility"),
+            "main window must be visible"
+        );
+        window.close().expect("close main window to tray");
+        while window.is_visible().expect("check window visibility") {
+            assert!(Instant::now() < deadline, "Window did not hide");
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(
+            handle
+                .state::<Bootstrap>()
+                .snapshot()
+                .expect("read bootstrap state")
+                .endpoint
+                .as_deref(),
+            Some(endpoint),
+            "closing to tray must preserve the backend"
+        );
+    }
+    window_owner::request_show(
+        window
+            .hwnd()
+            .expect("get main window handle")
+            .0
+            .expose_provenance()
+            .cast_signed(),
+    )
+    .expect("request main window to show");
+    while !window.is_visible().expect("check window visibility") {
+        assert!(Instant::now() < deadline, "Window did not reappear");
+        thread::sleep(Duration::from_millis(20));
+    }
+    window.close().expect("close reopened window to tray");
+    while window.is_visible().expect("check window visibility") {
+        assert!(Instant::now() < deadline, "Reopened window did not hide");
+        thread::sleep(Duration::from_millis(20));
+    }
+    let address: SocketAddr = endpoint
+        .trim_start_matches("http://")
+        .parse()
+        .expect("backend endpoint must contain a socket address");
+    let mut subscriber = TcpStream::connect(address).expect("connect to backend events");
+    subscriber
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .expect("set backend event timeout");
+    write!(
+        subscriber,
+        "GET /api/events HTTP/1.1\r\nHost: {address}\r\n\r\n"
+    )
+    .expect("subscribe to backend events");
+    let mut received = Vec::new();
+    let mut chunk = [0; 4096];
+    while !String::from_utf8_lossy(&received).contains("foundation-state") {
+        let count = subscriber.read(&mut chunk).expect("read backend events");
+        assert_ne!(count, 0, "The subscriber closed before its first event");
+        received.extend_from_slice(&chunk[..count]);
+    }
+    subscriber
+}
+
 pub(super) fn run_cases() {
     for mode in ["success", "delayed", "failure", "timeout"] {
         let root = isolated::root("goldfinch-tray-test");

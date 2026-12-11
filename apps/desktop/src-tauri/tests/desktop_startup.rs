@@ -274,21 +274,7 @@ fn closing_to_tray_keeps_one_backend_until_native_quit() {
         let owner_name = format!("Local\\goldfinch-tray-test-{}", std::process::id());
         let marker = format!("Goldfinch.TrayTest.{}", std::process::id());
         let _owner = try_acquire(&owner_name).unwrap().unwrap();
-        let mut context = tauri::generate_context!();
-        embedded_fixture::use_frontend(&mut context, &root.join("package"));
-        context.set_default_window_icon(Some(tauri::image::Image::new_owned(
-            vec![255; 32 * 32 * 4],
-            32,
-            32,
-        )));
-        context.config_mut().app.app_directories_override =
-            Some(AppDirectoriesOverride::Root(root.join("tauri")));
-        let config = &mut context.config_mut().app.windows[0];
-        config.visible = false;
-        config.focus = false;
-        config.create = false;
-        config.data_directory = Some(root.join("webview"));
-        let config = config.clone();
+        let (context, config) = tray_scenario::context(&root);
         tauri::Builder::default()
             .any_thread()
             .manage(Bootstrap::new(owner_name.clone()))
@@ -343,50 +329,8 @@ fn closing_to_tray_keeps_one_backend_until_native_quit() {
                         }
                     };
                     wait_for_draft("draft-first-saved");
-                    for _ in 0..2 {
-                        show_main(&handle).unwrap();
-                        assert!(window.is_visible().unwrap());
-                        window.close().unwrap();
-                        while window.is_visible().unwrap() {
-                            assert!(Instant::now() < deadline, "Window did not hide");
-                            thread::sleep(Duration::from_millis(20));
-                        }
-                        assert_eq!(
-                            handle.state::<Bootstrap>().snapshot().unwrap().endpoint,
-                            Some(endpoint.clone())
-                        );
-                    }
-                    window_owner::request_show(
-                        window.hwnd().unwrap().0.expose_provenance().cast_signed(),
-                    )
-                    .unwrap();
-                    while !window.is_visible().unwrap() {
-                        assert!(Instant::now() < deadline, "Window did not reappear");
-                        thread::sleep(Duration::from_millis(20));
-                    }
-                    window.close().unwrap();
-                    while window.is_visible().unwrap() {
-                        assert!(Instant::now() < deadline, "Reopened window did not hide");
-                        thread::sleep(Duration::from_millis(20));
-                    }
-                    let address: SocketAddr =
-                        endpoint.trim_start_matches("http://").parse().unwrap();
-                    let mut subscriber = TcpStream::connect(address).unwrap();
-                    subscriber
-                        .set_read_timeout(Some(Duration::from_secs(5)))
-                        .unwrap();
-                    write!(
-                        subscriber,
-                        "GET /api/events HTTP/1.1\r\nHost: {address}\r\n\r\n"
-                    )
-                    .unwrap();
-                    let mut received = Vec::new();
-                    let mut chunk = [0; 4096];
-                    while !String::from_utf8_lossy(&received).contains("foundation-state") {
-                        let count = subscriber.read(&mut chunk).unwrap();
-                        assert_ne!(count, 0, "The subscriber closed before its first event");
-                        received.extend_from_slice(&chunk[..count]);
-                    }
+                    let _subscriber =
+                        tray_scenario::exercise_window(&handle, &window, &endpoint, deadline);
                     fs::write(root.join("endpoint"), endpoint).unwrap();
                     fs::write(root.join("owner"), owner_name).unwrap();
                     let sender = Command::new(std::env::current_exe().unwrap())
