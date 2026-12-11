@@ -1,4 +1,5 @@
 use std::{
+    fmt,
     path::PathBuf,
     sync::{Mutex, MutexGuard, TryLockError},
 };
@@ -14,22 +15,46 @@ struct AvailableUpdate {
     downloaded: bool,
 }
 
+/// Coordinates checks, downloads, and preparation of portable updates.
 #[derive(Default)]
 pub struct Updates {
     available: Mutex<Option<AvailableUpdate>>,
 }
 
-#[derive(Serialize)]
-#[serde(tag = "status", rename_all = "kebab-case")]
-pub enum CheckResult {
-    NoUpdate,
-    Available { version: String },
+impl fmt::Debug for Updates {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Updates").finish_non_exhaustive()
+    }
 }
 
+/// Result of checking for a portable update.
+#[derive(Debug, Serialize)]
+#[non_exhaustive]
+#[serde(tag = "status", rename_all = "kebab-case")]
+pub enum CheckResult {
+    /// No newer version is available.
+    NoUpdate,
+    /// A newer version can be downloaded.
+    Available {
+        /// Version of the available release.
+        version: String,
+    },
+}
+
+/// Downloaded update ready for a guarded installation attempt.
 pub struct PreparedUpdate {
     manager: UpdateManager,
     update: UpdateInfo,
     package_root: PathBuf,
+}
+
+impl fmt::Debug for PreparedUpdate {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("PreparedUpdate")
+            .field("package_root", &self.package_root)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Updates {
@@ -40,6 +65,12 @@ impl Updates {
         })
     }
 
+    /// Checks GitHub Releases for a newer portable version.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if another update operation is active, the package is not
+    /// portable, or the update manager or release feed cannot be accessed.
     pub fn check(&self) -> Result<CheckResult, String> {
         self.check_with(github_manager)
     }
@@ -75,6 +106,12 @@ impl Updates {
         }
     }
 
+    /// Downloads the update found by the most recent check.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if update state is unavailable, no update was found,
+    /// or the download fails.
     pub fn download(&self) -> Result<(), String> {
         let mut available = self.lock()?;
         let available = available
@@ -88,6 +125,12 @@ impl Updates {
         Ok(())
     }
 
+    /// Prepares an already downloaded update for installation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if update state is unavailable, no update has been
+    /// downloaded, or the portable package location cannot be determined.
     pub fn prepare_install(&self) -> Result<PreparedUpdate, String> {
         let available = self.lock()?;
         let available = available
@@ -110,6 +153,11 @@ impl Updates {
 }
 
 impl PreparedUpdate {
+    /// Starts the update after confirming no other application instance is active.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if another instance is active or the updater cannot start.
     pub fn launch(&self) -> Result<(), String> {
         crate::update_instances::ensure_no_other_instance(&self.package_root)
             .map_err(|error| format!("Cannot safely start the update: {error}"))?;
