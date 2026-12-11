@@ -131,25 +131,37 @@ fn unanswered_external_quit_offers_keep_open_or_force_quit() {
         return;
     }
 
-    for force in [false, true] {
-        let root = isolated::root("goldfinch-quit-recovery");
-        let version = common::prepare_payload(&root);
-        let package = root.join("package");
-        if force {
-            fs::write(root.join("force"), b"yes").unwrap();
-        }
-        fs::write(package.join("portable"), "").unwrap();
-        fs::write(
+    for mode in [RecoveryMode::KeepOpen, RecoveryMode::ForceQuit] {
+        run_recovery_case(mode);
+    }
+}
+
+#[derive(Clone, Copy)]
+enum RecoveryMode {
+    KeepOpen,
+    ForceQuit,
+}
+
+fn run_recovery_case(mode: RecoveryMode) {
+    let force = matches!(mode, RecoveryMode::ForceQuit);
+    let root = isolated::root("goldfinch-quit-recovery");
+    let version = common::prepare_payload(&root);
+    let package = root.join("package");
+    if force {
+        fs::write(root.join("force"), b"yes").expect("select force quit");
+    }
+    fs::write(package.join("portable"), "").expect("mark test package portable");
+    fs::write(
             package.join("app").join("manifest.json"),
             format!(
                 r#"{{"formatVersion":1,"nativeApiVersion":1,"appVersion":"test","bunVersion":"{version}"}}"#
             ),
         )
-        .unwrap();
-        let backend = package.join("app").join("backend").join("main.js");
-        delayed_backend::write(&backend, &root);
-        common::guard_payload(&package);
-        fs::write(
+        .expect("write test manifest");
+    let backend = package.join("app").join("backend").join("main.js");
+    delayed_backend::write(&backend, &root);
+    common::guard_payload(&package);
+    fs::write(
             package.join("app").join("frontend").join("index.html"),
             r#"<script>
 for (const phase of ["prepare", "settle"]) window.addEventListener(`goldfinch:${phase}-quit`, (event) => {
@@ -162,40 +174,46 @@ for (const phase of ["prepare", "settle"]) window.addEventListener(`goldfinch:${
 window.location.hash = "ready";
 </script>"#,
         )
-        .unwrap();
-        let executable = package.join("recovery-test.exe");
-        fs::copy(std::env::current_exe().unwrap(), &executable).unwrap();
-        let environment = isolated::environment(&root);
-        let (status, output) = isolated::run_with_env(
-            &root,
-            &executable,
-            ROOT,
-            "unanswered_external_quit_offers_keep_open_or_force_quit",
-            Duration::from_secs(45),
-            Some(&environment),
-        );
-        let endpoint = fs::read_to_string(root.join("endpoint")).ok();
-        let owner = fs::read_to_string(root.join("owner")).ok();
-        let kept_open = root.join("kept-open").exists();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while owner
-            .as_ref()
-            .is_some_and(|name| try_acquire(name).unwrap().is_none())
-            && Instant::now() < deadline
-        {
-            thread::sleep(Duration::from_millis(20));
-        }
-        let owner_released = owner
-            .as_ref()
-            .is_some_and(|name| try_acquire(name).unwrap().is_some());
-        let listener_closed = endpoint.as_ref().is_some_and(|endpoint| {
-            let address: SocketAddr = endpoint.trim_start_matches("http://").parse().unwrap();
-            TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_err()
-        });
-        cleanup::cleanup(&root, &output);
-        assert!(status.is_some_and(|status| status.success()), "{output}");
-        assert!(force || kept_open, "Keep-open recovery was not observed");
-        assert!(owner_released, "The backend still holds the owner mutex");
-        assert!(listener_closed, "The backend listener is still reachable");
+        .expect("write recovery test frontend");
+    let executable = package.join("recovery-test.exe");
+    fs::copy(
+        std::env::current_exe().expect("locate current test executable"),
+        &executable,
+    )
+    .expect("copy recovery test executable");
+    let environment = isolated::environment(&root);
+    let (status, output) = isolated::run_with_env(
+        &root,
+        &executable,
+        ROOT,
+        "unanswered_external_quit_offers_keep_open_or_force_quit",
+        Duration::from_secs(45),
+        Some(&environment),
+    );
+    let endpoint = fs::read_to_string(root.join("endpoint")).ok();
+    let owner = fs::read_to_string(root.join("owner")).ok();
+    let kept_open = root.join("kept-open").exists();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while owner
+        .as_ref()
+        .is_some_and(|name| try_acquire(name).expect("check owner mutex").is_none())
+        && Instant::now() < deadline
+    {
+        thread::sleep(Duration::from_millis(20));
     }
+    let owner_released = owner
+        .as_ref()
+        .is_some_and(|name| try_acquire(name).expect("check owner mutex").is_some());
+    let listener_closed = endpoint.as_ref().is_some_and(|endpoint| {
+        let address: SocketAddr = endpoint
+            .trim_start_matches("http://")
+            .parse()
+            .expect("backend endpoint must contain a socket address");
+        TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_err()
+    });
+    cleanup::cleanup(&root, &output);
+    assert!(status.is_some_and(|status| status.success()), "{output}");
+    assert!(force || kept_open, "Keep-open recovery was not observed");
+    assert!(owner_released, "The backend still holds the owner mutex");
+    assert!(listener_closed, "The backend listener is still reachable");
 }
