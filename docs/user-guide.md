@@ -590,18 +590,35 @@ Code blocks and whole messages have separate copy actions. An extension can
 delay Stop indefinitely or perform independent actions Goldfinch cannot cancel.
 
 When Pi asks a question, use Answer question or Alt+/ to open it. Choose modal
-or inline presentation in Settings; modal is the default. Submit a batch directly
-or review its answers first. Confirm skipped questions before submitting, or
-cancel the question explicitly. For a single-choice question, select Other to
-send a custom answer instead of a listed choice. Multiple-choice questions can
-include a custom answer alongside selections; choice questions also allow a
-comment.
+or inline presentation in Settings; modal is the default. Submit the form
+directly or review it first. You can skip optional fields, decline or cancel
+the whole question, or handle it later. Custom answers are available unless a
+field requires a listed or typed value. Multi-select fields can include an
+additional custom answer. Some fields allow comments or show recommendations.
+Defaults are submitted only when you submit the form.
+
 Either frontend viewing the session can answer a pending question; only the
-first accepted answer takes effect. Pending questions and unfinished answers
-are not restored after quitting or a crash. Recorded answers remain in
-session history. Goldfinch warns before quitting with pending questions.
-Repeated waiting-for-input announcements pause while the question is open and
-resume if it closes unanswered.
+first accepted answer takes effect. Pending questions and unfinished question
+drafts are not restored after quitting or a crash. Goldfinch warns before
+quitting with pending questions. Waiting announcements pause while you use the
+matching question, unless another input is also waiting, and resume when you
+leave it unanswered.
+
+Accepted answers are saved in the backend data directory before Goldfinch
+confirms them. Use **Check saved answers** and **Review saved answers** in the
+conversation to review, copy, or dismiss them, including answers for sessions
+that are unavailable. An answer may already have reached its session; saving
+it does not resume an interrupted Pi call. Dismissing an answer may remove
+the only saved copy if it has not been recorded in session history. Protect
+the backend data directory: saved answers are not encrypted by Goldfinch.
+
+An agent can request a pending question from another retained session. Before
+the question is shared, Goldfinch asks you to approve that relay and shows both
+sessions and the question. You can answer the original question directly. If
+the receiving agent proposes an answer, Goldfinch asks you to authorize that
+exact answer separately. Either approval applies only to the displayed
+question and sessions; it does not authorize other actions. Relay approvals
+are not a replacement for restricting access to the backend.
 
 Timed extension dialogs show the remaining time by default. In Settings under
 Speech and sound, turn the countdown off or change the warning times; the
@@ -610,7 +627,8 @@ Warnings already passed before a dialog is shown are not announced.
 
 Goldfinch registers its native `ask_user` tool through Pi's SDK, which gives it
 precedence over an extension tool with the same name. Uninstall a conflicting
-extension to avoid the collision.
+extension to avoid the collision. Some providers or models may not accept the
+question tool schema.
 
 Composer commands `/settings`, `/hotkeys`, `/login`, `/logout` and `/debug`
 open the corresponding desktop settings, shortcut help, provider management or
