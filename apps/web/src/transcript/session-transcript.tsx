@@ -48,7 +48,8 @@ export function SessionTranscript({
       inlineQuestionsRef={inlineQuestionsRef}
       hasInlineQuestions={
         questionPresentation === "inline" &&
-        session.inputs.some((input) => input.method === "question")
+        (Boolean(session.questions?.length) ||
+          session.inputs.some((input) => input.method === "question"))
       }
       onCopyError={reportCopyError}
     />

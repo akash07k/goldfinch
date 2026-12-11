@@ -8,6 +8,48 @@ import type { TranscriptMessage } from "./data/transcript-messages";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
+it("provides an inline question target even without transcript messages", async () => {
+  const session: NonNullable<ConversationState["session"]> = {
+    sessionId: "session",
+    cwd: "C:\\project",
+    status: "ready",
+    idle: false,
+    inputs: [],
+    questions: [
+      {
+        method: "question-form",
+        id: "request",
+        sessionId: "session",
+        toolCallId: "tool",
+        form: { message: "Question", requestedSchema: { properties: {} } },
+      },
+    ],
+    diagnostics: [],
+    entries: [],
+  };
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  let target: HTMLDivElement | null = null;
+  try {
+    await act(async () =>
+      root.render(
+        <SessionTranscript
+          session={session}
+          messages={[]}
+          questionPresentation="inline"
+          inlineQuestionsRef={(element) => {
+            target = element;
+          }}
+        />,
+      ),
+    );
+    expect(target).toBeInstanceOf(HTMLDivElement);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 it("updates untouched reasoning when the opt-in changes", async () => {
   const session: NonNullable<ConversationState["session"]> = {
     sessionId: "session",

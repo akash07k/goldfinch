@@ -18,9 +18,12 @@ it("pauses waiting announcements only while the matching question dialog is open
   const question = {
     id: "question",
     sessionId: "one",
-    method: "question" as const,
-    title: "Question",
-    questions: [{ kind: "text" as const, question: "Why?" }],
+    method: "question-form" as const,
+    toolCallId: "tool",
+    form: {
+      message: "Question",
+      requestedSchema: { properties: { reason: { type: "string" as const, title: "Why?" } } },
+    },
   };
   const session: NonNullable<ConversationState["session"]> = {
     sessionId: "one",
@@ -28,7 +31,8 @@ it("pauses waiting announcements only while the matching question dialog is open
     status: "ready",
     idle: false,
     activity: "waiting",
-    inputs: [question],
+    inputs: [],
+    questions: [question],
     diagnostics: [],
     entries: [],
   };
@@ -74,7 +78,9 @@ it("pauses waiting announcements only while the matching question dialog is open
     notify.mockClear();
     await click("Answer question");
     await act(async () =>
-      root.render(<Surface current={{ ...session, activity: "idle", idle: true, inputs: [] }} />),
+      root.render(
+        <Surface current={{ ...session, activity: "idle", idle: true, questions: [] }} />,
+      ),
     );
     await act(async () => vi.advanceTimersByTime(6000));
     expect(notify).not.toHaveBeenCalled();
@@ -100,13 +106,17 @@ it("does not suppress waiting for a different session or request", async () => {
     status: "ready",
     idle: false,
     activity: "waiting",
-    inputs: [
+    inputs: [],
+    questions: [
       {
         id: "question",
         sessionId: "one",
-        method: "question",
-        title: "Question",
-        questions: [{ kind: "text", question: "Why?" }],
+        method: "question-form",
+        toolCallId: "tool",
+        form: {
+          message: "Question",
+          requestedSchema: { properties: { reason: { type: "string", title: "Why?" } } },
+        },
       },
     ],
     diagnostics: [],
