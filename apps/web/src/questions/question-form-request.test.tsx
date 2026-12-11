@@ -1,0 +1,76 @@
+// @vitest-environment happy-dom
+import { act, createRef } from "react";
+import { createRoot } from "react-dom/client";
+import { validateQuestionFormRequest } from "contracts";
+import { expect, it, vi } from "vite-plus/test";
+import { submitQuestionForm } from "../conversation/question-form";
+import { QuestionFormRequestView } from "./question-form-request";
+
+vi.mock("../conversation/question-form", () => ({ submitQuestionForm: vi.fn() }));
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+it("retries an uncertain submission with the exact same identity and answer", async () => {
+  const request = validateQuestionFormRequest({
+    method: "question-form",
+    id: "request",
+    sessionId: "session",
+    toolCallId: "tool",
+    form: {
+      message: "Choose",
+      requestedSchema: { properties: { enabled: { type: "boolean", default: false } } },
+    },
+  });
+  const send = vi.mocked(submitQuestionForm);
+  send.mockReset();
+  send.mockRejectedValueOnce(new Error("Connection lost")).mockResolvedValueOnce("accepted");
+  const onStart = vi.fn();
+  const onOutcome = vi.fn();
+  const onFailure = vi.fn();
+  const container = document.createElement("div");
+  const target = document.createElement("div");
+  document.body.append(container, target);
+  const root = createRoot(container);
+  const button = (text: string) => {
+    const found = [...target.querySelectorAll("button")].find((item) => item.textContent === text);
+    if (!found) throw new Error(`Missing button: ${text}`);
+    return found;
+  };
+  try {
+    await act(async () =>
+      root.render(
+        <QuestionFormRequestView
+          request={request}
+          foreground
+          connected
+          presentation="inline"
+          inlineTarget={target}
+          open={false}
+          returnFocus={createRef<HTMLElement>()}
+          onHeading={() => {}}
+          onClose={() => {}}
+          onAnswerStart={onStart}
+          onAnswerOutcome={onOutcome}
+          onAnswerFailure={onFailure}
+        />,
+      ),
+    );
+    await act(async () => button("Submit answers").click());
+    expect(onFailure).toHaveBeenCalledWith("Connection lost");
+    expect(target.textContent).toContain("The submission outcome may be unknown.");
+    expect(button("Submit answers").disabled).toBe(true);
+    await act(async () => button("Retry submission").click());
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
+    expect(send.mock.calls[0]?.[0]).toMatchObject({
+      sessionId: "session",
+      id: "request",
+      response: { outcome: "answered", answers: { enabled: { kind: "value", value: false } } },
+    });
+    expect(onStart).toHaveBeenCalledTimes(2);
+    expect(onOutcome).toHaveBeenCalledWith("accepted");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    target.remove();
+  }
+});
