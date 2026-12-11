@@ -315,7 +315,7 @@ describe("backend diagnostics", () => {
       errors.push(error),
     );
     logging.logger.info("{message}", { message: "y".repeat(1024 * 1024) });
-    logging.logger.error("{message}", { message: '\\\"\u0001\u{1f426}'.repeat(1024 * 1024) });
+    logging.logger.error("{message}", { message: '\\"\u0001\u{1f426}'.repeat(1024 * 1024) });
     await logging.close();
     expect(errors).toEqual([]);
 

@@ -19,7 +19,12 @@ function PromptSnapshot({ sessionId }: { sessionId: string }) {
   const details = useRef<HTMLParagraphElement>(null);
   const focusSnapshot = useRef(false);
 
-  useLayoutEffect(() => () => void generation.current++, []);
+  useLayoutEffect(
+    () => () => {
+      generation.current++;
+    },
+    [],
+  );
   useLayoutEffect(() => {
     if (!focusSnapshot.current) return;
     focusSnapshot.current = false;
