@@ -101,23 +101,32 @@ fn missing_embedded_frontend_reports_error_and_can_quit() {
         return;
     }
 
+    verify_missing_frontend();
+}
+
+fn verify_missing_frontend() {
     let root = isolated::root("goldfinch-missing-frontend-test");
     let version = common::prepare_payload(&root);
     let package = root.join("package");
     let backend = package.join("app").join("backend").join("main.js");
-    let script = fs::read_to_string(&backend).unwrap();
-    fs::write(&backend, common::block_backend_network(&script)).unwrap();
+    let script = fs::read_to_string(&backend).expect("read test backend");
+    fs::write(&backend, common::block_backend_network(&script))
+        .expect("write network-blocked backend");
     common::compile_payload(&package);
-    fs::write(package.join("portable"), "").unwrap();
+    fs::write(package.join("portable"), "").expect("mark test package portable");
     fs::write(
         package.join("app").join("manifest.json"),
         format!(
             r#"{{"formatVersion":1,"nativeApiVersion":1,"appVersion":"test","bunVersion":"{version}"}}"#
         ),
     )
-    .unwrap();
+    .expect("write test manifest");
     let executable = package.join("missing-frontend-test.exe");
-    fs::copy(std::env::current_exe().unwrap(), &executable).unwrap();
+    fs::copy(
+        std::env::current_exe().expect("locate current test executable"),
+        &executable,
+    )
+    .expect("copy missing frontend test executable");
     let environment = isolated::environment(&root);
     let (status, output) = isolated::run_with_env(
         &root,
