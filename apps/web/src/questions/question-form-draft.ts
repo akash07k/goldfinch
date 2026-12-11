@@ -6,7 +6,15 @@ import {
   type QuestionFormField,
 } from "contracts";
 
-export type QuestionFormDraft = Record<string, { answer?: QuestionFormAnswer; comment?: string }>;
+export type QuestionFormDraft = Record<
+  string,
+  {
+    answer?: QuestionFormAnswer;
+    comment?: string;
+    customText?: string;
+    numericText?: string;
+  }
+>;
 
 function initialAnswer(field: QuestionFormField): QuestionFormAnswer | undefined {
   if (!("default" in field) || field.default === undefined) return undefined;
@@ -38,6 +46,10 @@ export function prepareQuestionFormResponse(form: QuestionForm, draft: QuestionF
   for (const [key, field] of Object.entries(form.requestedSchema.properties)) {
     const entry = draft[key];
     if (!entry || !Object.hasOwn(draft, key)) throw new Error("Question draft is incomplete.");
+    if (entry.numericText !== undefined && entry.answer?.kind !== "value") {
+      errors.push([key, "Enter a number or choose another answer."]);
+      continue;
+    }
     const answer = entry.answer ?? { kind: "skipped" };
     if (answer.kind === "skipped" && entry.comment) {
       errors.push([key, "Remove the comment or provide an answer."]);

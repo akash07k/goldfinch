@@ -81,6 +81,7 @@ it("reports required, strict, and skipped-comment errors by field", () => {
       },
     },
   });
+
   const draft = createQuestionFormDraft(form);
   draft.strict = { answer: { kind: "custom", text: "maybe" } };
   draft.commented = { comment: "Explain" };
@@ -92,5 +93,18 @@ it("reports required, strict, and skipped-comment errors by field", () => {
       strict: "Invalid custom answer.",
       commented: "Remove the comment or provide an answer.",
     },
+  });
+});
+
+it("does not turn an unfinished numeric answer into a skip", () => {
+  const form = validateQuestionForm({
+    message: "Choose",
+    requestedSchema: { properties: { count: { type: "number" } } },
+  });
+  const draft = createQuestionFormDraft(form);
+  draft.count = { numericText: "" };
+  expect(prepareQuestionFormResponse(form, draft)).toEqual({
+    status: "invalid",
+    errors: { count: "Enter a number or choose another answer." },
   });
 });
