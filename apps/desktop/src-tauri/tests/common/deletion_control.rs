@@ -102,54 +102,7 @@ fn reserves_and_releases_deletion_over_the_real_backend() {
         .unwrap()
         .unwrap();
 
-    for (id, drop_reply) in [("before-response", true), ("after-response", false)] {
-        let (reply, result) = mpsc::channel();
-        shutdown.send(begin(id, reply)).unwrap();
-        if drop_reply {
-            drop(result);
-        } else {
-            result
-                .recv_timeout(Duration::from_secs(5))
-                .unwrap()
-                .unwrap();
-        }
-        shutdown
-            .send(RuntimeCommand::AbandonDeletion {
-                id: id.into(),
-                confirmed: false,
-            })
-            .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        loop {
-            assert!(
-                Instant::now() < deadline,
-                "Abandoned deletion was not released"
-            );
-            let (reply, result) = mpsc::channel();
-            shutdown.send(begin("after", reply)).unwrap();
-            match result.recv_timeout(Duration::from_secs(5)).unwrap() {
-                Ok(token) => {
-                    let (reply, result) = mpsc::channel();
-                    shutdown
-                        .send(RuntimeCommand::FinishDeletion {
-                            token,
-                            deleted: false,
-                            reply,
-                        })
-                        .unwrap();
-                    result
-                        .recv_timeout(Duration::from_secs(5))
-                        .unwrap()
-                        .unwrap();
-                    break;
-                }
-                Err(error) => {
-                    assert!(error.to_string().contains("pending"));
-                    thread::sleep(Duration::from_millis(10));
-                }
-            }
-        }
-    }
+    assert_abandoned_deletions_released(&shutdown, &begin);
     state.lock().unwrap().stopping().unwrap();
     shutdown.send(RuntimeCommand::Shutdown).unwrap();
     worker.join().unwrap().unwrap();
@@ -158,6 +111,70 @@ fn reserves_and_releases_deletion_over_the_real_backend() {
         format!("{session}\n")
     );
     fs::remove_dir_all(root).unwrap();
+}
+
+fn assert_abandoned_deletions_released(
+    shutdown: &mpsc::Sender<RuntimeCommand>,
+    begin: &impl Fn(&str, mpsc::Sender<std::io::Result<String>>) -> RuntimeCommand,
+) {
+    for (id, drop_reply) in [("before-response", true), ("after-response", false)] {
+        let (reply, result) = mpsc::channel();
+        shutdown
+            .send(begin(id, reply))
+            .expect("begin abandoned deletion");
+        if drop_reply {
+            drop(result);
+        } else {
+            result
+                .recv_timeout(Duration::from_secs(5))
+                .expect("receive abandoned deletion response")
+                .expect("reserve abandoned deletion");
+        }
+        shutdown
+            .send(RuntimeCommand::AbandonDeletion {
+                id: id.into(),
+                confirmed: false,
+            })
+            .expect("abandon deletion");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            assert!(
+                Instant::now() < deadline,
+                "Abandoned deletion was not released"
+            );
+            let (reply, result) = mpsc::channel();
+            shutdown
+                .send(begin("after", reply))
+                .expect("retry deletion after abandonment");
+            match result
+                .recv_timeout(Duration::from_secs(5))
+                .expect("receive retry response")
+            {
+                Ok(token) => {
+                    let (reply, result) = mpsc::channel();
+                    shutdown
+                        .send(RuntimeCommand::FinishDeletion {
+                            token,
+                            deleted: false,
+                            reply,
+                        })
+                        .expect("finish retry deletion");
+                    result
+                        .recv_timeout(Duration::from_secs(5))
+                        .expect("receive finish response")
+                        .expect("release retry deletion");
+                    break;
+                }
+                Err(error) => {
+                    assert!(
+                        error.to_string().contains("pending"),
+                        "unexpected deletion retry error: {error}"
+                    );
+                    thread::sleep(Duration::from_millis(10));
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -297,42 +314,7 @@ fn confirmed_deletion_failure_after_lost_reply_stays_recoverable() {
             confirmed: true,
         })
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        assert!(Instant::now() < deadline, "Cleanup failure did not settle");
-        let (_, value) = post(serde_json::json!({ "action": "status", "token": token }));
-        if value["status"] == "cleanup-failed" {
-            break;
-        }
-        thread::sleep(Duration::from_millis(10));
-    }
-    loop {
-        assert!(
-            Instant::now() < deadline,
-            "Supervisor did not release the finish request"
-        );
-        let (reply, result) = mpsc::channel();
-        shutdown.send(RuntimeCommand::CheckQuit(reply)).unwrap();
-        match result.recv_timeout(Duration::from_secs(5)).unwrap() {
-            Ok(quit) => {
-                assert!(matches!(
-                    quit.drafts,
-                    app_lib::control_message::QuitDraftState::Error { .. }
-                ));
-                let (reply, result) = mpsc::channel();
-                shutdown.send(RuntimeCommand::CancelQuit(reply)).unwrap();
-                result
-                    .recv_timeout(Duration::from_secs(5))
-                    .unwrap()
-                    .unwrap();
-                break;
-            }
-            Err(error) => {
-                assert!(error.to_string().contains("pending"), "{error}");
-                thread::sleep(Duration::from_millis(10));
-            }
-        }
-    }
+    assert_confirmed_cleanup_failed(&shutdown, &endpoint, &token);
     assert_eq!(state.lock().unwrap().snapshot().phase, StartupPhase::Ready);
     assert_eq!(fs::read_to_string(&legacy_path).unwrap(), legacy);
     assert!(!root.join("data").join("drafts").exists());
@@ -359,4 +341,60 @@ fn confirmed_deletion_failure_after_lost_reply_stays_recoverable() {
     shutdown.send(RuntimeCommand::Shutdown).unwrap();
     worker.join().unwrap().unwrap();
     fs::remove_dir_all(root).unwrap();
+}
+
+fn assert_confirmed_cleanup_failed(
+    shutdown: &mpsc::Sender<RuntimeCommand>,
+    endpoint: &str,
+    token: &str,
+) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        assert!(Instant::now() < deadline, "Cleanup failure did not settle");
+        let (_, value) = post_deletion(
+            endpoint,
+            &serde_json::json!({ "action": "status", "token": token }),
+        );
+        if value["status"] == "cleanup-failed" {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    loop {
+        assert!(
+            Instant::now() < deadline,
+            "Supervisor did not release the finish request"
+        );
+        let (reply, result) = mpsc::channel();
+        shutdown
+            .send(RuntimeCommand::CheckQuit(reply))
+            .expect("check quit after cleanup failure");
+        match result
+            .recv_timeout(Duration::from_secs(5))
+            .expect("receive quit check after cleanup failure")
+        {
+            Ok(quit) => {
+                assert!(
+                    matches!(
+                        quit.drafts,
+                        app_lib::control_message::QuitDraftState::Error { .. }
+                    ),
+                    "failed cleanup must block the draft quit check"
+                );
+                let (reply, result) = mpsc::channel();
+                shutdown
+                    .send(RuntimeCommand::CancelQuit(reply))
+                    .expect("cancel quit after cleanup failure");
+                result
+                    .recv_timeout(Duration::from_secs(5))
+                    .expect("receive quit cancellation")
+                    .expect("cancel quit");
+                break;
+            }
+            Err(error) => {
+                assert!(error.to_string().contains("pending"), "{error}");
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
 }

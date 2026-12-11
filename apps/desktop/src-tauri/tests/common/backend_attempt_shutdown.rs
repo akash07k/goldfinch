@@ -125,28 +125,31 @@ fn timed_out_shutdown_keeps_the_child_until_retry_cancel_or_force() {
     }
 }
 
-#[test]
-fn failed_control_cleanup_can_be_force_quit_after_confirmation() {
-    for failure_at_start in [false, true] {
-        let (root, _owner, mut launch) = fixture();
-        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("..")
-            .join("backend")
-            .join("src")
-            .canonicalize()
-            .unwrap();
-        let import = |path: PathBuf| {
-            let value = path.to_str().unwrap();
-            value.strip_prefix(r"\\?\").unwrap_or(value).to_owned()
-        };
-        let trigger = root.join("trigger");
-        let release = root.join("release");
-        let backend = root.join("control-failure.ts");
-        fs::write(
-            &backend,
-            format!(
-                r#"const {{ connectControlPipe }} = await import({pipe:?});
+#[derive(Clone, Copy)]
+enum FailurePhase {
+    Startup,
+    Feedback,
+}
+
+fn write_control_failure_fixture(root: &Path, phase: FailurePhase) -> PathBuf {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("backend")
+        .join("src")
+        .canonicalize()
+        .expect("locate backend source");
+    let import = |path: PathBuf| {
+        let value = path.to_str().expect("backend source path must be UTF-8");
+        value.strip_prefix(r"\\?\").unwrap_or(value).to_owned()
+    };
+    let trigger = root.join("trigger");
+    let release = root.join("release");
+    let backend = root.join("control-failure.ts");
+    fs::write(
+        &backend,
+        format!(
+            r#"const {{ connectControlPipe }} = await import({pipe:?});
 const {{ readParentControls }} = await import({messages:?});
 const channel = await connectControlPipe(process.argv[3]);
 await channel.send({{type: "owner-held"}});
@@ -168,13 +171,24 @@ for await (const control of readParentControls(process.stdin)) {{
     break;
   }}
 }}"#,
-                pipe = import(source.join("control").join("pipe.ts")),
-                messages = import(source.join("control").join("messages.ts")),
-                trigger = trigger.to_str().unwrap(),
-                release = release.to_str().unwrap(),
-            ),
-        )
-        .unwrap();
+            pipe = import(source.join("control").join("pipe.ts")),
+            messages = import(source.join("control").join("messages.ts")),
+            failure_at_start = matches!(phase, FailurePhase::Startup),
+            trigger = trigger.to_str().expect("trigger path must be UTF-8"),
+            release = release.to_str().expect("release path must be UTF-8"),
+        ),
+    )
+    .expect("write control failure fixture");
+    backend
+}
+
+#[test]
+fn failed_control_cleanup_can_be_force_quit_after_confirmation() {
+    for phase in [FailurePhase::Feedback, FailurePhase::Startup] {
+        let (root, _owner, mut launch) = fixture();
+        let trigger = root.join("trigger");
+        let release = root.join("release");
+        let backend = write_control_failure_fixture(&root, phase);
         launch.arguments[1] = backend.into_os_string();
         let start = Instant::now();
         let attempt = BackendAttempt::spawn(launch, Duration::from_secs(2)).unwrap();
@@ -195,7 +209,7 @@ for await (const control of readParentControls(process.stdin)) {{
             )
         });
         let deadline = Instant::now() + Duration::from_secs(5);
-        if !failure_at_start {
+        if matches!(phase, FailurePhase::Feedback) {
             while state.lock().unwrap().snapshot().phase != StartupPhase::Ready
                 && Instant::now() < deadline
             {
