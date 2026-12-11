@@ -1,8 +1,11 @@
 import { defineTool } from "@earendil-works/pi-coding-agent";
-import { questionFormSchema, validateQuestionForm } from "contracts";
+import { questionFormSchema, validateQuestionForm, type QuestionForm } from "contracts";
 import type { createQuestionRequests } from "./question-requests";
 
-type QuestionResult = Awaited<ReturnType<ReturnType<typeof createQuestionRequests>["ask"]>>;
+type QuestionResult = Awaited<ReturnType<ReturnType<typeof createQuestionRequests>["ask"]>> & {
+  sessionId: string;
+  form: QuestionForm;
+};
 
 export function createQuestionFormTool(
   questions: ReturnType<typeof createQuestionRequests>,
@@ -18,15 +21,12 @@ export function createQuestionFormTool(
     parameters: questionFormSchema,
     async execute(toolCallId, params, signal) {
       const canAsk = captureAdmission();
-      const result = await questions.ask(
-        sessionId,
-        toolCallId,
-        validateQuestionForm(params),
-        notify,
-        signal,
-        canAsk,
-      );
-      return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
+      const form = validateQuestionForm(params);
+      const result = await questions.ask(sessionId, toolCallId, form, notify, signal, canAsk);
+      return {
+        content: [{ type: "text", text: JSON.stringify(result) }],
+        details: { ...result, sessionId, form },
+      };
     },
   });
 }

@@ -128,8 +128,10 @@ it.each(["answer", "stop", "close"] as const)(
               role: "toolResult",
               toolCallId: "question-call",
               details: expect.objectContaining({
+                sessionId: manager.getSessionId(),
                 requestId: request.id,
                 submissionId: "submission",
+                form: request.form,
                 response,
               }),
             }),
