@@ -205,82 +205,7 @@ impl BackendAttempt {
             };
             if let Some(event) = event {
                 match event {
-                    ControlEvent::Message(message) => {
-                        if self.stop.is_some() || self.exit.is_some() {
-                            if self.stop.is_none()
-                                && !self.handshake.is_ready()
-                                && matches!(message, BackendControl::StartupFailure { .. })
-                            {
-                                return Ok(Some(BackendEvent::Failure(message)));
-                            }
-                            return Ok(None);
-                        }
-                        if matches!(message, BackendControl::Ready { .. })
-                            && self.handshake.expects_ready()
-                        {
-                            if self.child.try_wait()?.is_some() {
-                                return Ok(None);
-                            }
-                            self.child.discard_startup_tail()?;
-                        }
-                        let action = match self.handshake.accept(message) {
-                            Ok(action) => action,
-                            Err(error) => {
-                                self.stop = Some(StopReason::Error);
-                                self.child.close_input();
-                                return Err(error);
-                            }
-                        };
-                        return match action {
-                            HandshakeAction::SendStart => {
-                                let sent = self.child.send(&ParentControl::Start {
-                                    data_root: &self.launch.data_root,
-                                    run_directory: &self.launch.run_directory,
-                                    run_id: &self.launch.run_id,
-                                    sounds_directory: &self.launch.sounds_directory,
-                                    frontend_directory: &self.launch.frontend_directory,
-                                    app_version: &self.launch.app_version,
-                                });
-                                if let Err(error) = sent {
-                                    self.stop = Some(StopReason::Error);
-                                    self.child.close_input();
-                                    return Err(error);
-                                }
-                                Ok(None)
-                            }
-                            HandshakeAction::SetLogLevel(debug) => {
-                                Ok(Some(BackendEvent::LogLevel(debug)))
-                            }
-                            HandshakeAction::Ready(endpoint) => {
-                                Ok(Some(BackendEvent::Ready(endpoint)))
-                            }
-                            HandshakeAction::LocalNetworkStatus(active, error) => {
-                                Ok(Some(BackendEvent::LocalNetworkStatus(active, error)))
-                            }
-                            HandshakeAction::ConversationFeedbackEnabled => {
-                                Ok(Some(BackendEvent::ConversationFeedbackEnabled))
-                            }
-                            HandshakeAction::ConversationFeedback(feedback) => {
-                                Ok(Some(BackendEvent::ConversationFeedback(feedback)))
-                            }
-                            HandshakeAction::ConversationSessionName(session_id, name) => Ok(Some(
-                                BackendEvent::ConversationSessionName(session_id, name),
-                            )),
-                            HandshakeAction::QuitState(session) => {
-                                Ok(Some(BackendEvent::QuitState(session)))
-                            }
-                            HandshakeAction::QuitCanceled => Ok(Some(BackendEvent::QuitCanceled)),
-                            HandshakeAction::SessionDeletionBegun(id, result) => {
-                                Ok(Some(BackendEvent::SessionDeletionBegun(id, result)))
-                            }
-                            HandshakeAction::SessionDeletionFinished(id, result) => {
-                                Ok(Some(BackendEvent::SessionDeletionFinished(id, result)))
-                            }
-                            HandshakeAction::Failure(failure) => {
-                                Ok(Some(BackendEvent::Failure(failure)))
-                            }
-                        };
-                    }
+                    ControlEvent::Message(message) => return self.handle_control_message(message),
                     ControlEvent::Closed => {
                         self.reader_closed = true;
                         if self.exit.is_none()
@@ -321,6 +246,76 @@ impl BackendAttempt {
             }));
         }
         Ok(None)
+    }
+
+    fn handle_control_message(
+        &mut self,
+        message: BackendControl,
+    ) -> io::Result<Option<BackendEvent>> {
+        if self.stop.is_some() || self.exit.is_some() {
+            if self.stop.is_none()
+                && !self.handshake.is_ready()
+                && matches!(message, BackendControl::StartupFailure { .. })
+            {
+                return Ok(Some(BackendEvent::Failure(message)));
+            }
+            return Ok(None);
+        }
+        if matches!(message, BackendControl::Ready { .. }) && self.handshake.expects_ready() {
+            if self.child.try_wait()?.is_some() {
+                return Ok(None);
+            }
+            self.child.discard_startup_tail()?;
+        }
+        let action = match self.handshake.accept(message) {
+            Ok(action) => action,
+            Err(error) => {
+                self.stop = Some(StopReason::Error);
+                self.child.close_input();
+                return Err(error);
+            }
+        };
+        match action {
+            HandshakeAction::SendStart => {
+                let sent = self.child.send(&ParentControl::Start {
+                    data_root: &self.launch.data_root,
+                    run_directory: &self.launch.run_directory,
+                    run_id: &self.launch.run_id,
+                    sounds_directory: &self.launch.sounds_directory,
+                    frontend_directory: &self.launch.frontend_directory,
+                    app_version: &self.launch.app_version,
+                });
+                if let Err(error) = sent {
+                    self.stop = Some(StopReason::Error);
+                    self.child.close_input();
+                    return Err(error);
+                }
+                Ok(None)
+            }
+            HandshakeAction::SetLogLevel(debug) => Ok(Some(BackendEvent::LogLevel(debug))),
+            HandshakeAction::Ready(endpoint) => Ok(Some(BackendEvent::Ready(endpoint))),
+            HandshakeAction::LocalNetworkStatus(active, error) => {
+                Ok(Some(BackendEvent::LocalNetworkStatus(active, error)))
+            }
+            HandshakeAction::ConversationFeedbackEnabled => {
+                Ok(Some(BackendEvent::ConversationFeedbackEnabled))
+            }
+            HandshakeAction::ConversationFeedback(feedback) => {
+                Ok(Some(BackendEvent::ConversationFeedback(feedback)))
+            }
+            HandshakeAction::ConversationSessionName(session_id, name) => Ok(Some(
+                BackendEvent::ConversationSessionName(session_id, name),
+            )),
+            HandshakeAction::QuitState(session) => Ok(Some(BackendEvent::QuitState(session))),
+            HandshakeAction::QuitCanceled => Ok(Some(BackendEvent::QuitCanceled)),
+            HandshakeAction::SessionDeletionBegun(id, result) => {
+                Ok(Some(BackendEvent::SessionDeletionBegun(id, result)))
+            }
+            HandshakeAction::SessionDeletionFinished(id, result) => {
+                Ok(Some(BackendEvent::SessionDeletionFinished(id, result)))
+            }
+            HandshakeAction::Failure(failure) => Ok(Some(BackendEvent::Failure(failure))),
+        }
     }
 
     /// Requests conversation feedback after the backend becomes ready.
