@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { mkdir, symlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { suggestPaths } from "./conversation-paths";
 import { cleanupFixtures, fixture } from "../../test-fixture";
 
@@ -19,8 +19,8 @@ it("suggests matching files and directories relative to the session", async () =
     ],
     warnings: [],
   });
-  expect(await suggestPaths(cwd, "my folder\\nes")).toEqual({
-    items: [{ path: "my folder\\nested.txt", directory: false }],
+  expect(await suggestPaths(cwd, `my folder${sep}nes`)).toEqual({
+    items: [{ path: `my folder${sep}nested.txt`, directory: false }],
     warnings: [],
   });
   await rejects(suggestPaths(cwd, "missing/file"));
