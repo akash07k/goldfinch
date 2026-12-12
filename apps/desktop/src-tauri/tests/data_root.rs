@@ -9,6 +9,9 @@ use std::{
 
 use app_lib::data_root::resolve_data_root;
 
+#[path = "common/temp.rs"]
+mod temp;
+
 struct Fixture(PathBuf);
 
 impl Fixture {
@@ -23,7 +26,7 @@ impl Fixture {
                 .as_nanos(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         );
-        let path = std::env::temp_dir().join(unique);
+        let path = temp::root().join(unique);
         fs::create_dir(&path).expect("create data-root fixture");
         Self(path)
     }
@@ -42,6 +45,10 @@ impl Drop for Fixture {
 #[test]
 fn portable_marker_selects_adjacent_data_without_resolving_installed_data() {
     let fixture = Fixture::new();
+    assert_eq!(
+        fixture.path().parent(),
+        Some(std::env::temp_dir().join("goldfinch").as_path())
+    );
     fs::write(fixture.path().join("portable"), "").unwrap();
 
     let root = resolve_data_root(fixture.path(), || panic!("installed root was queried")).unwrap();

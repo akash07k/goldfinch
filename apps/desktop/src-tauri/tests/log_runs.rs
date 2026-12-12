@@ -8,6 +8,9 @@ use std::{
 
 use app_lib::log_runs::create_log_run;
 
+#[path = "common/temp.rs"]
+mod temp;
+
 struct Fixture(PathBuf);
 
 impl Fixture {
@@ -22,7 +25,7 @@ impl Fixture {
                 .as_nanos(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         );
-        let path = std::env::temp_dir().join(name);
+        let path = temp::root().join(name);
         fs::create_dir(&path).expect("create log-run fixture");
         Self(path)
     }

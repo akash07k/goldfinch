@@ -8,12 +8,15 @@ use std::{
 
 use app_lib::payload::{check_runtime_version, inspect};
 
+#[path = "common/temp.rs"]
+mod temp;
+
 struct Fixture(PathBuf);
 
 impl Fixture {
     fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let root = std::env::temp_dir().join(format!(
+        let root = temp::root().join(format!(
             "goldfinch-payload-test-{}-{}-{}",
             std::process::id(),
             SystemTime::now()
