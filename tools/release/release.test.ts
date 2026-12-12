@@ -1,0 +1,247 @@
+import { afterEach, expect, it } from "bun:test";
+import { rejects } from "node:assert/strict";
+import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { prepareRelease } from "./release";
+
+const fixtures: string[] = [];
+
+afterEach(async () => {
+  for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
+});
+
+function git(root: string, ...args: string[]) {
+  const result = Bun.spawnSync(["git", "--no-pager", ...args], {
+    cwd: root,
+    env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(root, "no-config") },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr));
+  return new TextDecoder().decode(result.stdout).trim();
+}
+
+async function fixture() {
+  const directory = await mkdtemp(join(tmpdir(), "goldfinch-release-test-"));
+  fixtures.push(directory);
+  const root = join(directory, "work");
+  const remote = join(directory, "remote.git");
+  await mkdir(join(root, "apps", "desktop", "src-tauri"), { recursive: true });
+  git(root, "init", "--initial-branch=main");
+  git(root, "config", "user.name", "Release Test");
+  git(root, "config", "user.email", "release-test@example.invalid");
+  git(root, "config", "commit.gpgsign", "false");
+  git(root, "config", "tag.gpgsign", "false");
+  git(root, "config", "core.hooksPath", join(root, "no-hooks"));
+  git(root, "config", "core.autocrlf", "false");
+  await writeFile(
+    join(root, "apps", "desktop", "src-tauri", "Cargo.toml"),
+    '[package]\nname = "goldfinch"\nversion = "0.1.0"\n',
+  );
+  await writeFile(
+    join(root, "Cargo.lock"),
+    'version = 4\n\n[[package]]\nname = "goldfinch"\nversion = "0.1.0"\n',
+  );
+  await writeFile(
+    join(root, "CHANGELOG.md"),
+    "# Changelog\n\n## Unreleased\n\n- New feature.\n\n## 0.1.0\n\n- Initial release.\n",
+  );
+  git(root, "add", ".");
+  git(root, "commit", "-m", "chore: initialize fixture");
+  git(directory, "init", "--bare", remote);
+  git(root, "remote", "add", "origin", remote);
+  git(root, "push", "--set-upstream", "origin", "main");
+  return { root, remote, directory };
+}
+
+async function release(root: string, answers: string[]) {
+  const prompts: string[] = [];
+  const reports: string[] = [];
+  await prepareRelease(
+    root,
+    async (prompt) => {
+      prompts.push(prompt);
+      const answer = answers.shift();
+      if (answer === undefined) throw new Error(`Unexpected prompt: ${prompt}`);
+      return answer;
+    },
+    (message) => reports.push(message),
+  );
+  expect(answers).toEqual([]);
+  return { prompts, reports };
+}
+
+async function addFeature(root: string) {
+  await writeFile(
+    join(root, "CHANGELOG.md"),
+    (await readFile(join(root, "CHANGELOG.md"), "utf8")).replace(
+      "## Unreleased\n\n",
+      "## Unreleased\n\n- Another feature.\n\n",
+    ),
+  );
+  git(root, "add", "CHANGELOG.md");
+  git(root, "commit", "-m", "feat: add another feature");
+}
+
+it("prepares the first release while preserving unrelated staged changes and declining a push", async () => {
+  const { root, remote } = await fixture();
+  await writeFile(join(root, "unrelated.txt"), "staged change\n");
+  git(root, "add", "unrelated.txt");
+  const { prompts, reports } = await release(root, ["", "n"]);
+  expect(prompts[0]).toContain("[0.1.0]");
+  expect(git(root, "tag", "--list")).toBe("v0.1.0");
+  expect(git(root, "diff", "--cached", "--name-only")).toBe("unrelated.txt");
+  expect(git(root, "show", "--format=", "--name-only", "HEAD")).not.toContain("unrelated.txt");
+  const changelog = await readFile(join(root, "CHANGELOG.md"), "utf8");
+  expect(changelog.match(/## 0\.1\.0/g)).toHaveLength(1);
+  expect(changelog).toContain("- New feature.\n\n- Initial release.");
+  expect(git(root, "--git-dir", remote, "tag", "--list")).toBe("");
+  expect(reports.join("\n")).toContain("Inspect the commit and tag before pushing");
+});
+
+it("uses conventional commits to suggest and prepare a later stable release", async () => {
+  const { root } = await fixture();
+  await release(root, ["", "n"]);
+  await addFeature(root);
+  const { prompts } = await release(root, ["", "n"]);
+  expect(prompts[0]).toContain("[0.2.0]");
+  expect(git(root, "tag", "--list", "v0.2.0")).toBe("v0.2.0");
+  const changelog = await readFile(join(root, "CHANGELOG.md"), "utf8");
+  expect(changelog).toContain("## 0.2.0\n\n- Another feature.");
+  expect(await readFile(join(root, "Cargo.lock"), "utf8")).toContain('version = "0.2.0"');
+});
+
+it("keeps prerelease notes until the matching stable release", async () => {
+  const { root } = await fixture();
+  await release(root, ["", "n"]);
+  await addFeature(root);
+  await release(root, ["0.2.0-beta.1", "n"]);
+  expect(await readFile(join(root, "CHANGELOG.md"), "utf8")).toContain(
+    "## Unreleased\n\n- Another feature.",
+  );
+  const { prompts } = await release(root, ["", "n"]);
+  expect(prompts[0]).toContain("[0.2.0]");
+  expect(await readFile(join(root, "CHANGELOG.md"), "utf8")).toContain(
+    "## 0.2.0\n\n- Another feature.",
+  );
+});
+
+it("can publish the existing initial version after a first prerelease", async () => {
+  const { root } = await fixture();
+  await release(root, ["0.1.0-beta.1", "n"]);
+  const { prompts } = await release(root, ["", "n"]);
+  expect(prompts[0]).toContain("[0.1.0]");
+  const changelog = await readFile(join(root, "CHANGELOG.md"), "utf8");
+  expect(changelog.match(/## 0\.1\.0/g)).toHaveLength(1);
+  expect(changelog).toContain("- New feature.\n\n- Initial release.");
+});
+
+it("rejects an existing unmerged tag without modifying the release files", async () => {
+  const { root } = await fixture();
+  await release(root, ["", "n"]);
+  git(root, "switch", "-c", "other");
+  await writeFile(join(root, "other.txt"), "other branch\n");
+  git(root, "add", "other.txt");
+  git(root, "commit", "-m", "chore: other branch");
+  git(root, "tag", "v0.2.0");
+  git(root, "switch", "main");
+  const head = git(root, "rev-parse", "HEAD");
+  await rejects(release(root, ["0.2.0"]), /Tag v0\.2\.0 already exists/);
+  expect(git(root, "rev-parse", "HEAD")).toBe(head);
+  expect(git(root, "status", "--porcelain")).toBe("");
+});
+
+it("preserves release-file changes made while choosing the version", async () => {
+  const { root } = await fixture();
+  const changelogPath = join(root, "CHANGELOG.md");
+  const changed = `${await readFile(changelogPath, "utf8")}\n- Additional note.\n`;
+  await rejects(
+    prepareRelease(
+      root,
+      async () => {
+        await writeFile(changelogPath, changed);
+        return "";
+      },
+      () => {},
+    ),
+    /changes to the release files/,
+  );
+  expect(await readFile(changelogPath, "utf8")).toBe(changed);
+  expect(git(root, "tag", "--list")).toBe("");
+});
+
+it("pushes the selected commit and tag only after confirmation", async () => {
+  const { root, remote } = await fixture();
+  await release(root, ["", "yes"]);
+  expect(git(root, "--git-dir", remote, "rev-parse", "refs/heads/main")).toBe(
+    git(root, "rev-parse", "HEAD"),
+  );
+  expect(git(root, "--git-dir", remote, "tag", "--list")).toBe("v0.1.0");
+});
+
+it("reports a failed push and leaves the release commit and tag available", async () => {
+  const { root, directory } = await fixture();
+  git(root, "remote", "set-url", "origin", join(directory, "missing.git"));
+  await rejects(release(root, ["", "yes"]), /The push failed; no force-push was attempted\./);
+  expect(git(root, "tag", "--points-at", "HEAD")).toBe("v0.1.0");
+  expect(git(root, "status", "--porcelain")).toBe("");
+});
+
+it.each([
+  { answer: "n", pushed: false },
+  { answer: "yes", pushed: true },
+])(
+  "accepts interactive input through Vite Plus (push: $pushed)",
+  async ({ answer, pushed }) => {
+    const { root, remote } = await fixture();
+    const project = join(import.meta.dir, "..", "..");
+    await mkdir(join(root, "node_modules"));
+    await symlink(
+      join(project, "node_modules", "vite-plus"),
+      join(root, "node_modules", "vite-plus"),
+      "junction",
+    );
+    await symlink(join(project, "tools"), join(root, "tools"), "junction");
+    await copyFile(join(project, "vite.config.ts"), join(root, "vite.config.ts"));
+    await writeFile(join(root, "package.json"), '{"name":"release-fixture","private":true}');
+
+    const child = Bun.spawn(["vp", "run", "release"], {
+      cwd: root,
+      env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(root, "no-config") },
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    let output = "";
+    let versionAnswered = false;
+    let pushAnswered = false;
+    const read = async (stream: ReadableStream<Uint8Array>) => {
+      for await (const chunk of stream) {
+        output += new TextDecoder().decode(chunk);
+        if (!versionAnswered && output.includes("Release version [")) {
+          versionAnswered = true;
+          await child.stdin.write("\n");
+          await child.stdin.flush();
+        }
+        if (!pushAnswered && output.includes(" to origin? [y/N]:")) {
+          pushAnswered = true;
+          await child.stdin.write(`${answer}\n`);
+          await child.stdin.flush();
+        }
+      }
+    };
+    const timeout = setTimeout(() => child.kill(), 15_000);
+    const [status] = await Promise.all([child.exited, read(child.stdout), read(child.stderr)]);
+    clearTimeout(timeout);
+    await child.stdin.end();
+    expect({ status, versionAnswered, pushAnswered, output }).toMatchObject({
+      status: 0,
+      versionAnswered: true,
+      pushAnswered: true,
+    });
+    expect(git(root, "tag", "--list")).toBe("v0.1.0");
+    expect(git(root, "--git-dir", remote, "tag", "--list")).toBe(pushed ? "v0.1.0" : "");
+  },
+  20_000,
+);

@@ -24,7 +24,7 @@ export default defineConfig({
       test: [
         "vp test run",
         "bun run --filter backend test",
-        `bun --no-install test "${join("tools", "portable", "stage.test.ts")}" "${join("tools", "portable", "compile.test.ts")}" "${join("tools", "portable", "workspace.test.ts")}" "${join("tools", "standalone", "stage.test.ts")}"`,
+        `bun --no-install test "${join("tools", "portable", "stage.test.ts")}" "${join("tools", "portable", "compile.test.ts")}" "${join("tools", "portable", "workspace.test.ts")}" "${join("tools", "standalone", "stage.test.ts")}" "${join("tools", "release", "notes.test.ts")}" "${join("tools", "release", "files.test.ts")}" "${join("tools", "release", "release.test.ts")}"`,
       ],
       "check:native": [
         "cargo fmt --all --check",
@@ -35,6 +35,10 @@ export default defineConfig({
       ],
       cleanup: {
         command: "cargo clean --profile dev -p goldfinch",
+        cache: false,
+      },
+      release: {
+        command: `bun --no-install "${join("tools", "release", "main.ts")}"`,
         cache: false,
       },
       "build:portable": {
