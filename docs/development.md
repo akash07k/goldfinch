@@ -69,15 +69,17 @@ the package at
 `dist\portable\Goldfinch`.
 
 To build a Velopack portable ZIP and release packages, install the CLI with
-the .NET SDK:
+the .NET 9 SDK or newer:
 
 ```text
-dotnet tool install --global vpk
+dotnet tool install --global vpk --version 1.2.161 --allow-roll-forward
 ```
 
-Ensure the .NET tools directory is on `PATH` and the required .NET runtime is
-installed. The builder checks the CLI version and reports an error if it does
-not match the required version. Run `vp run build:velopack`. Output is written to
+The CLI targets .NET 8. The roll-forward option permits it to use an installed
+newer major runtime if .NET 8 is unavailable. With the .NET 8 SDK and runtime
+installed, omit `--allow-roll-forward`. Ensure the .NET tools directory is on
+`PATH`. The builder checks the CLI version and reports an error if it does not
+match the required version. Run `vp run build:velopack`. Output is written to
 `dist\velopack`; keep earlier release packages there for delta generation.
 The builder creates a fresh application payload and does not include data
 from an existing portable package. It does not publish a GitHub release.
