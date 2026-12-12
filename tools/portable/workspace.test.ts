@@ -1,5 +1,5 @@
 import { afterEach, it } from "bun:test";
-import { rejects, strictEqual } from "node:assert/strict";
+import { rejects, strictEqual, throws } from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,15 +25,19 @@ it("preserves compiler flags while remapping release build paths", () => {
       "--remap-path-prefix=D:\\project=/build",
     ].join("\x1f"),
   );
+  strictEqual(env.CXXFLAGS, "/W3");
   strictEqual(
-    env.CXXFLAGS,
-    '/W3 /experimental:deterministic "/pathmap:C:/Users/Example Name=/build" "/pathmap:D:/project=/build"',
+    env._CL_,
+    '/W4 /experimental:deterministic "/pathmap:C:/Users/Example Name=/build" "/pathmap:D:/project=/build" /Z7',
   );
-  strictEqual(env._CL_, "/W4 /Z7");
   strictEqual(
     releaseBuildEnvironment({ CARGO_ENCODED_RUSTFLAGS: "-C\x1fopt-level=2" }, [])
       .CARGO_ENCODED_RUSTFLAGS,
     "-C\x1fopt-level=2",
+  );
+  throws(
+    () => releaseBuildEnvironment({ _CL_: "x".repeat(1024) }, ["C:\\project"]),
+    /MSVC _CL_ exceeds/,
   );
 });
 

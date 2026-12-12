@@ -3,7 +3,10 @@ import { dirname, join, parse } from "node:path";
 
 type Package = { name?: string; version?: string; dependencies?: Record<string, string> };
 
-export function releaseBuildEnvironment(env: NodeJS.ProcessEnv, prefixes: string[]) {
+export function releaseBuildEnvironment(
+  env: NodeJS.ProcessEnv,
+  prefixes: string[],
+): NodeJS.ProcessEnv {
   const paths = [...new Set(prefixes)];
   if (paths.some((path) => path.includes("=") || path.includes('"') || path.includes("\x1f"))) {
     throw new Error("Cannot remap a build path containing an equals sign, quote, or separator.");
@@ -15,16 +18,18 @@ export function releaseBuildEnvironment(env: NodeJS.ProcessEnv, prefixes: string
     "/experimental:deterministic",
     ...paths.map((path) => `"/pathmap:${path.replaceAll("\\", "/")}=/build"`),
   ].join(" ");
+  const clFlags = [env._CL_, nativeFlags, "/Z7"].filter(Boolean).join(" ");
+  if (clFlags.length > 1024) {
+    throw new Error("Cannot remap build paths: MSVC _CL_ exceeds its 1024-character limit.");
+  }
   return {
     ...env,
     CARGO_ENCODED_RUSTFLAGS: [
       ...rustFlags,
       ...paths.map((path) => `--remap-path-prefix=${path}=/build`),
     ].join("\x1f"),
-    CFLAGS: [env.CFLAGS, nativeFlags].filter(Boolean).join(" "),
-    CXXFLAGS: [env.CXXFLAGS, nativeFlags].filter(Boolean).join(" "),
     // CMake's compiler probe otherwise writes a PDB into the remapped path.
-    _CL_: [env._CL_, "/Z7"].filter(Boolean).join(" "),
+    _CL_: clFlags,
   };
 }
 
