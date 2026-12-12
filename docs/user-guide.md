@@ -222,9 +222,17 @@ Background Local work can still announce itself as Local.
 
 ### Updating a standalone backend
 
+Open **Updates**, then **Connected backend updates**, to check a standalone
+backend for a newer package. The check considers the most recent 100 GitHub
+releases. The stable-only or prerelease-inclusive choice is shared by
+connected clients and resets when the backend restarts: a prerelease
+installation includes prereleases by default, while a stable installation
+does not. A desktop-owned backend updates with its desktop instead.
+
 Standalone packages are updated manually. Download the matching Windows x64
 ZIP or Linux x64 tarball from [Goldfinch releases](https://github.com/akash07k/goldfinch/releases).
 Choose a stable release or a prerelease as appropriate for your installation.
+Packages are unsigned and do not independently authenticate the publisher.
 
 1. Ask connected users to protect unsent work. Stop the backend and wait for
    it to exit; stopping it can interrupt active sessions.
@@ -240,11 +248,15 @@ Choose a stable release or a prerelease as appropriate for your installation.
    resources separately as appropriate, without overwriting user files. A
    packaged frontend must match the backend release.
 5. Restart the backend with the same options. Connected browser users should
-   protect unsent work and reload to use the new frontend.
+   protect unsent work and reload to use the new frontend. A remote desktop
+   client must update its separately bundled desktop frontend independently.
 
 If replacement or startup fails, stop the backend and restore all generated
 files from the same backup before restarting. Preserve the current
 configuration and data, including any external paths, during recovery.
+Browser clients can prompt for a reload when they observe a backend version
+change, but cannot detect a same-version replacement or changes before their
+first observation. The backend cannot count or save frontend-local drafts.
 
 ## Remote backend files
 
@@ -494,6 +506,13 @@ extension handlers. Trust is not a sandbox: tools and extensions can act on
 the working directory.
 `/trust` shows the saved and active decisions and can save a decision for
 the current directory. Reopen affected sessions for changes to take effect.
+
+On Windows, Goldfinch recognizes equivalent short and long paths for existing
+directories. Pi CLI performs its own trust lookups and may not recognize a
+decision saved under another spelling. If Goldfinch reports conflicting
+decisions, stop Goldfinch and Pi CLI, back up the trust file named in the
+error, and reconcile the entries for that directory to the intended decision
+without changing unrelated entries. Reopen the applications afterward.
 
 New session and Ctrl+N open a working-directory choice, prefilled with the
 current directory when available. Browse for a local folder or enter a path
@@ -933,12 +952,20 @@ Compatibility checks cannot detect every missing or incompatible file.
 ### Velopack updates
 
 The Velopack portable package has separate **Check for updates**,
-**Download update**, and **Install and restart** actions in Settings. Each
-action must be chosen explicitly. Checks and downloads use GitHub Releases
-from the public Goldfinch repository and do not require GitHub CLI or a GitHub
-account. GitHub may rate-limit unauthenticated requests. The regular,
-non-Velopack portable package does not support these updates. Update assets
-are unsigned, so they do not provide independent publisher authentication.
+**Download update**, and **Install and restart** actions under **Updates**,
+then **Desktop updates**. Each action must be chosen explicitly. The desktop
+channel can follow the installed version, select stable only, or include
+prereleases. Following the installed version includes prereleases until a
+stable version is installed. Prerelease eligibility also includes stable
+releases; it does not install an older version. Desktop and standalone
+backend channel choices are independent.
+
+Checks and downloads use GitHub Releases from the public Goldfinch repository
+and do not require GitHub CLI or a GitHub account. Velopack's GitHub source
+considers only the first ten releases, and GitHub may rate-limit
+unauthenticated requests. The regular, non-Velopack portable package does not
+support these updates. Update assets are unsigned, so they do not provide
+independent publisher authentication.
 
 Save or discard Settings changes before installing. Installation follows the
 normal Quit prompts and checks for other processes using the same package.

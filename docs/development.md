@@ -111,6 +111,38 @@ package builds are rejected. If a build reports a stale
 `dist\.goldfinch-build.lock`, first confirm that no package build is running,
 then remove that lock file and retry.
 
+### Preparing a release
+
+Review the curated `Unreleased` entries in `CHANGELOG.md` before preparing a
+release. The changelog, `Cargo.lock`, and desktop `Cargo.toml` must have no
+uncommitted changes. The checked-out branch needs a configured upstream for
+pushing. Run from the repository root:
+
+```text
+vp run release
+```
+
+The command suggests a version from Conventional Commit messages since the
+release baseline, or the current application version when no release tag
+exists. Confirm or enter the desired version. Prereleases use the cumulative
+`Unreleased` notes; a stable release moves those notes into its versioned
+section. The command updates the version files and, for a stable release,
+the changelog. It commits the release changes and creates a `v<version>` tag.
+It asks before pushing the branch and tag together to the configured
+upstream; it does not force-push.
+
+If the push is declined or fails, inspect the reported commit and tag before
+using the printed command to push later. If preparation fails earlier, inspect
+the release files, commit, and tag before retrying.
+
+A matching tag push starts the release workflow, which tests and builds
+Windows x64 Velopack and standalone packages and a Linux x64 standalone
+package. It inspects the artifacts, validates the draft and feed, and
+publishes the release only after those steps succeed. Runs for the same tag
+are serialized. Do not edit or publish a draft while its run is active:
+GitHub's checks and mutations are not atomic. A failed draft can be reused by
+rerunning the workflow. Packages are unsigned.
+
 Run `vp run cleanup` to remove Goldfinch's development build, test, and
 incremental artifacts. The next development build will take longer. Release
 builds and the portable package are not removed.

@@ -34,7 +34,8 @@ accessibility, providers, remote connections, and data storage.
 
 ## Updates and troubleshooting
 
-Velopack portable packages offer separate **Check for updates**,
+Open **Updates** in the toolbar for desktop and connected backend update
+options. Velopack portable packages offer separate **Check for updates**,
 **Download update**, and **Install and restart** actions. Updates use public
 GitHub Releases without a GitHub account. The regular portable package uses
 manual replacement. Back up `data`, quit Goldfinch, and replace the complete
