@@ -45,6 +45,19 @@ export function guardFixtureNetwork() {
   globalThis.fetch = fixtureFetch;
 }
 
+export function windowsShortPath(path: string) {
+  const command = Bun.spawnSync(
+    [process.env.ComSpec ?? "cmd.exe", "/d", "/c", "for %I in (%TRUST_TEST_PATH%) do @echo %~sI"],
+    { env: { ...process.env, TRUST_TEST_PATH: `"${path}"` }, stdout: "pipe", stderr: "pipe" },
+  );
+  if (command.exitCode !== 0)
+    throw new Error(`Could not resolve a Windows short path: ${command.stderr.toString()}`);
+  const short = command.stdout.toString().trim();
+  if (short.toLowerCase() === path.toLowerCase())
+    throw new Error("Windows short-name support is unavailable for the trust test fixture.");
+  return short;
+}
+
 type Assistant = Extract<
   NonNullable<AgentSession["state"]["streamingMessage"]>,
   { role: "assistant" }
@@ -99,9 +112,9 @@ export function assertIsolatedProject(cwd: string) {
   }
 }
 
-export async function fixture(auth = true) {
+export async function fixture(auth = true, parentOverride?: string) {
   guardFixtureNetwork();
-  const configuredParent = originalEnv.GOLDFINCH_PI_FIXTURE_PARENT;
+  const configuredParent = parentOverride ?? originalEnv.GOLDFINCH_PI_FIXTURE_PARENT;
   if (configuredParent !== undefined && !isAbsolute(configuredParent))
     throw new Error("Pi fixture parent must be an absolute path.");
   const parent = configuredParent

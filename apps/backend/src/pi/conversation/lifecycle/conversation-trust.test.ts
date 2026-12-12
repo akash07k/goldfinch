@@ -1,11 +1,12 @@
 import { afterEach, expect, it } from "bun:test";
-import { dirname, join } from "node:path";
+import { dirname, join, parse } from "node:path";
 import { writeFile } from "node:fs/promises";
-import { ProjectTrustStore } from "@earendil-works/pi-coding-agent";
+import { tmpdir } from "node:os";
+import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
 import { validateSessionTrust } from "contracts";
 import { conversationRoutes } from "../../../server/conversation/conversation-routes";
 import { createConversation } from "../conversation";
-import { cleanupFixtures, fixture } from "../../test-fixture";
+import { cleanupFixtures, fixture, windowsShortPath } from "../../test-fixture";
 
 afterEach(cleanupFixtures);
 
@@ -121,6 +122,37 @@ it("reports inherited and active trust, and persists changes for the current dir
     await conversation.close();
   }
 });
+
+it.skipIf(process.platform !== "win32")(
+  "reads and saves conversation trust through a Windows short path",
+  async () => {
+    const { cwd, agentDir } = await fixture(true, process.env.PUBLIC ?? parse(tmpdir()).root);
+    const short = windowsShortPath(cwd);
+    const manager = SessionManager.inMemory(short);
+    const store = new ProjectTrustStore(agentDir);
+    store.set(cwd, true);
+    const conversation = createConversation(
+      () => {},
+      () => {},
+    );
+    const routes = conversationRoutes(conversation, () => {});
+    const sessionId = manager.getSessionId();
+    try {
+      expect(await conversation.open(manager)).toBe(true);
+      expect(conversation.trust(sessionId).saved).toEqual({ path: cwd, trusted: true });
+      const response = await routes.request("/trust/save", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ sessionId, trusted: false }),
+      });
+      expect(response.status).toBe(200);
+      expect(conversation.trust(sessionId).saved).toEqual({ path: cwd, trusted: false });
+      expect(store.get(cwd)).toBe(false);
+    } finally {
+      await conversation.close();
+    }
+  },
+);
 
 it("reports a damaged trust store without overwriting it", async () => {
   const { cwd, agentDir, manager } = await fixture();

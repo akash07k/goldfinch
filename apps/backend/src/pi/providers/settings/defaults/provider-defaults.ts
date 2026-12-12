@@ -19,6 +19,7 @@ import { assessDefaultsScope, includeDefaultInScope } from "./provider-defaults-
 import { resolveProviderDefaults } from "./provider-defaults-values";
 import { createPiSettings } from "../general/pi-settings";
 import { samePath } from "../../../sessions/manager";
+import { projectTrustPath } from "../../../project-trust";
 import type { DefaultsModelContext } from "../../../conversation/models/conversation-models";
 
 type Target = ProviderDefaultsRequest["target"];
@@ -36,7 +37,7 @@ export function createProviderDefaults(runtime: ModelRuntime, agentDir: string) 
 
   function projectTrust(cwd: string | undefined) {
     if (!cwd) return { trust: null, savedTrust: null };
-    const saved = new ProjectTrustStore(agentDir).get(cwd);
+    const saved = new ProjectTrustStore(agentDir).get(projectTrustPath(cwd));
     return {
       trust: saved === null && !hasTrustRequiringProjectResources(cwd) ? true : saved,
       savedTrust: saved,

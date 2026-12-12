@@ -5,6 +5,7 @@ import {
   ProjectTrustStore,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
+import { projectTrustPath } from "../project-trust";
 
 export type ProjectTrustAnswer = boolean | "trust-session" | "deny-session" | "trust-parent";
 
@@ -14,7 +15,7 @@ export async function resolveProjectTrust(
   ask: (cwd: string, parent: string | undefined) => Promise<ProjectTrustAnswer | undefined>,
 ): Promise<boolean | undefined> {
   const store = new ProjectTrustStore(agentDir);
-  const saved = store.get(cwd);
+  const saved = store.get(projectTrustPath(cwd));
   if (saved !== null) return saved;
   if (!hasTrustRequiringProjectResources(cwd)) return true;
 

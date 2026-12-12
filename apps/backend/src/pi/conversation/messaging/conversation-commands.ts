@@ -26,6 +26,7 @@ import { exportBranch, exportPath } from "../transfer/conversation-export";
 import { prepareSessionImport } from "../transfer/conversation-import";
 import { cacheRebilling, usageBreakdown } from "../../sessions/session-statistics";
 import { runMcpSessionAction, type McpSessionAction } from "../../mcp/mcp-session";
+import { projectTrustPath } from "../../project-trust";
 
 // Pi's interactive built-ins are not exposed by the SDK command registry.
 const interactiveCommands = new Set([
@@ -206,7 +207,7 @@ export function createCommandServices(
     trust(sessionId: string) {
       const { record, session } = selected(sessionId);
       const cwd = record.manager.getCwd();
-      const entry = new ProjectTrustStore(getAgentDir()).getEntry(cwd);
+      const entry = new ProjectTrustStore(getAgentDir()).getEntry(projectTrustPath(cwd));
       return {
         sessionId,
         cwd,
@@ -230,7 +231,7 @@ export function createCommandServices(
     },
     saveTrust(sessionId: string, trusted: boolean) {
       const { record } = selected(sessionId);
-      new ProjectTrustStore(getAgentDir()).set(record.manager.getCwd(), trusted);
+      new ProjectTrustStore(getAgentDir()).set(projectTrustPath(record.manager.getCwd()), trusted);
     },
     async reload(sessionId: string) {
       const { record, session } = selected(sessionId);

@@ -1,15 +1,17 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ProjectTrustStore } from "@earendil-works/pi-coding-agent";
+import { isProjectTrusted } from "../project-trust";
+import { windowsShortPath } from "../test-fixture";
 import { resolveProjectTrust } from "./trust";
 
 const fixtures: string[] = [];
 
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-pi-trust-"));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "goldfinch-pi-trust-")));
   fixtures.push(root);
   const cwd = join(root, "project", "child");
   const agentDir = join(root, "agent");
@@ -23,6 +25,27 @@ afterEach(async () => {
 
 describe("project trust", () => {
   for (const trusted of [true, false]) {
+    it.skipIf(process.platform !== "win32")(
+      `recognizes ${trusted ? "trust" : "denial"} across Windows short and long paths`,
+      async () => {
+        const { cwd, agentDir } = await fixture();
+        const short = windowsShortPath(cwd);
+        expect(await realpath(short)).toBe(cwd);
+
+        expect(await resolveProjectTrust(short, agentDir, async () => trusted)).toBe(trusted);
+        expect(isProjectTrusted(short, agentDir)).toBe(trusted);
+        expect(isProjectTrusted(cwd, agentDir)).toBe(trusted);
+        if (!trusted) expect(isProjectTrusted(short, agentDir, true)).toBe(false);
+        for (const path of [short, cwd]) {
+          expect(
+            await resolveProjectTrust(path, agentDir, async () => {
+              throw new Error("A saved decision should not prompt again.");
+            }),
+          ).toBe(trusted);
+        }
+      },
+    );
+
     it(`uses an inherited saved ${trusted ? "trust" : "denial"} without prompting`, async () => {
       const { root, cwd, agentDir, store } = await fixture();
       store.set(join(root, "project"), trusted);
@@ -47,6 +70,47 @@ describe("project trust", () => {
       expect(store.get(cwd)).toBe(trusted);
     });
   }
+
+  it.skipIf(process.platform !== "win32")(
+    "recognizes parent trust through Windows short and long paths",
+    async () => {
+      const { cwd, agentDir } = await fixture();
+      const short = windowsShortPath(cwd);
+      expect(await resolveProjectTrust(short, agentDir, async () => "trust-parent")).toBe(true);
+      for (const path of [short, cwd]) {
+        expect(
+          await resolveProjectTrust(path, agentDir, async () => {
+            throw new Error("An inherited decision should not prompt again.");
+          }),
+        ).toBe(true);
+      }
+    },
+  );
+
+  it.skipIf(process.platform !== "win32")(
+    "recognizes a parent denial through Windows short and long paths",
+    async () => {
+      const { cwd, agentDir, store } = await fixture();
+      const short = windowsShortPath(cwd);
+      store.set(dirname(cwd), false);
+      for (const path of [short, cwd]) {
+        expect(
+          await resolveProjectTrust(path, agentDir, async () => {
+            throw new Error("An inherited decision should not prompt again.");
+          }),
+        ).toBe(false);
+      }
+    },
+  );
+
+  it("recognizes decisions through a directory symlink", async () => {
+    const { root, cwd, agentDir } = await fixture();
+    const link = join(root, "project-link");
+    await symlink(cwd, link, process.platform === "win32" ? "junction" : "dir");
+    expect(await resolveProjectTrust(link, agentDir, async () => false)).toBe(false);
+    expect(isProjectTrusted(link, agentDir)).toBe(false);
+    expect(await resolveProjectTrust(cwd, agentDir, async () => true)).toBe(false);
+  });
 
   for (const [setting, trusted] of [
     ["always", true],
