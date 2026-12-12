@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { reset } from "@logtape/logtape";
@@ -15,6 +14,7 @@ import {
   fixture as piFixture,
   loadFaux,
 } from "../pi/test-fixture";
+import { testTempRoot } from "../test-support/temp";
 import { BackendStartupError, startBackendRuntime } from "./startup";
 import { runOwnedBackend } from "./owned";
 
@@ -22,7 +22,7 @@ const fixtures: string[] = [];
 const setNativeDebug = async () => {};
 
 async function fixture(): Promise<Extract<ParentControl, { type: "start" }>> {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-runtime-test-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-runtime-test-"));
   fixtures.push(root);
   const runDirectory = join(root, "logs");
   await mkdir(runDirectory);

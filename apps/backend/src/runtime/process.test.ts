@@ -4,10 +4,10 @@ import { rejects } from "node:assert/strict";
 import { once } from "node:events";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type BackendControl, validateBackendControl } from "contracts";
 import { encodeFrame, FrameDecoder } from "../control/frame";
+import { testTempRoot } from "../test-support/temp";
 
 async function* controls(socket: Socket): AsyncGenerator<BackendControl> {
   const decoder = new FrameDecoder();
@@ -23,7 +23,7 @@ describe.skipIf(process.platform !== "win32")("backend process", () => {
   it.each(["stdin", "control"] as const)(
     "holds the owner, serves the listener, and exits on %s disconnect",
     async (disconnected) => {
-      const root = await mkdtemp(join(tmpdir(), "goldfinch-process-test-"));
+      const root = await mkdtemp(join(testTempRoot(), "goldfinch-process-test-"));
       const runDirectory = join(root, "logs");
       await mkdir(runDirectory);
       const entry = join(root, "entry.ts");
