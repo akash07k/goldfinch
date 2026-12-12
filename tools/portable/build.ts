@@ -1,7 +1,9 @@
 import { access, copyFile, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
+import { parseVersion } from "../release/notes";
 import { compileBackend } from "./compile";
+import { inspectReleaseFeed } from "./feed";
 import { acquireBuildLock } from "./lock";
 import { packageResources } from "./resources";
 import { stageEmbeddedFrontend, stagePortable, stageResources } from "./stage";
@@ -52,6 +54,7 @@ async function build() {
   const version = await readAppVersion(root);
   let vpk: string | null = null;
   let releaseOutput: string | null = null;
+  let previous: string | undefined;
   if (velopack) {
     vpk = Bun.which("vpk");
     if (!vpk) throw new Error("Velopack CLI 1.2.161 is required on PATH.");
@@ -64,14 +67,20 @@ async function build() {
     if ((await help.exited) !== 0 || !text.includes("Velopack CLI 1.2.161,")) {
       throw new Error("Velopack CLI 1.2.161 is required on PATH.");
     }
-    releaseOutput = join(root, "dist", debug ? "debug-velopack" : "velopack");
-    const full = join(releaseOutput, `Goldfinch-${version}-full.nupkg`);
+    releaseOutput = join(
+      root,
+      "dist",
+      debug ? "debug-velopack" : "velopack",
+      parseVersion(version).prerelease ? "prerelease" : "stable",
+    );
+    const full = join(releaseOutput, `Goldfinch-${version.split("+")[0]}-full.nupkg`);
     try {
       await access(full);
       throw new Error(`The Velopack package already exists: ${full}`);
     } catch (error) {
       if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
     }
+    previous = await inspectReleaseFeed(releaseOutput, version, "before");
   }
 
   await validateWorkspace(root);
@@ -183,6 +192,7 @@ async function build() {
         releaseOutput,
         "--noInst",
       ]);
+      await inspectReleaseFeed(releaseOutput, version, "after", previous);
       console.log(`Velopack ${debug ? "debug" : "portable"} releases: ${releaseOutput}`);
     } else {
       console.log(`${debug ? "Debug" : "Portable"} package: ${destination}`);

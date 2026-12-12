@@ -1,0 +1,98 @@
+import { afterEach, expect, it } from "bun:test";
+import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { inspectReleaseFeed } from "./feed";
+
+const fixtures: string[] = [];
+
+afterEach(async () => {
+  for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
+});
+
+it("packages isolated stable and prerelease feeds with usable deltas", async () => {
+  if (process.platform !== "win32") throw new Error("This Velopack test requires Windows.");
+  const vpk = Bun.which("vpk");
+  if (!vpk) throw new Error("Velopack CLI 1.2.161 is required on PATH.");
+  const vpkPath = vpk;
+  const systemRoot = process.env.SystemRoot;
+  if (!systemRoot) throw new Error("SystemRoot is required to locate the test executable.");
+  const root = await mkdtemp(join(tmpdir(), "goldfinch-velopack-test-"));
+  fixtures.push(root);
+  const payload = join(root, "payload");
+  const stable = join(root, "stable");
+  const preview = join(root, "preview");
+  await mkdir(payload);
+  await mkdir(stable);
+  await mkdir(preview);
+  const executable = join(systemRoot, "System32", "notepad.exe");
+  await copyFile(executable, join(payload, "Goldfinch.exe"));
+
+  async function run(...args: string[]) {
+    const child = Bun.spawn([vpkPath, "--skip-updates", ...args], {
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [stdout, stderr, status] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    if (status !== 0) throw new Error(`vpk failed (${status}): ${stdout}\n${stderr}`);
+  }
+
+  async function pack(directory: string, version: string) {
+    await run(
+      "pack",
+      "--packId",
+      "Goldfinch",
+      "--packVersion",
+      version,
+      "--packDir",
+      payload,
+      "--mainExe",
+      "Goldfinch.exe",
+      "--runtime",
+      "win-x64",
+      "--outputDir",
+      directory,
+      "--noInst",
+    );
+  }
+
+  expect(await inspectReleaseFeed(stable, "0.1.0", "before")).toBeUndefined();
+  await pack(stable, "0.1.0");
+  await inspectReleaseFeed(stable, "0.1.0", "after");
+  await copyFile(
+    join(stable, "Goldfinch-0.1.0-full.nupkg"),
+    join(preview, "Goldfinch-0.1.0-full.nupkg"),
+  );
+  await copyFile(join(stable, "releases.win.json"), join(preview, "releases.win.json"));
+  expect(await inspectReleaseFeed(preview, "0.2.0-beta.1", "before")).toBe("0.1.0");
+  await pack(preview, "0.2.0-beta.1");
+  await inspectReleaseFeed(preview, "0.2.0-beta.1", "after", "0.1.0");
+  expect(await inspectReleaseFeed(stable, "0.2.0", "before")).toBe("0.1.0");
+  await pack(stable, "0.2.0");
+  await inspectReleaseFeed(stable, "0.2.0", "after", "0.1.0");
+
+  const deltaCases: [string, string][] = [
+    [stable, "0.2.0"],
+    [preview, "0.2.0-beta.1"],
+  ];
+  for (const [directory, version] of deltaCases) {
+    const patched = join(root, `patched-${version}.nupkg`);
+    await run(
+      "delta",
+      "patch",
+      "--base",
+      join(directory, "Goldfinch-0.1.0-full.nupkg"),
+      "--patch",
+      join(directory, `Goldfinch-${version}-delta.nupkg`),
+      "--output",
+      patched,
+    );
+    const command = Bun.spawnSync(["tar", "-xOf", patched, "lib/app/Goldfinch.exe"]);
+    if (command.exitCode !== 0) throw new Error(new TextDecoder().decode(command.stderr));
+    expect(new Uint8Array(command.stdout)).toEqual(await Bun.file(executable).bytes());
+  }
+}, 60_000);

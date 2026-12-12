@@ -79,17 +79,20 @@ The CLI targets .NET 8. The roll-forward option permits it to use an installed
 newer major runtime if .NET 8 is unavailable. With the .NET 8 SDK and runtime
 installed, omit `--allow-roll-forward`. Ensure the .NET tools directory is on
 `PATH`. The builder checks the CLI version and reports an error if it does not
-match the required version. Run `vp run build:velopack`. Output is written to
-`dist\velopack`; keep earlier release packages there for delta generation.
-The builder creates a fresh application payload and does not include data
-from an existing portable package. It does not publish a GitHub release.
+match the required version. Run `vp run build:velopack`. Stable output is
+written to `dist\velopack\stable`, and prerelease output to
+`dist\velopack\prerelease`. Keep the prior full package and its
+`releases.win.json` feed in the matching output directory for delta generation.
+Stable output must not contain prerelease packages. The builder creates a fresh
+application payload and does not include data from an existing portable package.
+It does not publish a GitHub release.
 For a debug fixture, run:
 
 ```text
 bun --no-install tools\portable\build.ts --debug --velopack
 ```
 
-Its output is separate in `dist\debug-velopack`.
+Its output is separate under `dist\debug-velopack`.
 
 The package builders compile the backend with the installed Bun runtime and
 stage Pi assets without the full production dependency tree. The
