@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { parseVersion, versionFromTag } from "contracts";
 
 const releaseUrl = "https://api.github.com/repos/akash07k/goldfinch/releases?per_page=100";
 
@@ -35,10 +36,10 @@ function selectRelease(value: unknown, installed: string, includePrerelease: boo
     ) {
       throw new Error("GitHub returned an invalid release.");
     }
-    const version = entry.tag_name.startsWith("v") ? entry.tag_name.slice(1) : "";
+    const version = versionFromTag(entry.tag_name);
     if (
       entry.draft ||
-      !Bun.semver.satisfies(version, version) ||
+      !version ||
       (!includePrerelease && (entry.prerelease || isPrerelease(version))) ||
       !entry.assets.some((item: { name: string }) => item.name === asset) ||
       Bun.semver.order(version, installed) <= 0
@@ -111,8 +112,7 @@ export function backendUpdates(
     if (input.includePrerelease !== includePrerelease) return conflict();
     const startingRevision = revision;
     try {
-      if (!Bun.semver.satisfies(installed, installed))
-        throw new Error("The installed backend version is invalid.");
+      parseVersion(installed);
       const response = await fetchReleases();
       if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}.`);
       const version = selectRelease(await response.json(), installed, includePrerelease);

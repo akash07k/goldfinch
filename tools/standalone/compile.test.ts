@@ -86,6 +86,22 @@ process.stdin.on("data", () => process.emit("SIGTERM"));`,
     expect(new TextDecoder().decode(first.value)).toContain(`listening at ${endpoint}`);
     expect(await Bun.file(marker).text()).toBe("active");
     expect(await (await fetch(endpoint)).text()).toBe("compiled standalone frontend");
+    const claim = await fetch(`${endpoint}/api/controller`, { method: "POST" });
+    const { id } = (await claim.json()) as { id: string };
+    const headers = { "content-type": "application/json", "x-goldfinch-controller": id };
+    const status = await fetch(`${endpoint}/api/backend-updates`, { headers });
+    const updates = (await status.json()) as { target: string; includePrerelease: boolean };
+    expect(updates.target).toBe("standalone");
+    expect(typeof updates.includePrerelease).toBe("boolean");
+    const check = await fetch(`${endpoint}/api/backend-updates/check`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ includePrerelease: updates.includePrerelease }),
+    });
+    expect(check.status).toBe(502);
+    expect(await check.json()).toMatchObject({
+      error: { code: "update-check-failed" },
+    });
     const deadline = Date.now() + 10_000;
     while (!existsSync(imageResult) && Date.now() < deadline) await Bun.sleep(50);
     const image = JSON.parse(await readFile(imageResult, "utf8"));

@@ -1,3 +1,4 @@
+export { parseVersion, versionFromTag } from "./release/versions.js";
 export { attachmentSchema } from "./conversation/attachment.js";
 export type { Attachment } from "./conversation/attachment.js";
 export {

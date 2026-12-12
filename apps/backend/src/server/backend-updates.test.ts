@@ -75,6 +75,7 @@ describe("standalone backend update checks", () => {
           release("1.2.7", false, []),
           release("1.1.9"),
           release("1.4.0-beta.1", false),
+          release("9.0.0-beta.01", true),
         ]),
       ),
     );
