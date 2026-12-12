@@ -3,6 +3,7 @@ import { rejects, throws } from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, parse } from "node:path";
+import { testTempRoot } from "../test-temp";
 import { inspectArtifact, inspectionBuildPaths } from "./inspect";
 
 const fixtures: string[] = [];
@@ -12,7 +13,7 @@ afterEach(async () => {
 });
 
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-release-inspect-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-release-inspect-"));
   fixtures.push(root);
   return root;
 }

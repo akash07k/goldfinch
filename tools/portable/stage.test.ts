@@ -1,8 +1,8 @@
 import { afterEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { cp, mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { testTempRoot } from "../test-temp";
 import { acquireBuildLock } from "./lock";
 import { stageEmbeddedFrontend, stagePortable, stageResources } from "./stage";
 
@@ -13,7 +13,7 @@ afterEach(async () => {
 });
 
 it("combines frontend and bootstrap assets without overwriting either", async () => {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-embedded-test-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-embedded-test-"));
   fixtures.push(root);
   const frontend = join(root, "frontend");
   const bootstrap = join(root, "bootstrap");
@@ -32,7 +32,7 @@ it("combines frontend and bootstrap assets without overwriting either", async ()
 });
 
 it("replaces generated package files without touching portable data", async () => {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-package-test-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-package-test-"));
   fixtures.push(root);
   const input = join(root, "input");
   const destination = join(root, "package");
@@ -158,7 +158,7 @@ it("replaces generated package files without touching portable data", async () =
 });
 
 it("rejects overlapping package builds and releases the lock", async () => {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-build-lock-test-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-build-lock-test-"));
   fixtures.push(root);
   const path = join(root, "dist", ".goldfinch-build.lock");
   const release = await acquireBuildLock(path);
@@ -179,7 +179,7 @@ async function copyBuildScripts(root: string) {
 }
 
 it("rejects a standalone build while another package build holds the lock", async () => {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-standalone-lock-test-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-standalone-lock-test-"));
   fixtures.push(root);
   const tools = await copyBuildScripts(root);
   const release = await acquireBuildLock(join(root, "dist", ".goldfinch-build.lock"));
@@ -204,7 +204,7 @@ it("rejects a standalone build while another package build holds the lock", asyn
 });
 
 it("allows an existing standalone output to reach the build lock without changing its data", async () => {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-standalone-rebuild-test-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-standalone-rebuild-test-"));
   fixtures.push(root);
   const tools = await copyBuildScripts(root);
   const output = join(root, "output");

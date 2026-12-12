@@ -1,10 +1,10 @@
 import { expect, it } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { testTempRoot } from "../test-temp";
 
 it("selects the branch push repository with gh and rejects multiple push destinations", async () => {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-github-test-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-github-test-"));
   try {
     const source = join(root, "gh.ts");
     const executable = join(root, process.platform === "win32" ? "gh.exe" : "gh");

@@ -1,8 +1,8 @@
 import { afterEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { testTempRoot } from "../test-temp";
 import { assetDetails, validateDraft } from "./draft";
 
 const fixtures: string[] = [];
@@ -33,7 +33,7 @@ it("accepts an intact draft while preserving unrelated assets", () => {
 });
 
 it("computes details from asset bytes and rejects missing files", async () => {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-release-draft-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-release-draft-"));
   fixtures.push(root);
   const path = join(root, "asset.txt");
   await writeFile(path, "abc");
