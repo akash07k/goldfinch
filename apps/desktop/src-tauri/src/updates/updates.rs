@@ -9,6 +9,12 @@ use velopack::{UpdateCheck, UpdateInfo, UpdateManager, sources::GithubSource};
 
 const REPOSITORY: &str = "https://github.com/akash07k/goldfinch";
 
+#[derive(Clone, Copy)]
+enum ReleaseEligibility {
+    Stable,
+    IncludePrereleases,
+}
+
 struct AvailableUpdate {
     manager: UpdateManager,
     update: UpdateInfo,
@@ -70,21 +76,35 @@ impl Updates {
 
     /// Checks GitHub Releases for a newer portable version.
     ///
+    /// Without an explicit choice, prerelease eligibility follows the installed version.
+    ///
     /// # Errors
     ///
     /// Returns an error if another update operation is active, the package is not
     /// portable, or the update manager or release feed cannot be accessed.
-    pub fn check(&self) -> Result<CheckResult, String> {
-        self.check_with(github_manager)
+    pub fn check(&self, include_prerelease: Option<bool>) -> Result<CheckResult, String> {
+        self.check_with(include_prerelease, github_manager)
     }
 
     fn check_with(
         &self,
-        create_manager: impl FnOnce() -> Result<UpdateManager, String>,
+        include_prerelease: Option<bool>,
+        create_manager: impl Fn(ReleaseEligibility) -> Result<UpdateManager, String>,
     ) -> Result<CheckResult, String> {
         let mut available = self.lock()?;
         *available = None;
-        let manager = create_manager()?;
+        let eligibility = if include_prerelease == Some(true) {
+            ReleaseEligibility::IncludePrereleases
+        } else {
+            ReleaseEligibility::Stable
+        };
+        let manager = create_manager(eligibility)?;
+        let manager =
+            if include_prerelease.is_none() && !manager.get_current_version().pre.is_empty() {
+                create_manager(ReleaseEligibility::IncludePrereleases)?
+            } else {
+                manager
+            };
         if !manager.get_is_portable() {
             return Err("Updates are available only in the Velopack portable package.".into());
         }
@@ -170,13 +190,17 @@ impl PreparedUpdate {
     }
 }
 
-fn github_manager() -> Result<UpdateManager, String> {
-    UpdateManager::new(github_source(REPOSITORY), None, None)
+fn github_manager(eligibility: ReleaseEligibility) -> Result<UpdateManager, String> {
+    UpdateManager::new(github_source(REPOSITORY, eligibility), None, None)
         .map_err(|error| format!("Cannot initialize portable updates: {error}"))
 }
 
-fn github_source(repository: &str) -> GithubSource {
-    GithubSource::new(repository, None, false)
+fn github_source(repository: &str, eligibility: ReleaseEligibility) -> GithubSource {
+    GithubSource::new(
+        repository,
+        None,
+        matches!(eligibility, ReleaseEligibility::IncludePrereleases),
+    )
 }
 
 #[cfg(test)]

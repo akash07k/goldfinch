@@ -5,6 +5,7 @@ use std::{
     io::{Read, Write},
     net::TcpListener,
     path::{Path, PathBuf},
+    sync::mpsc,
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -133,15 +134,154 @@ fn public_github_update_check_does_not_send_credentials() {
     });
 
     let fixture = Fixture::new();
-    let source = github_source(&format!("http://{address}/owner/repository"));
+    let source = github_source(
+        &format!("http://{address}/owner/repository"),
+        ReleaseEligibility::Stable,
+    );
     let updates = Updates::default();
-    let result = updates.check_with(|| Ok(fixture.manager_with_source(source)));
+    let result = updates.check_with(None, |_| Ok(fixture.manager_with_source(source.clone())));
     let request = server.join().unwrap();
     let Err(message) = result else {
         panic!("An empty fixture feed must not report a successful update check");
     };
     assert!(message.contains("No usable update feed"));
     assert!(!request.to_ascii_lowercase().contains("\r\nauthorization:"));
+}
+
+fn github_release_fixture() -> (String, mpsc::Sender<()>, thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let address = listener.local_addr().unwrap();
+    let (stop, stopped) = mpsc::channel();
+    let server = thread::spawn(move || {
+        let releases = serde_json::json!([
+            {
+                "name": "preview",
+                "prerelease": true,
+                "published_at": "2026-01-02T00:00:00Z",
+                "assets": [{
+                    "name": "releases.win.json",
+                    "browser_download_url": format!("http://{address}/preview")
+                }]
+            },
+            {
+                "name": "stable",
+                "prerelease": false,
+                "published_at": "2026-01-01T00:00:00Z",
+                "assets": [{
+                    "name": "releases.win.json",
+                    "browser_download_url": format!("http://{address}/stable")
+                }]
+            }
+        ]);
+        let feed = |version: &str| {
+            serde_json::json!({
+                "Assets": [{
+                    "PackageId": "Goldfinch",
+                    "Version": version,
+                    "Type": "Full",
+                    "FileName": format!("Goldfinch-{version}-full.nupkg")
+                }]
+            })
+            .to_string()
+        };
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while stopped.try_recv().is_err() && Instant::now() < deadline {
+            let (mut stream, _) = match listener.accept() {
+                Ok(connection) => connection,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(10));
+                    continue;
+                }
+                Err(error) => panic!("Cannot accept fixture request: {error}"),
+            };
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut request = Vec::new();
+            let mut chunk = [0; 1024];
+            while !request.ends_with(b"\r\n\r\n") {
+                let count = stream.read(&mut chunk).unwrap();
+                assert_ne!(count, 0, "Incomplete fixture request");
+                request.extend_from_slice(&chunk[..count]);
+            }
+            let request = String::from_utf8(request).unwrap();
+            let body = if request.starts_with("GET /api/v3/repos/owner/repository/releases?") {
+                releases.to_string()
+            } else if request.starts_with("GET /api/v3/repos/owner/newer-stable/releases?") {
+                let mut releases = releases.clone();
+                releases[1]["assets"][0]["browser_download_url"] =
+                    format!("http://{address}/newer-stable").into();
+                releases.to_string()
+            } else if request.starts_with("GET /preview ") {
+                feed("0.4.0-beta.1")
+            } else if request.starts_with("GET /stable ") {
+                feed("0.3.0")
+            } else if request.starts_with("GET /newer-stable ") {
+                feed("0.5.0")
+            } else {
+                panic!("Unexpected fixture request: {request}");
+            };
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        }
+    });
+
+    (format!("http://{address}"), stop, server)
+}
+
+#[test]
+fn prerelease_eligibility_follows_choice_and_installed_version() {
+    let (base, stop, server) = github_release_fixture();
+    let fixture = Fixture::new();
+    let updates = Updates::default();
+    let repository = format!("{base}/owner/repository");
+    let check = |choice| {
+        updates.check_with(choice, |prerelease| {
+            Ok(fixture.manager_with_source(github_source(&repository, prerelease)))
+        })
+    };
+    let stable = check(None).unwrap();
+    let opted_in = check(Some(true)).unwrap();
+    let newer_stable = updates
+        .check_with(Some(true), |prerelease| {
+            Ok(fixture.manager_with_source(github_source(
+                &format!("{base}/owner/newer-stable"),
+                prerelease,
+            )))
+        })
+        .unwrap();
+    let manifest = fixture.root.join("current").join("sq.version");
+    let set_version = |version: &str| {
+        fs::write(
+            &manifest,
+            format!("<package><metadata><id>Goldfinch</id><version>{version}</version><mainExe>Goldfinch.exe</mainExe><channel>win</channel></metadata></package>"),
+        )
+        .unwrap();
+    };
+    set_version("0.3.1-beta.1");
+    let preview_install = check(None).unwrap();
+    let opted_out = check(Some(false)).unwrap();
+    set_version("0.3.0-beta.1");
+    let stable_target = check(Some(false)).unwrap();
+    set_version("0.3.0");
+    let stable_install = check(None).unwrap();
+    stop.send(()).unwrap();
+    server.join().unwrap();
+
+    assert!(matches!(stable, CheckResult::Available { version } if version == "0.3.0"));
+    assert!(matches!(opted_in, CheckResult::Available { version } if version == "0.4.0-beta.1"));
+    assert!(matches!(newer_stable, CheckResult::Available { version } if version == "0.5.0"));
+    assert!(
+        matches!(preview_install, CheckResult::Available { version } if version == "0.4.0-beta.1")
+    );
+    assert!(matches!(opted_out, CheckResult::NoUpdate));
+    assert!(matches!(stable_target, CheckResult::Available { version } if version == "0.3.0"));
+    assert!(matches!(stable_install, CheckResult::NoUpdate));
 }
 
 fn downloaded(root: &Path) -> PathBuf {
@@ -153,7 +293,7 @@ pub(crate) fn prepared_update_fixture() -> (Fixture, PreparedUpdate) {
     let contents = b"synthetic update bytes";
     fs::write(fixture.feed(contents), contents).unwrap();
     let updates = Updates::default();
-    updates.check_with(|| Ok(fixture.manager())).unwrap();
+    updates.check_with(None, |_| Ok(fixture.manager())).unwrap();
     updates.download().unwrap();
     (fixture, updates.prepare_install().unwrap())
 }
@@ -167,7 +307,7 @@ fn checking_and_downloading_are_separate_user_actions() {
     assert!(updates.download().is_err());
     assert!(updates.prepare_install().is_err());
     assert!(matches!(
-        updates.check_with(|| Ok(fixture.manager())).unwrap(),
+        updates.check_with(None, |_| Ok(fixture.manager())).unwrap(),
         CheckResult::Available { version } if version == "0.1.1"
     ));
     assert!(!downloaded(&fixture.root).exists());
@@ -184,7 +324,7 @@ fn failed_download_can_be_retried_and_empty_feed_is_not_up_to_date() {
     let asset = fixture.feed(contents);
     fs::write(&asset, b"wrong content!").unwrap();
     let updates = Updates::default();
-    updates.check_with(|| Ok(fixture.manager())).unwrap();
+    updates.check_with(None, |_| Ok(fixture.manager())).unwrap();
     assert!(updates.download().is_err());
     assert!(updates.prepare_install().is_err());
     fs::write(asset, contents).unwrap();
@@ -195,7 +335,7 @@ fn failed_download_can_be_retried_and_empty_feed_is_not_up_to_date() {
         r#"{"Assets":[]}"#,
     )
     .unwrap();
-    assert!(updates.check_with(|| Ok(fixture.manager())).is_err());
+    assert!(updates.check_with(None, |_| Ok(fixture.manager())).is_err());
     assert!(updates.prepare_install().is_err());
 }
 
@@ -209,7 +349,7 @@ fn current_release_reports_no_update() {
     .unwrap();
     let updates = Updates::default();
     assert!(matches!(
-        updates.check_with(|| Ok(fixture.manager())).unwrap(),
+        updates.check_with(None, |_| Ok(fixture.manager())).unwrap(),
         CheckResult::NoUpdate
     ));
     assert!(updates.download().is_err());

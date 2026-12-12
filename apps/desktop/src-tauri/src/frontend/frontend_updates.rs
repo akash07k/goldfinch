@@ -9,11 +9,12 @@ pub(super) async fn check_updates(
     bootstrap: State<'_, Bootstrap>,
     window: tauri::WebviewWindow,
     scope: CommandScope<String>,
+    include_prerelease: Option<bool>,
 ) -> Result<CheckResult, String> {
     let snapshot = bootstrap.snapshot()?;
     authorize_frontend(&snapshot, &window, scope.allows())?;
     let updates = bootstrap.updates();
-    let result = tauri::async_runtime::spawn_blocking(move || updates.check())
+    let result = tauri::async_runtime::spawn_blocking(move || updates.check(include_prerelease))
         .await
         .map_err(|error| format!("Update check worker failed: {error}"))??;
     reauthorize_frontend(&bootstrap.snapshot()?, &window, scope.allows(), &snapshot)?;
