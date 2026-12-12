@@ -128,8 +128,8 @@ export async function withLocalAssets<T>(
   }) => Promise<T>,
   options: { wslChecks: boolean },
 ): Promise<T> {
-  const temporary = await mkdtemp(join(tmpdir(), "goldfinch-local-release-"));
-  const checkout = join(temporary, "checkout");
+  const temporary = await mkdtemp(join(tmpdir(), "gf-"));
+  const checkout = join(temporary, "s");
   const linuxOutput = join(temporary, "linux");
   try {
     await mkdir(linuxOutput);
@@ -200,7 +200,7 @@ export async function withLocalAssets<T>(
     }
     await inspectReleaseFeed(windows, metadata.version, "after", previous?.version);
     const paths = releaseAssetPaths(windows, linuxOutput, metadata.version, previous?.version);
-    const inspectionPaths = [...inspectionBuildPaths(), checkout];
+    const inspectionPaths = [...inspectionBuildPaths(), temporary, checkout];
     const full = join(windows, `Goldfinch-${metadata.version.split("+")[0]}-full.nupkg`);
     const old = previous && join(windows, previous.package);
     const delta =
