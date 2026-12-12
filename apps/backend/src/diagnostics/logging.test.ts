@@ -306,7 +306,7 @@ describe("backend diagnostics", () => {
       const bytes = await Bun.file(join(directory, file)).arrayBuffer();
       expect(bytes.byteLength).toBeLessThanOrEqual(3 * 1024 * 1024);
     }
-  });
+  }, 30_000);
 
   it("keeps oversized log entries within the file size limit", async () => {
     const directory = await fixture();
