@@ -13,7 +13,18 @@ permissions:
   contents: read
 
 jobs:
+  route:
+    runs-on: ubuntu-latest
+    outputs:
+      hosted: ${{ steps.route.outputs.hosted }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: route
+        run: node tools/release/route.mjs
+
   windows:
+    needs: route
+    if: needs.route.outputs.hosted == 'true'
     runs-on: windows-latest
     env:
       RUSTUP_TOOLCHAIN: stable
@@ -134,6 +145,8 @@ jobs:
           if-no-files-found: error
 
   linux:
+    needs: route
+    if: needs.route.outputs.hosted == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

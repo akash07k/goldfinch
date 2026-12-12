@@ -3,7 +3,7 @@ import { rejects } from "node:assert/strict";
 import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { prepareRelease } from "./release";
+import { prepareRelease, pushLocalRelease, resumeLocalRelease } from "./release";
 
 const fixtures: string[] = [];
 
@@ -189,6 +189,73 @@ it("reports a failed push and leaves the release commit and tag available", asyn
   await rejects(release(root, ["", "yes"]), /The push failed; no force-push was attempted\./);
   expect(git(root, "tag", "--points-at", "HEAD")).toBe("v0.1.0");
   expect(git(root, "status", "--porcelain")).toBe("");
+});
+
+it("prepares a local-publication tag without pushing and resumes the same commit", async () => {
+  const { root, remote } = await fixture();
+  const prepared = await prepareRelease(
+    root,
+    async () => "",
+    () => {},
+    { local: true },
+  );
+  if (!prepared) throw new Error("Missing prepared release.");
+  expect(git(root, "for-each-ref", "--format=%(contents:subject)", "refs/tags/v0.1.0")).toBe(
+    "Release v0.1.0 [local]",
+  );
+  expect(git(root, "--git-dir", remote, "tag", "--list")).toBe("");
+  expect(await resumeLocalRelease(root, "v0.1.0")).toEqual(prepared);
+  await pushLocalRelease(root, prepared);
+  expect(git(root, "--git-dir", remote, "tag", "--list")).toBe("v0.1.0");
+});
+
+it("refuses to resume an ordinary tag or a tag no longer at HEAD", async () => {
+  const { root } = await fixture();
+  await release(root, ["", "n"]);
+  await rejects(resumeLocalRelease(root, "v0.1.0"), /not an annotated local-publication tag/);
+  await addFeature(root);
+  await prepareRelease(
+    root,
+    async () => "",
+    () => {},
+    { local: true },
+  );
+  await addFeature(root);
+  await rejects(resumeLocalRelease(root, "v0.2.0"), /must point to the current branch HEAD/);
+});
+
+it("routes ordinary and local tags using the hosted workflow entry point", async () => {
+  const { root, directory } = await fixture();
+  await release(root, ["", "n"]);
+  await addFeature(root);
+  await prepareRelease(
+    root,
+    async () => "",
+    () => {},
+    { local: true },
+  );
+  git(root, "tag", "v0.3.0");
+  const script = join(import.meta.dir, "route.mjs");
+  for (const [tag, hosted] of [
+    ["v0.1.0", "true"],
+    ["v0.2.0", "false"],
+    ["v0.3.0", "true"],
+  ]) {
+    const output = join(directory, `${tag}.output`);
+    const child = Bun.spawnSync(["node", script], {
+      cwd: root,
+      env: {
+        ...process.env,
+        GITHUB_REF: `refs/tags/${tag}`,
+        GITHUB_REF_NAME: tag,
+        GITHUB_OUTPUT: output,
+      },
+      stderr: "pipe",
+    });
+    expect(new TextDecoder().decode(child.stderr)).toBe("");
+    expect(child.exitCode).toBe(0);
+    expect(await readFile(output, "utf8")).toBe(`hosted=${hosted}\n`);
+  }
 });
 
 it.each([

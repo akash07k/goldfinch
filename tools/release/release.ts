@@ -7,6 +7,18 @@ import { parseVersion, prepareChangelog, suggestVersion, versionFromTag } from "
 type Prompt = (message: string) => Promise<string>;
 type Report = (message: string) => void;
 
+export type PreparedRelease = {
+  tag: string;
+  commit: string;
+  branch: string;
+  remote: string;
+  target: string;
+};
+
+export function localTagSubject(tag: string) {
+  return `Release ${tag} [local]`;
+}
+
 const releasePaths = [
   join("apps", "desktop", "src-tauri", "Cargo.toml"),
   "Cargo.lock",
@@ -88,7 +100,12 @@ async function requireCleanReleaseFiles(root: string) {
   }
 }
 
-export async function prepareRelease(root: string, ask: Prompt, report: Report) {
+export async function prepareRelease(
+  root: string,
+  ask: Prompt,
+  report: Report,
+  options: { local?: boolean } = {},
+) {
   const branch = await git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
   if (!branch) throw new Error("A checked-out branch is required to prepare a release.");
   await requireCleanReleaseFiles(root);
@@ -146,7 +163,12 @@ export async function prepareRelease(root: string, ask: Prompt, report: Report) 
       "--",
       ...releasePaths,
     ]);
-    await gitInteractive(root, ["tag", "-m", `Release ${tag}`, tag]);
+    await gitInteractive(root, [
+      "tag",
+      "-m",
+      options.local ? localTagSubject(tag) : `Release ${tag}`,
+      tag,
+    ]);
   } catch (error) {
     throw new Error(
       "Release preparation failed. Inspect the release files, commit, and tag before retrying.",
@@ -168,6 +190,10 @@ export async function prepareRelease(root: string, ask: Prompt, report: Report) 
       },
     );
   }
+  if (options.local) {
+    report(`Local release ${tag} is prepared at ${commit}; it has not been pushed or published.`);
+    return { tag, commit, branch, ...upstream };
+  }
   const pushArgs = [
     "push",
     "--atomic",
@@ -183,10 +209,48 @@ export async function prepareRelease(root: string, ask: Prompt, report: Report) 
     report(recovery);
     return;
   }
+
   try {
     await gitInteractive(root, pushArgs);
   } catch (error) {
     throw new Error(`${recovery}\nThe push failed; no force-push was attempted.`, { cause: error });
   }
   report(`Pushed ${tag} and ${branch} to ${upstream.remote}.`);
+}
+
+export async function resumeLocalRelease(root: string, tag: string): Promise<PreparedRelease> {
+  if (!versionFromTag(tag)) throw new Error(`Invalid release tag: ${tag}`);
+  const branch = await git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+  const type = await git(root, ["cat-file", "-t", `refs/tags/${tag}`]);
+  const subject = await git(root, [
+    "for-each-ref",
+    "--format=%(contents:subject)",
+    `refs/tags/${tag}`,
+  ]);
+  if (type !== "tag" || subject !== localTagSubject(tag)) {
+    throw new Error(`${tag} is not an annotated local-publication tag.`);
+  }
+  const commit = await git(root, ["rev-parse", `refs/tags/${tag}^{commit}`]);
+  if ((await git(root, ["rev-parse", "HEAD"])) !== commit) {
+    throw new Error(`${tag} must point to the current branch HEAD.`);
+  }
+  return { tag, commit, branch, ...(await pushDetails(root, branch)) };
+}
+
+export async function pushLocalRelease(root: string, prepared: PreparedRelease) {
+  const current = await resumeLocalRelease(root, prepared.tag);
+  if (
+    Object.keys(current).some(
+      (key) => current[key as keyof PreparedRelease] !== prepared[key as keyof PreparedRelease],
+    )
+  ) {
+    throw new Error("The release tag, branch, or upstream changed; inspect it before retrying.");
+  }
+  await gitInteractive(root, [
+    "push",
+    "--atomic",
+    prepared.remote,
+    `${prepared.commit}:${prepared.target}`,
+    `refs/tags/${prepared.tag}`,
+  ]);
 }
