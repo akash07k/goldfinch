@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { BackendUpdateControls } from "./backend-update-controls";
 
 export function UpdateMenu({
   desktopAvailable,
@@ -73,24 +74,9 @@ export function UpdateMenu({
           </DialogHeader>
           {localBackend ? (
             <p>This backend is part of the desktop application and updates with it.</p>
-          ) : (
-            <>
-              <p>
-                If this backend belongs to a desktop application, update it on that desktop. A
-                standalone backend must be updated manually on its host.
-              </p>
-              <p>
-                Before stopping it, warn all connected users and ask them to save or copy unsent
-                work. The backend cannot count or save work held by other clients.
-              </p>
-              <p>
-                Back up the package and user data, stop the backend, and replace its generated files
-                together with the matching release package. Preserve configuration and user data,
-                then restart it. If replacement or restart fails, restore the generated files from
-                the same backup. See “Updating a standalone backend” in the user guide.
-              </p>
-            </>
-          )}
+          ) : backendOpen ? (
+            <BackendUpdateControls />
+          ) : null}
           <DialogFooter showCloseButton />
         </DialogContent>
       </Dialog>

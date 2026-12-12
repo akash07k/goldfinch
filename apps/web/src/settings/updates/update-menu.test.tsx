@@ -16,6 +16,10 @@ async function click(text: string) {
 }
 
 it("offers the manual backend path to a browser without desktop actions", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(Response.json({ target: "standalone", includePrerelease: false })),
+  );
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   const openDesktopUpdates = vi.fn();
@@ -44,6 +48,7 @@ it("offers the manual backend path to a browser without desktop actions", async 
   } finally {
     await act(async () => root.unmount());
     container.remove();
+    vi.unstubAllGlobals();
   }
 });
 
