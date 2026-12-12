@@ -8,13 +8,7 @@ function object(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function validateDraft(
-  release: unknown,
-  tag: string,
-  prerelease: boolean,
-  expected: ExpectedAsset[],
-  downloaded: ExpectedAsset[],
-) {
+export function requireDraft(release: unknown, tag: string, prerelease: boolean) {
   if (!object(release) || typeof release.draft !== "boolean") {
     throw new Error("Invalid GitHub release response.");
   }
@@ -23,6 +17,17 @@ export function validateDraft(
   if (release.prerelease !== prerelease) {
     throw new Error("The draft release prerelease flag does not match.");
   }
+  return release;
+}
+
+export function validateDraft(
+  value: unknown,
+  tag: string,
+  prerelease: boolean,
+  expected: ExpectedAsset[],
+  downloaded: ExpectedAsset[],
+) {
+  const release = requireDraft(value, tag, prerelease);
   if (!Array.isArray(release.assets) || expected.length === 0) {
     throw new Error("The draft release asset list is invalid.");
   }
