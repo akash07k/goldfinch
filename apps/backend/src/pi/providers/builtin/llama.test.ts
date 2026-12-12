@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { testTempRoot } from "../../../test-support/temp";
 import {
   loadBundledHuggingFace,
   loadBundledLlamaClient,
@@ -23,7 +23,7 @@ describe("Pi llama.cpp provider", () => {
   );
 
   it("reports a missing or incompatible private client module", async () => {
-    const root = await mkdtemp(join(tmpdir(), "goldfinch-llama-client-test-"));
+    const root = await mkdtemp(join(testTempRoot(), "goldfinch-llama-client-test-"));
     try {
       const incompatible = join(root, "client.js");
       await writeFile(
@@ -47,7 +47,7 @@ describe("Pi llama.cpp provider", () => {
   });
 
   it("reports missing or incompatible private Hugging Face helpers", async () => {
-    const root = await mkdtemp(join(tmpdir(), "goldfinch-huggingface-test-"));
+    const root = await mkdtemp(join(testTempRoot(), "goldfinch-huggingface-test-"));
     try {
       const incompatible = join(root, "huggingface.js");
       await writeFile(incompatible, "export class HuggingFaceClient { search() {} details() {} }");

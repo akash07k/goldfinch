@@ -2,15 +2,15 @@ import { afterEach, expect, it } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { validateQuestionForm, validateQuestionFormResponse } from "contracts";
+import { testTempRoot } from "../../test-support/temp";
 import { createQuestionJournal } from "./question-journal";
 
 const roots: string[] = [];
 
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-questions-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-questions-"));
   roots.push(root);
   return root;
 }

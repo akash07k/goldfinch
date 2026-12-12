@@ -1,8 +1,8 @@
 import { afterEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { testTempRoot } from "../../test-support/temp";
 import { createUploads } from "./uploads";
 
 const roots: string[] = [];
@@ -14,7 +14,7 @@ afterEach(async () => {
 });
 
 async function setup() {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-uploads-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-uploads-"));
   roots.push(root);
   const uploads = createUploads(root);
   await uploads.initialize();

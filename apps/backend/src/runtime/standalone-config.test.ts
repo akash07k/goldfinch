@@ -1,14 +1,14 @@
 import { afterEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { testTempRoot } from "../test-support/temp";
 import { parseStandaloneOptions } from "./standalone-config";
 
 const fixtures: string[] = [];
 
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-standalone-config-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-standalone-config-"));
   fixtures.push(root);
   return root;
 }

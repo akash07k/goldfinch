@@ -1,9 +1,9 @@
 import { afterEach, expect, it } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { validateQuestionForm } from "contracts";
+import { testTempRoot } from "../../test-support/temp";
 import { createQuestionJournal } from "./question-journal";
 import { createQuestionRequests } from "./question-requests";
 
@@ -31,7 +31,7 @@ function failureOf(value: Promise<unknown>): Promise<unknown> {
 }
 
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-question-requests-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-question-requests-"));
   roots.push(root);
   return createQuestionJournal(root);
 }
@@ -89,7 +89,7 @@ it("preserves accepted answers and bound retry identity across restart", async (
 });
 
 it("recovers an acknowledged answer after the submitting process exits", async () => {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-question-process-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-question-process-"));
   roots.push(root);
   const child = Bun.spawn({
     cmd: [
