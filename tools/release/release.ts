@@ -237,6 +237,39 @@ export async function resumeLocalRelease(root: string, tag: string): Promise<Pre
   return { tag, commit, branch, ...(await pushDetails(root, branch)) };
 }
 
+export async function requireLocalReleaseRouting(root: string, commit: string) {
+  let workflow: string;
+  let router: string;
+  try {
+    workflow = await git(root, ["show", `${commit}:.github/workflows/release.yml`]);
+    router = await git(root, ["show", `${commit}:tools/release/route.mjs`]);
+  } catch (error) {
+    throw new Error("The tagged revision does not contain the local-release workflow gate.", {
+      cause: error,
+    });
+  }
+  const route = "run: node tools/release/route.mjs";
+  const gate = "needs: route\n    if: needs.route.outputs.hosted == 'true'";
+  const linuxChecks = "linux:\n    needs: route\n    runs-on: ubuntu-latest";
+  const hostedStep = "if: needs.route.outputs.hosted == 'true'";
+  if (
+    !workflow.includes(route) ||
+    workflow.split(gate).length !== 2 ||
+    !workflow.includes(linuxChecks) ||
+    !workflow.includes("publish:\n    needs: [windows, linux]") ||
+    [
+      "Run standalone compilation test",
+      "Build Linux standalone package",
+      "Assemble and inspect Linux asset",
+      "Transfer inspected Linux asset",
+    ].some((step) => !workflow.includes(`- name: ${step}\n        ${hostedStep}`)) ||
+    !router.includes("subject === `Release ${tag} [local]`") ||
+    !router.includes("`hosted=${!local}\\n`")
+  ) {
+    throw new Error("The tagged revision does not contain the local-release workflow gate.");
+  }
+}
+
 export async function pushLocalRelease(root: string, prepared: PreparedRelease) {
   const current = await resumeLocalRelease(root, prepared.tag);
   if (
@@ -246,6 +279,7 @@ export async function pushLocalRelease(root: string, prepared: PreparedRelease) 
   ) {
     throw new Error("The release tag, branch, or upstream changed; inspect it before retrying.");
   }
+  await requireLocalReleaseRouting(root, prepared.commit);
   await gitInteractive(root, [
     "push",
     "--atomic",

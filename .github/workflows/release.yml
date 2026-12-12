@@ -146,7 +146,6 @@ jobs:
 
   linux:
     needs: route
-    if: needs.route.outputs.hosted == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -164,15 +163,22 @@ jobs:
         run: bun run --filter backend test
       - name: Run standalone packaging tests
         working-directory: tools/standalone
-        run: bun --no-install test stage.test.ts compile.test.ts
+        run: bun --no-install test stage.test.ts
+      - name: Run standalone compilation test
+        if: needs.route.outputs.hosted == 'true'
+        working-directory: tools/standalone
+        run: bun --no-install test compile.test.ts
       - name: Build Linux standalone package
+        if: needs.route.outputs.hosted == 'true'
         run: bun x --no-install vp run --no-cache build:standalone
       - name: Assemble and inspect Linux asset
+        if: needs.route.outputs.hosted == 'true'
         run: |
           mkdir -p dist/release-linux
           tar -czf dist/release-linux/Goldfinch-backend-linux-x64.tar.gz -C dist/standalone .
           bun --no-install tools/release/archive-main.ts dist/release-linux/Goldfinch-backend-linux-x64.tar.gz --hosted-runner
       - name: Transfer inspected Linux asset
+        if: needs.route.outputs.hosted == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: linux-release

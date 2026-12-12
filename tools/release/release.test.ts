@@ -84,6 +84,18 @@ async function addFeature(root: string) {
   git(root, "commit", "-m", "feat: add another feature");
 }
 
+async function addRouting(root: string) {
+  await mkdir(join(root, ".github", "workflows"), { recursive: true });
+  await mkdir(join(root, "tools", "release"), { recursive: true });
+  await copyFile(
+    join(import.meta.dir, "..", "..", ".github", "workflows", "release.yml"),
+    join(root, ".github", "workflows", "release.yml"),
+  );
+  await copyFile(join(import.meta.dir, "route.mjs"), join(root, "tools", "release", "route.mjs"));
+  git(root, "add", ".github", "tools");
+  git(root, "commit", "-m", "feat: add release routing");
+}
+
 it("prepares the first release while preserving unrelated staged changes and declining a push", async () => {
   const { root, remote } = await fixture();
   await writeFile(join(root, "unrelated.txt"), "staged change\n");
@@ -193,6 +205,7 @@ it("reports a failed push and leaves the release commit and tag available", asyn
 
 it("prepares a local-publication tag without pushing and resumes the same commit", async () => {
   const { root, remote } = await fixture();
+  await addRouting(root);
   const prepared = await prepareRelease(
     root,
     async () => "",
@@ -207,6 +220,49 @@ it("prepares a local-publication tag without pushing and resumes the same commit
   expect(await resumeLocalRelease(root, "v0.1.0")).toEqual(prepared);
   await pushLocalRelease(root, prepared);
   expect(git(root, "--git-dir", remote, "tag", "--list")).toBe("v0.1.0");
+});
+
+it("refuses to push a local tag whose revision lacks the workflow gate", async () => {
+  const { root, remote } = await fixture();
+  const prepared = await prepareRelease(
+    root,
+    async () => "",
+    () => {},
+    { local: true },
+  );
+  if (!prepared) throw new Error("Missing prepared release.");
+  await rejects(
+    pushLocalRelease(root, prepared),
+    /does not contain the local-release workflow gate/,
+  );
+  expect(git(root, "--git-dir", remote, "tag", "--list")).toBe("");
+});
+
+it("refuses a local tag when Linux packaging is not restricted to hosted releases", async () => {
+  const { root, remote } = await fixture();
+  await addRouting(root);
+  const workflow = join(root, ".github", "workflows", "release.yml");
+  await writeFile(
+    workflow,
+    (await readFile(workflow, "utf8")).replace(
+      "- name: Build Linux standalone package\n        if: needs.route.outputs.hosted == 'true'",
+      "- name: Build Linux standalone package",
+    ),
+  );
+  git(root, "add", ".github");
+  git(root, "commit", "-m", "test: remove release gate");
+  const prepared = await prepareRelease(
+    root,
+    async () => "",
+    () => {},
+    { local: true },
+  );
+  if (!prepared) throw new Error("Missing prepared release.");
+  await rejects(
+    pushLocalRelease(root, prepared),
+    /does not contain the local-release workflow gate/,
+  );
+  expect(git(root, "--git-dir", remote, "tag", "--list")).toBe("");
 });
 
 it("refuses to resume an ordinary tag or a tag no longer at HEAD", async () => {
