@@ -113,6 +113,19 @@ describe("desktop boundary", () => {
     await expect(checkUpdates()).rejects.toThrow("Invalid update check result.");
   });
 
+  it("passes an explicit desktop prerelease choice to the native check", async () => {
+    const invoke = vi.fn().mockResolvedValue({ status: "no-update" });
+    vi.stubGlobal("window", { __TAURI__: { core: { invoke } } });
+    await checkUpdates(true);
+    await checkUpdates(false);
+    expect(invoke).toHaveBeenNthCalledWith(1, "plugin:desktop|check_updates", {
+      includePrerelease: true,
+    });
+    expect(invoke).toHaveBeenNthCalledWith(2, "plugin:desktop|check_updates", {
+      includePrerelease: false,
+    });
+  });
+
   it("requests the browser task manager through its scoped command and surfaces failures", async () => {
     const invoke = vi.fn().mockRejectedValue("WebView unavailable");
     vi.stubGlobal("window", { __TAURI__: { core: { invoke } } });

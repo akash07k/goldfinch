@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { NativeSelect } from "@/components/ui/native-select";
 import { toastForeground } from "../../feedback/foreground-toast";
 import { checkUpdates, downloadUpdate, installUpdate } from "../../platform/platform";
 
@@ -17,6 +19,7 @@ export function UpdateSettings({
   const [update, setUpdate] = useState<Update>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [channel, setChannel] = useState<"installed" | "stable" | "prerelease">("installed");
 
   async function run(action: "check" | "download" | "install") {
     if (busy) return;
@@ -33,7 +36,9 @@ export function UpdateSettings({
     try {
       let nextMessage: string;
       if (action === "check") {
-        const result = await checkUpdates();
+        const result = await checkUpdates(
+          channel === "installed" ? undefined : channel === "prerelease",
+        );
         if (result.status === "available") {
           setUpdate({ version: result.version, downloaded: false });
           nextMessage = `Version ${result.version} is available.`;
@@ -71,6 +76,32 @@ export function UpdateSettings({
     <section aria-labelledby="update-settings-heading">
       <h2 id="update-settings-heading">Updates</h2>
       <p>Updates come from public GitHub Releases and do not require a GitHub account.</p>
+      <Field>
+        <FieldLabel htmlFor="desktop-update-channel">Desktop release channel</FieldLabel>
+        <NativeSelect
+          id="desktop-update-channel"
+          value={channel}
+          disabled={!available || busy}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            if (value !== "installed" && value !== "stable" && value !== "prerelease") {
+              setMessage("Invalid desktop release channel.");
+              toastForeground("Invalid desktop release channel.", "error");
+              return;
+            }
+            setChannel(value);
+            setUpdate(undefined);
+            setMessage("");
+          }}
+        >
+          <option value="installed">Follow installed version</option>
+          <option value="stable">Stable only</option>
+          <option value="prerelease">Include prereleases</option>
+        </NativeSelect>
+        <FieldDescription>
+          Following the installed version includes prereleases until a stable version is installed.
+        </FieldDescription>
+      </Field>
       <Button
         type="button"
         disabled={!available || busy}

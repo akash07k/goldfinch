@@ -93,6 +93,36 @@ it("reports native errors and permits retrying a failed download", async () => {
   }
 });
 
+it("checks the selected desktop channel and clears a previous result when it changes", async () => {
+  vi.mocked(checkUpdates).mockResolvedValue({ status: "available", version: "0.2.0-beta.1" });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<UpdateSettings available unsavedSettings={false} />));
+    const channel = container.querySelector<HTMLSelectElement>("#desktop-update-channel");
+    if (!channel) throw new Error("Missing desktop release channel.");
+    await act(async () => button(container, "Check for updates").click());
+    expect(checkUpdates).toHaveBeenLastCalledWith(undefined);
+    expect(button(container, "Download update").getAttribute("aria-disabled")).toBe("false");
+    await act(async () => {
+      channel.value = "prerelease";
+      channel.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(button(container, "Download update").getAttribute("aria-disabled")).toBe("true");
+    await act(async () => button(container, "Check for updates").click());
+    expect(checkUpdates).toHaveBeenLastCalledWith(true);
+    await act(async () => {
+      channel.value = "stable";
+      channel.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => button(container, "Check for updates").click());
+    expect(checkUpdates).toHaveBeenLastCalledWith(false);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 it("reports that a downloaded update requires Local before installation", async () => {
   vi.mocked(checkUpdates).mockResolvedValue({ status: "available", version: "0.1.1" });
   vi.mocked(downloadUpdate).mockResolvedValue();

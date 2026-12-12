@@ -61,12 +61,15 @@ export async function desktopStatus(): Promise<string[]> {
   return result;
 }
 
-export async function checkUpdates(): Promise<
-  { status: "no-update" } | { status: "available"; version: string }
-> {
+export async function checkUpdates(
+  includePrerelease?: boolean,
+): Promise<{ status: "no-update" } | { status: "available"; version: string }> {
   const core = window.__TAURI__?.core;
   if (!core) throw new Error("Desktop updates are unavailable in this browser.");
-  const result: unknown = await core.invoke("plugin:desktop|check_updates");
+  const result: unknown = await core.invoke(
+    "plugin:desktop|check_updates",
+    includePrerelease === undefined ? undefined : { includePrerelease },
+  );
   if (typeof result === "object" && result !== null && "status" in result) {
     if (result.status === "no-update") return { status: "no-update" };
     if (
