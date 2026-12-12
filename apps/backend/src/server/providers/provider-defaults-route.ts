@@ -10,6 +10,7 @@ import {
   DefaultsRuntimeChangedError,
   type DefaultsModelContext,
 } from "../../pi/conversation/models/conversation-models";
+import { ProjectTrustConflictError } from "../../pi/project-trust-store";
 import {
   ProviderDefaultsChangedError,
   ProviderDefaultsFileError,
@@ -31,6 +32,7 @@ class SelectionChangedError extends Error {
 function settingsError(error: unknown, name: "provider-defaults" | "pi-settings") {
   if (
     error instanceof ProviderDefaultsChangedError ||
+    error instanceof ProjectTrustConflictError ||
     error instanceof SelectionChangedError ||
     error instanceof DefaultsRuntimeChangedError
   )

@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
-import { ProjectTrustStore, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { SettingsManager } from "@earendil-works/pi-coding-agent";
+import { ProjectTrustStore } from "./project-trust-store";
 
 export function projectTrustPath(cwd: string): string {
   return process.platform === "win32" ? realpathSync.native(cwd) : cwd;

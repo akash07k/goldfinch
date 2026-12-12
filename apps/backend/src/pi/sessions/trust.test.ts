@@ -4,7 +4,9 @@ import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ProjectTrustStore } from "@earendil-works/pi-coding-agent";
+import lockfile from "proper-lockfile";
 import { isProjectTrusted } from "../project-trust";
+import { ProjectTrustStore as GoldfinchTrustStore } from "../project-trust-store";
 import { windowsShortPath } from "../test-fixture";
 import { resolveProjectTrust } from "./trust";
 
@@ -43,6 +45,22 @@ describe("project trust", () => {
             }),
           ).toBe(trusted);
         }
+      },
+    );
+
+    it.skipIf(process.platform !== "win32")(
+      `recognizes a Pi-written short-path ${trusted ? "trust" : "denial"}`,
+      async () => {
+        const { cwd, agentDir, store } = await fixture();
+        const short = windowsShortPath(cwd);
+        store.set(short, trusted);
+        expect(store.get(cwd)).toBeNull();
+        expect(isProjectTrusted(cwd, agentDir, true)).toBe(trusted);
+        expect(
+          await resolveProjectTrust(cwd, agentDir, async () => {
+            throw new Error("A Pi-written decision should not prompt again.");
+          }),
+        ).toBe(trusted);
       },
     );
 
@@ -100,6 +118,86 @@ describe("project trust", () => {
           }),
         ).toBe(false);
       }
+    },
+  );
+
+  it.skipIf(process.platform !== "win32")(
+    "uses the nearest Pi-written decision across path aliases",
+    async () => {
+      const { cwd, agentDir, store } = await fixture();
+      const short = windowsShortPath(cwd);
+      store.set(dirname(short), false);
+      expect(isProjectTrusted(cwd, agentDir, true)).toBe(false);
+      store.set(dirname(cwd), true);
+      store.set(cwd, true);
+      expect(isProjectTrusted(short, agentDir)).toBe(true);
+      store.set(short, false);
+      expect(() => isProjectTrusted(cwd, agentDir, true)).toThrow(/conflicting/i);
+      await rejects(
+        resolveProjectTrust(cwd, agentDir, async () => true),
+        /conflicting/i,
+      );
+    },
+  );
+
+  it.skipIf(process.platform !== "win32")(
+    "updates all equivalent decisions without altering unrelated entries",
+    async () => {
+      const { cwd, agentDir, store, root } = await fixture();
+      const short = windowsShortPath(cwd);
+      const unrelated = join(root, "unrelated");
+      await mkdir(unrelated);
+      store.set(short, true);
+      store.set(cwd, false);
+      store.set(unrelated, true);
+      new GoldfinchTrustStore(agentDir).set(cwd, false);
+      expect(store.get(short)).toBe(false);
+      expect(store.get(cwd)).toBe(false);
+      expect(store.get(unrelated)).toBe(true);
+
+      new GoldfinchTrustStore(agentDir).setMany([
+        { path: dirname(cwd), decision: true },
+        { path: cwd, decision: null },
+      ]);
+      const contents = JSON.parse(await readFile(join(agentDir, "trust.json"), "utf8"));
+      expect(contents[short]).toBeUndefined();
+      expect(contents[cwd]).toBeUndefined();
+      expect(isProjectTrusted(cwd, agentDir)).toBe(true);
+      expect(store.get(unrelated)).toBe(true);
+    },
+  );
+
+  it.skipIf(process.platform !== "win32")(
+    "reports malformed entries and leaves the trust store unchanged",
+    async () => {
+      const { cwd, agentDir } = await fixture();
+      await mkdir(agentDir);
+      const trustPath = join(agentDir, "trust.json");
+      const contents = JSON.stringify({ [cwd]: "yes" });
+      await writeFile(trustPath, contents);
+      expect(() => isProjectTrusted(cwd, agentDir, true)).toThrow(/Invalid trust store/);
+      expect(() => new GoldfinchTrustStore(agentDir).set(cwd, true)).toThrow(/Invalid trust store/);
+      expect(await readFile(trustPath, "utf8")).toBe(contents);
+    },
+  );
+
+  it.skipIf(process.platform !== "win32")(
+    "coordinates reads and writes with Pi's trust-store lock",
+    async () => {
+      const { cwd, agentDir, store } = await fixture();
+      store.set(cwd, false);
+      const trustPath = join(agentDir, "trust.json");
+      const release = lockfile.lockSync(agentDir, {
+        realpath: false,
+        lockfilePath: `${trustPath}.lock`,
+      });
+      try {
+        expect(() => isProjectTrusted(cwd, agentDir, true)).toThrow();
+        expect(() => new GoldfinchTrustStore(agentDir).set(cwd, true)).toThrow();
+      } finally {
+        release();
+      }
+      expect(store.get(cwd)).toBe(false);
     },
   );
 

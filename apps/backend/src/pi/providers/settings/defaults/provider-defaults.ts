@@ -2,7 +2,6 @@ import { stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import {
   hasTrustRequiringProjectResources,
-  ProjectTrustStore,
   type ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
 import {
@@ -20,6 +19,7 @@ import { resolveProviderDefaults } from "./provider-defaults-values";
 import { createPiSettings } from "../general/pi-settings";
 import { samePath } from "../../../sessions/manager";
 import { projectTrustPath } from "../../../project-trust";
+import { ProjectTrustStore } from "../../../project-trust-store";
 import type { DefaultsModelContext } from "../../../conversation/models/conversation-models";
 
 type Target = ProviderDefaultsRequest["target"];

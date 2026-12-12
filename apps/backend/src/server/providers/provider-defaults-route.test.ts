@@ -1,14 +1,48 @@
 import { afterEach, expect, it } from "bun:test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { join, parse } from "node:path";
 import { ProjectTrustStore } from "@earendil-works/pi-coding-agent";
 import { validateProviderDefaultsState } from "contracts";
 import { createConversation } from "../../pi/conversation/conversation";
-import { cleanupFixtures, fixture } from "../../pi/test-fixture";
+import { cleanupFixtures, fixture, windowsShortPath } from "../../pi/test-fixture";
 import { providerDefaultsRoute } from "./provider-defaults-route";
 import { createProviderSetupService } from "./provider-setup-service";
 
 afterEach(cleanupFixtures);
+
+it.skipIf(process.platform !== "win32")(
+  "reports conflicting path-alias trust decisions with reconciliation guidance",
+  async () => {
+    const { root, cwd, agentDir } = await fixture(true, process.env.PUBLIC ?? parse(tmpdir()).root);
+    const store = new ProjectTrustStore(agentDir);
+    store.set(windowsShortPath(cwd), false);
+    store.set(cwd, true);
+    const conversation = createConversation(
+      () => {},
+      () => {},
+    );
+    const service = createProviderSetupService(root, async () => {});
+    try {
+      const response = await providerDefaultsRoute(service, conversation).request(
+        "/provider-defaults",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            action: "load",
+            target: { scope: "project", project: { kind: "folder", cwd } },
+          }),
+        },
+      );
+      expect(response.status).toBe(409);
+      expect(JSON.stringify(await response.json())).toMatch(/conflicting.*reconcile.*trust\.json/i);
+    } finally {
+      await conversation.close();
+      await service.close();
+    }
+  },
+);
 
 it("edits global defaults without a session and project defaults without rebinding a session", async () => {
   const { root, cwd, agentDir, manager } = await fixture();

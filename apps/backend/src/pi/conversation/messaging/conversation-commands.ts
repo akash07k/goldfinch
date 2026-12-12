@@ -4,7 +4,6 @@ import {
   getPackageDir,
   getAgentDir,
   parseSessionEntries,
-  ProjectTrustStore,
   type AgentSession,
 } from "@earendil-works/pi-coding-agent";
 import {
@@ -27,6 +26,7 @@ import { prepareSessionImport } from "../transfer/conversation-import";
 import { cacheRebilling, usageBreakdown } from "../../sessions/session-statistics";
 import { runMcpSessionAction, type McpSessionAction } from "../../mcp/mcp-session";
 import { projectTrustPath } from "../../project-trust";
+import { ProjectTrustStore } from "../../project-trust-store";
 
 // Pi's interactive built-ins are not exposed by the SDK command registry.
 const interactiveCommands = new Set([

@@ -2,10 +2,10 @@ import { realpath } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
   hasTrustRequiringProjectResources,
-  ProjectTrustStore,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { projectTrustPath } from "../project-trust";
+import { ProjectTrustStore } from "../project-trust-store";
 
 export type ProjectTrustAnswer = boolean | "trust-session" | "deny-session" | "trust-parent";
 
