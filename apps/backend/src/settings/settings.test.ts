@@ -2,13 +2,14 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { chmod, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { testTempRoot } from "../test-support/temp";
 import { loadSettings, SettingsLoadError } from "./settings";
 
 const fixtures: string[] = [];
 
 async function fixture() {
-  const directory = await mkdtemp(join(tmpdir(), "goldfinch-settings-test-"));
+  const directory = await mkdtemp(join(testTempRoot(), "goldfinch-settings-test-"));
   fixtures.push(directory);
   return directory;
 }
@@ -22,6 +23,7 @@ afterEach(async () => {
 describe("settings storage", () => {
   it("persists partial accessibility preferences without changing the schema version", async () => {
     const root = await fixture();
+    expect(dirname(root)).toBe(join(tmpdir(), "goldfinch"));
     const store = await loadSettings(root);
     const reading = { previewMode: "full" as const, transcriptLoadSize: 75 };
     const feedback = { periodicStatus: false, events: { queue: { sound: true } } };

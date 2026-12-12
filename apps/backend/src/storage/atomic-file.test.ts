@@ -1,8 +1,8 @@
 import { afterEach, expect, it, spyOn } from "bun:test";
 import { rejects } from "node:assert/strict";
 import * as fs from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { testTempRoot } from "../test-support/temp";
 import { replaceFile } from "./atomic-file";
 
 const fixtures: string[] = [];
@@ -11,7 +11,7 @@ afterEach(async () => {
 });
 
 async function targetFile() {
-  const root = await fs.mkdtemp(join(tmpdir(), "goldfinch-atomic-test-"));
+  const root = await fs.mkdtemp(join(testTempRoot(), "goldfinch-atomic-test-"));
   fixtures.push(root);
   const target = join(root, "settings.json");
   await fs.writeFile(target, "original");
