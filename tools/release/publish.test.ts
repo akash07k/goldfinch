@@ -18,25 +18,32 @@ async function fixture() {
   const files = [join(root, "first.zip"), join(root, "second.zip")];
   await Promise.all(files.map((file) => writeFile(file, `contents of ${basename(file)}`)));
   const assets = new Map<string, string>([["operator.txt", "unrelated"]]);
-  let release: { tag_name: string; draft: boolean; prerelease: boolean } | undefined;
+  let release: { id: number; tag_name: string; draft: boolean; prerelease: boolean } | undefined;
   let failUpload = "";
   let published = 0;
+  async function draft() {
+    if (!release) return undefined;
+    const generated = await assetDetails(
+      [...assets.entries()].filter(([name]) => name !== "operator.txt").map(([, path]) => path),
+    );
+    return {
+      ...release,
+      assets: [
+        ...generated.map((asset) => ({ ...asset, state: "uploaded" })),
+        { name: "operator.txt", size: 9, state: "uploaded", digest: null },
+      ],
+    };
+  }
   const host: ReleaseHost = {
     async find() {
-      if (!release) return undefined;
-      const generated = await assetDetails(
-        [...assets.entries()].filter(([name]) => name !== "operator.txt").map(([, path]) => path),
-      );
-      return {
-        ...release,
-        assets: [
-          ...generated.map((asset) => ({ ...asset, state: "uploaded" })),
-          { name: "operator.txt", size: 9, state: "uploaded", digest: null },
-        ],
-      };
+      return draft();
     },
     async create(tag, prerelease) {
-      release = { tag_name: tag, draft: true, prerelease };
+      release = { id: 1, tag_name: tag, draft: true, prerelease };
+      return draft();
+    },
+    async read(id) {
+      return release?.id === id ? draft() : undefined;
     },
     async upload(_tag, path) {
       if (basename(path) === failUpload) throw new Error("upload failed");
@@ -80,16 +87,39 @@ it("reuses a failed draft, retains unrelated assets, and publishes only after va
   expect(data.published()).toBe(1);
 });
 
-it("stops uploading when a draft is observed to have been published", async () => {
+it("publishes a newly created draft even when the release list has not refreshed", async () => {
   const data = await fixture();
   const find = data.host.find.bind(data.host);
   let reads = 0;
   data.host.find = async (tag) => {
-    const result = await find(tag);
     reads++;
-    return reads === 3 && result && typeof result === "object"
-      ? { ...result, draft: false }
-      : result;
+    return reads === 1 ? find(tag) : undefined;
+  };
+  await publishRelease(
+    data.host,
+    { tag: "v0.2.0", prerelease: false, notes: "Release notes" },
+    data.files,
+  );
+  expect(data.published()).toBe(1);
+});
+
+it("rejects a draft without an ID before uploading assets", async () => {
+  const data = await fixture();
+  data.host.create = async (tag, prerelease) => ({ tag_name: tag, draft: true, prerelease });
+  await rejects(
+    publishRelease(data.host, { tag: "v0.2.0", prerelease: false, notes: "" }, data.files),
+    /Invalid GitHub release ID/,
+  );
+  expect(data.assets.has("first.zip")).toBe(false);
+  expect(data.published()).toBe(0);
+});
+
+it("stops uploading when a draft is observed to have been published", async () => {
+  const data = await fixture();
+  const read = data.host.read.bind(data.host);
+  data.host.read = async (id) => {
+    const result = await read(id);
+    return result && typeof result === "object" ? { ...result, draft: false } : result;
   };
   await rejects(
     publishRelease(data.host, { tag: "v0.2.0", prerelease: false, notes: "" }, data.files),

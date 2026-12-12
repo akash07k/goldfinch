@@ -5,7 +5,8 @@ import { assetDetails, requireDraft, validateDraft } from "./draft";
 
 export type ReleaseHost = {
   find(tag: string): Promise<unknown>;
-  create(tag: string, prerelease: boolean, notesFile: string): Promise<void>;
+  create(tag: string, prerelease: boolean, notesFile: string): Promise<unknown>;
+  read(id: number): Promise<unknown>;
   upload(tag: string, path: string): Promise<void>;
   download(tag: string, name: string, directory: string): Promise<void>;
   publish(tag: string): Promise<void>;
@@ -26,17 +27,20 @@ export async function publishRelease(
     if (release === undefined) {
       const notes = join(root, "notes.md");
       await writeFile(notes, metadata.notes);
-      await host.create(metadata.tag, metadata.prerelease, notes);
-      release = await host.find(metadata.tag);
+      release = await host.create(metadata.tag, metadata.prerelease, notes);
     }
-    requireDraft(release, metadata.tag, metadata.prerelease);
+    const draft = requireDraft(release, metadata.tag, metadata.prerelease);
+    if (typeof draft.id !== "number" || !Number.isSafeInteger(draft.id) || draft.id <= 0) {
+      throw new Error("Invalid GitHub release ID.");
+    }
+    const id = draft.id;
     for (const path of paths) {
-      requireDraft(await host.find(metadata.tag), metadata.tag, metadata.prerelease);
+      requireDraft(await host.read(id), metadata.tag, metadata.prerelease);
       await host.upload(metadata.tag, path);
     }
     for (const path of paths) await host.download(metadata.tag, basename(path), root);
     const downloaded = await assetDetails(paths.map((path) => join(root, basename(path))));
-    release = await host.find(metadata.tag);
+    release = await host.read(id);
     validateDraft(release, metadata.tag, metadata.prerelease, expected, downloaded);
     await host.publish(metadata.tag);
   } finally {

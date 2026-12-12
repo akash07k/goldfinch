@@ -37,18 +37,28 @@ export const githubReleaseHost: ReleaseHost = {
     return matches[0];
   },
   async create(tag, prerelease, notesFile) {
-    await gh(
-      "release",
-      "create",
-      tag,
-      "--verify-tag",
-      "--draft",
-      `--prerelease=${prerelease}`,
-      "--title",
-      tag,
-      "--notes-file",
-      notesFile,
+    await gh("api", `repos/{owner}/{repo}/git/ref/tags/${encodeURIComponent(tag)}`);
+    return JSON.parse(
+      await gh(
+        "api",
+        "repos/{owner}/{repo}/releases",
+        "--method",
+        "POST",
+        "-f",
+        `tag_name=${tag}`,
+        "-f",
+        `name=${tag}`,
+        "-F",
+        "draft=true",
+        "-F",
+        `prerelease=${prerelease}`,
+        "-F",
+        `body=@${notesFile}`,
+      ),
     );
+  },
+  async read(id) {
+    return JSON.parse(await gh("api", `repos/{owner}/{repo}/releases/${id}`));
   },
   async upload(tag, path) {
     await gh("release", "upload", tag, path, "--clobber");
