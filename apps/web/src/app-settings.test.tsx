@@ -19,6 +19,10 @@ vi.mock("./platform/platform", () => ({
   desktopAction: vi.fn().mockRejectedValue(new Error("unavailable")),
   desktopStatus: vi.fn(),
   desktopVersion: vi.fn(),
+  checkUpdates: vi.fn().mockResolvedValue({ status: "no-update" }),
+  downloadUpdate: vi.fn(),
+  installUpdate: vi.fn(),
+  openProviderUrl: vi.fn(),
   hasDesktop: vi.fn().mockReturnValue(false),
   chooseSessionStorageFolder: vi.fn(),
 }));

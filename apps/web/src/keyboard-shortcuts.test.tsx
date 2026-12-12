@@ -18,6 +18,7 @@ vi.mock("./platform/platform", () => ({
   desktopAction: vi.fn().mockRejectedValue(new Error("unavailable")),
   desktopStatus: vi.fn(),
   desktopVersion: vi.fn().mockResolvedValue("0.1.0"),
+  checkUpdates: vi.fn().mockResolvedValue({ status: "no-update" }),
   hasDesktop: vi.fn(() => false),
   openBrowserTaskManager: vi.fn(),
   chooseWorkingDirectory: vi.fn(),

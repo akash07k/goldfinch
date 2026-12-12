@@ -1,4 +1,4 @@
-import { useState, type Ref } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -15,6 +15,9 @@ export function UpdateSettings({
   desktopVersion,
   desktopVersionError,
   headingRef,
+  autoCheck = false,
+  onAvailable,
+  children,
 }: {
   available: boolean;
   unsavedSettings: boolean;
@@ -22,14 +25,42 @@ export function UpdateSettings({
   desktopVersion?: string;
   desktopVersionError?: string;
   headingRef?: Ref<HTMLHeadingElement>;
+  autoCheck?: boolean;
+  onAvailable?: (available: boolean) => void;
+  children?: (content: ReactNode) => ReactNode;
 }) {
   const [update, setUpdate] = useState<Update>();
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(autoCheck);
+  const [message, setMessage] = useState(autoCheck ? "Checking for updates..." : "");
   const [channel, setChannel] = useState<"installed" | "stable" | "prerelease">("installed");
+  const running = useRef(false);
+  const alive = useRef(false);
+  const initialCheck = useRef<ReturnType<typeof checkUpdates>>(undefined);
+
+  function receiveCheck(result: Awaited<ReturnType<typeof checkUpdates>>, automatic: boolean) {
+    if (result.status !== "available") return "Goldfinch is up to date.";
+    setUpdate({ version: result.version, notes: result.notes, downloaded: false });
+    onAvailable?.(true);
+    if (automatic)
+      toastForeground(
+        `Desktop version ${result.version} is available. Open Updates to review it.`,
+        "info",
+        false,
+      );
+    return `Version ${result.version} is available.`;
+  }
+
+  function reportFailure(action: "check" | "download" | "install", error: unknown) {
+    const detail =
+      error instanceof Error ? error.message : typeof error === "string" ? error : "Unknown error.";
+    const nextMessage = `Cannot ${action} update: ${detail}`;
+    setMessage(nextMessage);
+    toastForeground(nextMessage, "error", false);
+  }
 
   async function run(action: "check" | "download" | "install") {
-    if (busy) return;
+    if (running.current) return;
+    running.current = true;
     setBusy(true);
     const progress =
       action === "check"
@@ -38,48 +69,80 @@ export function UpdateSettings({
           ? "Downloading update..."
           : "Starting the Quit process...";
     setMessage(progress);
-    toastForeground(progress, "info");
-    if (action === "check") setUpdate(undefined);
+    toastForeground(progress, "info", false);
+    if (action === "check") {
+      setUpdate(undefined);
+      onAvailable?.(false);
+    }
     try {
       let nextMessage: string;
       if (action === "check") {
         const result = await checkUpdates(
           channel === "installed" ? undefined : channel === "prerelease",
         );
-        if (result.status === "available") {
-          setUpdate({ version: result.version, notes: result.notes, downloaded: false });
-          nextMessage = `Version ${result.version} is available.`;
-        } else {
-          nextMessage = "Goldfinch is up to date.";
-        }
+        if (!alive.current) return;
+        nextMessage = receiveCheck(result, false);
       } else if (action === "download") {
         await downloadUpdate();
+        if (!alive.current) return;
         setUpdate((current) => current && { ...current, downloaded: true });
         nextMessage = installUnavailableReason
           ? `Update downloaded. ${installUnavailableReason}`
           : "Update downloaded. Install it when you are ready.";
       } else {
         await installUpdate();
+        if (!alive.current) return;
         nextMessage = "Follow the Quit prompts. If you cancel, you can try again.";
       }
       setMessage(nextMessage);
-      toastForeground(nextMessage, "info");
+      toastForeground(nextMessage, "info", false);
     } catch (error) {
-      const detail =
-        error instanceof Error
-          ? error.message
-          : typeof error === "string"
-            ? error
-            : "Unknown error.";
-      const nextMessage = `Cannot ${action} update: ${detail}`;
-      setMessage(nextMessage);
-      toastForeground(nextMessage, "error");
+      if (!alive.current) return;
+      reportFailure(action, error);
     } finally {
-      setBusy(false);
+      running.current = false;
+      if (alive.current) setBusy(false);
     }
   }
 
-  return (
+  const receiveStartup = useEffectEvent((result: Awaited<ReturnType<typeof checkUpdates>>) => {
+    running.current = false;
+    setMessage(receiveCheck(result, true));
+    setBusy(false);
+  });
+  const failStartup = useEffectEvent((error: unknown) => {
+    running.current = false;
+    reportFailure("check", error);
+    setBusy(false);
+  });
+  const clearAvailable = useEffectEvent(() => onAvailable?.(false));
+  useEffect(() => {
+    alive.current = true;
+    clearAvailable();
+    return () => {
+      alive.current = false;
+      clearAvailable();
+    };
+  }, []);
+  useEffect(() => {
+    if (!autoCheck) return;
+    let active = true;
+    running.current = true;
+    initialCheck.current ??= checkUpdates();
+    void initialCheck.current.then(
+      (result) => {
+        if (active) receiveStartup(result);
+      },
+      (error: unknown) => {
+        if (active) failStartup(error);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [autoCheck]);
+
+  const content = (
     <section aria-labelledby="update-settings-heading">
       <h2 id="update-settings-heading" ref={headingRef} tabIndex={-1}>
         Desktop updates
@@ -97,11 +160,12 @@ export function UpdateSettings({
             const value = event.currentTarget.value;
             if (value !== "installed" && value !== "stable" && value !== "prerelease") {
               setMessage("Invalid desktop release channel.");
-              toastForeground("Invalid desktop release channel.", "error");
+              toastForeground("Invalid desktop release channel.", "error", false);
               return;
             }
             setChannel(value);
             setUpdate(undefined);
+            onAvailable?.(false);
             setMessage("");
           }}
         >
@@ -152,4 +216,5 @@ export function UpdateSettings({
       {update && <ReleaseNotes notes={update.notes} />}
     </section>
   );
+  return children ? children(content) : content;
 }

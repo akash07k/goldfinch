@@ -33,6 +33,9 @@ export function UpdateMenu({
   const [backendOpen, setBackendOpen] = useState(false);
   const [desktopOpen, setDesktopOpen] = useState(false);
   const [backendAvailable, setBackendAvailable] = useState(false);
+  const [desktopUpdateAvailable, setDesktopUpdateAvailable] = useState(false);
+  const updateAvailable =
+    (desktopAvailable && desktopUpdateAvailable) || (available && backendAvailable);
 
   return (
     <>
@@ -46,7 +49,7 @@ export function UpdateMenu({
         }}
       >
         <Menu.Trigger render={<Toolbar.Button render={<Button />} />}>
-          Updates{available && backendAvailable ? " (update available)" : ""}
+          Updates{updateAvailable ? " (update available)" : ""}
         </Menu.Trigger>
         <Menu.Portal>
           <Menu.Positioner>
@@ -59,7 +62,7 @@ export function UpdateMenu({
                   className="cursor-default rounded-sm px-3 py-2 outline-none focus:bg-accent focus:text-accent-foreground"
                   onClick={() => (pending.current = "desktop")}
                 >
-                  Desktop updates
+                  Desktop updates{desktopUpdateAvailable ? " (update available)" : ""}
                 </Menu.Item>
               )}
               <Menu.Item
@@ -67,11 +70,37 @@ export function UpdateMenu({
                 onClick={() => (pending.current = "backend")}
               >
                 Connected backend updates
+                {available && backendAvailable ? " (update available)" : ""}
               </Menu.Item>
             </Menu.Popup>
           </Menu.Positioner>
         </Menu.Portal>
       </Menu.Root>
+      {desktopAvailable && (
+        <UpdateSettings
+          desktopVersion={desktopVersion}
+          desktopVersionError={desktopVersionError}
+          available={available}
+          unsavedSettings={false}
+          installUnavailableReason={installUnavailableReason}
+          autoCheck
+          onAvailable={setDesktopUpdateAvailable}
+        >
+          {(content) => desktopDialog(content)}
+        </UpdateSettings>
+      )}
+      {available ? (
+        <BackendUpdateControls autoCheck onAvailable={setBackendAvailable}>
+          {(content) => backendDialog(content)}
+        </BackendUpdateControls>
+      ) : (
+        backendDialog(<p>Reconnect to check for backend updates.</p>)
+      )}
+    </>
+  );
+
+  function desktopDialog(content: ReactNode) {
+    return (
       <Dialog open={desktopOpen} onOpenChange={setDesktopOpen}>
         <DialogContent initialFocus={desktopTitle}>
           <DialogHeader>
@@ -82,27 +111,12 @@ export function UpdateMenu({
               Check and install updates to the desktop application.
             </DialogDescription>
           </DialogHeader>
-          {desktopOpen && (
-            <UpdateSettings
-              desktopVersion={desktopVersion}
-              desktopVersionError={desktopVersionError}
-              available={available}
-              unsavedSettings={false}
-              installUnavailableReason={installUnavailableReason}
-            />
-          )}
+          {content}
           <DialogFooter showCloseButton />
         </DialogContent>
       </Dialog>
-      {available ? (
-        <BackendUpdateControls autoCheck onAvailable={setBackendAvailable}>
-          {(content) => backendDialog(content)}
-        </BackendUpdateControls>
-      ) : (
-        backendDialog(<p>Reconnect to check for backend updates.</p>)
-      )}
-    </>
-  );
+    );
+  }
 
   function backendDialog(content: ReactNode) {
     return (

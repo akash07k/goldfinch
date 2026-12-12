@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { toastForeground } from "../../feedback/foreground-toast";
@@ -98,6 +98,80 @@ it("renders the selected desktop release notes safely", async () => {
   }
 });
 
+it("checks once at startup without downloading and emits a local notice", async () => {
+  vi.mocked(checkUpdates).mockResolvedValue({
+    status: "available",
+    version: "0.2.0",
+    notes: "- Fixed",
+  });
+  const available = vi.fn();
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <UpdateSettings available unsavedSettings={false} autoCheck onAvailable={available} />,
+      ),
+    );
+    await vi.waitFor(() => expect(container.textContent).toContain("Version 0.2.0 is available."));
+    expect(checkUpdates).toHaveBeenCalledOnce();
+    expect(downloadUpdate).not.toHaveBeenCalled();
+    expect(installUpdate).not.toHaveBeenCalled();
+    expect(available).toHaveBeenLastCalledWith(true);
+    expect(toastForeground).toHaveBeenCalledWith(
+      "Desktop version 0.2.0 is available. Open Updates to review it.",
+      "info",
+      false,
+    );
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("reports an automatic desktop check failure as a local notice", async () => {
+  vi.mocked(checkUpdates).mockRejectedValue(new Error("Feed unavailable"));
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(<UpdateSettings available unsavedSettings={false} autoCheck />),
+    );
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain("Cannot check update: Feed unavailable"),
+    );
+    expect(toastForeground).toHaveBeenCalledWith(
+      "Cannot check update: Feed unavailable",
+      "error",
+      false,
+    );
+    expect(downloadUpdate).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("does not duplicate the startup check in Strict Mode", async () => {
+  vi.mocked(checkUpdates).mockResolvedValue({ status: "no-update" });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <StrictMode>
+          <UpdateSettings available={false} unsavedSettings={false} autoCheck />
+        </StrictMode>,
+      ),
+    );
+    await vi.waitFor(() => expect(container.textContent).toContain("Goldfinch is up to date."));
+    expect(checkUpdates).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 it("reports native errors and permits retrying a failed download", async () => {
   vi.mocked(checkUpdates).mockResolvedValue({ status: "available", version: "0.1.1", notes: "" });
   vi.mocked(downloadUpdate).mockRejectedValueOnce("Access denied").mockResolvedValueOnce();
@@ -109,7 +183,11 @@ it("reports native errors and permits retrying a failed download", async () => {
     await act(async () => button(container, "Check for updates").click());
     await act(async () => button(container, "Download update").click());
     expect(container.textContent).toContain("Cannot download update: Access denied");
-    expect(toastForeground).toHaveBeenCalledWith("Cannot download update: Access denied", "error");
+    expect(toastForeground).toHaveBeenCalledWith(
+      "Cannot download update: Access denied",
+      "error",
+      false,
+    );
     expect(button(container, "Install and restart").getAttribute("aria-disabled")).toBe("true");
     await act(async () => button(container, "Download update").click());
     expect(button(container, "Install and restart").getAttribute("aria-disabled")).toBe("false");

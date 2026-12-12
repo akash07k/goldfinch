@@ -8,6 +8,7 @@ vi.mock("../platform/foundation", () => ({
 vi.mock("../platform/platform", () => ({
   desktopAction: vi.fn().mockRejectedValue(new Error("unavailable")),
   desktopVersion: vi.fn().mockResolvedValue("1.2.3"),
+  checkUpdates: vi.fn().mockResolvedValue({ status: "no-update" }),
   desktopStatus: vi.fn().mockResolvedValue([]),
   hasDesktop: vi.fn().mockReturnValue(false),
   chooseWorkingDirectory: vi.fn(),

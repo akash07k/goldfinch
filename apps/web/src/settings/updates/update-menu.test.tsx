@@ -3,10 +3,11 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Toolbar } from "@base-ui/react/toolbar";
 import { expect, it, vi } from "vite-plus/test";
+import { checkUpdates, downloadUpdate, installUpdate } from "../../platform/platform";
 import { UpdateMenu } from "./update-menu";
 
 vi.mock("../../platform/platform", () => ({
-  checkUpdates: vi.fn(),
+  checkUpdates: vi.fn().mockResolvedValue({ status: "no-update" }),
   downloadUpdate: vi.fn(),
   installUpdate: vi.fn(),
   hasDesktop: () => false,
@@ -42,7 +43,7 @@ it("offers the manual backend path to a browser without desktop actions", async 
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     await click("Updates (update available)");
     expect(document.body.textContent).not.toContain("Desktop updates");
-    await click("Connected backend updates");
+    await click("Connected backend updates (update available)");
     await vi.waitFor(() => {
       expect(document.body.textContent).toContain("Connected backend version 1.2.3");
       expect(document.body.textContent).toContain("standalone backend must be updated manually");
@@ -53,6 +54,42 @@ it("offers the manual backend path to a browser without desktop actions", async 
   } finally {
     await act(async () => root.unmount());
     container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps the startup desktop result when its dialog opens and closes", async () => {
+  vi.mocked(checkUpdates).mockResolvedValueOnce({
+    status: "available",
+    version: "2.0.0",
+    notes: "- Desktop fix",
+  });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ target: "desktop" })));
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <Toolbar.Root>
+          <UpdateMenu desktopAvailable available desktopVersion="1.0.0" />
+        </Toolbar.Root>,
+      ),
+    );
+    await vi.waitFor(() => expect(container.textContent).toContain("Updates (update available)"));
+    await click("Updates (update available)");
+    await click("Desktop updates (update available)");
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Desktop fix"));
+    await click("Close");
+    await click("Updates (update available)");
+    await click("Desktop updates (update available)");
+    expect(document.body.textContent).toContain("Desktop fix");
+    expect(checkUpdates).toHaveBeenCalledTimes(1);
+    expect(downloadUpdate).not.toHaveBeenCalled();
+    expect(installUpdate).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.clearAllMocks();
     vi.unstubAllGlobals();
   }
 });
