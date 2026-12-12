@@ -1,5 +1,9 @@
 //! Native desktop application and its supporting lifecycle, backend, and feedback components.
 
+#[cfg(all(test, windows))]
+#[path = "../tests/common/temp.rs"]
+mod test_temp;
+
 /// Attachment metadata for frontend file selection.
 #[cfg(windows)]
 #[path = "files/attachment_file.rs"]

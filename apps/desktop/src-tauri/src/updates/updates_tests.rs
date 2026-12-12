@@ -25,7 +25,7 @@ static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::test_temp::root().join(format!(
             "goldfinch-update-test-{}-{}-{}",
             std::process::id(),
             SystemTime::now()

@@ -146,7 +146,7 @@ mod tests {
     static CAPTURE: Capture = Capture(Mutex::new(Vec::new()));
 
     fn root() -> std::path::PathBuf {
-        std::env::temp_dir().join(format!(
+        crate::test_temp::root().join(format!(
             "goldfinch-sound-themes-{}-{}",
             std::process::id(),
             SystemTime::now()

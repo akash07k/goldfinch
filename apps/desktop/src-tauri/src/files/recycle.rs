@@ -346,7 +346,7 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         );
-        let folder = std::env::temp_dir().join(name);
+        let folder = crate::test_temp::root().join(name);
         fs::create_dir(&folder).unwrap();
         let file = folder.join("session.jsonl");
         fs::write(&file, b"isolated Goldfinch recycling fixture").unwrap();

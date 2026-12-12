@@ -212,7 +212,7 @@ mod tests {
     fn hashes_only_matching_files_and_reports_comparison_failures() {
         use std::{fs, io::Write};
         let name = format!("goldfinch-clipboard-hash-{}.txt", std::process::id());
-        let fixture = std::env::temp_dir().join(&name);
+        let fixture = crate::test_temp::root().join(&name);
         let mut file = fs::OpenOptions::new()
             .write(true)
             .create_new(true)

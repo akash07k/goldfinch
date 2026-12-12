@@ -75,7 +75,7 @@ fn shared_history_preserves_details_and_hides_internal_sequence() {
 
 #[test]
 fn sound_initialization_is_not_repeated_on_backend_retry() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::test_temp::root().join(format!(
         "goldfinch-feedback-themes-{}-{}",
         std::process::id(),
         SystemTime::now()
