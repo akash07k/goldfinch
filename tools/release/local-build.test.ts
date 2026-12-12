@@ -1,14 +1,14 @@
 import { expect, it } from "bun:test";
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { testTempRoot } from "../test-temp";
 import { archiveLinux } from "./local-build";
 
 const windowsTest = process.platform === "win32" ? it : it.skip;
 windowsTest(
   "archives the Linux backend with executable permissions",
   async () => {
-    const root = await mkdtemp(join(tmpdir(), "goldfinch-linux-archive-test-"));
+    const root = await mkdtemp(join(testTempRoot(), "goldfinch-linux-archive-test-"));
     try {
       const source = join(root, "package");
       const archive = join(root, "backend.tar.gz");
@@ -34,7 +34,7 @@ windowsTest(
 windowsTest(
   "does not invoke WSL by default and fails when requested WSL is unavailable",
   async () => {
-    const root = await mkdtemp(join(tmpdir(), "goldfinch-local-tools-test-"));
+    const root = await mkdtemp(join(testTempRoot(), "goldfinch-local-tools-test-"));
     try {
       const source = join(root, "tool.ts");
       const executable = join(root, "tool.exe");
