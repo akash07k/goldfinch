@@ -223,11 +223,16 @@ Background Local work can still announce itself as Local.
 ### Updating a standalone backend
 
 Open **Updates**, then **Connected backend updates**, to check a standalone
-backend for a newer package. The check considers the most recent 100 GitHub
-releases. The stable-only or prerelease-inclusive choice is shared by
-connected clients and resets when the backend restarts: a prerelease
-installation includes prereleases by default, while a stable installation
-does not. A desktop-owned backend updates with its desktop instead.
+backend for a newer package. Goldfinch also checks when the connection becomes
+available. An automatic check that finds an update produces a local notice;
+an available update is also indicated on **Updates**. The dialog shows the
+selected release notes, when available, and links to the complete changelog.
+Opening the dialog does not repeat the check.
+Checks consider the most recent 100 GitHub releases. The stable-only or
+prerelease-inclusive choice is shared by connected clients and resets when the
+backend restarts: a prerelease installation includes prereleases by default,
+while a stable installation does not. A desktop-owned backend updates with its
+desktop instead.
 
 Standalone packages are updated manually. Download the matching Windows x64
 ZIP or Linux x64 tarball from [Goldfinch releases](https://github.com/akash07k/goldfinch/releases).
@@ -953,12 +958,16 @@ Compatibility checks cannot detect every missing or incompatible file.
 
 The Velopack portable package has separate **Check for updates**,
 **Download update**, and **Install and restart** actions under **Updates**,
-then **Desktop updates**. Each action must be chosen explicitly. The desktop
+then **Desktop updates**. Goldfinch checks at startup, but downloading and
+installing require explicit action. An automatic check that finds an update
+produces a local notice; an available update is also indicated on **Updates**.
+The dialog shows the selected release notes, when available, and links to the
+complete changelog. Opening the dialog does not repeat the check. The desktop
 channel can follow the installed version, select stable only, or include
 prereleases. Following the installed version includes prereleases until a
 stable version is installed. Prerelease eligibility also includes stable
-releases; it does not install an older version. Desktop and standalone
-backend channel choices are independent.
+releases; it does not install an older version. Desktop and standalone backend
+channel choices are independent.
 
 Checks and downloads use GitHub Releases from the public Goldfinch repository
 and do not require GitHub CLI or a GitHub account. Velopack's GitHub source

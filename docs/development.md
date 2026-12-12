@@ -143,6 +143,42 @@ are serialized. Do not edit or publish a draft while its run is active:
 GitHub's checks and mutations are not atomic. A failed draft can be reused by
 rerunning the workflow. Packages are unsigned.
 
+To build and publish from Windows instead, run:
+
+```text
+vp run release:local
+```
+
+This requires Windows x64, Bun 1.4.5, Rust and Cargo, Git for Windows with GNU
+tar and gzip, the Velopack CLI above, and an authenticated GitHub CLI (`gh`)
+with access to the branch's single push destination. The command prepares a
+release commit and a local-publication tag, then builds both Windows assets
+and a cross-compiled Linux standalone package from that tagged revision in a
+temporary checkout. It runs the Windows release checks and inspects the
+artifacts before asking whether to push the branch and tag and publish the
+release. It does not force-push. Network access is needed for dependencies,
+GitHub, and, when not cached, the Linux Bun runtime.
+
+WSL is not required by default. To run Linux checks and exercise the generated
+Linux package in WSL before publication, use:
+
+```text
+vp run release:local -- --wsl-checks
+```
+
+This option requires a Linux x64 WSL environment with Bun 1.4.5, Git, and
+tar. A failed or unavailable requested check stops publication. Local-release
+tags also start Linux source checks on GitHub Actions without starting another
+release build or publisher. Those checks run asynchronously: the local command
+does not wait for them, a later failure does not retract a release, and they
+do not test the Windows-built Linux package.
+
+If publication of a prepared release is declined or fails, inspect the
+reported tag and any draft before retrying with
+`vp run release:local -- --resume <tag>`. The tag must still point to the
+current branch's HEAD. The retry rebuilds the assets; add `--wsl-checks` when
+Linux checks are required.
+
 Run `vp run cleanup` to remove Goldfinch's development build, test, and
 incremental artifacts. The next development build will take longer. Release
 builds and the portable package are not removed.
