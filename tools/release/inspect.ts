@@ -1,18 +1,31 @@
 import { createReadStream } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const privateNames = new Set([".git", ".stepgate", ".underlay", ".ssh", ".env"]);
 
-export function inspectionBuildPaths() {
+export function inspectionBuildPaths(hostedRunner = false) {
+  if (
+    hostedRunner &&
+    (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted")
+  ) {
+    throw new Error("Hosted path inspection requires a GitHub-hosted Actions runner.");
+  }
+  const home = homedir();
+  const toolchainPaths = [process.env.CARGO_HOME, process.env.RUSTUP_HOME]
+    .filter((path): path is string => Boolean(path))
+    .map((path) => resolve(path))
+    .filter((path) => {
+      if (!hostedRunner) return true;
+      const fromHome = relative(home, path);
+      return isAbsolute(fromHome) || fromHome === ".." || fromHome.startsWith(`..${sep}`);
+    });
   return [
     process.cwd(),
-    homedir(),
+    ...(!hostedRunner ? [home] : []),
     join(tmpdir(), "goldfinch-"),
-    ...[process.env.CARGO_HOME, process.env.RUSTUP_HOME]
-      .filter((path): path is string => Boolean(path))
-      .map((path) => resolve(path)),
+    ...toolchainPaths,
   ];
 }
 

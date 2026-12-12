@@ -1,9 +1,9 @@
 import { afterEach, it } from "bun:test";
-import { rejects } from "node:assert/strict";
+import { rejects, throws } from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { inspectArtifact } from "./inspect";
+import { homedir, tmpdir } from "node:os";
+import { join, parse } from "node:path";
+import { inspectArtifact, inspectionBuildPaths } from "./inspect";
 
 const fixtures: string[] = [];
 
@@ -47,4 +47,53 @@ it("does not mistake an uninspected nested archive or delta for a clean artifact
   const root = await fixture();
   await writeFile(join(root, "nested.zip"), "opaque");
   await rejects(inspectArtifact(root, ["C:\\runner\\workspace"]), /uninspected/);
+});
+
+it("allows hosted runner paths without allowing checkout, temporary, or local paths", async () => {
+  const root = await fixture();
+  const artifact = join(root, "app.exe");
+  const names = ["GITHUB_ACTIONS", "RUNNER_ENVIRONMENT", "CARGO_HOME", "RUSTUP_HOME"] as const;
+  const previous = names.map((name) => process.env[name]);
+  const home = homedir();
+  try {
+    process.env.GITHUB_ACTIONS = "true";
+    process.env.RUNNER_ENVIRONMENT = "github-hosted";
+    process.env.CARGO_HOME = join(home, ".cargo");
+    process.env.RUSTUP_HOME = join(home, ".rustup");
+
+    for (const path of [
+      join(home, "hosted-build"),
+      process.env.CARGO_HOME,
+      process.env.RUSTUP_HOME,
+    ]) {
+      await writeFile(artifact, path);
+      await inspectArtifact(root, inspectionBuildPaths(true));
+      await rejects(inspectArtifact(root, inspectionBuildPaths()), /build path/);
+    }
+
+    for (const path of [process.cwd(), join(tmpdir(), "goldfinch-build")]) {
+      await writeFile(artifact, path);
+      await rejects(inspectArtifact(root, inspectionBuildPaths(true)), /build path/);
+    }
+
+    process.env.CARGO_HOME = join(parse(home).root, "goldfinch-external-cargo");
+    await writeFile(artifact, process.env.CARGO_HOME);
+    await rejects(inspectArtifact(root, inspectionBuildPaths(true)), /build path/);
+
+    await writeFile(artifact, "clean");
+    await mkdir(join(root, ".stepgate"));
+    await rejects(inspectArtifact(root, inspectionBuildPaths(true)), /private/);
+
+    process.env.RUNNER_ENVIRONMENT = "self-hosted";
+    throws(() => inspectionBuildPaths(true), /GitHub-hosted/);
+    process.env.RUNNER_ENVIRONMENT = "github-hosted";
+    delete process.env.GITHUB_ACTIONS;
+    throws(() => inspectionBuildPaths(true), /GitHub-hosted/);
+  } finally {
+    names.forEach((name, index) => {
+      const value = previous[index];
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    });
+  }
 });

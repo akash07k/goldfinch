@@ -104,23 +104,23 @@ jobs:
           $full = Join-Path $directory "Goldfinch-$version-full.nupkg"
           $assets = @($full, (Join-Path $directory "Goldfinch-win-Portable.zip"), $standalone)
           foreach ($file in $assets) {
-            bun --no-install tools\release\archive-main.ts $file
+            bun --no-install tools\release\archive-main.ts $file --hosted-runner
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           if ($env:PREVIOUS) {
             $oldVersion = ($env:PREVIOUS -split '\+')[0]
             $old = Join-Path $directory "Goldfinch-$oldVersion-full.nupkg"
             $delta = Join-Path $directory "Goldfinch-$version-delta.nupkg"
-            bun --no-install tools\release\archive-main.ts $old
+            bun --no-install tools\release\archive-main.ts $old --hosted-runner
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            bun --no-install tools\release\archive-main.ts $delta --delta $old $full
+            bun --no-install tools\release\archive-main.ts $delta --hosted-runner --delta $old $full
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             $assets += @($old, $delta)
           }
           $feedInspection = Join-Path $env:RUNNER_TEMP "goldfinch-feed-inspection"
           New-Item -ItemType Directory -Path $feedInspection | Out-Null
           Copy-Item (Join-Path $directory "releases.win.json") $feedInspection
-          bun --no-install tools\release\inspect-main.ts $feedInspection
+          bun --no-install tools\release\inspect-main.ts $feedInspection --hosted-runner
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $transfer = Join-Path $env:RUNNER_TEMP "goldfinch-release"
           New-Item -ItemType Directory -Path $transfer | Out-Null
@@ -158,7 +158,7 @@ jobs:
         run: |
           mkdir -p dist/release-linux
           tar -czf dist/release-linux/Goldfinch-backend-linux-x64.tar.gz -C dist/standalone .
-          bun --no-install tools/release/archive-main.ts dist/release-linux/Goldfinch-backend-linux-x64.tar.gz
+          bun --no-install tools/release/archive-main.ts dist/release-linux/Goldfinch-backend-linux-x64.tar.gz --hosted-runner
       - name: Transfer inspected Linux asset
         uses: actions/upload-artifact@v4
         with:
