@@ -7,6 +7,7 @@ fn main() {
             "action",
             "prepare_local_backend",
             "select_connection",
+            "desktop_version",
             "check_updates",
             "download_update",
             "install_update",

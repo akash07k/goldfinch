@@ -61,6 +61,14 @@ export async function desktopStatus(): Promise<string[]> {
   return result;
 }
 
+export async function desktopVersion(): Promise<string> {
+  const core = window.__TAURI__?.core;
+  if (!core) throw new Error("Desktop version is unavailable in this browser.");
+  const result: unknown = await core.invoke("plugin:desktop|desktop_version");
+  if (typeof result !== "string" || !result) throw new Error("Invalid desktop version.");
+  return result;
+}
+
 export async function checkUpdates(
   includePrerelease?: boolean,
 ): Promise<{ status: "no-update" } | { status: "available"; version: string }> {

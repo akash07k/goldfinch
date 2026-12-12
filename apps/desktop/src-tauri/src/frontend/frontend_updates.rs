@@ -5,6 +5,20 @@ use super::{authorize_frontend, reauthorize_frontend};
 use crate::{bootstrap::Bootstrap, updates::CheckResult};
 
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned window and scope command arguments."
+)]
+pub(super) fn desktop_version(
+    bootstrap: State<'_, Bootstrap>,
+    window: tauri::WebviewWindow,
+    scope: CommandScope<String>,
+) -> Result<&'static str, String> {
+    authorize_frontend(&bootstrap.snapshot()?, &window, scope.allows())?;
+    Ok(env!("CARGO_PKG_VERSION"))
+}
+
+#[tauri::command]
 pub(super) async fn check_updates(
     bootstrap: State<'_, Bootstrap>,
     window: tauri::WebviewWindow,

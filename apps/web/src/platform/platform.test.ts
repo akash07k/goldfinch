@@ -9,6 +9,7 @@ import {
   chooseSessionStorageFolder,
   chooseWorkingDirectory,
   desktopAction,
+  desktopVersion,
   desktopQuitDraftReply,
   desktopStatus,
   downloadUpdate,
@@ -124,6 +125,14 @@ describe("desktop boundary", () => {
     expect(invoke).toHaveBeenNthCalledWith(2, "plugin:desktop|check_updates", {
       includePrerelease: false,
     });
+  });
+
+  it("reads the desktop version separately from the connected backend", async () => {
+    const invoke = vi.fn().mockResolvedValueOnce("1.2.3-beta.1").mockResolvedValueOnce(null);
+    vi.stubGlobal("window", { __TAURI__: { core: { invoke } } });
+    await expect(desktopVersion()).resolves.toBe("1.2.3-beta.1");
+    expect(invoke).toHaveBeenCalledWith("plugin:desktop|desktop_version");
+    await expect(desktopVersion()).rejects.toThrow("Invalid desktop version.");
   });
 
   it("requests the browser task manager through its scoped command and surfaces failures", async () => {

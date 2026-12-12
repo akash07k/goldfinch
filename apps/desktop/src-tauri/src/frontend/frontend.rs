@@ -39,6 +39,7 @@ pub fn plugin() -> TauriPlugin<tauri::Wry> {
             action,
             connection_frontend::prepare_local_backend,
             connection_frontend::select_connection,
+            frontend_updates::desktop_version,
             frontend_updates::check_updates,
             frontend_updates::download_update,
             frontend_updates::install_update,
@@ -101,6 +102,11 @@ fn capability(origin: &str) -> CapabilityBuilder {
         )
         .permission_scoped(
             "desktop:allow-select-connection",
+            vec![origin.to_owned()],
+            Vec::<String>::new(),
+        )
+        .permission_scoped(
+            "desktop:allow-desktop-version",
             vec![origin.to_owned()],
             Vec::<String>::new(),
         )
