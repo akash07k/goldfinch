@@ -1,0 +1,104 @@
+import { afterEach, expect, it } from "bun:test";
+import { existsSync } from "node:fs";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { compileBackend } from "../portable/compile";
+import { inspectArtifact, inspectionBuildPaths } from "../release/inspect";
+
+const fixtures: string[] = [];
+
+afterEach(async () => {
+  for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
+});
+
+it("compiles the standalone backend entry point", async () => {
+  const output = await mkdtemp(join(tmpdir(), "goldfinch-standalone-compile-"));
+  fixtures.push(output);
+  const result = await compileBackend(resolve(import.meta.dir, "..", ".."), output, "standalone");
+  await inspectArtifact(output, inspectionBuildPaths());
+  const frontend = join(output, "web");
+  const guard = join(output, "guard.js");
+  const marker = join(output, "guard-active");
+  const imageResult = join(output, "image-result.json");
+  await mkdir(frontend);
+  await mkdir(join(output, "photon"));
+  await copyFile(result.photon, join(output, "photon", "photon_rs_bg.wasm"));
+  await writeFile(join(frontend, "index.html"), "compiled standalone frontend");
+  await writeFile(
+    guard,
+    `const deny = () => { throw new Error("Compiled fixture blocked network access"); };
+globalThis.fetch = Object.assign(deny, { preconnect: deny });
+try {
+  globalThis.fetch("https://example.invalid");
+  throw new Error("Compiled fixture network guard failed");
+} catch (error) {
+  if (error.message !== "Compiled fixture blocked network access") throw error;
+}
+require("node:fs").writeFileSync(${JSON.stringify(marker)}, "active");
+process.env.BUN_OPTIONS = "";
+const imageWorker = new (require("node:worker_threads").Worker)("./src/utils/image-resize-worker.ts");
+imageWorker.once("message", (message) => require("node:fs").writeFileSync(${JSON.stringify(imageResult)}, JSON.stringify(message)));
+imageWorker.once("error", (error) => require("node:fs").writeFileSync(${JSON.stringify(imageResult)}, JSON.stringify({ error: error.message })));
+imageWorker.postMessage({
+  inputBytes: new Uint8Array(require("node:fs").readFileSync(${JSON.stringify(join(resolve(import.meta.dir, "..", ".."), "apps", "desktop", "src-tauri", "icons", "32x32.png"))})),
+  mimeType: "image/png",
+});
+process.stdin.on("data", () => process.emit("SIGTERM"));`,
+  );
+  const reservation = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
+  const port = reservation.port;
+  await reservation.stop();
+  const endpoint = `http://127.0.0.1:${port}`;
+  const backend = Bun.spawn(
+    [
+      result.backend,
+      "--host",
+      "127.0.0.1",
+      "--port",
+      String(port),
+      "--data-dir",
+      join(output, "data"),
+      "--frontend",
+      frontend,
+      "--sounds-dir",
+      join(output, "sounds"),
+    ],
+    {
+      env: {
+        SYSTEMROOT: process.env.SYSTEMROOT,
+        PATH: process.env.PATH,
+        HOME: output,
+        USERPROFILE: output,
+        APPDATA: output,
+        LOCALAPPDATA: output,
+        PI_CODING_AGENT_DIR: join(output, "agent"),
+        PI_OFFLINE: "1",
+        BUN_OPTIONS: `--require=${guard}`,
+      },
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
+  try {
+    const first = await backend.stdout.getReader().read();
+    expect(new TextDecoder().decode(first.value)).toContain(`listening at ${endpoint}`);
+    expect(await Bun.file(marker).text()).toBe("active");
+    expect(await (await fetch(endpoint)).text()).toBe("compiled standalone frontend");
+    const deadline = Date.now() + 10_000;
+    while (!existsSync(imageResult) && Date.now() < deadline) await Bun.sleep(50);
+    const image = JSON.parse(await readFile(imageResult, "utf8"));
+    expect(image.result).toMatchObject({ width: 32, height: 32 });
+    await backend.stdin.write("stop\n");
+    await backend.stdin.end();
+    expect(await backend.exited).toBe(0);
+    expect(await new Response(backend.stderr).text()).toContain("no authentication");
+  } finally {
+    if (backend.exitCode === null) {
+      await backend.stdin.write("stop\n");
+      await backend.stdin.end();
+      await backend.exited;
+    }
+  }
+}, 60_000);

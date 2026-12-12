@@ -143,7 +143,7 @@ jobs:
         run: bun run --filter backend test
       - name: Run standalone packaging tests
         working-directory: tools/standalone
-        run: bun --no-install test stage.test.ts
+        run: bun --no-install test stage.test.ts compile.test.ts
       - name: Build Linux standalone package
         run: bun x --no-install vp run --no-cache build:standalone
       - name: Assemble and inspect Linux asset
