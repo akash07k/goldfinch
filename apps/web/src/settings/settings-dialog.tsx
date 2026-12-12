@@ -23,6 +23,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
 import { isQuitDraftPaused, registerQuitDraft, subscribeQuitDraft } from "../platform/quit-draft";
+import { useBrowserLeaveWarning } from "../platform/use-browser-leave-warning";
 import { SessionStorageEditor } from "./storage/session-storage-editor";
 import { modalOpen } from "../sessions/session-shortcuts";
 import { FeedbackFields } from "./feedback/feedback-fields";
@@ -42,6 +43,8 @@ import type { useLocalNetwork } from "./local-network/use-local-network";
 export function SettingsDialog({
   settings,
   appVersion,
+  desktopVersion,
+  desktopVersionError,
   available,
   desktopAvailable,
   sessionId,
@@ -54,18 +57,20 @@ export function SettingsDialog({
 }: {
   settings: Settings | undefined;
   appVersion?: string;
+  desktopVersion?: string;
+  desktopVersionError?: string;
   available: boolean;
   desktopAvailable: boolean;
   sessionId?: string;
   sessionReady?: boolean;
   actions: SettingsActions;
   openFile: (action: "open-logs" | "open-settings") => Promise<void>;
-  controlRef?: Ref<{ open: (section?: "logging") => boolean }>;
+  controlRef?: Ref<{ open: (section?: "logging" | "updates") => boolean }>;
   toolbar?: boolean;
   localNetwork?: ReturnType<typeof useLocalNetwork>;
 }) {
   const [open, setOpen] = useState(false);
-  const [focusLogging, setFocusLogging] = useState(false);
+  const [focusSection, setFocusSection] = useState<"logging" | "updates">();
   const [confirming, setConfirming] = useState(false);
   const [themes, setThemes] = useState<string[]>();
   const [themeError, setThemeError] = useState("");
@@ -73,6 +78,7 @@ export function SettingsDialog({
   const trigger = useRef<HTMLButtonElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const loggingHeading = useRef<HTMLHeadingElement>(null);
+  const updatesHeading = useRef<HTMLHeadingElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement>(null);
@@ -83,6 +89,11 @@ export function SettingsDialog({
   const quitPaused = useSyncExternalStore(subscribeQuitDraft, isQuitDraftPaused, isQuitDraftPaused);
   const draftStatus = useRef({ dirty: false, saving: false, picking: false, networkSaving: false });
   const disabled = !available || draft.saving || draft.picking || quitPaused;
+
+  useBrowserLeaveWarning(
+    open &&
+      (draft.dirty.length > 0 || draft.saving || draft.picking || Boolean(localNetwork?.saving)),
+  );
 
   useLayoutEffect(() => {
     draftStatus.current = {
@@ -125,7 +136,7 @@ export function SettingsDialog({
       if (modalOpen() || isQuitDraftPaused()) return false;
       returnFocus.current =
         document.activeElement instanceof HTMLElement ? document.activeElement : trigger.current;
-      setFocusLogging(section === "logging");
+      setFocusSection(section);
       setOpen(true);
       return true;
     },
@@ -174,7 +185,7 @@ export function SettingsDialog({
       event.preventDefault();
       returnFocus.current =
         document.activeElement instanceof HTMLElement ? document.activeElement : trigger.current;
-      setFocusLogging(false);
+      setFocusSection(undefined);
       setOpen(true);
     }
     window.addEventListener("keydown", onKeyDown, true);
@@ -243,7 +254,7 @@ export function SettingsDialog({
         aria-keyshortcuts="Control+,"
         onClick={() => {
           returnFocus.current = trigger.current;
-          setFocusLogging(false);
+          setFocusSection(undefined);
           setOpen(true);
         }}
       >
@@ -260,7 +271,13 @@ export function SettingsDialog({
         }}
       >
         <DialogContent
-          initialFocus={focusLogging ? loggingHeading : title}
+          initialFocus={
+            focusSection === "logging"
+              ? loggingHeading
+              : focusSection === "updates"
+                ? updatesHeading
+                : title
+          }
           finalFocus={() =>
             returnFocus.current?.isConnected ? returnFocus.current : trigger.current
           }
@@ -485,7 +502,7 @@ export function SettingsDialog({
               <h2 id="logging-settings-heading" ref={loggingHeading} tabIndex={-1}>
                 Logging and files
               </h2>
-              {appVersion && <p>Version {appVersion}</p>}
+              {appVersion && <p>Connected backend version {appVersion}</p>}
               <FieldGroup>
                 <Field orientation="horizontal">
                   <input
@@ -523,17 +540,18 @@ export function SettingsDialog({
               )}
               {fileError && <p>{fileError}</p>}
             </section>
-            <UpdateSettings
-              available={
-                available && desktopAvailable && !draft.saving && !draft.picking && !quitPaused
-              }
-              unsavedSettings={draft.dirty.length > 0}
-              installUnavailableReason={
-                desktopAvailable && isRemoteMode()
-                  ? "Select Local before installing a desktop update."
-                  : undefined
-              }
-            />
+            {desktopAvailable && (
+              <UpdateSettings
+                headingRef={updatesHeading}
+                desktopVersion={desktopVersion}
+                desktopVersionError={desktopVersionError}
+                available={available && !draft.saving && !draft.picking && !quitPaused}
+                unsavedSettings={draft.dirty.length > 0}
+                installUnavailableReason={
+                  isRemoteMode() ? "Select Local before installing a desktop update." : undefined
+                }
+              />
+            )}
             <DialogFooter>
               <Button
                 ref={closeButton}

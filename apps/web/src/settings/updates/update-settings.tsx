@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -11,10 +11,16 @@ export function UpdateSettings({
   available,
   unsavedSettings,
   installUnavailableReason,
+  desktopVersion,
+  desktopVersionError,
+  headingRef,
 }: {
   available: boolean;
   unsavedSettings: boolean;
   installUnavailableReason?: string;
+  desktopVersion?: string;
+  desktopVersionError?: string;
+  headingRef?: Ref<HTMLHeadingElement>;
 }) {
   const [update, setUpdate] = useState<Update>();
   const [busy, setBusy] = useState(false);
@@ -74,7 +80,11 @@ export function UpdateSettings({
 
   return (
     <section aria-labelledby="update-settings-heading">
-      <h2 id="update-settings-heading">Updates</h2>
+      <h2 id="update-settings-heading" ref={headingRef} tabIndex={-1}>
+        Desktop updates
+      </h2>
+      {desktopVersion && <p>Desktop version {desktopVersion}</p>}
+      {desktopVersionError && <p>Cannot read desktop version: {desktopVersionError}</p>}
       <p>Updates come from public GitHub Releases and do not require a GitHub account.</p>
       <Field>
         <FieldLabel htmlFor="desktop-update-channel">Desktop release channel</FieldLabel>

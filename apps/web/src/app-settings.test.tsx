@@ -7,6 +7,8 @@ import App from "./App";
 import { saveDebug, subscribeFoundation } from "./platform/foundation";
 import { toastForeground } from "./feedback/foreground-toast";
 import { saveAccessibility } from "./settings/settings-api";
+import { desktopAction, desktopStatus, desktopVersion, hasDesktop } from "./platform/platform";
+import { setRemoteMode } from "./platform/http";
 
 vi.mock("./platform/foundation", () => ({
   subscribeFoundation: vi.fn(),
@@ -16,7 +18,8 @@ vi.mock("./platform/foundation", () => ({
 vi.mock("./platform/platform", () => ({
   desktopAction: vi.fn().mockRejectedValue(new Error("unavailable")),
   desktopStatus: vi.fn(),
-  hasDesktop: () => false,
+  desktopVersion: vi.fn(),
+  hasDesktop: vi.fn().mockReturnValue(false),
   chooseSessionStorageFolder: vi.fn(),
 }));
 vi.mock("./conversation/conversation", () => ({
@@ -58,6 +61,7 @@ it("groups main actions into a keyboard-operable toolbar and returns focus", asy
       "Keyboard shortcuts",
       "Provider management",
       "Settings",
+      "Updates",
       "Connections",
     ]);
     expect(buttons.filter((button) => button.tabIndex === 0)).toEqual([buttons[0]]);
@@ -91,6 +95,14 @@ it("groups main actions into a keyboard-operable toolbar and returns focus", asy
     );
     expect(document.activeElement).toBe(buttons[3]);
     await act(async () =>
+      buttons[3].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })),
+    );
+    expect(document.activeElement).toBe(buttons[4]);
+    await act(async () =>
+      buttons[4].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })),
+    );
+    expect(document.activeElement).toBe(buttons[3]);
+    await act(async () =>
       buttons[3].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })),
     );
     expect(document.activeElement).toBe(buttons[2]);
@@ -115,12 +127,126 @@ it("groups main actions into a keyboard-operable toolbar and returns focus", asy
   }
 });
 
+it("opens the desktop updater from the menu and labels its separate backend version", async () => {
+  setRemoteMode(true);
+  vi.mocked(hasDesktop).mockReturnValue(true);
+  vi.mocked(desktopAction).mockResolvedValue(undefined);
+  vi.mocked(desktopStatus).mockResolvedValue([]);
+  vi.mocked(desktopVersion).mockResolvedValue("3.0.0");
+  vi.mocked(subscribeFoundation).mockImplementation((state, connection) => {
+    state({ type: "foundation-state", appVersion: "2.0.0", settings: defaultSettings });
+    connection("connected");
+    return () => {};
+  });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<App />));
+    const trigger = [...container.querySelectorAll("button")].find(
+      (item) => item.textContent === "Updates",
+    );
+    if (!trigger) throw new Error("Missing Updates menu");
+    await act(async () => trigger.click());
+    const action = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (item) => item.textContent === "Desktop updates",
+    );
+    if (!action) throw new Error("Missing desktop update action");
+    await act(async () => action.click());
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("Desktop version 3.0.0");
+      expect(document.body.textContent).toContain("Connected backend version 2.0.0");
+      expect(document.body.textContent).toContain(
+        "Select Local before installing a desktop update.",
+      );
+      expect(document.activeElement?.textContent).toBe("Desktop updates");
+    });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.mocked(hasDesktop).mockReturnValue(false);
+    vi.mocked(desktopAction).mockRejectedValue(new Error("unavailable"));
+    setRemoteMode(false);
+  }
+});
+
+it("warns before a browser leaves while Settings has unsaved changes", async () => {
+  vi.mocked(subscribeFoundation).mockImplementation((state, connection) => {
+    state({ type: "foundation-state", appVersion: "1", settings: defaultSettings });
+    connection("connected");
+    return () => {};
+  });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<App />));
+    const settings = [...container.querySelectorAll("button")].find(
+      (item) => item.textContent === "Settings",
+    );
+    if (!settings) throw new Error("Missing Settings action");
+    await act(async () => settings.click());
+    const debug = document.querySelector<HTMLInputElement>("#settings-debug");
+    if (!debug) throw new Error("Missing debug control");
+    await act(async () => debug.click());
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("warns a browser after the connected backend version changes, not on ordinary reconnect", async () => {
+  let sendState: Parameters<typeof subscribeFoundation>[0] | undefined;
+  let sendConnection: Parameters<typeof subscribeFoundation>[1] | undefined;
+  vi.mocked(subscribeFoundation).mockImplementation((state, connection) => {
+    sendState = state;
+    sendConnection = connection;
+    state({ type: "foundation-state", appVersion: "1", settings: defaultSettings });
+    connection("connected");
+    return () => {};
+  });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<App />));
+    if (!sendState || !sendConnection) throw new Error("Missing foundation subscription");
+    await act(async () => {
+      sendConnection?.("reconnecting");
+      sendConnection?.("connected");
+      sendState?.({ type: "foundation-state", appVersion: "1", settings: defaultSettings });
+    });
+    expect(container.textContent).not.toContain("The connected backend version changed.");
+    await act(async () => {
+      sendConnection?.("reconnecting");
+      sendConnection?.("connected");
+      sendState?.({ type: "foundation-state", appVersion: "2", settings: defaultSettings });
+    });
+    expect(container.textContent).toContain("The connected backend version changed.");
+    const review = [...container.querySelectorAll("button")].find(
+      (item) => item.textContent === "Review reload",
+    );
+    if (!review) throw new Error("Missing reload review action");
+    await act(async () => review.click());
+    expect(document.body.textContent).toContain("Save or copy unsent work");
+    expect(document.activeElement?.textContent).toBe("Keep working");
+    const keepWorking = [...document.querySelectorAll("button")].find(
+      (item) => item.textContent === "Keep working",
+    );
+    if (!keepWorking) throw new Error("Missing keep working action");
+    await act(async () => keepWorking.click());
+    expect(container.textContent).toContain("The connected backend version changed.");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 it("reports a native logging failure without a success Toast", async () => {
   vi.mocked(saveDebug).mockResolvedValue({
     settings: { ...defaultSettings, logging: { debug: true } },
     nativeLogLevel: "failed",
   });
-
   vi.mocked(subscribeFoundation).mockImplementation((state, connection) => {
     state({ type: "foundation-state", appVersion: "1", settings: defaultSettings });
     connection("connected");

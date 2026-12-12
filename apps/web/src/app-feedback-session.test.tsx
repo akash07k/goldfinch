@@ -143,13 +143,13 @@ it("keeps the version in Settings rather than on the main page", async () => {
   const root = createRoot(container);
   try {
     await act(async () => root.render(<App />));
-    expect(container.textContent).not.toContain("Version 1.2.3");
+    expect(container.textContent).not.toContain("Connected backend version 1.2.3");
     await act(async () =>
       [...container.querySelectorAll("button")]
         .find((button) => button.textContent === "Settings")!
         .click(),
     );
-    expect(document.body.textContent).toContain("Version 1.2.3");
+    expect(document.body.textContent).toContain("Connected backend version 1.2.3");
   } finally {
     await act(async () => root.unmount());
     container.remove();

@@ -21,6 +21,7 @@ import {
 import { ConversationView } from "./conversation/conversation-view";
 import { desktopAction, hasDesktop } from "./platform/platform";
 import { useDesktopStatus } from "./platform/use-desktop-status";
+import { useDesktopAvailability } from "./platform/use-desktop-availability";
 import { isRemoteMode } from "./platform/http";
 import { transcriptMessages, type TranscriptMessage } from "./transcript/data/transcript-messages";
 import { updateTranscript, type TranscriptState } from "./transcript/data/transcript-state";
@@ -41,6 +42,9 @@ import { sessionPathKey } from "./sessions/session-path";
 import { SessionStatus } from "./sessions/presentation/session-status";
 import { SessionModels, type SessionControls } from "./sessions/models/session-models";
 import { SettingsDialog } from "./settings/settings-dialog";
+import { UpdateMenu } from "./settings/updates/update-menu";
+import { BrowserReloadNotice } from "./settings/updates/browser-reload-notice";
+import { useUpdateVersions } from "./settings/updates/use-update-versions";
 import { ConnectionDialog } from "./settings/connection/connection-dialog";
 import { ProviderSetupDialog } from "./settings/providers/provider-setup-dialog";
 import { saveAccessibility, saveAutomaticCatalogRefresh } from "./settings/settings-api";
@@ -75,8 +79,9 @@ function App() {
   );
   const [connection, setConnection] = useState<Connection>("connecting");
   const [streamError, setStreamError] = useState("");
-  const [desktop, setDesktop] = useState<"checking" | "available" | "unavailable">("checking");
-  const [desktopError, setDesktopError] = useState("");
+  const { desktop, desktopError, setDesktopError } = useDesktopAvailability();
+  const updates = useUpdateVersions(desktop === "available");
+  const { observeBackend } = updates;
   const [historyError, setHistoryError] = useState("");
   // Recording this toast would retry the failed history write recursively.
   const { report: reportHistoryNotice, clear: clearHistoryNotice } = useDeferredErrorToast(false);
@@ -94,7 +99,7 @@ function App() {
     retry: retryFeedback,
   } = useDesktopFeedback(isRemoteMode() ? "unavailable" : desktop, selectedSessionId);
   const sessionControls = useRef<SessionControls>(null);
-  const settingsControl = useRef<{ open: (section?: "logging") => boolean }>(null);
+  const settingsControl = useRef<{ open: (section?: "logging" | "updates") => boolean }>(null);
   const hotkeysControl = useRef<{ open: () => boolean }>(null);
   const providerControl = useRef<{ open: (provider?: string) => boolean }>(null);
   const savingSendKey = useRef(false);
@@ -180,7 +185,7 @@ function App() {
     }
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, []);
+  }, [setDesktopError]);
 
   useEffect(() => {
     if (!activity) return;
@@ -205,6 +210,7 @@ function App() {
     return subscribeFoundation(
       (next) => {
         announcements.setFeedback(next.settings.feedback);
+        observeBackend(next.appVersion);
         setState(next);
         lastStreamError = "";
         setStreamError("");
@@ -287,26 +293,7 @@ function App() {
       () => setDiscoveryError("Received invalid session discovery state."),
       () => lastSelectedSessionId.current,
     );
-  }, [announcements, reportNotice, sessionReferences, subscription]);
-
-  useEffect(() => {
-    let active = true;
-    void desktopAction("probe").then(
-      () => {
-        if (active) setDesktop("available");
-      },
-      (error: unknown) => {
-        if (active) {
-          setDesktop("unavailable");
-          if (hasDesktop())
-            setDesktopError(error instanceof Error ? error.message : "Desktop connection failed.");
-        }
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, []);
+  }, [announcements, reportNotice, sessionReferences, subscription, observeBackend]);
 
   async function saveLogging(debug: boolean) {
     const previous = state?.settings.logging.debug;
@@ -471,6 +458,8 @@ function App() {
         <SettingsDialog
           settings={state?.settings}
           appVersion={state?.appVersion}
+          desktopVersion={updates.version}
+          desktopVersionError={updates.error}
           available={Boolean(state) && connection === "connected"}
           sessionId={connection === "connected" ? session?.sessionId : undefined}
           sessionReady={connection === "connected" && session?.status === "ready"}
@@ -487,8 +476,18 @@ function App() {
           openFile={desktopAction}
           toolbar
         />
+        <UpdateMenu
+          desktopAvailable={desktop === "available"}
+          localBackend={desktop === "available" && !isRemoteMode()}
+          backendVersion={state?.appVersion}
+          openDesktopUpdates={() => {
+            if (!settingsControl.current?.open("updates"))
+              announceForeground("Cannot open desktop updates while another dialog is open.");
+          }}
+        />
         <ConnectionDialog />
       </Toolbar.Root>
+      {updates.browserReloadNeeded && <BrowserReloadNotice />}
       {status && <p>{status}</p>}
       {(!("ariaNotify" in document) || typeof document.ariaNotify !== "function") && (
         <p>
