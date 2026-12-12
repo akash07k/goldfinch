@@ -1,0 +1,84 @@
+import { expect, it } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+it("selects the branch push repository with gh and rejects multiple push destinations", async () => {
+  const root = await mkdtemp(join(tmpdir(), "goldfinch-github-test-"));
+  try {
+    const source = join(root, "gh.ts");
+    const executable = join(root, process.platform === "win32" ? "gh.exe" : "gh");
+    await writeFile(
+      source,
+      `if (Bun.argv.slice(2).join(" ") !== "repo view https://github.com/example/project.git --json nameWithOwner,url") process.exit(1);
+console.log(JSON.stringify({nameWithOwner:"example/project",url:"https://github.com/example/project"}));`,
+    );
+    const compile = Bun.spawnSync(
+      [process.execPath, "build", "--compile", source, "--outfile", executable],
+      {
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    expect(compile.exitCode).toBe(0);
+    for (const args of [
+      ["init"],
+      ["remote", "add", "upstream", "https://example-user@github.com/example/project.git"],
+    ]) {
+      const result = Bun.spawnSync(["git", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
+      expect(result.exitCode).toBe(0);
+    }
+    const runner = `
+import { selectReleaseRepository } from ${JSON.stringify(join(import.meta.dir, "github.ts"))};
+if (Bun.which("gh") !== ${JSON.stringify(executable)}) throw new Error("Fixture gh is not isolated");
+console.log(await selectReleaseRepository(process.cwd(), "upstream"));
+`;
+    const run = () =>
+      Bun.spawnSync([process.execPath, "-e", runner], {
+        cwd: root,
+        env: {
+          ...process.env,
+          PATH: `${root}${process.platform === "win32" ? ";" : ":"}${process.env.PATH ?? ""}`,
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+    const selected = run();
+    expect(new TextDecoder().decode(selected.stderr)).toBe("");
+    expect(selected.exitCode).toBe(0);
+    expect(new TextDecoder().decode(selected.stdout).trim()).toBe("github.com/example/project");
+    const addPush = Bun.spawnSync(
+      [
+        "git",
+        "remote",
+        "set-url",
+        "--add",
+        "--push",
+        "upstream",
+        "https://github.com/other/project.git",
+      ],
+      { cwd: root, stdout: "pipe", stderr: "pipe" },
+    );
+    expect(addPush.exitCode).toBe(0);
+    const addSecondPush = Bun.spawnSync(
+      [
+        "git",
+        "remote",
+        "set-url",
+        "--add",
+        "--push",
+        "upstream",
+        "https://github.com/third/project.git",
+      ],
+      { cwd: root, stdout: "pipe", stderr: "pipe" },
+    );
+    expect(addSecondPush.exitCode).toBe(0);
+    const rejected = run();
+    expect(rejected.exitCode).not.toBe(0);
+    expect(new TextDecoder().decode(rejected.stderr)).toContain(
+      "exactly one GitHub push destination",
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 30_000);

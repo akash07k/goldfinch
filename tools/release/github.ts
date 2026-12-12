@@ -1,6 +1,6 @@
 import type { ReleaseHost } from "./publish";
 
-async function gh(...args: string[]) {
+export async function gh(...args: string[]) {
   const child = Bun.spawn(["gh", ...args], { stdout: "pipe", stderr: "pipe" });
   const [output, error, status] = await Promise.all([
     new Response(child.stdout).text(),
@@ -9,6 +9,52 @@ async function gh(...args: string[]) {
   ]);
   if (status !== 0) throw new Error(`gh ${args[0]} failed (${status}): ${error.trim()}`);
   return output;
+}
+
+export async function selectReleaseRepository(root: string, remote: string) {
+  const child = Bun.spawn(["git", "remote", "get-url", "--push", "--all", remote], {
+    cwd: root,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [output, error, status] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  if (status !== 0) throw new Error(`Cannot determine the push destination: ${error.trim()}`);
+  const destinations = output.trim().split(/\r?\n/);
+  if (destinations.length !== 1 || !destinations[0]) {
+    throw new Error("Local releases require exactly one GitHub push destination.");
+  }
+  let destination = destinations[0];
+  if (/^https?:\/\//i.test(destination)) {
+    const url = new URL(destination);
+    url.username = "";
+    url.password = "";
+    url.search = "";
+    url.hash = "";
+    destination = url.toString();
+  }
+  const info: unknown = JSON.parse(
+    await gh("repo", "view", destination, "--json", "nameWithOwner,url"),
+  );
+  if (
+    typeof info !== "object" ||
+    info === null ||
+    !("nameWithOwner" in info) ||
+    typeof info.nameWithOwner !== "string" ||
+    !("url" in info) ||
+    typeof info.url !== "string"
+  ) {
+    throw new Error("GitHub CLI did not identify the push destination.");
+  }
+  const url = new URL(info.url);
+  if (url.protocol !== "https:" || !/^[^/]+\/[^/]+$/.test(info.nameWithOwner)) {
+    throw new Error("GitHub CLI returned an invalid release repository.");
+  }
+  process.env.GH_REPO = `${url.hostname}/${info.nameWithOwner}`;
+  return process.env.GH_REPO;
 }
 
 export const githubReleaseHost: ReleaseHost = {
