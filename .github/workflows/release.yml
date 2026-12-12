@@ -28,6 +28,10 @@ jobs:
           npm install --global bun@1.4.5
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ((bun --version) -ne "1.4.5") { throw "Expected Bun 1.4.5." }
+          $bunPath = bun -p "process.execPath"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path -LiteralPath $bunPath -PathType Leaf)) { throw "Bun executable not found." }
+          Split-Path -Parent $bunPath >> $env:GITHUB_PATH
       - name: Validate release metadata
         id: metadata
         run: |
