@@ -51,7 +51,7 @@ async function metadata(path: string) {
   return result.version;
 }
 
-async function sha256(path: string) {
+export async function sha256(path: string) {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(path)) hash.update(chunk);
   return hash.digest("hex");
