@@ -1,11 +1,11 @@
 import { afterEach, expect, it } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { validateQuestionForm } from "contracts";
 import { createConversation } from "../../pi/conversation/conversation";
 import { createQuestionJournal } from "../../pi/extensions/question-journal";
 import { createQuestionRequests } from "../../pi/extensions/question-requests";
+import { testTempRoot } from "../../test-support/temp";
 import { conversationRoutes } from "./conversation-routes";
 
 const roots: string[] = [];
@@ -15,7 +15,7 @@ afterEach(async () => {
 });
 
 it("returns the persisted question outcome and permits an identical retry", async () => {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-question-route-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-question-route-"));
   roots.push(root);
   const journal = createQuestionJournal(root);
   const failures: Error[] = [];
@@ -69,7 +69,7 @@ it("returns the persisted question outcome and permits an identical retry", asyn
 });
 
 it("lists and explicitly dismisses saved answers, including unavailable sessions", async () => {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-question-route-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-question-route-"));
   roots.push(root);
   const journal = createQuestionJournal(root);
   const form = validateQuestionForm({

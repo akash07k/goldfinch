@@ -1,8 +1,8 @@
 import { afterEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { testTempRoot } from "../test-temp";
 import { prepareRelease, pushLocalRelease, resumeLocalRelease } from "./release";
 
 const fixtures: string[] = [];
@@ -23,7 +23,7 @@ function git(root: string, ...args: string[]) {
 }
 
 async function fixture() {
-  const directory = await mkdtemp(join(tmpdir(), "goldfinch-release-test-"));
+  const directory = await mkdtemp(join(testTempRoot(), "goldfinch-release-test-"));
   fixtures.push(directory);
   const root = join(directory, "work");
   const remote = join(directory, "remote.git");
