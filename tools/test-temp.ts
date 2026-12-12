@@ -1,9 +1,8 @@
 import { mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { resolve } from "node:path";
 
 export function testTempRoot() {
-  const root = join(tmpdir(), "goldfinch");
+  const root = resolve(import.meta.dir, "..", "..", "temp", "goldfinch");
   mkdirSync(root, { recursive: true });
   return root;
 }

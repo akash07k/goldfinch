@@ -47,7 +47,15 @@ fn portable_marker_selects_adjacent_data_without_resolving_installed_data() {
     let fixture = Fixture::new();
     assert_eq!(
         fixture.path().parent(),
-        Some(std::env::temp_dir().join("goldfinch").as_path())
+        Some(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .ancestors()
+                .nth(4)
+                .unwrap()
+                .join("temp")
+                .join("goldfinch")
+                .as_path()
+        )
     );
     fs::write(fixture.path().join("portable"), "").unwrap();
 
