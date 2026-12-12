@@ -220,6 +220,32 @@ open them on the backend machine. Select Local before installing a desktop
 update. Native background speech does not announce remote-backend events.
 Background Local work can still announce itself as Local.
 
+### Updating a standalone backend
+
+Standalone packages are updated manually. Download the matching Windows x64
+ZIP or Linux x64 tarball from [Goldfinch releases](https://github.com/akash07k/goldfinch/releases).
+Choose a stable release or a prerelease as appropriate for your installation.
+
+1. Ask connected users to protect unsent work. Stop the backend and wait for
+   it to exit; stopping it can interrupt active sessions.
+2. Back up the package directory and any separately configured data,
+   frontend, or sounds directories. Keep the backup outside the package
+   directory and protect it because it can contain configuration and data.
+3. Extract the new archive into a separate empty directory. In the existing
+   package directory, replace the backend executable, `web`, `pi`, `sounds`,
+   `photon`, `LICENSE`, and `CREDITS.md` with the corresponding files from
+   that archive. Do not merge old and new generated directories. Leave
+   `config.toml`, `data`, and other user files in place.
+4. If `frontend` or `soundsDir` points outside the package, update those
+   resources separately as appropriate, without overwriting user files. A
+   packaged frontend must match the backend release.
+5. Restart the backend with the same options. Connected browser users should
+   protect unsent work and reload to use the new frontend.
+
+If replacement or startup fails, stop the backend and restore all generated
+files from the same backup before restarting. Preserve the current
+configuration and data, including any external paths, during recovery.
+
 ## Remote backend files
 
 When using a remote backend, project folders, session import paths, and export
