@@ -42,7 +42,11 @@ it("uses the shared channel, refreshes conflicts, and links an eligible release"
           { error: { code: "channel-changed", message: "Channel changed." } },
           { status: 409 },
         );
-      return Response.json({ status: "available", version: "1.3.0-beta.1", notes: "" });
+      return Response.json({
+        status: "available",
+        version: "1.3.0-beta.1",
+        notes: "## Backend fixes\n\n- Improved recovery",
+      });
     }
     return Response.json({ target: "standalone", includePrerelease });
   });
@@ -65,15 +69,17 @@ it("uses the shared channel, refreshes conflicts, and links an eligible release"
     expect(container.textContent).toContain("Another client changed");
     await act(async () => check.click());
     await vi.waitFor(() => expect(container.textContent).toContain("1.3.0-beta.1 is available"));
-    expect(container.querySelector("a")?.href).toBe(
-      "https://github.com/akash07k/goldfinch/releases/tag/v1.3.0-beta.1",
+    expect(container.textContent).toContain("Improved recovery");
+    const release = [...container.querySelectorAll("a")].find((item) =>
+      item.textContent?.includes("Open the backend release"),
     );
+    expect(release?.href).toBe("https://github.com/akash07k/goldfinch/releases/tag/v1.3.0-beta.1");
     await act(async () => {
       select.value = "stable";
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     expect(includePrerelease).toBe(false);
-    expect(container.querySelector("a")).toBeNull();
+    expect(container.textContent).not.toContain("Improved recovery");
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -124,8 +130,12 @@ it("opens a release in the system browser from a desktop client", async () => {
     await act(async () => root.render(<BackendUpdateControls />));
     await vi.waitFor(() => expect(container.querySelector("button")).not.toBeNull());
     await act(async () => container.querySelector("button")!.click());
-    await vi.waitFor(() => expect(container.querySelector("a")).not.toBeNull());
-    await act(async () => container.querySelector("a")!.click());
+    await vi.waitFor(() => expect(container.querySelectorAll("a")).toHaveLength(2));
+    const release = [...container.querySelectorAll("a")].find((item) =>
+      item.textContent?.includes("Open the backend release"),
+    );
+    if (!release) throw new Error("Missing backend release link.");
+    await act(async () => release.click());
     expect(invoke).toHaveBeenCalledWith("plugin:desktop|open_provider_url", {
       url: "https://github.com/akash07k/goldfinch/releases/tag/v1.1.0",
     });

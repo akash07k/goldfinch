@@ -11,6 +11,8 @@ vi.mock("../../platform/platform", () => ({
   checkUpdates: vi.fn(),
   downloadUpdate: vi.fn(),
   installUpdate: vi.fn(),
+  hasDesktop: () => false,
+  openProviderUrl: vi.fn(),
 }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 afterEach(() => vi.resetAllMocks());
@@ -41,6 +43,8 @@ it("requires explicit check and download before installation and protects unsave
     expect(checkUpdates).not.toHaveBeenCalled();
     await act(async () => check.click());
     expect(container.textContent).toContain("Version 0.1.1 is available.");
+    expect(container.textContent).toContain("Release notes are unavailable");
+    expect(container.textContent).toContain("View complete changelog");
     expect(downloadUpdate).not.toHaveBeenCalled();
     await act(async () => download.click());
     expect(installUpdate).not.toHaveBeenCalled();
@@ -66,6 +70,28 @@ it("requires explicit check and download before installation and protects unsave
     await act(async () => install.click());
     expect(installUpdate).toHaveBeenCalledTimes(1);
     expect(container.textContent).toContain("Follow the Quit prompts");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("renders the selected desktop release notes safely", async () => {
+  vi.mocked(checkUpdates).mockResolvedValue({
+    status: "available",
+    version: "0.1.1",
+    notes: "## Improvements\n\n- Better updates\n\n<script>unsafe()</script>",
+  });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<UpdateSettings available unsavedSettings={false} />));
+    await act(async () => button(container, "Check for updates").click());
+    expect(container.textContent).toContain("Better updates");
+    expect(container.querySelector("script")).toBeNull();
+    expect(container.querySelector("a")?.href).toBe(
+      "https://github.com/akash07k/goldfinch/blob/main/CHANGELOG.md",
+    );
   } finally {
     await act(async () => root.unmount());
     container.remove();

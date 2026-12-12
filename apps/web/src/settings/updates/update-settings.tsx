@@ -4,8 +4,9 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { NativeSelect } from "@/components/ui/native-select";
 import { toastForeground } from "../../feedback/foreground-toast";
 import { checkUpdates, downloadUpdate, installUpdate } from "../../platform/platform";
+import { ReleaseNotes } from "./release-notes";
 
-type Update = { version: string; downloaded: boolean };
+type Update = { version: string; notes: string; downloaded: boolean };
 
 export function UpdateSettings({
   available,
@@ -46,7 +47,7 @@ export function UpdateSettings({
           channel === "installed" ? undefined : channel === "prerelease",
         );
         if (result.status === "available") {
-          setUpdate({ version: result.version, downloaded: false });
+          setUpdate({ version: result.version, notes: result.notes, downloaded: false });
           nextMessage = `Version ${result.version} is available.`;
         } else {
           nextMessage = "Goldfinch is up to date.";
@@ -148,6 +149,7 @@ export function UpdateSettings({
       {installUnavailableReason && <p>{installUnavailableReason}</p>}
       {unsavedSettings && <p>Save or discard unsaved settings before installing an update.</p>}
       {message && <p>{message}</p>}
+      {update && <ReleaseNotes notes={update.notes} />}
     </section>
   );
 }

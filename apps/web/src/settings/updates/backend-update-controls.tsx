@@ -4,6 +4,7 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { NativeSelect } from "@/components/ui/native-select";
 import { captureRequestOwner, HttpError, postJson, requestJson } from "../../platform/http";
 import { hasDesktop, openProviderUrl } from "../../platform/platform";
+import { ReleaseNotes } from "./release-notes";
 
 type BackendTarget = { target: "desktop" } | { target: "standalone"; includePrerelease: boolean };
 type Update = { status: "none" } | { status: "available"; version: string; notes: string };
@@ -172,23 +173,26 @@ export function BackendUpdateControls() {
               </Button>
               <p>Checks consider only the most recent 100 GitHub releases.</p>
               {update?.status === "available" && (
-                <p>
-                  <a
-                    href={`https://github.com/akash07k/goldfinch/releases/tag/v${encodeURIComponent(update.version)}`}
-                    className="underline underline-offset-4"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={(event) => {
-                      if (!hasDesktop()) return;
-                      event.preventDefault();
-                      void openProviderUrl(event.currentTarget.href).catch((error: unknown) => {
-                        if (current()) setMessage(`Cannot open the release: ${detail(error)}`);
-                      });
-                    }}
-                  >
-                    Open the backend release on GitHub
-                  </a>
-                </p>
+                <>
+                  <ReleaseNotes notes={update.notes} />
+                  <p>
+                    <a
+                      href={`https://github.com/akash07k/goldfinch/releases/tag/v${encodeURIComponent(update.version)}`}
+                      className="underline underline-offset-4"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(event) => {
+                        if (!hasDesktop()) return;
+                        event.preventDefault();
+                        void openProviderUrl(event.currentTarget.href).catch((error: unknown) => {
+                          if (current()) setMessage(`Cannot open the release: ${detail(error)}`);
+                        });
+                      }}
+                    >
+                      Open the backend release on GitHub
+                    </a>
+                  </p>
+                </>
               )}
             </>
           ) : (

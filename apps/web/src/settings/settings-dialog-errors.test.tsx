@@ -15,6 +15,8 @@ vi.mock("../platform/platform", () => ({
   checkUpdates: vi.fn(),
   downloadUpdate: vi.fn(),
   installUpdate: vi.fn(),
+  hasDesktop: () => false,
+  openProviderUrl: vi.fn(),
 }));
 vi.mock("./settings-api", () => ({
   loadSoundThemes: vi.fn().mockRejectedValue(new Error("Cannot read sounds.")),
