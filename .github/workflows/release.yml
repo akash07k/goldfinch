@@ -1,0 +1,190 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    outputs:
+      version: ${{ steps.metadata.outputs.version }}
+      channel: ${{ steps.metadata.outputs.channel }}
+      previous: ${{ steps.predecessor.outputs.previous }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Bun
+        run: |
+          npm install --global bun@1.4.5
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((bun --version) -ne "1.4.5") { throw "Expected Bun 1.4.5." }
+      - name: Validate release metadata
+        id: metadata
+        run: |
+          $json = bun --no-install tools\release\metadata-main.ts $env:GITHUB_REF_NAME
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $metadata = $json | ConvertFrom-Json
+          $channel = if ($metadata.prerelease) { "prerelease" } else { "stable" }
+          "version=$($metadata.version)" >> $env:GITHUB_OUTPUT
+          "channel=$channel" >> $env:GITHUB_OUTPUT
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+      - name: Update Rust stable toolchain
+        run: rustup update stable --no-self-update
+      - name: Fetch locked Cargo dependencies
+        run: cargo fetch --locked
+      - name: Run project tests
+        run: bun x --no-install vp run --no-cache test
+      - name: Run native tests
+        run: cargo test -p goldfinch
+      - name: Install Velopack
+        run: |
+          dotnet tool install --global vpk --version 1.2.161 --allow-roll-forward
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "$HOME\.dotnet\tools" >> $env:GITHUB_PATH
+      - name: Run Velopack integration test
+        run: bun --no-install test tools\portable\feed.integration.test.ts
+      - name: Obtain and verify predecessor
+        id: predecessor
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.metadata.outputs.version }}
+          CHANNEL: ${{ steps.metadata.outputs.channel }}
+        run: |
+          $releases = gh api "repos/{owner}/{repo}/releases?per_page=100" --paginate --slurp
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $selected = ($releases -join "`n") | bun --no-install tools\release\predecessor-main.ts $env:VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $previous = $selected | ConvertFrom-Json
+          $directory = Join-Path $PWD "dist\velopack\$env:CHANNEL"
+          if ($null -ne $previous) {
+            New-Item -ItemType Directory -Force -Path $directory | Out-Null
+            gh release download $previous.tag --dir $directory --pattern $previous.package --pattern releases.win.json
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            bun --no-install tools\release\predecessor-check-main.ts $directory $env:VERSION $previous.version
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            "previous=$($previous.version)" >> $env:GITHUB_OUTPUT
+          } else {
+            bun --no-install tools\release\predecessor-check-main.ts $directory $env:VERSION
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            "previous=" >> $env:GITHUB_OUTPUT
+          }
+      - name: Build Velopack packages
+        run: bun x --no-install vp run --no-cache build:velopack
+      - name: Build Windows standalone package
+        run: bun x --no-install vp run --no-cache build:standalone
+      - name: Assemble and inspect Windows assets
+        env:
+          VERSION: ${{ steps.metadata.outputs.version }}
+          CHANNEL: ${{ steps.metadata.outputs.channel }}
+          PREVIOUS: ${{ steps.predecessor.outputs.previous }}
+        run: |
+          $directory = Join-Path $PWD "dist\velopack\$env:CHANNEL"
+          $standalone = Join-Path $directory "Goldfinch-backend-windows-x64.zip"
+          tar --format=zip -cf $standalone -C "dist\standalone" .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = ($env:VERSION -split '\+')[0]
+          $full = Join-Path $directory "Goldfinch-$version-full.nupkg"
+          $assets = @($full, (Join-Path $directory "Goldfinch-win-Portable.zip"), $standalone)
+          foreach ($file in $assets) {
+            bun --no-install tools\release\archive-main.ts $file
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          if ($env:PREVIOUS) {
+            $oldVersion = ($env:PREVIOUS -split '\+')[0]
+            $old = Join-Path $directory "Goldfinch-$oldVersion-full.nupkg"
+            $delta = Join-Path $directory "Goldfinch-$version-delta.nupkg"
+            bun --no-install tools\release\archive-main.ts $old
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            bun --no-install tools\release\archive-main.ts $delta --delta $old $full
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $assets += @($old, $delta)
+          }
+          $feedInspection = Join-Path $env:RUNNER_TEMP "goldfinch-feed-inspection"
+          New-Item -ItemType Directory -Path $feedInspection | Out-Null
+          Copy-Item (Join-Path $directory "releases.win.json") $feedInspection
+          bun --no-install tools\release\inspect-main.ts $feedInspection
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $transfer = Join-Path $env:RUNNER_TEMP "goldfinch-release"
+          New-Item -ItemType Directory -Path $transfer | Out-Null
+          Copy-Item $assets -Destination $transfer
+          Copy-Item (Join-Path $feedInspection "releases.win.json") $transfer
+      - name: Transfer inspected Windows assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: ${{ runner.temp }}\goldfinch-release\*
+          if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Bun
+        run: |
+          npm install --global bun@1.4.5
+          test "$(bun --version)" = "1.4.5"
+      - name: Validate release metadata
+        run: bun --no-install tools/release/metadata-main.ts "$GITHUB_REF_NAME" > /dev/null
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+      - name: Run backend tests
+        run: bun run --filter backend test
+      - name: Run standalone packaging tests
+        working-directory: tools/standalone
+        run: bun --no-install test stage.test.ts
+      - name: Build Linux standalone package
+        run: bun x --no-install vp run --no-cache build:standalone
+      - name: Assemble and inspect Linux asset
+        run: |
+          mkdir -p dist/release-linux
+          tar -czf dist/release-linux/Goldfinch-backend-linux-x64.tar.gz -C dist/standalone .
+          bun --no-install tools/release/archive-main.ts dist/release-linux/Goldfinch-backend-linux-x64.tar.gz
+      - name: Transfer inspected Linux asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-release
+          path: dist/release-linux/Goldfinch-backend-linux-x64.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: [windows, linux]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Bun
+        run: |
+          npm install --global bun@1.4.5
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((bun --version) -ne "1.4.5") { throw "Expected Bun 1.4.5." }
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-release
+          path: release-windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-release
+          path: release-linux
+      - name: Validate and publish draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PREVIOUS: ${{ needs.windows.outputs.previous }}
+        run: |
+          $arguments = @("tools\release\publish-main.ts", $env:GITHUB_REF_NAME, "release-windows", "release-linux")
+          if ($env:PREVIOUS) { $arguments += $env:PREVIOUS }
+          bun --no-install @arguments
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
