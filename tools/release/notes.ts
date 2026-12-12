@@ -31,6 +31,24 @@ export function parseVersion(value: string): Version {
   return { major, minor, patch, prerelease: match[4] };
 }
 
+export function versionFromTag(tag: string) {
+  if (!tag.startsWith("v")) return undefined;
+  const version = tag.slice(1);
+  try {
+    parseVersion(version);
+    return version;
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message.startsWith("Invalid semantic version:") ||
+        error.message.startsWith("Semantic version components are too large:"))
+    ) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
 export function suggestVersion(baseline: string, commits: string[]) {
   const { major, minor, patch } = parseVersion(baseline);
   let level: "patch" | "minor" | "breaking" = "patch";

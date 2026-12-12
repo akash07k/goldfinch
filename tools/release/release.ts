@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { readAppVersion } from "../portable/workspace";
 import { prepareVersionFiles } from "./files";
-import { parseVersion, prepareChangelog, suggestVersion } from "./notes";
+import { parseVersion, prepareChangelog, suggestVersion, versionFromTag } from "./notes";
 
 type Prompt = (message: string) => Promise<string>;
 type Report = (message: string) => void;
@@ -42,29 +42,11 @@ async function gitInteractive(root: string, args: string[]) {
   if (status !== 0) throw new Error(`git ${args[0]} failed with exit code ${status}.`);
 }
 
-function releaseVersion(tag: string) {
-  if (!tag.startsWith("v")) return undefined;
-  const version = tag.slice(1);
-  try {
-    parseVersion(version);
-    return version;
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      (error.message.startsWith("Invalid semantic version:") ||
-        error.message.startsWith("Semantic version components are too large:"))
-    ) {
-      return undefined;
-    }
-    throw error;
-  }
-}
-
 async function latestTags(root: string) {
   const output = await git(root, ["tag", "--merged", "HEAD", "--list", "v*"]);
   const tags = output
     .split("\n")
-    .map((tag) => ({ tag: tag.trim(), version: releaseVersion(tag.trim()) }))
+    .map((tag) => ({ tag: tag.trim(), version: versionFromTag(tag.trim()) }))
     .filter((entry): entry is { tag: string; version: string } => entry.version !== undefined)
     .sort((left, right) => Bun.semver.order(right.version, left.version));
   return { latest: tags[0], stable: tags.find((entry) => !parseVersion(entry.version).prerelease) };
