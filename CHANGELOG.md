@@ -5,7 +5,11 @@ Unreleased describe changes that have not yet been published.
 
 ## Unreleased
 
+- Manage desktop and standalone update checks from the Updates menu.
+- Choose prerelease updates independently for desktop and standalone backends.
+- Prompt browser clients to protect unsent work and reload after a backend version change.
 - Upgrade the Pi integration to 1.9.1 and update project dependencies.
+- Recognize Pi project trust decisions across equivalent Windows paths.
 - Restore the local desktop's last session and start reasoning disclosures collapsed.
 - Correct input-answer announcements and pause waiting reminders while a question is open.
 - Start the default generation sound every two seconds at half its former amplitude.
