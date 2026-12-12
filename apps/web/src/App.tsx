@@ -99,7 +99,7 @@ function App() {
     retry: retryFeedback,
   } = useDesktopFeedback(isRemoteMode() ? "unavailable" : desktop, selectedSessionId);
   const sessionControls = useRef<SessionControls>(null);
-  const settingsControl = useRef<{ open: (section?: "logging" | "updates") => boolean }>(null);
+  const settingsControl = useRef<{ open: (section?: "logging") => boolean }>(null);
   const hotkeysControl = useRef<{ open: () => boolean }>(null);
   const providerControl = useRef<{ open: (provider?: string) => boolean }>(null);
   const savingSendKey = useRef(false);
@@ -458,8 +458,6 @@ function App() {
         <SettingsDialog
           settings={state?.settings}
           appVersion={state?.appVersion}
-          desktopVersion={updates.version}
-          desktopVersionError={updates.error}
           available={Boolean(state) && connection === "connected"}
           sessionId={connection === "connected" ? session?.sessionId : undefined}
           sessionReady={connection === "connected" && session?.status === "ready"}
@@ -478,12 +476,13 @@ function App() {
         />
         <UpdateMenu
           desktopAvailable={desktop === "available"}
-          localBackend={desktop === "available" && !isRemoteMode()}
+          available={Boolean(state) && connection === "connected"}
           backendVersion={state?.appVersion}
-          openDesktopUpdates={() => {
-            if (!settingsControl.current?.open("updates"))
-              announceForeground("Cannot open desktop updates while another dialog is open.");
-          }}
+          desktopVersion={updates.version}
+          desktopVersionError={updates.error}
+          installUnavailableReason={
+            isRemoteMode() ? "Select Local before installing a desktop update." : undefined
+          }
         />
         <ConnectionDialog />
       </Toolbar.Root>

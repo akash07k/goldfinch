@@ -11,20 +11,27 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { BackendUpdateControls } from "./backend-update-controls";
+import { UpdateSettings } from "./update-settings";
 
 export function UpdateMenu({
   desktopAvailable,
-  localBackend,
+  available,
   backendVersion,
-  openDesktopUpdates,
+  desktopVersion,
+  desktopVersionError,
+  installUnavailableReason,
 }: {
   desktopAvailable: boolean;
-  localBackend: boolean;
+  available: boolean;
   backendVersion?: string;
-  openDesktopUpdates: () => void;
+  desktopVersion?: string;
+  desktopVersionError?: string;
+  installUnavailableReason?: string;
 }) {
   const pending = useRef<"desktop" | "backend">(undefined);
+  const desktopTitle = useRef<HTMLHeadingElement>(null);
   const [backendOpen, setBackendOpen] = useState(false);
+  const [desktopOpen, setDesktopOpen] = useState(false);
 
   return (
     <>
@@ -33,7 +40,7 @@ export function UpdateMenu({
           if (open || !pending.current) return;
           const target = pending.current;
           pending.current = undefined;
-          if (target === "desktop") openDesktopUpdates();
+          if (target === "desktop") setDesktopOpen(true);
           else setBackendOpen(true);
         }}
       >
@@ -62,6 +69,28 @@ export function UpdateMenu({
           </Menu.Positioner>
         </Menu.Portal>
       </Menu.Root>
+      <Dialog open={desktopOpen} onOpenChange={setDesktopOpen}>
+        <DialogContent initialFocus={desktopTitle}>
+          <DialogHeader>
+            <DialogTitle ref={desktopTitle} tabIndex={-1}>
+              Desktop updates
+            </DialogTitle>
+            <DialogDescription>
+              Check and install updates to the desktop application.
+            </DialogDescription>
+          </DialogHeader>
+          {desktopOpen && (
+            <UpdateSettings
+              desktopVersion={desktopVersion}
+              desktopVersionError={desktopVersionError}
+              available={available}
+              unsavedSettings={false}
+              installUnavailableReason={installUnavailableReason}
+            />
+          )}
+          <DialogFooter showCloseButton />
+        </DialogContent>
+      </Dialog>
       <Dialog open={backendOpen} onOpenChange={setBackendOpen}>
         <DialogContent>
           <DialogHeader>
@@ -72,11 +101,7 @@ export function UpdateMenu({
                 : "The connected backend version is unavailable."}
             </DialogDescription>
           </DialogHeader>
-          {localBackend ? (
-            <p>This backend is part of the desktop application and updates with it.</p>
-          ) : backendOpen ? (
-            <BackendUpdateControls />
-          ) : null}
+          {backendOpen && <BackendUpdateControls />}
           <DialogFooter showCloseButton />
         </DialogContent>
       </Dialog>

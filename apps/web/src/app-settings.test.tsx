@@ -154,7 +154,9 @@ it("opens the desktop updater from the menu and labels its separate backend vers
     await act(async () => action.click());
     await vi.waitFor(() => {
       expect(document.body.textContent).toContain("Desktop version 3.0.0");
-      expect(document.body.textContent).toContain("Connected backend version 2.0.0");
+      expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain(
+        "Connected backend version 2.0.0",
+      );
       expect(document.body.textContent).toContain(
         "Select Local before installing a desktop update.",
       );

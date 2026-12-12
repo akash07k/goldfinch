@@ -34,7 +34,6 @@ import { PiSettingsDialog } from "./pi/pi-settings-dialog";
 import { McpManagerDialog } from "./mcp/mcp-manager-dialog";
 import { PackageManagerDialog } from "./packages/package-manager-dialog";
 import { SystemPromptDialog } from "./system-prompts/system-prompt-dialog";
-import { UpdateSettings } from "./updates/update-settings";
 import { useSettingsDraft, type SettingsActions, type SettingsSection } from "./use-settings-draft";
 import { isRemoteMode } from "../platform/http";
 import { LocalNetworkSettings } from "./local-network/local-network-settings";
@@ -43,8 +42,6 @@ import type { useLocalNetwork } from "./local-network/use-local-network";
 export function SettingsDialog({
   settings,
   appVersion,
-  desktopVersion,
-  desktopVersionError,
   available,
   desktopAvailable,
   sessionId,
@@ -57,20 +54,18 @@ export function SettingsDialog({
 }: {
   settings: Settings | undefined;
   appVersion?: string;
-  desktopVersion?: string;
-  desktopVersionError?: string;
   available: boolean;
   desktopAvailable: boolean;
   sessionId?: string;
   sessionReady?: boolean;
   actions: SettingsActions;
   openFile: (action: "open-logs" | "open-settings") => Promise<void>;
-  controlRef?: Ref<{ open: (section?: "logging" | "updates") => boolean }>;
+  controlRef?: Ref<{ open: (section?: "logging") => boolean }>;
   toolbar?: boolean;
   localNetwork?: ReturnType<typeof useLocalNetwork>;
 }) {
   const [open, setOpen] = useState(false);
-  const [focusSection, setFocusSection] = useState<"logging" | "updates">();
+  const [focusSection, setFocusSection] = useState<"logging">();
   const [confirming, setConfirming] = useState(false);
   const [themes, setThemes] = useState<string[]>();
   const [themeError, setThemeError] = useState("");
@@ -78,7 +73,6 @@ export function SettingsDialog({
   const trigger = useRef<HTMLButtonElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const loggingHeading = useRef<HTMLHeadingElement>(null);
-  const updatesHeading = useRef<HTMLHeadingElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement>(null);
@@ -271,13 +265,7 @@ export function SettingsDialog({
         }}
       >
         <DialogContent
-          initialFocus={
-            focusSection === "logging"
-              ? loggingHeading
-              : focusSection === "updates"
-                ? updatesHeading
-                : title
-          }
+          initialFocus={focusSection === "logging" ? loggingHeading : title}
           finalFocus={() =>
             returnFocus.current?.isConnected ? returnFocus.current : trigger.current
           }
@@ -540,18 +528,6 @@ export function SettingsDialog({
               )}
               {fileError && <p>{fileError}</p>}
             </section>
-            {desktopAvailable && (
-              <UpdateSettings
-                headingRef={updatesHeading}
-                desktopVersion={desktopVersion}
-                desktopVersionError={desktopVersionError}
-                available={available && !draft.saving && !draft.picking && !quitPaused}
-                unsavedSettings={draft.dirty.length > 0}
-                installUnavailableReason={
-                  isRemoteMode() ? "Select Local before installing a desktop update." : undefined
-                }
-              />
-            )}
             <DialogFooter>
               <Button
                 ref={closeButton}

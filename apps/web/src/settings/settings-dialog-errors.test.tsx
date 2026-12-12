@@ -4,7 +4,6 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { defaultSettings } from "contracts";
 import { toastForeground } from "../feedback/foreground-toast";
-import { checkUpdates, downloadUpdate, installUpdate } from "../platform/platform";
 import { installQuitDraftBridge } from "../platform/quit-draft";
 import { setRemoteMode } from "../platform/http";
 import { SettingsDialog } from "./settings-dialog";
@@ -35,9 +34,7 @@ vi.mock("./providers/defaults/provider-defaults-api", () => ({
 }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-it("blocks update installation while Settings has unsaved changes", async () => {
-  vi.mocked(checkUpdates).mockResolvedValue({ status: "available", version: "0.1.1", notes: "" });
-  vi.mocked(downloadUpdate).mockResolvedValue();
+it("keeps update actions out of Settings", async () => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -61,22 +58,9 @@ it("blocks update installation while Settings has unsaved changes", async () => 
     const button = (label: string) =>
       [...document.querySelectorAll("button")].find((item) => item.textContent === label)!;
     await act(async () => button("Settings").click());
-    await act(async () => button("Check for updates").click());
-    await act(async () => button("Download update").click());
-    const select = document.querySelector<HTMLSelectElement>("#settings-send-key")!;
-    const original = select.value;
-    await act(async () => {
-      select.value = original === "enter" ? "ctrl-enter" : "enter";
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    expect(button("Install and restart").getAttribute("aria-disabled")).toBe("true");
-    await act(async () => button("Install and restart").click());
-    expect(installUpdate).not.toHaveBeenCalled();
-    await act(async () => {
-      select.value = original;
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    expect(button("Install and restart").getAttribute("aria-disabled")).toBe("false");
+    expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain(
+      "Install and restart",
+    );
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -113,7 +97,6 @@ it("identifies backend-owned settings files while using a remote desktop connect
     expect(document.body.textContent).toContain(
       "Open the backend's logs and settings on the backend machine.",
     );
-    expect(document.body.textContent).toContain("Select Local before installing a desktop update.");
     expect(openFile).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
