@@ -7,9 +7,19 @@ use std::{
 
 use goldfinch_line_limit::{Exception, check_tree};
 
+fn test_root() -> tempfile::TempDir {
+    let parent = std::env::temp_dir().join("goldfinch");
+    fs::create_dir_all(&parent).expect("create Goldfinch temporary directory");
+    tempfile::tempdir_in(parent).expect("create line-limit test directory")
+}
+
 #[test]
 fn counts_nonblank_lines_in_rust_and_typescript() {
-    let root = tempfile::tempdir().unwrap();
+    let root = test_root();
+    assert_eq!(
+        root.path().parent(),
+        Some(std::env::temp_dir().join("goldfinch").as_path())
+    );
     for (name, code) in [("under.rs", "let x = 1;"), ("under.ts", "const x = 1;")] {
         fs::write(
             root.path().join(name),
@@ -39,7 +49,7 @@ fn counts_nonblank_lines_in_rust_and_typescript() {
 
 #[test]
 fn enforces_a_specific_finite_exception() {
-    let root = tempfile::tempdir().unwrap();
+    let root = test_root();
     let exceptions = [Exception {
         path: PathBuf::from("large.rs"),
         max_lines: 620,
@@ -57,7 +67,7 @@ fn enforces_a_specific_finite_exception() {
 
 #[test]
 fn counts_comment_only_lines_and_ignores_whitespace() {
-    let root = tempfile::tempdir().unwrap();
+    let root = test_root();
     for (name, line, last) in [
         ("source.rs", "let x = 1;", "// comment"),
         ("source.ts", "const x = 1;", "/* comment */"),
@@ -79,7 +89,7 @@ fn counts_comment_only_lines_and_ignores_whitespace() {
 
 #[test]
 fn counts_embedded_code_once_per_physical_line() {
-    let root = tempfile::tempdir().unwrap();
+    let root = test_root();
     fs::write(
         root.path().join("index.html"),
         "<script>const x = 1;</script>\n".repeat(601),
@@ -93,7 +103,7 @@ fn counts_embedded_code_once_per_physical_line() {
 
 #[test]
 fn counts_comment_only_lines_inside_embedded_code() {
-    let root = tempfile::tempdir().unwrap();
+    let root = test_root();
     let source = format!(
         "<script>const first = 1;\n{}{}const last = 1;</script>\n",
         "// comment\n".repeat(50),
@@ -107,7 +117,7 @@ fn counts_comment_only_lines_inside_embedded_code() {
 
 #[test]
 fn rejects_invalid_exceptions_and_unreadable_roots() {
-    let root = tempfile::tempdir().unwrap();
+    let root = test_root();
     let invalid = [Exception {
         path: PathBuf::from("file.rs"),
         max_lines: 600,
@@ -119,7 +129,7 @@ fn rejects_invalid_exceptions_and_unreadable_roots() {
 
 #[test]
 fn rejects_broad_unjustified_and_unmatched_exceptions() {
-    let root = tempfile::tempdir().unwrap();
+    let root = test_root();
     fs::write(root.path().join("file.rs"), "let x = 1;\n").unwrap();
     for (path, reason) in [
         ("*.rs", "Wildcard"),
@@ -137,7 +147,7 @@ fn rejects_broad_unjustified_and_unmatched_exceptions() {
 
 #[test]
 fn reports_source_read_errors() {
-    let root = tempfile::tempdir().unwrap();
+    let root = test_root();
     fs::write(root.path().join("invalid.ts"), [0xff]).unwrap();
     let error = check_tree(root.path(), &[]).unwrap_err();
     assert!(error.contains("invalid.ts"));
@@ -146,14 +156,14 @@ fn reports_source_read_errors() {
 
 #[test]
 fn ignores_binary_wave_assets() {
-    let root = tempfile::tempdir().unwrap();
+    let root = test_root();
     fs::write(root.path().join("sound.wav"), [0xff]).unwrap();
     assert!(check_tree(root.path(), &[]).unwrap().is_empty());
 }
 
 #[test]
 fn counts_unknown_file_types_conservatively() {
-    let root = tempfile::tempdir().unwrap();
+    let root = test_root();
     fs::write(root.path().join("source.unknown"), "content\n".repeat(601)).unwrap();
     let violations = check_tree(root.path(), &[]).unwrap();
     assert_eq!(violations.len(), 1);
@@ -162,7 +172,7 @@ fn counts_unknown_file_types_conservatively() {
 
 #[test]
 fn includes_hidden_source_but_ignores_generated_directories() {
-    let root = tempfile::tempdir().unwrap();
+    let root = test_root();
     fs::create_dir(root.path().join("target")).unwrap();
     fs::write(
         root.path().join("target").join("generated.rs"),
