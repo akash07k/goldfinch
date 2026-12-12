@@ -3,13 +3,16 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { setRemoteMode } from "../../platform/http";
+import { toastForeground } from "../../feedback/foreground-toast";
 import { BackendUpdateControls } from "./backend-update-controls";
 
+vi.mock("../../feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 afterEach(() => {
   setRemoteMode(false);
   vi.unstubAllGlobals();
+  vi.clearAllMocks();
   delete window.__TAURI__;
 });
 
@@ -25,6 +28,74 @@ function requestedChannel(options: RequestInit | undefined) {
     throw new Error("Invalid update request body");
   return value.includePrerelease;
 }
+
+it("checks a connected standalone backend once and emits a local notice", async () => {
+  const fetchMock = vi.fn<typeof fetch>(async (input) =>
+    typeof input === "string" && input.endsWith("/check")
+      ? Response.json({ status: "available", version: "1.1.0", notes: "- Fix" })
+      : Response.json({ target: "standalone", includePrerelease: false }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const available = vi.fn();
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<BackendUpdateControls autoCheck onAvailable={available} />));
+    await vi.waitFor(() => expect(container.textContent).toContain("Backend version 1.1.0"));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(available).toHaveBeenLastCalledWith(true);
+    expect(toastForeground).toHaveBeenCalledWith(
+      "Backend version 1.1.0 is available. Open Updates to review it.",
+      "info",
+      false,
+    );
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("does not check a desktop-owned backend automatically", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({ target: "desktop" }));
+  vi.stubGlobal("fetch", fetchMock);
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<BackendUpdateControls autoCheck />));
+    await vi.waitFor(() => expect(container.textContent).toContain("updates with that desktop"));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("reports an automatic backend check failure without recording shared history", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (input) =>
+      typeof input === "string" && input.endsWith("/check")
+        ? Response.json({ error: { message: "GitHub unavailable." } }, { status: 502 })
+        : Response.json({ target: "standalone", includePrerelease: false }),
+    ),
+  );
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<BackendUpdateControls autoCheck />));
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain("Cannot check for updates: GitHub unavailable."),
+    );
+    expect(toastForeground).toHaveBeenCalledWith(
+      "Cannot check for updates: GitHub unavailable.",
+      "error",
+      false,
+    );
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
 
 it("uses the shared channel, refreshes conflicts, and links an eligible release", async () => {
   let includePrerelease = false;

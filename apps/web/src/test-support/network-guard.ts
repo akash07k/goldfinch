@@ -20,7 +20,11 @@ Object.defineProperties(globalThis, {
           return Promise.resolve(Response.json({ writeFailures: 0 }));
         if (input === "/api/conversation/question-recovery")
           return Promise.resolve(Response.json({ records: [], unreadable: 0 }));
+        if (input === "/api/backend-updates")
+          return Promise.resolve(Response.json({ target: "standalone", includePrerelease: false }));
       }
+      if (init?.method === "POST" && input === "/api/backend-updates/check")
+        return Promise.resolve(Response.json({ status: "none" }));
       return block("fetch");
     },
   },

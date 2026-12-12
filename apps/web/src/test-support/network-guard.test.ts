@@ -32,3 +32,17 @@ it("supplies read-only notification fixtures without allowing network writes", a
   expect(() => fetch("/api/notifications", { method: "POST" })).toThrow(/Unexpected fetch/);
   expect(reportBlockedRequests).toThrow(/Unexpected fetch/);
 });
+
+it("supplies update-check fixtures without permitting channel changes", async () => {
+  expect(await (await fetch("/api/backend-updates")).json()).toEqual({
+    target: "standalone",
+    includePrerelease: false,
+  });
+  expect(await (await fetch("/api/backend-updates/check", { method: "POST" })).json()).toEqual({
+    status: "none",
+  });
+  expect(() => fetch("/api/backend-updates/channel", { method: "POST" })).toThrow(
+    /Unexpected fetch/,
+  );
+  expect(reportBlockedRequests).toThrow(/Unexpected fetch/);
+});

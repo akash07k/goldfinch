@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Menu } from "@base-ui/react/menu";
 import { Toolbar } from "@base-ui/react/toolbar";
 import { Button } from "@/components/ui/button";
@@ -32,6 +32,7 @@ export function UpdateMenu({
   const desktopTitle = useRef<HTMLHeadingElement>(null);
   const [backendOpen, setBackendOpen] = useState(false);
   const [desktopOpen, setDesktopOpen] = useState(false);
+  const [backendAvailable, setBackendAvailable] = useState(false);
 
   return (
     <>
@@ -44,7 +45,9 @@ export function UpdateMenu({
           else setBackendOpen(true);
         }}
       >
-        <Menu.Trigger render={<Toolbar.Button render={<Button />} />}>Updates</Menu.Trigger>
+        <Menu.Trigger render={<Toolbar.Button render={<Button />} />}>
+          Updates{available && backendAvailable ? " (update available)" : ""}
+        </Menu.Trigger>
         <Menu.Portal>
           <Menu.Positioner>
             <Menu.Popup
@@ -91,6 +94,18 @@ export function UpdateMenu({
           <DialogFooter showCloseButton />
         </DialogContent>
       </Dialog>
+      {available ? (
+        <BackendUpdateControls autoCheck onAvailable={setBackendAvailable}>
+          {(content) => backendDialog(content)}
+        </BackendUpdateControls>
+      ) : (
+        backendDialog(<p>Reconnect to check for backend updates.</p>)
+      )}
+    </>
+  );
+
+  function backendDialog(content: ReactNode) {
+    return (
       <Dialog open={backendOpen} onOpenChange={setBackendOpen}>
         <DialogContent>
           <DialogHeader>
@@ -101,10 +116,10 @@ export function UpdateMenu({
                 : "The connected backend version is unavailable."}
             </DialogDescription>
           </DialogHeader>
-          {backendOpen && <BackendUpdateControls />}
+          {content}
           <DialogFooter showCloseButton />
         </DialogContent>
       </Dialog>
-    </>
-  );
+    );
+  }
 }
