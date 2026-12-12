@@ -2,8 +2,8 @@ import { afterEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { testTempRoot } from "../test-temp";
 import { inspectReleaseFeed } from "./feed";
 
 const fixtures: string[] = [];
@@ -13,7 +13,7 @@ afterEach(async () => {
 });
 
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-feed-test-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-feed-test-"));
   fixtures.push(root);
   const directory = join(root, "releases");
   const source = join(root, "source");

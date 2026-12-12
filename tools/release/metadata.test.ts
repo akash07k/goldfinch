@@ -1,9 +1,9 @@
 import { afterEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { readAppVersion } from "../portable/workspace";
+import { testTempRoot } from "../test-temp";
 import { releaseMetadata } from "./metadata";
 
 const fixtures: string[] = [];
@@ -13,7 +13,7 @@ afterEach(async () => {
 });
 
 it("validates the tag and selects the matching release notes", async () => {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-release-metadata-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-release-metadata-"));
   fixtures.push(root);
   const desktop = join(root, "apps", "desktop", "src-tauri");
   await mkdir(desktop, { recursive: true });

@@ -1,8 +1,8 @@
 import { afterEach, it } from "bun:test";
 import { rejects, strictEqual, throws } from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { testTempRoot } from "../test-temp";
 import { readAppVersion, releaseBuildEnvironment, validateWorkspace } from "./workspace";
 
 const fixtures: string[] = [];
@@ -42,7 +42,7 @@ it("preserves compiler flags while remapping release build paths", () => {
 });
 
 it("reads the application version from the desktop Cargo manifest", async () => {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-version-test-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-version-test-"));
   fixtures.push(root);
   const desktop = join(root, "apps", "desktop", "src-tauri");
   await mkdir(desktop, { recursive: true });
@@ -62,7 +62,7 @@ it("reads the application version from the desktop Cargo manifest", async () => 
 });
 
 it("requires installed direct dependencies to match their declared versions", async () => {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-workspace-test-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-workspace-test-"));
   fixtures.push(root);
   const backend = join(root, "apps", "backend");
   const contracts = join(root, "packages", "contracts");
