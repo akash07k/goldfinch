@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { Toolbar } from "@base-ui/react/toolbar";
 import { expect, it, vi } from "vite-plus/test";
 import { checkUpdates, downloadUpdate, installUpdate } from "../../platform/platform";
+import { installQuitDraftBridge } from "../../platform/quit-draft";
 import { UpdateMenu } from "./update-menu";
 
 vi.mock("../../platform/platform", () => ({
@@ -87,6 +88,53 @@ it("keeps the startup desktop result when its dialog opens and closes", async ()
     expect(downloadUpdate).not.toHaveBeenCalled();
     expect(installUpdate).not.toHaveBeenCalled();
   } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("blocks desktop installation while a guarded Quit is in progress", async () => {
+  vi.mocked(checkUpdates).mockResolvedValueOnce({
+    status: "available",
+    version: "2.0.0",
+    notes: "",
+  });
+  vi.mocked(downloadUpdate).mockResolvedValueOnce();
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ target: "desktop" })));
+  const reply = vi.fn().mockResolvedValue(undefined);
+  const dispose = installQuitDraftBridge(reply);
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <Toolbar.Root>
+          <UpdateMenu desktopAvailable available />
+        </Toolbar.Root>,
+      ),
+    );
+    await vi.waitFor(() => expect(container.textContent).toContain("Updates (update available)"));
+    await click("Updates (update available)");
+    await click("Desktop updates (update available)");
+    await click("Download update");
+    await act(async () =>
+      window.dispatchEvent(new CustomEvent("goldfinch:prepare-quit", { detail: "update-test" })),
+    );
+    await vi.waitFor(() => expect(reply).toHaveBeenCalledWith("update-test", null, []));
+    const install = [...document.querySelectorAll("button")].find(
+      (item) => item.textContent === "Install and restart",
+    );
+    expect(install?.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => install?.click());
+    expect(installUpdate).not.toHaveBeenCalled();
+    await act(async () =>
+      window.dispatchEvent(new CustomEvent("goldfinch:release-quit", { detail: "update-test" })),
+    );
+    expect(install?.getAttribute("aria-disabled")).toBe("false");
+  } finally {
+    dispose();
     await act(async () => root.unmount());
     container.remove();
     vi.clearAllMocks();

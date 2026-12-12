@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Menu } from "@base-ui/react/menu";
 import { Toolbar } from "@base-ui/react/toolbar";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { BackendUpdateControls } from "./backend-update-controls";
 import { UpdateSettings } from "./update-settings";
+import { isQuitDraftPaused, subscribeQuitDraft } from "../../platform/quit-draft";
 
 export function UpdateMenu({
   desktopAvailable,
@@ -34,6 +35,7 @@ export function UpdateMenu({
   const [desktopOpen, setDesktopOpen] = useState(false);
   const [backendAvailable, setBackendAvailable] = useState(false);
   const [desktopUpdateAvailable, setDesktopUpdateAvailable] = useState(false);
+  const quitPaused = useSyncExternalStore(subscribeQuitDraft, isQuitDraftPaused, isQuitDraftPaused);
   const updateAvailable =
     (desktopAvailable && desktopUpdateAvailable) || (available && backendAvailable);
 
@@ -48,7 +50,7 @@ export function UpdateMenu({
           else setBackendOpen(true);
         }}
       >
-        <Menu.Trigger render={<Toolbar.Button render={<Button />} />}>
+        <Menu.Trigger disabled={quitPaused} render={<Toolbar.Button render={<Button />} />}>
           Updates{updateAvailable ? " (update available)" : ""}
         </Menu.Trigger>
         <Menu.Portal>
@@ -80,7 +82,7 @@ export function UpdateMenu({
         <UpdateSettings
           desktopVersion={desktopVersion}
           desktopVersionError={desktopVersionError}
-          available={available}
+          available={available && !quitPaused}
           unsavedSettings={false}
           installUnavailableReason={installUnavailableReason}
           autoCheck
