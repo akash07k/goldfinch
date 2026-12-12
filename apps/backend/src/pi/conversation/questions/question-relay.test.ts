@@ -1,9 +1,9 @@
 import { afterEach, expect, it } from "bun:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { validateQuestionForm } from "contracts";
+import { testTempRoot } from "../../../test-support/temp";
 import { createInputRequests } from "../../extensions/input";
 import { createQuestionJournal } from "../../extensions/question-journal";
 import { createQuestionRequests } from "../../extensions/question-requests";
@@ -32,7 +32,7 @@ async function fixture(
     journal: ReturnType<typeof createQuestionJournal>,
   ) => ReturnType<typeof createQuestionJournal> = (journal) => journal,
 ) {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-relay-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-relay-"));
   roots.push(root);
   const questions = createQuestionRequests(wrapJournal(createQuestionJournal(root)), (error) => {
     throw error;

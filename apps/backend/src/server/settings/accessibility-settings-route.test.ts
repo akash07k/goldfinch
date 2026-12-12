@@ -1,7 +1,7 @@
 import { expect, it, spyOn } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { testTempRoot } from "../../test-support/temp";
 import { loadSoundThemes, saveAccessibility } from "../../../../web/src/settings/settings-api";
 import { createRemoteSoundPlayer } from "../../../../web/src/feedback/remote-sounds";
 import { setRemoteController, setRemoteMode } from "../../../../web/src/platform/http";
@@ -12,7 +12,7 @@ import { createRemoteApi } from "../connection/remote-api";
 import { Hono } from "hono";
 
 it("saves accessibility settings, publishes changes, and preserves external edits", async () => {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-accessibility-settings-test-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-accessibility-settings-test-"));
   const store = await loadSettings(root);
   const errors: Error[] = [];
   const unused = async () => {
@@ -88,7 +88,7 @@ it("saves accessibility settings, publishes changes, and preserves external edit
 });
 
 it("discovers theme folders at startup and reports discovery errors", async () => {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-sound-themes-test-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-sound-themes-test-"));
   const store = await loadSettings(root);
   const errors: Error[] = [];
   const bundled = join(root, "bundled");
@@ -144,7 +144,7 @@ it("discovers theme folders at startup and reports discovery errors", async () =
 });
 
 it("serves only known theme cues, respecting custom theme precedence and missing cues", async () => {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-sound-cues-test-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-sound-cues-test-"));
   const bundled = join(root, "bundled");
   const custom = join(root, "sounds", "finch");
   const store = await loadSettings(root);
@@ -183,7 +183,7 @@ it("serves only known theme cues, respecting custom theme precedence and missing
 });
 
 it("plays remote theme data across the controller and settings route", async () => {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-sound-boundary-test-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-sound-boundary-test-"));
   const store = await loadSettings(root);
   await mkdir(join(root, "sounds", "Ocean"), { recursive: true });
   await writeFile(join(root, "sounds", "Ocean", "completion.wav"), Uint8Array.of(1, 2, 3));
@@ -264,7 +264,7 @@ it("plays remote theme data across the controller and settings route", async () 
 });
 
 it("connects the frontend client to real settings storage and preserves external edits", async () => {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-accessibility-client-test-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-accessibility-client-test-"));
   const store = await loadSettings(root);
   const unused = async () => {
     throw new Error("Unexpected settings action");
