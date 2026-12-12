@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { validateBackendControl, validateConversationEvent } from "../../packages/contracts/src";
 import { encodeFrame, FrameDecoder } from "../../apps/backend/src/control/frame";
+import { inspectArtifact, inspectionBuildPaths } from "../release/inspect";
 import { compileBackend } from "./compile";
 
 const fixtures: string[] = [];
@@ -27,10 +28,14 @@ it("compiles the standalone backend entry point", async () => {
   const output = await mkdtemp(join(tmpdir(), "goldfinch-standalone-compile-"));
   fixtures.push(output);
   const result = await compileBackend(resolve(import.meta.dir, "..", ".."), output, "standalone");
+  await inspectArtifact(output, inspectionBuildPaths());
   const frontend = join(output, "web");
   const guard = join(output, "guard.js");
   const marker = join(output, "guard-active");
+  const imageResult = join(output, "image-result.json");
   await mkdir(frontend);
+  await mkdir(join(output, "photon"));
+  await copyFile(result.photon, join(output, "photon", "photon_rs_bg.wasm"));
   await writeFile(join(frontend, "index.html"), "compiled standalone frontend");
   await writeFile(
     guard,
@@ -43,6 +48,14 @@ try {
   if (error.message !== "Compiled fixture blocked network access") throw error;
 }
 require("node:fs").writeFileSync(${JSON.stringify(marker)}, "active");
+process.env.BUN_OPTIONS = "";
+const imageWorker = new (require("node:worker_threads").Worker)("./src/utils/image-resize-worker.ts");
+imageWorker.once("message", (message) => require("node:fs").writeFileSync(${JSON.stringify(imageResult)}, JSON.stringify(message)));
+imageWorker.once("error", (error) => require("node:fs").writeFileSync(${JSON.stringify(imageResult)}, JSON.stringify({ error: error.message })));
+imageWorker.postMessage({
+  inputBytes: new Uint8Array(require("node:fs").readFileSync(${JSON.stringify(join(resolve(import.meta.dir, "..", ".."), "apps", "desktop", "src-tauri", "icons", "32x32.png"))})),
+  mimeType: "image/png",
+});
 process.stdin.on("data", () => process.emit("SIGTERM"));`,
   );
   const reservation = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
@@ -85,6 +98,10 @@ process.stdin.on("data", () => process.emit("SIGTERM"));`,
     expect(new TextDecoder().decode(first.value)).toContain(`listening at ${endpoint}`);
     expect(await Bun.file(marker).text()).toBe("active");
     expect(await (await fetch(endpoint)).text()).toBe("compiled standalone frontend");
+    const deadline = Date.now() + 10_000;
+    while (!existsSync(imageResult) && Date.now() < deadline) await Bun.sleep(50);
+    const image = JSON.parse(await readFile(imageResult, "utf8"));
+    expect(image.result).toMatchObject({ width: 32, height: 32 });
     await backend.stdin.write("stop\n");
     await backend.stdin.end();
     expect(await backend.exited).toBe(0);
@@ -102,6 +119,7 @@ it("compiles the backend and loads the bundled llama provider and client", async
   const output = await mkdtemp(join(tmpdir(), "goldfinch-compile-test-"));
   fixtures.push(output);
   const result = await compileBackend(resolve(import.meta.dir, "..", ".."), output);
+  await inspectArtifact(output, inspectionBuildPaths());
   expect(await Bun.file(result.backend).exists()).toBe(true);
   expect(await Bun.file(result.llama).exists()).toBe(true);
   const piSource = result.piDirectory.replaceAll("\\", "/").toLowerCase();

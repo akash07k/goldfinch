@@ -36,6 +36,7 @@ export async function compileBackend(
       );
     }
   };
+  const photonModule = resolvePi("@silvia-odwyer/photon-node");
   const importPath = (path: string) => JSON.stringify(path);
   const temporary = await mkdtemp(join(tmpdir(), "goldfinch-backend-compile-"));
   const backend = join(
@@ -110,6 +111,29 @@ export async function compileBackend(
       target: "bun",
       minify: { whitespace: true, syntax: false, identifiers: false },
       define: { PI_BUNDLED_NODE: "true" },
+      // Bun otherwise embeds Photon's build-machine directory in compiled binaries.
+      plugins: [
+        {
+          name: "packaged-photon",
+          setup(builder) {
+            builder.onLoad({ filter: /photon_rs\.js$/ }, async ({ path }) => {
+              if (path !== photonModule) return;
+              const source = await Bun.file(path).text();
+              const original = "require('path').join(__dirname, 'photon_rs_bg.wasm')";
+              if (source.split(original).length !== 2) {
+                throw new Error("Cannot locate the Photon WASM path in the installed package.");
+              }
+              return {
+                contents: source.replace(
+                  original,
+                  "require('path').join(require('path').dirname(process.execPath), 'photon', 'photon_rs_bg.wasm')",
+                ),
+                loader: "js",
+              };
+            });
+          },
+        },
+      ],
       compile: {
         outfile: backend,
         executablePath: process.execPath,
@@ -123,7 +147,7 @@ export async function compileBackend(
       backend,
       llama,
       piDirectory,
-      photon: join(dirname(resolvePi("@silvia-odwyer/photon-node")), "photon_rs_bg.wasm"),
+      photon: join(dirname(photonModule), "photon_rs_bg.wasm"),
     };
   } finally {
     await rm(temporary, { recursive: true, force: true });
