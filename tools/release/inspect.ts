@@ -1,10 +1,26 @@
 import { createReadStream } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { join, relative, resolve } from "node:path";
 
 const privateNames = new Set([".git", ".stepgate", ".underlay", ".ssh", ".env"]);
 
-export async function inspectArtifact(directory: string, buildPaths: string[]) {
+export function inspectionBuildPaths() {
+  return [
+    process.cwd(),
+    homedir(),
+    join(tmpdir(), "goldfinch-"),
+    ...[process.env.CARGO_HOME, process.env.RUSTUP_HOME]
+      .filter((path): path is string => Boolean(path))
+      .map((path) => resolve(path)),
+  ];
+}
+
+export async function inspectArtifact(
+  directory: string,
+  buildPaths: string[],
+  mode: "content" | "delta" = "content",
+) {
   if (!buildPaths.length || buildPaths.some((path) => !path.trim())) {
     throw new Error("Known build paths are required for artifact inspection.");
   }
@@ -36,7 +52,11 @@ export async function inspectArtifact(directory: string, buildPaths: string[]) {
       if (privateNames.has(name) || name.startsWith(".env.")) {
         throw new Error(`Artifact contains a private-file indicator: ${artifactPath}`);
       }
-      if (entry.isFile() && /\.(?:zip|nupkg|tar|tgz|gz|7z|xz|zst|diff|zsdiff)$/.test(name)) {
+      if (
+        entry.isFile() &&
+        (/\.(?:zip|nupkg|tar|tgz|gz|7z|xz|zst)$/.test(name) ||
+          (mode !== "delta" && /\.(?:diff|zsdiff)$/.test(name)))
+      ) {
         throw new Error(
           `Artifact contains an uninspected nested archive or delta: ${artifactPath}`,
         );

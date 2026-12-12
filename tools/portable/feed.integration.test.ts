@@ -2,6 +2,7 @@ import { afterEach, expect, it } from "bun:test";
 import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { inspectArchive } from "../release/archive";
 import { inspectReleaseFeed } from "./feed";
 
 const fixtures: string[] = [];
@@ -94,5 +95,9 @@ it("packages isolated stable and prerelease feeds with usable deltas", async () 
     const command = Bun.spawnSync(["tar", "-xOf", patched, "lib/app/Goldfinch.exe"]);
     if (command.exitCode !== 0) throw new Error(new TextDecoder().decode(command.stderr));
     expect(new Uint8Array(command.stdout)).toEqual(await Bun.file(executable).bytes());
+    await inspectArchive(join(directory, `Goldfinch-${version}-delta.nupkg`), ["Z:\\build-root"], {
+      base: join(directory, "Goldfinch-0.1.0-full.nupkg"),
+      full: join(directory, `Goldfinch-${version}-full.nupkg`),
+    });
   }
 }, 60_000);
