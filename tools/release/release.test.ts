@@ -91,6 +91,9 @@ it("prepares the first release while preserving unrelated staged changes and dec
   const { prompts, reports } = await release(root, ["", "n"]);
   expect(prompts[0]).toContain("[0.1.0]");
   expect(git(root, "tag", "--list")).toBe("v0.1.0");
+  expect(git(root, "for-each-ref", "--format=%(contents:subject)", "refs/tags/v0.1.0")).toBe(
+    "Release v0.1.0",
+  );
   expect(git(root, "diff", "--cached", "--name-only")).toBe("unrelated.txt");
   expect(git(root, "show", "--format=", "--name-only", "HEAD")).not.toContain("unrelated.txt");
   const changelog = await readFile(join(root, "CHANGELOG.md"), "utf8");

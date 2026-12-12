@@ -146,7 +146,7 @@ export async function prepareRelease(root: string, ask: Prompt, report: Report) 
       "--",
       ...releasePaths,
     ]);
-    await gitInteractive(root, ["tag", tag]);
+    await gitInteractive(root, ["tag", "-m", `Release ${tag}`, tag]);
   } catch (error) {
     throw new Error(
       "Release preparation failed. Inspect the release files, commit, and tag before retrying.",
