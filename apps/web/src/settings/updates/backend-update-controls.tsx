@@ -6,7 +6,7 @@ import { captureRequestOwner, HttpError, postJson, requestJson } from "../../pla
 import { hasDesktop, openProviderUrl } from "../../platform/platform";
 
 type BackendTarget = { target: "desktop" } | { target: "standalone"; includePrerelease: boolean };
-type Update = { status: "none" } | { status: "available"; version: string };
+type Update = { status: "none" } | { status: "available"; version: string; notes: string };
 
 function parseTarget(value: unknown): BackendTarget {
   if (typeof value === "object" && value !== null && "target" in value) {
@@ -28,9 +28,11 @@ function parseUpdate(value: unknown): Update {
       value.status === "available" &&
       "version" in value &&
       typeof value.version === "string" &&
-      value.version.length > 0
+      value.version.length > 0 &&
+      "notes" in value &&
+      typeof value.notes === "string"
     )
-      return { status: "available", version: value.version };
+      return { status: "available", version: value.version, notes: value.notes };
   }
   throw new Error("The backend returned an invalid update result.");
 }

@@ -47,6 +47,8 @@ pub enum CheckResult {
     Available {
         /// Version of the available release.
         version: String,
+        /// Markdown notes for the selected release, or an empty string when unavailable.
+        notes: String,
     },
 }
 
@@ -119,12 +121,13 @@ impl Updates {
             UpdateCheck::NoUpdateAvailable => Ok(CheckResult::NoUpdate),
             UpdateCheck::UpdateAvailable(update) => {
                 let version = update.TargetFullRelease.Version.clone();
+                let notes = update.TargetFullRelease.NotesMarkdown.clone();
                 *available = Some(AvailableUpdate {
                     manager,
                     update: *update,
                     downloaded: false,
                 });
-                Ok(CheckResult::Available { version })
+                Ok(CheckResult::Available { version, notes })
             }
         }
     }

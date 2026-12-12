@@ -1,9 +1,9 @@
 import { afterEach, expect, it } from "bun:test";
-import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inspectArchive } from "../release/archive";
-import { inspectReleaseFeed } from "./feed";
+import { inspectReleaseFeed, velopackPackArguments } from "./feed";
 
 const fixtures: string[] = [];
 
@@ -43,22 +43,19 @@ it("packages isolated stable and prerelease feeds with usable deltas", async () 
   }
 
   async function pack(directory: string, version: string) {
-    await run(
-      "pack",
-      "--packId",
-      "Goldfinch",
-      "--packVersion",
-      version,
-      "--packDir",
-      payload,
-      "--mainExe",
-      "Goldfinch.exe",
-      "--runtime",
-      "win-x64",
-      "--outputDir",
-      directory,
-      "--noInst",
-    );
+    const notes = join(root, "notes.md");
+    await writeFile(notes, `- Notes for ${version}`);
+    await run(...velopackPackArguments(version, payload, directory, notes));
+    const feed: unknown = JSON.parse(await readFile(join(directory, "releases.win.json"), "utf8"));
+    expect(feed).toMatchObject({
+      Assets: expect.arrayContaining([
+        expect.objectContaining({
+          Version: version,
+          Type: "Full",
+          NotesMarkdown: `- Notes for ${version}`,
+        }),
+      ]),
+    });
   }
 
   expect(await inspectReleaseFeed(stable, "0.1.0", "before")).toBeUndefined();

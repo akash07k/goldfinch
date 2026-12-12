@@ -34,7 +34,7 @@ vi.mock("./providers/defaults/provider-defaults-api", () => ({
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 it("blocks update installation while Settings has unsaved changes", async () => {
-  vi.mocked(checkUpdates).mockResolvedValue({ status: "available", version: "0.1.1" });
+  vi.mocked(checkUpdates).mockResolvedValue({ status: "available", version: "0.1.1", notes: "" });
   vi.mocked(downloadUpdate).mockResolvedValue();
   const container = document.createElement("div");
   document.body.append(container);

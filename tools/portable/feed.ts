@@ -13,6 +13,32 @@ type Asset = {
   Size: number;
 };
 
+export function velopackPackArguments(
+  version: string,
+  payload: string,
+  output: string,
+  notes: string,
+) {
+  return [
+    "pack",
+    "--packId",
+    "Goldfinch",
+    "--packVersion",
+    version,
+    "--packDir",
+    payload,
+    "--mainExe",
+    "Goldfinch.exe",
+    "--runtime",
+    "win-x64",
+    "--outputDir",
+    output,
+    "--releaseNotes",
+    notes,
+    "--noInst",
+  ];
+}
+
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

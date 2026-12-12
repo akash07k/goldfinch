@@ -22,7 +22,7 @@ function button(container: HTMLElement, name: string) {
 }
 
 it("requires explicit check and download before installation and protects unsaved settings", async () => {
-  vi.mocked(checkUpdates).mockResolvedValue({ status: "available", version: "0.1.1" });
+  vi.mocked(checkUpdates).mockResolvedValue({ status: "available", version: "0.1.1", notes: "" });
   vi.mocked(downloadUpdate).mockResolvedValue();
   vi.mocked(installUpdate).mockResolvedValue();
   const container = document.createElement("div");
@@ -73,7 +73,7 @@ it("requires explicit check and download before installation and protects unsave
 });
 
 it("reports native errors and permits retrying a failed download", async () => {
-  vi.mocked(checkUpdates).mockResolvedValue({ status: "available", version: "0.1.1" });
+  vi.mocked(checkUpdates).mockResolvedValue({ status: "available", version: "0.1.1", notes: "" });
   vi.mocked(downloadUpdate).mockRejectedValueOnce("Access denied").mockResolvedValueOnce();
   const container = document.createElement("div");
   document.body.append(container);
@@ -94,7 +94,11 @@ it("reports native errors and permits retrying a failed download", async () => {
 });
 
 it("checks the selected desktop channel and clears a previous result when it changes", async () => {
-  vi.mocked(checkUpdates).mockResolvedValue({ status: "available", version: "0.2.0-beta.1" });
+  vi.mocked(checkUpdates).mockResolvedValue({
+    status: "available",
+    version: "0.2.0-beta.1",
+    notes: "",
+  });
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   try {
@@ -124,7 +128,7 @@ it("checks the selected desktop channel and clears a previous result when it cha
 });
 
 it("reports that a downloaded update requires Local before installation", async () => {
-  vi.mocked(checkUpdates).mockResolvedValue({ status: "available", version: "0.1.1" });
+  vi.mocked(checkUpdates).mockResolvedValue({ status: "available", version: "0.1.1", notes: "" });
   vi.mocked(downloadUpdate).mockResolvedValue();
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);

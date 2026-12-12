@@ -98,12 +98,17 @@ describe("desktop boundary", () => {
   it("uses separate commands for checking, downloading and installing updates", async () => {
     const invoke = vi
       .fn()
-      .mockResolvedValueOnce({ status: "available", version: "0.1.1" })
+      .mockResolvedValueOnce({ status: "available", version: "0.1.1", notes: "- Fixed" })
       .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce({ status: "available", version: 3 });
+      .mockResolvedValueOnce({ status: "available", version: 3, notes: "" })
+      .mockResolvedValueOnce({ status: "available", version: "0.1.1", notes: 3 });
     vi.stubGlobal("window", { __TAURI__: { core: { invoke } } });
-    await expect(checkUpdates()).resolves.toEqual({ status: "available", version: "0.1.1" });
+    await expect(checkUpdates()).resolves.toEqual({
+      status: "available",
+      version: "0.1.1",
+      notes: "- Fixed",
+    });
     await downloadUpdate();
     await installUpdate();
     expect(invoke.mock.calls.map(([command]) => command)).toEqual([
@@ -111,6 +116,7 @@ describe("desktop boundary", () => {
       "plugin:desktop|download_update",
       "plugin:desktop|install_update",
     ]);
+    await expect(checkUpdates()).rejects.toThrow("Invalid update check result.");
     await expect(checkUpdates()).rejects.toThrow("Invalid update check result.");
   });
 

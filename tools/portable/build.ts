@@ -1,9 +1,9 @@
-import { access, copyFile, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { access, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
-import { parseVersion } from "../release/notes";
+import { parseVersion, releaseNotes } from "../release/notes";
 import { compileBackend } from "./compile";
-import { inspectReleaseFeed } from "./feed";
+import { inspectReleaseFeed, velopackPackArguments } from "./feed";
 import { acquireBuildLock } from "./lock";
 import { packageResources } from "./resources";
 import { stageEmbeddedFrontend, stagePortable, stageResources } from "./stage";
@@ -175,22 +175,14 @@ async function build() {
       bunVersion,
     });
     if (vpk && releaseOutput) {
+      const notes = join(packageInputs, "release-notes.md");
+      await writeFile(
+        notes,
+        releaseNotes(await readFile(join(root, "CHANGELOG.md"), "utf8"), version),
+      );
       await run(vpk, [
         "--skip-updates",
-        "pack",
-        "--packId",
-        "Goldfinch",
-        "--packVersion",
-        version,
-        "--packDir",
-        destination,
-        "--mainExe",
-        "Goldfinch.exe",
-        "--runtime",
-        "win-x64",
-        "--outputDir",
-        releaseOutput,
-        "--noInst",
+        ...velopackPackArguments(version, destination, releaseOutput, notes),
       ]);
       await inspectReleaseFeed(releaseOutput, version, "after", previous);
       console.log(`Velopack ${debug ? "debug" : "portable"} releases: ${releaseOutput}`);

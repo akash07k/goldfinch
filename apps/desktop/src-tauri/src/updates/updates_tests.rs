@@ -84,6 +84,7 @@ impl Fixture {
                 "FileName": filename,
                 "SHA256": digest,
                 "Size": bytes.len(),
+                "NotesMarkdown": "- Update notes",
             }]
         });
         fs::write(
@@ -186,7 +187,8 @@ fn github_release_fixture() -> (String, mpsc::Sender<()>, thread::JoinHandle<()>
                     "PackageId": "Goldfinch",
                     "Version": version,
                     "Type": "Full",
-                    "FileName": format!("Goldfinch-{version}-full.nupkg")
+                    "FileName": format!("Goldfinch-{version}-full.nupkg"),
+                    "NotesMarkdown": format!("Notes for {version}")
                 }]
             })
             .to_string()
@@ -280,14 +282,18 @@ fn prerelease_eligibility_follows_choice_and_installed_version() {
     stop.send(()).unwrap();
     server.join().unwrap();
 
-    assert!(matches!(stable, CheckResult::Available { version } if version == "0.3.0"));
-    assert!(matches!(opted_in, CheckResult::Available { version } if version == "0.4.0-beta.1"));
-    assert!(matches!(newer_stable, CheckResult::Available { version } if version == "0.5.0"));
     assert!(
-        matches!(preview_install, CheckResult::Available { version } if version == "0.4.0-beta.1")
+        matches!(stable, CheckResult::Available { version, notes } if version == "0.3.0" && notes == "Notes for 0.3.0")
+    );
+    assert!(
+        matches!(opted_in, CheckResult::Available { version, notes } if version == "0.4.0-beta.1" && notes == "Notes for 0.4.0-beta.1")
+    );
+    assert!(matches!(newer_stable, CheckResult::Available { version, .. } if version == "0.5.0"));
+    assert!(
+        matches!(preview_install, CheckResult::Available { version, .. } if version == "0.4.0-beta.1")
     );
     assert!(matches!(opted_out, CheckResult::NoUpdate));
-    assert!(matches!(stable_target, CheckResult::Available { version } if version == "0.3.0"));
+    assert!(matches!(stable_target, CheckResult::Available { version, .. } if version == "0.3.0"));
     assert!(matches!(stable_install, CheckResult::NoUpdate));
 }
 
@@ -315,7 +321,7 @@ fn checking_and_downloading_are_separate_user_actions() {
     assert!(updates.prepare_install().is_err());
     assert!(matches!(
         updates.check_with(None, |_| Ok(fixture.manager())).unwrap(),
-        CheckResult::Available { version } if version == "0.1.1"
+        CheckResult::Available { version, notes } if version == "0.1.1" && notes == "- Update notes"
     ));
     assert!(!downloaded(&fixture.root).exists());
     assert!(updates.prepare_install().is_err());
@@ -360,4 +366,19 @@ fn current_release_reports_no_update() {
         CheckResult::NoUpdate
     ));
     assert!(updates.download().is_err());
+}
+
+#[test]
+fn missing_release_notes_are_empty() {
+    let fixture = Fixture::new();
+    fs::write(
+        fixture.root.join("source").join("releases.win.json"),
+        r#"{"Assets":[{"PackageId":"Goldfinch","Version":"0.1.1","Type":"Full","FileName":"Goldfinch-0.1.1-full.nupkg"}]}"#,
+    )
+    .unwrap();
+    let updates = Updates::default();
+    assert!(matches!(
+        updates.check_with(None, |_| Ok(fixture.manager())).unwrap(),
+        CheckResult::Available { version, notes } if version == "0.1.1" && notes.is_empty()
+    ));
 }

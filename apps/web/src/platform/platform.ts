@@ -71,7 +71,7 @@ export async function desktopVersion(): Promise<string> {
 
 export async function checkUpdates(
   includePrerelease?: boolean,
-): Promise<{ status: "no-update" } | { status: "available"; version: string }> {
+): Promise<{ status: "no-update" } | { status: "available"; version: string; notes: string }> {
   const core = window.__TAURI__?.core;
   if (!core) throw new Error("Desktop updates are unavailable in this browser.");
   const result: unknown = await core.invoke(
@@ -84,9 +84,11 @@ export async function checkUpdates(
       result.status === "available" &&
       "version" in result &&
       typeof result.version === "string" &&
-      result.version
+      result.version &&
+      "notes" in result &&
+      typeof result.notes === "string"
     )
-      return { status: "available", version: result.version };
+      return { status: "available", version: result.version, notes: result.notes };
   }
   throw new Error("Invalid update check result.");
 }

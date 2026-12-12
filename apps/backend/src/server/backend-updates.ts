@@ -17,7 +17,7 @@ function standaloneAsset() {
 function selectRelease(value: unknown, installed: string, includePrerelease: boolean) {
   if (!Array.isArray(value)) throw new Error("GitHub returned an invalid release list.");
   const asset = standaloneAsset();
-  let newest: string | undefined;
+  let newest: { version: string; notes: string } | undefined;
   for (const entry of value) {
     if (
       typeof entry !== "object" ||
@@ -25,6 +25,7 @@ function selectRelease(value: unknown, installed: string, includePrerelease: boo
       typeof entry.tag_name !== "string" ||
       typeof entry.draft !== "boolean" ||
       typeof entry.prerelease !== "boolean" ||
+      (entry.body != null && typeof entry.body !== "string") ||
       !Array.isArray(entry.assets) ||
       !entry.assets.every(
         (item: unknown) =>
@@ -45,7 +46,9 @@ function selectRelease(value: unknown, installed: string, includePrerelease: boo
       Bun.semver.order(version, installed) <= 0
     )
       continue;
-    if (!newest || Bun.semver.order(version, newest) > 0) newest = version;
+    if (!newest || Bun.semver.order(version, newest.version) > 0) {
+      newest = { version, notes: entry.body ?? "" };
+    }
   }
   return newest;
 }
@@ -115,9 +118,9 @@ export function backendUpdates(
       parseVersion(installed);
       const response = await fetchReleases();
       if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}.`);
-      const version = selectRelease(await response.json(), installed, includePrerelease);
+      const release = selectRelease(await response.json(), installed, includePrerelease);
       if (startingRevision !== revision) return conflict();
-      return context.json(version ? { status: "available", version } : { status: "none" });
+      return context.json(release ? { status: "available", ...release } : { status: "none" });
     } catch (error) {
       const detail = error instanceof Error ? error.message : "Unknown error.";
       return context.json(

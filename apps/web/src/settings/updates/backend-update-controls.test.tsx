@@ -42,7 +42,7 @@ it("uses the shared channel, refreshes conflicts, and links an eligible release"
           { error: { code: "channel-changed", message: "Channel changed." } },
           { status: 409 },
         );
-      return Response.json({ status: "available", version: "1.3.0-beta.1" });
+      return Response.json({ status: "available", version: "1.3.0-beta.1", notes: "" });
     }
     return Response.json({ target: "standalone", includePrerelease });
   });
@@ -114,7 +114,7 @@ it("opens a release in the system browser from a desktop client", async () => {
     "fetch",
     vi.fn<typeof fetch>(async (input) =>
       typeof input === "string" && input.endsWith("/check")
-        ? Response.json({ status: "available", version: "1.1.0" })
+        ? Response.json({ status: "available", version: "1.1.0", notes: "" })
         : Response.json({ target: "standalone", includePrerelease: false }),
     ),
   );

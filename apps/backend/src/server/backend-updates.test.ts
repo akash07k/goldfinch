@@ -12,6 +12,7 @@ const release = (version: string, prerelease = false, releaseAssets = assets) =>
   draft: false,
   prerelease,
   assets: releaseAssets,
+  body: `Notes for ${version}`,
 });
 
 async function connect(app: Hono) {
@@ -81,12 +82,20 @@ describe("standalone backend update checks", () => {
     );
     const client = await connect(app);
     const stable = await client.post("/api/backend-updates/check", { includePrerelease: false });
-    expect(await stable.json()).toEqual({ status: "available", version: "1.2.5" });
+    expect(await stable.json()).toEqual({
+      status: "available",
+      version: "1.2.5",
+      notes: "Notes for 1.2.5",
+    });
     await client.post("/api/backend-updates/channel", { includePrerelease: true });
     const prerelease = await client.post("/api/backend-updates/check", {
       includePrerelease: true,
     });
-    expect(await prerelease.json()).toEqual({ status: "available", version: "1.4.0-beta.1" });
+    expect(await prerelease.json()).toEqual({
+      status: "available",
+      version: "1.4.0-beta.1",
+      notes: "Notes for 1.4.0-beta.1",
+    });
 
     const newer = await connect(
       remote("2.0.0-beta.1", () =>
@@ -105,7 +114,17 @@ describe("standalone backend update checks", () => {
       await (
         await prereleaseInstall.post("/api/backend-updates/check", { includePrerelease: true })
       ).json(),
-    ).toEqual({ status: "available", version: "1.3.0" });
+    ).toEqual({ status: "available", version: "1.3.0", notes: "Notes for 1.3.0" });
+  });
+
+  it("reports unavailable release notes without substituting another release's notes", async () => {
+    const client = await connect(
+      remote("1.0.0", () =>
+        Promise.resolve(Response.json([release("1.1.0"), { ...release("1.2.0"), body: null }])),
+      ),
+    );
+    const response = await client.post("/api/backend-updates/check", { includePrerelease: false });
+    expect(await response.json()).toEqual({ status: "available", version: "1.2.0", notes: "" });
   });
 
   it("rejects stale channels and reports release-check failures", async () => {
