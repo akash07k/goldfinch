@@ -73,6 +73,12 @@ it("restores enabled Local network access and browser assets after restart", asy
       preference: { enabled: true, port },
     });
     expect(await (await fetch(networkEndpoint)).text()).toBe("browser frontend");
+    const claim = await fetch(`${networkEndpoint}/api/controller`, { method: "POST" });
+    const { id } = (await claim.json()) as { id: string };
+    const updates = await fetch(`${networkEndpoint}/api/backend-updates`, {
+      headers: { "x-goldfinch-controller": id },
+    });
+    expect(await updates.json()).toEqual({ target: "desktop" });
   } finally {
     await second.close();
   }

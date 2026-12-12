@@ -24,6 +24,7 @@ import { createLocalNetwork } from "./connection/local-network";
 import { localNetworkRoute } from "./connection/local-network-route";
 import { apiOrigin } from "./api-origin";
 import { beginSessionDeletion } from "./sessions/session-routes";
+import { backendUpdates } from "./backend-updates";
 import type { BackendLogger } from "../diagnostics/logging";
 
 export type RemoteListenerOptions = {
@@ -96,6 +97,10 @@ export async function startFoundationListener(
     updateAutomaticRefresh,
     (id) => controller.owns(id, performance.now()),
     onSessionName,
+  );
+  handler.remoteBackend.route(
+    "/api/backend-updates",
+    backendUpdates(getState().appVersion, !!remote),
   );
   // Bun stops counting a request when its client disconnects, even if its handler is still running.
   const requests = new Map<Promise<Response>, boolean>();

@@ -38,6 +38,10 @@ it("starts a configured remote listener with the shared runtime", async () => {
       expect(await (await fetch(runtime.endpoint)).text()).toContain("Remote Goldfinch");
       const claim = await fetch(`${runtime.endpoint}/api/controller`, { method: "POST" });
       const { id } = (await claim.json()) as { id: string };
+      const updates = await fetch(`${runtime.endpoint}/api/backend-updates`, {
+        headers: { "x-goldfinch-controller": id },
+      });
+      expect(await updates.json()).toEqual({ target: "standalone", includePrerelease: false });
       const response = await fetch(`${runtime.endpoint}/api/events?controller=${id}`);
       const reader = response.body!.getReader();
       expect(new TextDecoder().decode((await reader.read()).value)).toContain(
