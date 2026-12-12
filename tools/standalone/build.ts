@@ -13,8 +13,13 @@ const root = resolve(import.meta.dir, "..", "..");
 const { values } = parseArgs({
   args: Bun.argv.slice(2),
   strict: true,
-  options: { output: { type: "string" } },
+  options: { output: { type: "string" }, target: { type: "string" } },
 });
+const target = values.target;
+if (target !== undefined && target !== "linux-x64") {
+  throw new Error("The supported standalone cross-compilation target is linux-x64.");
+}
+const crossTarget = target === "linux-x64" ? target : undefined;
 const destination = values.output ?? join(root, "dist", "standalone");
 if (!isAbsolute(destination)) throw new Error("The output path must be absolute.");
 if (Bun.version !== "1.4.5") throw new Error("Standalone builds require Bun 1.4.5.");
@@ -43,9 +48,11 @@ async function build() {
   try {
     const temporary = await mkdtemp(join(tmpdir(), "goldfinch-standalone-build-"));
     try {
-      const compiled = await compileBackend(root, temporary, "standalone");
+      const compiled = await compileBackend(root, temporary, "standalone", crossTarget);
       const executable =
-        process.platform === "win32" ? "goldfinch-backend.exe" : "goldfinch-backend";
+        !crossTarget && process.platform === "win32"
+          ? "goldfinch-backend.exe"
+          : "goldfinch-backend";
       await copyFile(compiled.backend, join(stage, executable));
       await copyFile(join(root, "LICENSE"), join(stage, "LICENSE"));
       await copyFile(join(root, "CREDITS.md"), join(stage, "CREDITS.md"));

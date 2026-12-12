@@ -6,7 +6,11 @@ export async function compileBackend(
   root: string,
   output: string,
   mode: "desktop" | "standalone" = "desktop",
+  target?: "linux-x64",
 ) {
+  if (target && mode !== "standalone") {
+    throw new Error("A Linux target is supported only for standalone builds.");
+  }
   const backendEntry = join(
     root,
     "apps",
@@ -43,7 +47,7 @@ export async function compileBackend(
     output,
     mode === "desktop"
       ? "backend.exe"
-      : `goldfinch-backend${process.platform === "win32" ? ".exe" : ""}`,
+      : `goldfinch-backend${!target && process.platform === "win32" ? ".exe" : ""}`,
   );
   const llama = join(output, "llama-provider.js");
   try {
@@ -136,7 +140,7 @@ export async function compileBackend(
       ],
       compile: {
         outfile: backend,
-        executablePath: process.execPath,
+        ...(target ? { target: "bun-linux-x64" as const } : { executablePath: process.execPath }),
         execArgv: ["--no-install"],
       },
     });

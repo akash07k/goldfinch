@@ -12,6 +12,26 @@ afterEach(async () => {
   for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
 });
 
+const windowsTest = process.platform === "win32" ? it : it.skip;
+windowsTest(
+  "cross-compiles the standalone backend for Linux",
+  async () => {
+    const output = await mkdtemp(join(tmpdir(), "goldfinch-linux-compile-"));
+    fixtures.push(output);
+    const result = await compileBackend(
+      resolve(import.meta.dir, "..", ".."),
+      output,
+      "standalone",
+      "linux-x64",
+    );
+    expect(result.backend).toBe(join(output, "goldfinch-backend"));
+    expect([...new Uint8Array(await Bun.file(result.backend).slice(0, 4).arrayBuffer())]).toEqual([
+      0x7f, 0x45, 0x4c, 0x46,
+    ]);
+  },
+  60_000,
+);
+
 it("compiles the standalone backend entry point", async () => {
   const output = await mkdtemp(join(tmpdir(), "goldfinch-standalone-compile-"));
   fixtures.push(output);
