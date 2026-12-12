@@ -22,6 +22,7 @@ windowsTest(
       const backend = lines.filter((line) => /(?:\s|\/)goldfinch-backend$/.test(line));
       expect(backend).toHaveLength(1);
       expect(backend[0]?.slice(0, 10)).toMatch(/^-..x..x..x$/);
+      expect(backend[0]).toMatch(/^\S+\s+\d+\s+0\s+0\s/);
       expect(lines.some((line) => line.endsWith("web/index.html"))).toBe(true);
     } finally {
       await rm(root, { recursive: true, force: true });

@@ -61,6 +61,9 @@ export async function archiveLinux(root: string, directory: string, archive: str
     tar,
     [
       "--force-local",
+      "--owner=0",
+      "--group=0",
+      "--numeric-owner",
       "--mode=u+rw,go+r,a+X,go-w",
       "--exclude=./goldfinch-backend",
       "-cf",
@@ -71,7 +74,16 @@ export async function archiveLinux(root: string, directory: string, archive: str
   );
   await run(
     tar,
-    ["--force-local", "--mode=u+rwx,go+rx,go-w", "-rf", uncompressed, "goldfinch-backend"],
+    [
+      "--force-local",
+      "--owner=0",
+      "--group=0",
+      "--numeric-owner",
+      "--mode=u+rwx,go+rx,go-w",
+      "-rf",
+      uncompressed,
+      "goldfinch-backend",
+    ],
     directory,
   );
   await run(gzip, ["-n", uncompressed], root);
