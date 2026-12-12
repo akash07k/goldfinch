@@ -67,6 +67,13 @@ function sections(text: string) {
   return result;
 }
 
+export function releaseNotes(text: string, version: string) {
+  const section = parseVersion(version).prerelease ? "Unreleased" : version;
+  const found = sections(text).get(section);
+  if (!found) throw new Error(`The changelog is missing its ${section} section.`);
+  return found.body;
+}
+
 export function prepareChangelog(
   text: string,
   version: string,

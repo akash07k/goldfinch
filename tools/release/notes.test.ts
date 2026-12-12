@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { parseVersion, prepareChangelog, suggestVersion } from "./notes";
+import { parseVersion, prepareChangelog, releaseNotes, suggestVersion } from "./notes";
 
 const changelog = `# Changelog
 
@@ -70,5 +70,12 @@ describe("release notes", () => {
       "Duplicate",
     );
     expect(() => prepareChangelog("# Changelog\n", "0.2.0", false)).toThrow("missing");
+  });
+
+  it("selects notes from the tagged stable release or cumulative prerelease section", () => {
+    expect(releaseNotes(changelog, "0.1.0")).toBe("- Initial release.");
+    expect(releaseNotes(changelog, "0.2.0-beta.1")).toBe("- New feature.");
+    expect(() => releaseNotes(changelog, "0.2.0")).toThrow("missing");
+    expect(() => releaseNotes("# Changelog\n", "0.2.0-beta.1")).toThrow("missing");
   });
 });
