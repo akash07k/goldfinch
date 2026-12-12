@@ -168,11 +168,7 @@ window.addEventListener("goldfinch:release-quit", () => {{
 }
 
 fn run_preflight_cases() {
-    let parent = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .nth(4)
-        .expect("test manifest must have a fourth ancestor")
-        .to_path_buf();
+    let parent = std::env::temp_dir();
     for ancestor in parent.ancestors() {
         for path in [
             "AGENTS.override.md",

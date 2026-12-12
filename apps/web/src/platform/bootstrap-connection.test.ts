@@ -59,6 +59,7 @@ it("passes the remembered remote choice to native startup", async () => {
   await vi.waitFor(() =>
     expect(invoke).toHaveBeenCalledWith("bootstrap_initialize", { connection }),
   );
+  expect(invoke.mock.contexts.every((receiver) => receiver === undefined)).toBe(true);
 });
 
 it("keeps local startup failures in the normal recovery flow", async () => {

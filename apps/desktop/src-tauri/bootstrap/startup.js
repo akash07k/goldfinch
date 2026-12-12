@@ -15,7 +15,7 @@ const quit = document.getElementById("quit");
 const toast = document.getElementById("startup-toast");
 const toastMessage = document.getElementById("toast-message");
 const dismissToast = document.getElementById("dismiss-toast");
-const invoke = window.__TAURI__?.core.invoke;
+const invoke = window.__TAURI__?.core.invoke.bind(undefined);
 const connectionKey = "goldfinch.desktop.connection";
 
 let focusPending = true;
