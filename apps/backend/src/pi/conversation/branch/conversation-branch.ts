@@ -7,6 +7,7 @@ import { branchSession } from "./branch-session";
 import { assertRetainedHistory, hasConversationMessages } from "../../sessions/manager";
 import { trackRuntimeOperation, type ConversationRuntime } from "../lifecycle/conversation-runtime";
 import { settleConversation } from "../lifecycle/conversation-settle";
+import { sessionBusy, sessionQueued } from "../lifecycle/quit-session";
 import type { startPiSession } from "../../sessions/session";
 
 type Open = (
@@ -26,7 +27,7 @@ export function conversationBranch(
   hasPendingRecall: (sessionId: string) => boolean,
   open: Open,
 ) {
-  function startBranch(
+  function createBranch(
     request:
       | { sessionId: string; kind: "clear" | "clone" }
       | { sessionId: string; kind: "fork"; targetId: string; expectedLeafId: string | null },
@@ -37,6 +38,7 @@ export function conversationBranch(
     options?: {
       initialSelection?: Parameters<typeof startPiSession>[0]["initialSelection"];
       finishDestination?: (cwd: string, sessionFile: string) => Promise<void>;
+      handoff?: boolean;
     },
   ) {
     assertAdmission();
@@ -53,6 +55,22 @@ export function conversationBranch(
       throw new Error("Wait for the conversation to settle.");
     if (request.kind !== "clear" && hasPendingRecall(request.sessionId))
       throw new Error("Resolve recalled messages before branching.");
+    const clear = request.kind === "clear" && !options?.handoff;
+    const assertClearAvailable = () => {
+      if (sessionQueued(record, hasPendingRecall(request.sessionId)))
+        throw new Error("Resolve queued or recalled messages before clearing the session.");
+      if (
+        sessionBusy({ ...record, navigating: false }) ||
+        record.preflighting ||
+        record.compacting ||
+        record.compactionFlush ||
+        record.modelChanges.size ||
+        record.shellRunning ||
+        record.handoff
+      )
+        throw new Error("Wait for active work to finish or stop it before clearing the session.");
+    };
+    if (clear) assertClearAvailable();
     const valid = () => {
       assertAdmission();
       if (
@@ -66,7 +84,7 @@ export function conversationBranch(
       assertRetainedHistory({ parseSessionEntries }, record.manager, record.existedAtOpen);
     };
     valid();
-    let locked = request.kind !== "clear";
+    let locked = request.kind !== "clear" || clear;
     if (locked) {
       record.navigating = true;
       publish();
@@ -99,6 +117,7 @@ export function conversationBranch(
                 });
           if (result?.cancel) return { status: "cancelled" as const };
           valid();
+          if (clear) assertClearAvailable();
           if (request.kind !== "clear" && record.manager.getLeafId() !== leafId)
             throw new Error("History changed. Reopen the history tree.");
           const model = session.model;
@@ -171,11 +190,18 @@ export function conversationBranch(
     prepareDestination: (manager: SessionManager) => Promise<void>,
     finishDestination: (cwd: string, sessionFile: string) => Promise<void>,
   ) {
-    return startBranch({ sessionId, kind: "clear" }, prepareDestination, {
+    return createBranch({ sessionId, kind: "clear" }, prepareDestination, {
       initialSelection: selection,
       finishDestination,
+      handoff: true,
     });
   }
 
-  return { startBranch, startHandoffDestination };
+  return {
+    startBranch: (
+      request: Parameters<typeof createBranch>[0],
+      prepareDestination: Parameters<typeof createBranch>[1],
+    ) => createBranch(request, prepareDestination),
+    startHandoffDestination,
+  };
 }

@@ -163,6 +163,21 @@ it("honors Pi hooks and preserves the source during fork, clone, and clear", asy
     );
     if (clear.status !== "created") throw new Error("Clear was unexpectedly canceled");
     expect(conversation.snapshot().session?.sessionId).toBe(source.getSessionId());
+    const sourceSelection = conversation.snapshot().session;
+    expect(clear.sessionId).not.toBe(source.getSessionId());
+    const destination = conversation.retainedManager(cwd, clear.sessionFile);
+    if (!destination) throw new Error("Missing cleared session");
+    expect(await conversation.open(destination)).toBe(true);
+    expect(conversation.snapshot().session?.model).toEqual(sourceSelection?.model);
+    expect(conversation.snapshot().session?.thinkingLevel).toBe(sourceSelection?.thinkingLevel);
+    expect(destination.getBranch().some((entry) => entry.type === "message")).toBe(false);
+    expect(await conversation.open(source)).toBe(true);
+    expect(source.getBranch()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: first }),
+        expect.objectContaining({ id: second }),
+      ]),
+    );
     expect(source.getLeafId()).toBe(leaf);
     expect(events.filter((event) => event.type === "session_before_fork")).toEqual([
       expect.objectContaining({ position: "before" }),
@@ -215,7 +230,7 @@ it("rejects stale fork selections and empty clones", async () => {
   }
 });
 
-it("clears while a source turn continues and keeps its queued input there", async () => {
+it("refuses clear during active work and preserves queued input and handoff", async () => {
   const { root, cwd, agentDir } = await fixture();
   new ProjectTrustStore(agentDir).set(cwd, true);
   const source = SessionManager.create(cwd, join(root, "sessions"));
@@ -241,20 +256,106 @@ it("clears while a source turn continues and keeps its queued input there", asyn
     expect(await conversation.open(source)).toBe(true);
     const prompt = conversation.prompt(source.getSessionId(), "First");
     await streaming;
+    expect(() =>
+      conversation.startBranch({ sessionId: source.getSessionId(), kind: "clear" }, prepare),
+    ).toThrow(/active work/i);
     await conversation.prompt(source.getSessionId(), "Queued", undefined, "followUp");
-    const clear = await conversation.startBranch(
-      { sessionId: source.getSessionId(), kind: "clear" },
-      prepare,
-    );
-    if (clear.status !== "created") throw new Error("Clear was unexpectedly canceled");
+    expect(() =>
+      conversation.startBranch({ sessionId: source.getSessionId(), kind: "clear" }, prepare),
+    ).toThrow(/queued/i);
     expect(conversation.snapshot().session?.sessionId).toBe(source.getSessionId());
     expect(conversation.snapshot().session?.queues?.followUp).toContain("Queued");
+    const handoff = await conversation.startHandoffDestination(
+      source.getSessionId(),
+      { provider: "anthropic", modelId: "claude-haiku-4-5", thinkingLevel: "off" },
+      prepare,
+      prepare,
+    );
+    expect(handoff.status).toBe("created");
     await prompt;
     expect(JSON.stringify(source.getEntries())).toContain('"Queued"');
-    expect(conversation.hasRetained(clear.sessionId)).toBe(true);
   } finally {
     await conversation.close();
     start.mockRestore();
+  }
+});
+
+it("refuses clear when an idle source has queued messages", async () => {
+  const { root, cwd, agentDir } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  const source = SessionManager.create(cwd, join(root, "sessions"));
+  const original = piSession.startPiSession;
+  let session: Pi.AgentSession | undefined;
+  const start = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
+    const result = await original(options);
+    session = result?.session;
+    return result;
+  });
+  const conversation = createConversation(
+    () => {},
+    () => {},
+  );
+  try {
+    expect(await conversation.open(source)).toBe(true);
+    if (!session) throw new Error("Missing source session");
+    await session.followUp("Queued");
+    expect(conversation.snapshot().session?.idle).toBe(true);
+    expect(() =>
+      conversation.startBranch({ sessionId: source.getSessionId(), kind: "clear" }, prepare),
+    ).toThrow(/queued|pending/i);
+    expect(conversation.snapshot().session?.queues?.followUp).toEqual(["Queued"]);
+  } finally {
+    session?.clearQueue();
+    await conversation.close();
+    start.mockRestore();
+  }
+});
+
+it("rechecks queued work after a clear hook and prevents concurrent submissions", async () => {
+  const { root, cwd, agentDir } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  Reflect.set(globalThis, "__goldfinchClearHook", { entered, release });
+  await writeFile(
+    join(cwd, ".pi", "extensions", "clear-hook.js"),
+    `export default (pi) => pi.on("session_before_switch", async () => {
+      globalThis.__goldfinchClearHook.entered.resolve();
+      await globalThis.__goldfinchClearHook.release.promise;
+    });`,
+  );
+  const source = SessionManager.create(cwd, join(root, "sessions"));
+  const original = piSession.startPiSession;
+  let session: Pi.AgentSession | undefined;
+  const start = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
+    const result = await original(options);
+    session = result?.session;
+    return result;
+  });
+  const conversation = createConversation(
+    () => {},
+    () => {},
+  );
+  try {
+    expect(await conversation.open(source)).toBe(true);
+    const pending = conversation.startBranch(
+      { sessionId: source.getSessionId(), kind: "clear" },
+      prepare,
+    );
+    await entered.promise;
+    expect(() => conversation.prompt(source.getSessionId(), "Concurrent")).toThrow(/busy/i);
+    if (!session) throw new Error("Missing source session");
+    await session.followUp("Queued during hook");
+    release.resolve();
+    await rejects(pending, /queued/i);
+    expect(conversation.snapshot().session?.sessionId).toBe(source.getSessionId());
+    expect(conversation.snapshot().session?.queues?.followUp).toEqual(["Queued during hook"]);
+  } finally {
+    release.resolve();
+    session?.clearQueue();
+    await conversation.close();
+    start.mockRestore();
+    Reflect.deleteProperty(globalThis, "__goldfinchClearHook");
   }
 });
 

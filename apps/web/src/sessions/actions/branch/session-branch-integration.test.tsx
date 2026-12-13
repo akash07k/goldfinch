@@ -3,6 +3,7 @@ import { act } from "react";
 import { createDraftRoot as createRoot } from "../../../test-support/draft-root";
 import { expect, it, vi } from "vite-plus/test";
 import { ConversationView } from "../../../conversation/conversation-view";
+import { toastForeground } from "../../../feedback/foreground-toast";
 import {
   createSessionBranch,
   loadConversationSelection,
@@ -95,6 +96,66 @@ it("consumes /clear and flushes its source draft before opening the new session"
     vi.resetAllMocks();
   }
 });
+
+it.each([false, true])(
+  "reports a refused /clear without opening another session (active: %s)",
+  async (active) => {
+    const source = {
+      cwd: "C:\\project",
+      sessionFile: "C:\\source.jsonl",
+      persistence: "persisted" as const,
+      draft: "",
+    };
+    const session = {
+      sessionId: "source",
+      cwd: source.cwd,
+      sessionFile: source.sessionFile,
+      status: "ready" as const,
+      idle: !active,
+      canSend: true,
+      inputs: [],
+      diagnostics: [],
+      entries: [],
+      queues: { steering: [], followUp: ["Queued"] },
+    };
+    vi.mocked(loadConversationSelection).mockResolvedValue(source);
+    vi.mocked(loadSessionVisits).mockResolvedValue([]);
+    vi.mocked(createSessionBranch).mockRejectedValue(
+      new Error("Resolve queued or recalled messages before clearing the session."),
+    );
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container, [source]);
+    try {
+      await act(async () => root.render(<ConversationView session={session} connected />));
+      const editor = container.querySelector("textarea");
+      if (!editor) throw new Error("Missing composer");
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+          editor,
+          "/clear",
+        );
+        editor.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => {
+        editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        await Promise.resolve();
+      });
+      await vi.waitFor(() =>
+        expect(toastForeground).toHaveBeenCalledWith(
+          expect.stringContaining("Resolve queued or recalled messages before clearing"),
+          "error",
+        ),
+      );
+      expect(openConversation).not.toHaveBeenCalled();
+      expect(sendConversation).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      vi.resetAllMocks();
+    }
+  },
+);
 
 it("opens a fork with the locally restored message in its composer", async () => {
   const source = {

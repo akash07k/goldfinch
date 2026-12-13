@@ -720,8 +720,10 @@ session directory.
 to the initiating frontend's destination draft; historical attachments must
 be added again. `/clone` copies the current branch.
 Both wait for active and queued source work to settle. `/clear` starts an empty
-session with the current model and thinking level while the source and its work
-continue. These commands leave drafts, attachments and queues with their source.
+session with the current model and thinking level, leaving the source available
+to reopen. It requires active work to finish or stop and queued or recalled
+messages to be resolved first. These commands leave drafts and attachments with
+their source.
 If you change sessions or edit the draft while creation is pending, the new
 session remains available in the background. A model restoration failure is
 reported rather than silently choosing a replacement. If a submission is still
