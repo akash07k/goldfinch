@@ -1,33 +1,43 @@
-import { afterEach, expect, it } from "bun:test";
+import { afterEach, beforeEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { once } from "node:events";
-import { existsSync } from "node:fs";
 import { copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { validateBackendControl, validateConversationEvent } from "../../packages/contracts/src";
 import { encodeFrame, FrameDecoder } from "../../apps/backend/src/control/frame";
+import { assertIsolatedProject } from "../../apps/backend/src/pi/test-fixture";
 import { inspectArtifact, inspectionBuildPaths } from "../release/inspect";
+import { inTestDirectory, isolateTestTemp, testTempRoot } from "../test-temp";
 import { compileBackend } from "./compile";
 
 const fixtures: string[] = [];
+let restoreTemp: () => void;
 
+beforeEach(() => {
+  restoreTemp = isolateTestTemp();
+});
 afterEach(async () => {
-  for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
+  try {
+    for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
+  } finally {
+    restoreTemp();
+  }
 });
 
 it("reports an unavailable Pi installation without installing it", async () => {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-compile-test-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-compile-test-"));
   fixtures.push(root);
   await rejects(compileBackend(root, join(root, "output")), /frozen-lockfile workspace setup/);
 });
 
 it("compiles the backend and loads the bundled llama provider and client", async () => {
-  const output = await mkdtemp(join(tmpdir(), "goldfinch-compile-test-"));
+  const output = await mkdtemp(join(testTempRoot(), "goldfinch-compile-test-"));
   fixtures.push(output);
-  const result = await compileBackend(resolve(import.meta.dir, "..", ".."), output);
+  const result = await inTestDirectory(output, () =>
+    compileBackend(resolve(import.meta.dir, "..", ".."), output),
+  );
   await inspectArtifact(output, inspectionBuildPaths());
   expect(await Bun.file(result.backend).exists()).toBe(true);
   expect(await Bun.file(result.llama).exists()).toBe(true);
@@ -93,11 +103,17 @@ if (details.gated !== "auto" || details.quantizations[0]?.name !== "Q4_K_M") thr
 console.log("Hugging Face helpers loaded fixture");`,
   );
   const executable = join(output, "llama-test.exe");
-  const compiled = await Bun.build({
-    entrypoints: [entry],
-    target: "bun",
-    compile: { outfile: executable, executablePath: process.execPath, execArgv: ["--no-install"] },
-  });
+  const compiled = await inTestDirectory(output, () =>
+    Bun.build({
+      entrypoints: [entry],
+      target: "bun",
+      compile: {
+        outfile: executable,
+        executablePath: process.execPath,
+        execArgv: ["--no-install"],
+      },
+    }),
+  );
   if (!compiled.success) throw new AggregateError(compiled.logs, "Cannot build llama fixture");
   let loaded = false;
   const requests: string[] = [];
@@ -173,9 +189,11 @@ console.log("Hugging Face helpers loaded fixture");`,
 it.skipIf(process.platform !== "win32")(
   "starts an isolated compiled Pi session",
   async () => {
-    const output = await mkdtemp(join(tmpdir(), "goldfinch-compile-test-"));
+    const output = await mkdtemp(join(testTempRoot(), "goldfinch-compile-test-"));
     fixtures.push(output);
-    const result = await compileBackend(resolve(import.meta.dir, "..", ".."), output);
+    const result = await inTestDirectory(output, () =>
+      compileBackend(resolve(import.meta.dir, "..", ".."), output),
+    );
     await mkdir(join(output, "pi"));
     await copyFile(result.llama, join(output, "pi", "llama-provider.js"));
     await exerciseCompiledSession(result, output);
@@ -187,15 +205,8 @@ async function exerciseCompiledSession(
   compiled: Awaited<ReturnType<typeof compileBackend>>,
   output: string,
 ) {
-  const projectParent = dirname(resolve(import.meta.dir, "..", ".."));
-  for (let ancestor = projectParent; ; ancestor = dirname(ancestor)) {
-    for (const name of ["AGENTS.override.md", "AGENTS.md", "CLAUDE.md", ".agents\\skills"]) {
-      if (existsSync(join(ancestor, name))) {
-        throw new Error(`Compiled session fixture would read outside context: ${ancestor}`);
-      }
-    }
-    if (dirname(ancestor) === ancestor) break;
-  }
+  const projectParent = testTempRoot();
+  assertIsolatedProject(projectParent);
   const root = await mkdtemp(join(projectParent, "goldfinch-compiled-session-"));
   fixtures.push(root);
   const project = join(root, "project");

@@ -12,8 +12,15 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+#[path = "temp.rs"]
+mod temp;
+
+pub(crate) fn parent() -> PathBuf {
+    temp::root()
+}
+
 pub(crate) fn root(label: &str) -> PathBuf {
-    root_in(&std::env::temp_dir(), label)
+    root_in(&parent(), label)
 }
 
 pub(crate) fn root_in(parent: &Path, label: &str) -> PathBuf {

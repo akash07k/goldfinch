@@ -1,19 +1,27 @@
-import { afterEach, expect, it } from "bun:test";
+import { afterEach, beforeEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { isolateTestTemp, testTempRoot } from "../test-temp";
 import { assetDetails } from "./draft";
 import { publishRelease, type ReleaseHost } from "./publish";
 
 const fixtures: string[] = [];
+let restoreTemp: () => void;
 
+beforeEach(() => {
+  restoreTemp = isolateTestTemp();
+});
 afterEach(async () => {
-  for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
+  try {
+    for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
+  } finally {
+    restoreTemp();
+  }
 });
 
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-publish-test-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-publish-test-"));
   fixtures.push(root);
   const files = [join(root, "first.zip"), join(root, "second.zip")];
   await Promise.all(files.map((file) => writeFile(file, `contents of ${basename(file)}`)));
@@ -38,7 +46,8 @@ async function fixture() {
     async find() {
       return draft();
     },
-    async create(tag, prerelease) {
+    async create(tag, prerelease, notesFile) {
+      expect(dirname(dirname(notesFile))).toBe(testTempRoot());
       release = { id: 1, tag_name: tag, draft: true, prerelease };
       return draft();
     },

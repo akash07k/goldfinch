@@ -42,8 +42,7 @@ fn unique() -> String {
 #[test]
 fn startup_timeout_stops_the_child_and_observes_its_exit() {
     let id = unique();
-    let root = std::env::temp_dir().join(format!("goldfinch-timeout-test-{id}"));
-    fs::create_dir(&root).unwrap();
+    let root = isolated::root("goldfinch-timeout-test");
     let script = root.join("waiting.js");
     fs::write(&script, "setInterval(() => {}, 1000);").unwrap();
     let mut attempt = BackendAttempt::spawn(

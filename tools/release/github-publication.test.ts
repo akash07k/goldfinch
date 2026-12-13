@@ -1,10 +1,10 @@
 import { expect, it } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { testTempRoot } from "../test-temp";
 
 it("publishes through the GitHub CLI adapter using an isolated CLI fixture", async () => {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-gh-publish-test-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-gh-publish-test-"));
   try {
     const source = join(root, "gh.ts");
     const executable = join(root, process.platform === "win32" ? "gh.exe" : "gh");
@@ -46,7 +46,7 @@ await writeFile(path, JSON.stringify(state));
     );
     const compiled = Bun.spawnSync(
       [process.execPath, "build", "--compile", source, "--outfile", executable],
-      { stdout: "pipe", stderr: "pipe" },
+      { cwd: root, stdout: "pipe", stderr: "pipe" },
     );
     expect(compiled.exitCode).toBe(0);
     const first = join(root, "windows.zip");
@@ -65,6 +65,9 @@ await publishRelease(githubReleaseHost, {tag:"v1.2.3", prerelease:false, notes:"
       cwd: root,
       env: {
         ...process.env,
+        TMPDIR: root,
+        TEMP: root,
+        TMP: root,
         PATH: `${root}${process.platform === "win32" ? ";" : ":"}${process.env.PATH ?? ""}`,
         FIXTURE_STATE: state,
         FIXTURE_DIRECTORY: stored,

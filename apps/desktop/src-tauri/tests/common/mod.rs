@@ -152,6 +152,7 @@ pub(crate) fn compile_payload(package: &Path) {
         .arg(package.join("app").join("backend").join("main.js"))
         .arg("--outfile")
         .arg(package.join("backend.exe"))
+        .current_dir(package)
         .output()
         .expect("compile test backend executable");
     assert!(

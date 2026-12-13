@@ -1,18 +1,28 @@
-import { afterEach, it } from "bun:test";
+import { afterEach, beforeEach, it } from "bun:test";
 import { match, rejects, strictEqual } from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { isolateTestTemp, testTempRoot } from "../test-temp";
 import { inspectArchive } from "./archive";
 
 const fixtures: string[] = [];
+let restoreTemp: () => void;
 
+beforeEach(() => {
+  restoreTemp = isolateTestTemp();
+});
 afterEach(async () => {
-  for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
+  try {
+    for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
+  } finally {
+    restoreTemp();
+  }
 });
 
 it("inspects archive contents and fails for leaks and corrupt archives", async () => {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-archive-test-"));
+  strictEqual(tmpdir(), testTempRoot());
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-archive-test-"));
   fixtures.push(root);
   const content = join(root, "content");
   const archive = join(root, "package.tar.gz");
@@ -38,7 +48,7 @@ it("inspects archive contents and fails for leaks and corrupt archives", async (
 });
 
 it("uses the hosted policy only when explicitly selected on a GitHub-hosted runner", async () => {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-archive-test-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-archive-test-"));
   fixtures.push(root);
   const content = join(root, "content");
   const archive = join(root, "package.tar.gz");

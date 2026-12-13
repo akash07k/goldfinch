@@ -1,28 +1,33 @@
-import { afterEach, expect, it } from "bun:test";
+import { afterEach, beforeEach, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { compileBackend } from "../portable/compile";
 import { inspectArtifact, inspectionBuildPaths } from "../release/inspect";
+import { inTestDirectory, isolateTestTemp, testTempRoot } from "../test-temp";
 
 const fixtures: string[] = [];
+let restoreTemp: () => void;
 
+beforeEach(() => {
+  restoreTemp = isolateTestTemp();
+});
 afterEach(async () => {
-  for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
+  try {
+    for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
+  } finally {
+    restoreTemp();
+  }
 });
 
 const windowsTest = process.platform === "win32" ? it : it.skip;
 windowsTest(
   "cross-compiles the standalone backend for Linux",
   async () => {
-    const output = await mkdtemp(join(tmpdir(), "goldfinch-linux-compile-"));
+    const output = await mkdtemp(join(testTempRoot(), "goldfinch-linux-compile-"));
     fixtures.push(output);
-    const result = await compileBackend(
-      resolve(import.meta.dir, "..", ".."),
-      output,
-      "standalone",
-      "linux-x64",
+    const result = await inTestDirectory(output, () =>
+      compileBackend(resolve(import.meta.dir, "..", ".."), output, "standalone", "linux-x64"),
     );
     expect(result.backend).toBe(join(output, "goldfinch-backend"));
     expect([...new Uint8Array(await Bun.file(result.backend).slice(0, 4).arrayBuffer())]).toEqual([
@@ -33,9 +38,11 @@ windowsTest(
 );
 
 it("compiles the standalone backend entry point", async () => {
-  const output = await mkdtemp(join(tmpdir(), "goldfinch-standalone-compile-"));
+  const output = await mkdtemp(join(testTempRoot(), "goldfinch-standalone-compile-"));
   fixtures.push(output);
-  const result = await compileBackend(resolve(import.meta.dir, "..", ".."), output, "standalone");
+  const result = await inTestDirectory(output, () =>
+    compileBackend(resolve(import.meta.dir, "..", ".."), output, "standalone"),
+  );
   await inspectArtifact(output, inspectionBuildPaths());
   const frontend = join(output, "web");
   const guard = join(output, "guard.js");

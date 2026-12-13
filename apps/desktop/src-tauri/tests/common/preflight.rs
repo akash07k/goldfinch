@@ -168,7 +168,7 @@ window.addEventListener("goldfinch:release-quit", () => {{
 }
 
 fn run_preflight_cases() {
-    let parent = std::env::temp_dir();
+    let parent = isolated::parent();
     for ancestor in parent.ancestors() {
         for path in [
             "AGENTS.override.md",

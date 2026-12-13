@@ -1,7 +1,8 @@
 import { afterEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { realpath } from "node:fs/promises";
-import { dirname } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { testTempRoot } from "../test-support/temp";
 import { allowFixtureOrigin, cleanupFixtures, fixture } from "./test-fixture";
 
@@ -9,8 +10,10 @@ afterEach(cleanupFixtures);
 
 it("blocks unregistered requests while allowing a registered loopback fixture", async () => {
   const parent = process.env.GOLDFINCH_PI_FIXTURE_PARENT;
+  const previousTemp = tmpdir();
   const { root } = await fixture(false);
   expect(dirname(root)).toBe(await realpath(parent ?? testTempRoot()));
+  expect(tmpdir()).toBe(join(root, "temp"));
   expect(() => fetch("https://api.anthropic.com/v1/messages")).toThrow(
     /Pi fixture blocked request/,
   );
@@ -39,6 +42,7 @@ it("blocks unregistered requests while allowing a registered loopback fixture", 
     await server.stop(true);
   }
   await cleanupFixtures();
+  expect(tmpdir()).toBe(previousTemp);
   await fixture(false);
   expect(() => fetch(origin)).toThrow(/Pi fixture blocked request/);
 });

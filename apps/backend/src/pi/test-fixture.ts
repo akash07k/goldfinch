@@ -11,6 +11,8 @@ import { testTempRoot } from "../test-support/temp";
 
 const originalEnv = process.env;
 const originalFetch = globalThis.fetch;
+const temporaryKeys = ["TMPDIR", "TEMP", "TMP"] as const;
+let originalTemporaryValues: (string | undefined)[] | undefined;
 const fixtures: string[] = [];
 const allowedOrigins = new Set<string>();
 
@@ -104,6 +106,9 @@ export function assertIsolatedProject(cwd: string) {
         );
       }
     }
+    if (existsSync(join(directory, ".agents", "skills"))) {
+      throw new Error("Pi test fixture has project resources outside its isolated directory");
+    }
     const parent = dirname(directory);
     if (parent === directory) break;
     directory = parent;
@@ -131,8 +136,12 @@ export async function fixture(auth = true, parentOverride?: string) {
   fixtures.push(root);
   const cwd = join(root, "project");
   const agentDir = join(root, "home", "agent");
+  const temporary = join(root, "temp");
   await mkdir(cwd);
   await mkdir(join(agentDir, "extensions"), { recursive: true });
+  await mkdir(temporary);
+  originalTemporaryValues ??= temporaryKeys.map((key) => originalEnv[key]);
+  for (const key of temporaryKeys) originalEnv[key] = temporary;
   process.env = {
     HOME: join(root, "home"),
     USERPROFILE: join(root, "home"),
@@ -140,8 +149,9 @@ export async function fixture(auth = true, parentOverride?: string) {
     PI_OFFLINE: "1",
     PATH: originalEnv.PATH,
     SYSTEMROOT: originalEnv.SYSTEMROOT,
-    TEMP: originalEnv.TEMP,
-    TMP: originalEnv.TMP,
+    TEMP: temporary,
+    TMP: temporary,
+    TMPDIR: temporary,
   };
   assertIsolatedProject(cwd);
   if (auth) {
@@ -163,6 +173,15 @@ export async function fixture(auth = true, parentOverride?: string) {
 
 export async function cleanupFixtures() {
   process.env = originalEnv;
+  const previous = originalTemporaryValues;
+  if (previous) {
+    temporaryKeys.forEach((key, index) => {
+      const value = previous[index];
+      if (value === undefined) delete originalEnv[key];
+      else originalEnv[key] = value;
+    });
+    originalTemporaryValues = undefined;
+  }
   globalThis.fetch = originalFetch;
   allowedOrigins.clear();
   for (const root of fixtures.splice(0)) await rm(root, { recursive: true });

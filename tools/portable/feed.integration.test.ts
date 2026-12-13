@@ -1,14 +1,22 @@
-import { afterEach, expect, it } from "bun:test";
+import { afterEach, beforeEach, expect, it } from "bun:test";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inspectArchive } from "../release/archive";
+import { isolateTestTemp, testTempRoot } from "../test-temp";
 import { inspectReleaseFeed, velopackPackArguments } from "./feed";
 
 const fixtures: string[] = [];
+let restoreTemp: () => void;
 
+beforeEach(() => {
+  restoreTemp = isolateTestTemp();
+});
 afterEach(async () => {
-  for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
+  try {
+    for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
+  } finally {
+    restoreTemp();
+  }
 });
 
 it("packages isolated stable and prerelease feeds with usable deltas", async () => {
@@ -18,7 +26,7 @@ it("packages isolated stable and prerelease feeds with usable deltas", async () 
   const vpkPath = vpk;
   const systemRoot = process.env.SystemRoot;
   if (!systemRoot) throw new Error("SystemRoot is required to locate the test executable.");
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-velopack-test-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-velopack-test-"));
   fixtures.push(root);
   const payload = join(root, "payload");
   const stable = join(root, "stable");
