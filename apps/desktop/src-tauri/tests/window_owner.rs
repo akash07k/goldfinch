@@ -5,12 +5,14 @@ use std::{
     ptr,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use app_lib::window_owner::{find, mark, mark_until_destroyed, show_and_focus, unmark};
+use app_lib::window_owner::{
+    find, mark, mark_until_destroyed, process_id, request_switch, show_and_focus, unmark,
+};
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, WPARAM},
     UI::{
@@ -83,6 +85,54 @@ fn reports_invalid_markers_and_windows() {
 }
 
 #[test]
+fn switch_requests_reach_the_owner_and_report_rejection() {
+    let class: Vec<u16> = "STATIC".encode_utf16().chain([0]).collect();
+    // SAFETY: Both strings are null-terminated and the optional handles are null.
+    let window = unsafe {
+        CreateWindowExW(
+            0,
+            class.as_ptr(),
+            class.as_ptr(),
+            0,
+            0,
+            0,
+            1,
+            1,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null(),
+        )
+    };
+    assert!(!window.is_null());
+    let handle = window.expose_provenance().cast_signed();
+    let request_seen = Arc::new(AtomicU32::new(0));
+    let pid_seen = Arc::new(AtomicU32::new(0));
+    let callback_seen = Arc::clone(&request_seen);
+    let callback_pid = Arc::clone(&pid_seen);
+    mark_until_destroyed(
+        handle,
+        &format!("goldfinch-switch-test-{}", std::process::id()),
+        || {},
+        || {},
+        move |pid, request| {
+            callback_pid.store(pid, Ordering::SeqCst);
+            callback_seen.store(request, Ordering::SeqCst);
+            request == 42
+        },
+    )
+    .unwrap();
+    assert_eq!(process_id(handle).unwrap(), std::process::id());
+    request_switch(handle, 42).unwrap();
+    assert_eq!(pid_seen.load(Ordering::SeqCst), std::process::id());
+    assert_eq!(request_seen.load(Ordering::SeqCst), 42);
+    assert!(request_switch(handle, 43).is_err());
+    assert_eq!(request_seen.load(Ordering::SeqCst), 43);
+    // SAFETY: The window was created on this thread and has not been destroyed.
+    assert_ne!(unsafe { DestroyWindow(window) }, 0);
+}
+
+#[test]
 fn removes_the_marker_before_native_window_destruction_finishes() {
     struct Probe {
         marker: Vec<u16>,
@@ -141,14 +191,15 @@ fn removes_the_marker_before_native_window_destruction_finishes() {
             handle,
             &other_thread_marker,
             || {},
-            || {}
+            || {},
+            |_, _| false
         ))
         .join()
         .unwrap()
         .is_err()
     );
     assert!(find(&marker).unwrap().is_none());
-    mark_until_destroyed(handle, &marker, || {}, || {}).unwrap();
+    mark_until_destroyed(handle, &marker, || {}, || {}, |_, _| false).unwrap();
     assert_eq!(find(&marker).unwrap(), Some(handle));
     // SAFETY: The window belongs to this thread and the callback's probe is still live.
     let destroyed = unsafe { DestroyWindow(window) };
@@ -206,6 +257,7 @@ fn show_callback_stays_alive_if_it_destroys_its_window() {
             result.store(alive.load(Ordering::SeqCst), Ordering::SeqCst);
         },
         || {},
+        |_, _| false,
     )
     .unwrap();
     let name: Vec<u16> = "Goldfinch.Desktop.ShowWindow"

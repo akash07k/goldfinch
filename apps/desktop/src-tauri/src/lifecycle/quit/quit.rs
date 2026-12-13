@@ -3,10 +3,9 @@ use std::{io, time::Duration};
 use tauri::{AppHandle, Manager};
 
 use crate::{
-    desktop_runtime::DesktopRuntime,
+    desktop_runtime::{AfterShutdown, DesktopRuntime},
     draft_quit::{DraftCheck, DraftQuit, DraftQuitRequest},
     startup_state::StartupPhase,
-    updates::PreparedUpdate,
 };
 
 const DRAFT_QUIT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -72,9 +71,10 @@ pub(crate) fn quit_ready(
     app: &AppHandle,
     runtime: &DesktopRuntime,
     drafts: &DraftQuit,
-    update: Option<PreparedUpdate>,
+    action: Option<AfterShutdown>,
     local_endpoint: Option<&str>,
 ) -> io::Result<()> {
+    let switching = matches!(action, Some(AfterShutdown::Switch(_)));
     let (request, check) = prepare_drafts(app, drafts)?;
     let result = (|| {
         if !confirm_local_drafts(app, &check)? {
@@ -84,7 +84,7 @@ pub(crate) fn quit_ready(
     })()
     .and_then(|outcome| {
         if matches!(outcome, QuitOutcome::Graceful) {
-            settle_and_request_quit(app, runtime, drafts, update, local_endpoint)
+            settle_and_request_quit(app, runtime, drafts, action, local_endpoint)
         } else {
             Ok(outcome)
         }
@@ -92,8 +92,10 @@ pub(crate) fn quit_ready(
     release_canceled_drafts(app, &request.id, &result)?;
     let outcome = result?;
     if !matches!(outcome, QuitOutcome::Canceled) {
-        crate::desktop_startup::show_bootstrap(app)
-            .map_err(|error| io::Error::other(error.to_string()))?;
+        if !switching || matches!(outcome, QuitOutcome::Forced) {
+            crate::desktop_startup::show_bootstrap(app)
+                .map_err(|error| io::Error::other(error.to_string()))?;
+        }
         if matches!(outcome, QuitOutcome::Forced) && runtime.wait_for_shutdown_timeout()? {
             crate::desktop_startup::show_shutdown_failure(app);
         }
@@ -147,9 +149,10 @@ pub(crate) fn quit_remote_selected(
     runtime: &DesktopRuntime,
     drafts: &DraftQuit,
     local_backend: LocalBackend,
+    action: Option<AfterShutdown>,
 ) -> io::Result<()> {
     if matches!(local_backend, LocalBackend::NotStarted) {
-        return quit_remote(app, drafts);
+        return quit_remote(app, drafts, action);
     }
     let state = runtime.snapshot()?;
     match state.phase {
@@ -157,10 +160,10 @@ pub(crate) fn quit_remote_selected(
             let endpoint = state
                 .endpoint
                 .ok_or_else(|| io::Error::other("The Local backend endpoint is unavailable."))?;
-            quit_ready(app, runtime, drafts, None, Some(&endpoint))
+            quit_ready(app, runtime, drafts, action, Some(&endpoint))
         }
-        StartupPhase::Stopped => quit_remote(app, drafts),
-        StartupPhase::Error if state.retry_allowed => quit_remote(app, drafts),
+        StartupPhase::Stopped => quit_remote(app, drafts, action),
+        StartupPhase::Error if state.retry_allowed => quit_remote(app, drafts, action),
         StartupPhase::Error => quit_remote_failed_local(app, runtime, drafts),
         StartupPhase::Starting => Err(io::Error::other(
             "The Local backend is still starting. Wait for it to finish before quitting.",
@@ -174,7 +177,11 @@ pub(crate) fn quit_remote_selected(
     }
 }
 
-fn quit_remote(app: &AppHandle, drafts: &DraftQuit) -> io::Result<()> {
+fn quit_remote(
+    app: &AppHandle,
+    drafts: &DraftQuit,
+    action: Option<AfterShutdown>,
+) -> io::Result<()> {
     let (request, check) = prepare_drafts(app, drafts)?;
     let result = (|| {
         if !confirm_local_drafts(app, &check)? {
@@ -185,6 +192,9 @@ fn quit_remote(app: &AppHandle, drafts: &DraftQuit) -> io::Result<()> {
     })();
     release_canceled_drafts(app, &request.id, &result)?;
     if matches!(result?, QuitOutcome::Graceful) {
+        if let Some(action) = action {
+            action.finish_without_backend()?;
+        }
         app.exit(0);
     }
     Ok(())
@@ -325,13 +335,14 @@ fn settle_and_request_quit(
     app: &AppHandle,
     runtime: &DesktopRuntime,
     drafts: &DraftQuit,
-    update: Option<PreparedUpdate>,
+    action: Option<AfterShutdown>,
     local_endpoint: Option<&str>,
 ) -> io::Result<QuitOutcome> {
     let settle = settle_drafts(app, drafts, local_endpoint);
     let result = match settle {
-        Ok(()) => match update {
-            Some(update) => runtime.request_update_shutdown(update),
+        Ok(()) => match action {
+            Some(AfterShutdown::Update(update)) => runtime.request_update_shutdown(*update),
+            Some(AfterShutdown::Switch(request)) => runtime.request_switch_shutdown(app, request),
             None => runtime.request_shutdown(),
         }
         .map(|()| QuitOutcome::Graceful),

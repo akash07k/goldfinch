@@ -55,7 +55,7 @@ pub mod desktop_runtime;
 #[cfg(windows)]
 #[path = "lifecycle/desktop_startup.rs"]
 pub mod desktop_startup;
-#[cfg(all(test, windows))]
+#[cfg(windows)]
 #[path = "lifecycle/ownership/desktop_switch.rs"]
 mod desktop_switch;
 /// Draft preservation during quit.

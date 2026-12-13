@@ -23,6 +23,7 @@ use crate::{
     backend_attempt::{BackendAttempt, BackendLaunch},
     bootstrap::Bootstrap,
     desktop_startup,
+    desktop_switch::SwitchRequest,
     feedback_delivery::FeedbackDelivery,
     log_runs::{LogRun, create_log_run},
     native_logging::{DebugLogging, native_log_builder},
@@ -48,10 +49,26 @@ pub struct DesktopRuntime {
     state: Arc<Mutex<StartupState>>,
     resources: Mutex<Resources>,
     shutdown: Mutex<Option<Sender<RuntimeCommand>>>,
-    pending_update: Mutex<Option<PreparedUpdate>>,
+    pending_action: Mutex<Option<AfterShutdown>>,
     deletion_id: AtomicU64,
     feedback: Arc<FeedbackDelivery>,
     owner: String,
+}
+
+pub(crate) enum AfterShutdown {
+    Update(Box<PreparedUpdate>),
+    Switch(SwitchRequest),
+}
+
+impl AfterShutdown {
+    pub(crate) fn finish_without_backend(self) -> io::Result<()> {
+        match self {
+            Self::Switch(request) => request.ready(),
+            Self::Update(_) => Err(io::Error::other(
+                "The backend is not ready to install an update.",
+            )),
+        }
+    }
 }
 
 impl std::fmt::Debug for DesktopRuntime {
@@ -124,7 +141,7 @@ impl DesktopRuntime {
             state,
             resources: Mutex::new(Resources::default()),
             shutdown: Mutex::new(None),
-            pending_update: Mutex::new(None),
+            pending_action: Mutex::new(None),
             deletion_id: AtomicU64::new(0),
             owner,
         }
@@ -194,6 +211,9 @@ impl DesktopRuntime {
                     ))),
                 };
                 if let Err(error) = result {
+                    if let Err(cancel) = runtime.cancel_pending_switch() {
+                        desktop_startup::report_failure(&cancel.to_string());
+                    }
                     if let Ok(mut state) = runtime.state.lock() {
                         let phase = state.snapshot().phase;
                         state.fail(error.to_string());
@@ -209,6 +229,9 @@ impl DesktopRuntime {
                         eprintln!("Goldfinch startup failed: {error}");
                     }
                 } else if let Err(error) = runtime.finish_attempt(&app) {
+                    if let Err(cancel) = runtime.cancel_pending_switch() {
+                        desktop_startup::report_failure(&cancel.to_string());
+                    }
                     desktop_startup::show_shutdown_failure(&app);
                     desktop_startup::report_failure(&error.to_string());
                 }
@@ -240,7 +263,34 @@ impl DesktopRuntime {
     ///
     /// Returns an error if shutdown cannot be requested.
     pub fn request_update_shutdown(&self, update: PreparedUpdate) -> io::Result<()> {
-        self.request_stop(RuntimeCommand::Shutdown, StopKind::Regular, Some(update))
+        self.request_stop(
+            RuntimeCommand::Shutdown,
+            StopKind::Regular,
+            Some(AfterShutdown::Update(Box::new(update))),
+        )
+    }
+
+    pub(crate) fn request_switch_shutdown(
+        &self,
+        app: &AppHandle,
+        request: SwitchRequest,
+    ) -> io::Result<()> {
+        let finished = self.prepare_switch_shutdown(request)?;
+        desktop_startup::show_bootstrap(app)
+            .map_err(|error| io::Error::other(error.to_string()))?;
+        finished
+            .send(())
+            .map_err(|_| io::Error::other("The executable switch was canceled during shutdown."))
+    }
+
+    fn prepare_switch_shutdown(&self, mut request: SwitchRequest) -> io::Result<Sender<()>> {
+        let finished = request.wait_for_quit();
+        self.request_stop(
+            RuntimeCommand::Shutdown,
+            StopKind::Regular,
+            Some(AfterShutdown::Switch(request)),
+        )?;
+        Ok(finished)
     }
 
     /// Requests immediate backend termination.
@@ -279,7 +329,7 @@ impl DesktopRuntime {
         &self,
         command: RuntimeCommand,
         kind: StopKind,
-        update: Option<PreparedUpdate>,
+        action: Option<AfterShutdown>,
     ) -> io::Result<()> {
         let shutdown = self
             .shutdown
@@ -293,20 +343,31 @@ impl DesktopRuntime {
             .lock()
             .map_err(|_| io::Error::other("Startup state is unavailable"))?;
         let mut pending = self
-            .pending_update
+            .pending_action
             .lock()
             .map_err(|_| io::Error::other("Pending update state is unavailable"))?;
         let preserve_pending = if matches!(kind, StopKind::FailedShutdown) {
             state.force_stopping()?;
             false
-        } else if update.is_some() {
+        } else if matches!(action, Some(AfterShutdown::Update(_))) {
             state.stopping_for_update()?;
+            false
+        } else if action.is_some() {
+            if !matches!(
+                state.snapshot().phase,
+                StartupPhase::Starting | StartupPhase::Ready
+            ) {
+                return Err(io::Error::other(
+                    "The backend is already stopping or needs recovery.",
+                ));
+            }
+            state.stopping()?;
             false
         } else {
             state.stopping()?
         };
         if !preserve_pending {
-            *pending = update;
+            *pending = action;
         }
         if let Err(error) = sender.send(command) {
             let error = io::Error::other(format!("Cannot request shutdown: {error}"));
@@ -328,7 +389,7 @@ impl DesktopRuntime {
             .lock()
             .map_err(|_| io::Error::other("Startup state is unavailable"))?;
         let mut pending = self
-            .pending_update
+            .pending_action
             .lock()
             .map_err(|_| io::Error::other("Pending update state is unavailable"))?;
         state.cancel_shutdown()?;
@@ -337,34 +398,36 @@ impl DesktopRuntime {
     }
 
     fn finish_attempt(&self, app: &AppHandle) -> io::Result<()> {
-        let update = {
+        let action = {
             let mut state = self
                 .state
                 .lock()
                 .map_err(|_| io::Error::other("Startup state is unavailable"))?;
             if state.snapshot().phase != StartupPhase::Stopped {
                 *self
-                    .pending_update
+                    .pending_action
                     .lock()
                     .map_err(|_| io::Error::other("Pending update state is unavailable"))? = None;
                 return Ok(());
             }
-            if state.take_action_after_shutdown() {
-                self.pending_update
-                    .lock()
-                    .map_err(|_| "Pending update state is unavailable".to_owned())
-                    .and_then(|mut pending| {
-                        pending
-                            .take()
-                            .map(Some)
-                            .ok_or_else(|| "The pending update is unavailable".to_owned())
-                    })
-            } else {
-                Ok(None)
+            let update_expected = state.take_action_after_shutdown();
+            let pending = self
+                .pending_action
+                .lock()
+                .map_err(|_| io::Error::other("Pending action state is unavailable"))?
+                .take();
+            match (update_expected, pending) {
+                (true, Some(action @ AfterShutdown::Update(_)))
+                | (false, Some(action @ AfterShutdown::Switch(_))) => Ok(Some(action)),
+                (true, _) => Err("The pending update is unavailable".to_owned()),
+                (false, _) => Ok(None),
             }
         };
-        let result = update.and_then(|update| match update {
-            Some(update) => update.launch(),
+        let result = action.and_then(|action| match action {
+            Some(AfterShutdown::Update(update)) => update.launch(),
+            Some(AfterShutdown::Switch(request)) => {
+                request.ready().map_err(|error| error.to_string())
+            }
             None => Ok(()),
         });
         if let Err(error) = result {
@@ -380,7 +443,19 @@ impl DesktopRuntime {
             })?;
             return Err(io::Error::other(error));
         }
+
         app.exit(0);
+        Ok(())
+    }
+
+    fn cancel_pending_switch(&self) -> io::Result<()> {
+        let mut pending = self
+            .pending_action
+            .lock()
+            .map_err(|_| io::Error::other("Pending action state is unavailable"))?;
+        if matches!(*pending, Some(AfterShutdown::Switch(_))) {
+            *pending = None;
+        }
         Ok(())
     }
 
@@ -500,6 +575,9 @@ impl DesktopRuntime {
             shutdown,
             SHUTDOWN_TIMEOUT,
             |stopping| {
+                if stopping && let Err(error) = self.cancel_pending_switch() {
+                    desktop_startup::report_failure(&error.to_string());
+                }
                 show_runtime_failure(
                     app,
                     if stopping {

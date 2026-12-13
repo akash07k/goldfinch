@@ -74,6 +74,7 @@ fn second_process_discovers_the_owner_without_acquiring_the_mutex() {
             callback_shown.store(true, Ordering::SeqCst);
         },
         || {},
+        |_, _| false,
     )
     .unwrap();
     let output = Command::new(std::env::current_exe().unwrap())
@@ -150,6 +151,7 @@ fn second_launch_waits_for_a_window_still_being_created() {
             &marker,
             || {},
             || {},
+            |_, _| false,
         )
         .unwrap();
         received.recv_timeout(Duration::from_secs(3)).unwrap();

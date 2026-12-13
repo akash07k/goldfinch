@@ -13,7 +13,7 @@ use windows_sys::Win32::{
         WindowsAndMessaging::{
             EnumWindows, GetForegroundWindow, GetPropW, GetWindowThreadProcessId, IsIconic,
             IsWindow, IsWindowVisible, PostMessageW, RegisterWindowMessageW, RemovePropW,
-            SetForegroundWindow, SetPropW, WM_NCDESTROY,
+            SMTO_ABORTIFHUNG, SendMessageTimeoutW, SetForegroundWindow, SetPropW, WM_NCDESTROY,
         },
     },
 };
@@ -37,9 +37,11 @@ struct MarkedWindow {
     marker: Vec<u16>,
     show_message: u32,
     quit_message: u32,
+    switch_message: u32,
     // Subclass callbacks run on the window thread; reentrant destruction must not drop this early.
     show: Rc<dyn Fn() + Send>,
     quit: Arc<dyn Fn() + Send + Sync>,
+    switch: Arc<dyn Fn(u32, u32) -> bool + Send + Sync>,
 }
 
 fn name(value: &str) -> io::Result<Vec<u16>> {
@@ -121,13 +123,16 @@ pub fn mark_until_destroyed(
     marker: &str,
     show: impl Fn() + Send + 'static,
     quit: impl Fn() + Send + Sync + 'static,
+    switch: impl Fn(u32, u32) -> bool + Send + Sync + 'static,
 ) -> io::Result<()> {
     let data = Box::new(MarkedWindow {
         marker: name(marker)?,
         show_message: registered_message("Goldfinch.Desktop.ShowWindow")?,
         quit_message: registered_message("Goldfinch.Desktop.Quit")?,
+        switch_message: registered_message("Goldfinch.Desktop.Switch")?,
         show: Rc::new(show),
         quit: Arc::new(quit),
+        switch: Arc::new(switch),
     });
     mark(window, marker)?;
     let data = Box::into_raw(data).expose_provenance();
@@ -174,6 +179,13 @@ unsafe extern "system" fn remove_on_destroy(
         let quit = Arc::clone(&marked.quit);
         quit();
         return 0;
+    }
+    if message == marked.switch_message {
+        let (Ok(pid), Ok(request)) = (u32::try_from(wparam), u32::try_from(lparam)) else {
+            return 0;
+        };
+        let switch = Arc::clone(&marked.switch);
+        return isize::from(switch(pid, request));
     }
     if message == WM_NCDESTROY {
         // SAFETY: The marker remains allocated and NUL-terminated during this call.
@@ -262,6 +274,67 @@ pub fn request_show(window: isize) -> io::Result<()> {
     } == 0
     {
         return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Returns the process owning a native window.
+///
+/// # Errors
+///
+/// Returns an error when the window is invalid.
+pub fn process_id(window: isize) -> io::Result<u32> {
+    let mut pid = 0;
+    // SAFETY: The handle is opaque and pid points to writable storage.
+    if unsafe {
+        GetWindowThreadProcessId(
+            ptr::with_exposed_provenance_mut(window.cast_unsigned()),
+            &raw mut pid,
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(pid)
+}
+
+/// Requests a switch from the owner window.
+///
+/// # Errors
+///
+/// Returns an error if the request cannot be delivered or accepted.
+pub fn request_switch(window: isize, request: u32) -> io::Result<()> {
+    let mut response = 0;
+    // SAFETY: SetLastError updates only the current thread's error state.
+    unsafe { SetLastError(0) };
+    // SAFETY: The window is opaque and the registered message carries only numeric identifiers.
+    let sent = unsafe {
+        SendMessageTimeoutW(
+            ptr::with_exposed_provenance_mut(window.cast_unsigned()),
+            registered_message("Goldfinch.Desktop.Switch")?,
+            usize::try_from(std::process::id())
+                .map_err(|_| io::Error::other("Invalid process ID"))?,
+            isize::try_from(request).map_err(|_| io::Error::other("Invalid switch request"))?,
+            SMTO_ABORTIFHUNG,
+            2000,
+            &raw mut response,
+        )
+    };
+    if sent == 0 {
+        let error = io::Error::last_os_error();
+        return Err(if error.raw_os_error() == Some(0) {
+            io::Error::new(
+                io::ErrorKind::TimedOut,
+                "The switch request did not complete.",
+            )
+        } else {
+            error
+        });
+    }
+    if response == 0 {
+        return Err(io::Error::other(
+            "The running Goldfinch instance could not accept the switch.",
+        ));
     }
     Ok(())
 }

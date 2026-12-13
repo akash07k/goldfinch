@@ -24,7 +24,7 @@ use crate::{
 };
 
 #[path = "bootstrap_quit.rs"]
-mod quit_control;
+pub(crate) mod quit_control;
 
 fn authorize_bootstrap(window: &tauri::WebviewWindow) -> Result<(), String> {
     let url = window.url().map_err(|error| error.to_string())?;
@@ -458,15 +458,14 @@ pub fn bootstrap_quit(
     reason = "The existing public API takes Tauri handles and state by value"
 )]
 pub fn request_quit(app: AppHandle, bootstrap: State<'_, Bootstrap>) -> Result<(), String> {
-    quit_control::request_quit_with_update(&app, &bootstrap, None)
+    quit_control::request_quit_with_action(&app, &bootstrap, None)
 }
 
 pub(crate) fn request_update_install(
     app: &AppHandle,
     bootstrap: &State<'_, Bootstrap>,
 ) -> Result<(), String> {
-    let update = bootstrap.updates.prepare_install()?;
-    quit_control::request_quit_with_update(app, bootstrap, Some(update))
+    quit_control::request_update_install(app, bootstrap)
 }
 
 /// Requests force-quit confirmation after a failed shutdown.

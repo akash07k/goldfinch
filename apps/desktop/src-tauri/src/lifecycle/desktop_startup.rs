@@ -8,12 +8,14 @@ use tauri::{
     webview::PageLoadEvent,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetLastActivePopup, IsWindowVisible, MB_ICONERROR, MB_OK, MessageBoxW, SetForegroundWindow,
+    GetLastActivePopup, IDNO, IDYES, IsWindowVisible, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONQUESTION,
+    MB_OK, MB_SETFOREGROUND, MB_YESNO, MessageBoxW, SetForegroundWindow,
 };
 
 use crate::{
     bootstrap::{self, Bootstrap},
-    frontend,
+    desktop_switch::{self, SwitchRequest, SwitchWaiter},
+    frontend, process_identity,
     startup_owner::{self, OWNER_NAME, StartupOwner, WINDOW_MARKER},
     startup_state::StartupPhase,
     window_owner,
@@ -38,11 +40,14 @@ const SHOW_WAIT: Duration = Duration::from_secs(2);
 ///
 /// Returns an error if ownership, window configuration, or the application run fails.
 pub fn run() -> Result<(), Box<dyn Error>> {
-    let _owner = match startup_owner::acquire(OWNER_NAME, WINDOW_MARKER, OWNERSHIP_WAIT)? {
-        StartupOwner::Owner(owner) => owner,
-        StartupOwner::Existing(window) => {
-            window_owner::show_and_focus(window, SHOW_WAIT)?;
-            return Ok(());
+    let _owner = loop {
+        match startup_owner::acquire(OWNER_NAME, WINDOW_MARKER, OWNERSHIP_WAIT)? {
+            StartupOwner::Owner(owner) => break owner,
+            StartupOwner::Existing(window) => {
+                if !switch_existing(window)? {
+                    return Ok(());
+                }
+            }
         }
     };
 
@@ -85,6 +90,47 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         })
         .run(context)?;
     Ok(())
+}
+
+fn switch_existing(window: isize) -> io::Result<bool> {
+    let pid = window_owner::process_id(window)?;
+    let owner = desktop_switch::owner_process(pid)?;
+    let requested = std::env::current_exe()?;
+    let existing = process_identity::process_path_for_handle(&owner)?;
+    if process_identity::same_path(&requested, &existing)? {
+        window_owner::show_and_focus(window, SHOW_WAIT)?;
+        return Ok(false);
+    }
+
+    let message: Vec<u16> = "Another Goldfinch executable is running. Quit it and start this one?"
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    let title: Vec<u16> = "Goldfinch".encode_utf16().chain([0]).collect();
+    // SAFETY: Both strings are NUL-terminated and the dialog has no owner.
+    let answer = unsafe {
+        MessageBoxW(
+            ptr::null_mut(),
+            message.as_ptr(),
+            title.as_ptr(),
+            MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND,
+        )
+    };
+    match answer {
+        IDNO => {
+            window_owner::show_and_focus(window, SHOW_WAIT)?;
+            Ok(false)
+        }
+        IDYES => {
+            if window_owner::process_id(window)? != pid {
+                return Err(io::Error::other("The running Goldfinch window changed."));
+            }
+            let waiter = SwitchWaiter::new()?;
+            window_owner::request_switch(window, waiter.request_id())?;
+            waiter.wait(&owner)
+        }
+        _ => Err(io::Error::last_os_error()),
+    }
 }
 
 /// Handles focus changes and hides the main window on close.
@@ -307,6 +353,7 @@ pub fn create_owner_window(
     let hwnd = window.hwnd()?.0.addr().cast_signed();
     let show_handle = app.handle().clone();
     let quit_handle = app.handle().clone();
+    let switch_handle = app.handle().clone();
     window_owner::mark_until_destroyed(
         hwnd,
         marker,
@@ -316,6 +363,22 @@ pub fn create_owner_window(
             }
         },
         move || request_quit(&quit_handle),
+        move |pid, request| {
+            let result = SwitchRequest::open(pid, request)
+                .map_err(|error| error.to_string())
+                .and_then(|request| {
+                    bootstrap::quit_control::request_switch(
+                        &switch_handle,
+                        &switch_handle.state(),
+                        request,
+                    )
+                });
+            if let Err(error) = result {
+                log::error!("Cannot switch desktop executable: {error}");
+                return false;
+            }
+            true
+        },
     )?;
     Ok(())
 }
