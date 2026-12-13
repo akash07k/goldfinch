@@ -8,10 +8,27 @@ use crate::{
     window_owner,
 };
 
-/// Name of the per-session ownership marker used by the desktop application.
-pub const OWNER_NAME: &str = "Local\\Goldfinch.Desktop.Owner";
-/// Marker identifying the window owned by the active desktop instance.
-pub const WINDOW_MARKER: &str = "Goldfinch.Desktop.OwnerWindow";
+/// Ownership marker for release builds.
+pub const RELEASE_OWNER_NAME: &str = "Local\\Goldfinch.Desktop.Owner";
+/// Ownership marker for debug builds.
+pub const DEBUG_OWNER_NAME: &str = "Local\\Goldfinch.Desktop.Debug.Owner";
+/// Window marker for release builds.
+pub const RELEASE_WINDOW_MARKER: &str = "Goldfinch.Desktop.OwnerWindow";
+/// Window marker for debug builds.
+pub const DEBUG_WINDOW_MARKER: &str = "Goldfinch.Desktop.Debug.OwnerWindow";
+
+/// Name of the per-session ownership marker used by this build.
+pub const OWNER_NAME: &str = if cfg!(debug_assertions) {
+    DEBUG_OWNER_NAME
+} else {
+    RELEASE_OWNER_NAME
+};
+/// Marker identifying the window owned by this build.
+pub const WINDOW_MARKER: &str = if cfg!(debug_assertions) {
+    DEBUG_WINDOW_MARKER
+} else {
+    RELEASE_WINDOW_MARKER
+};
 
 /// Result of selecting the desktop instance responsible for startup.
 #[derive(Debug)]

@@ -16,6 +16,7 @@ use app_lib::{
         BackendControl, BeginDeletionResult, FinishDeletionResult, StartupFailureKind,
     },
     session_owner::{SessionOwner, try_acquire},
+    startup_owner::{DEBUG_OWNER_NAME, RELEASE_OWNER_NAME},
     startup_state::{StartupPhase, StartupState},
     startup_supervisor::{RuntimeCommand, supervise},
 };
@@ -337,6 +338,74 @@ fn supervises_the_real_backend_until_its_confirmed_exit() {
     assert!(!snapshot.retry_allowed);
     assert!(snapshot.message.is_none());
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn build_owners_keep_real_backends_independent() {
+    if run_isolated("build_owners_keep_real_backends_independent") {
+        return;
+    }
+    for debug_stops_first in [true, false] {
+        let (debug_root, debug_original, mut debug_launch) = fixture();
+        let (release_root, release_original, mut release_launch) = fixture();
+        drop(debug_original);
+        drop(release_original);
+        debug_launch.owner = format!(
+            "{DEBUG_OWNER_NAME}.{}",
+            debug_launch.owner.trim_start_matches("Local\\")
+        );
+        release_launch.owner = format!(
+            "{RELEASE_OWNER_NAME}.{}",
+            release_launch.owner.trim_start_matches("Local\\")
+        );
+        release_launch.data_root.clone_from(&debug_launch.data_root);
+        let debug_owner = try_acquire(&debug_launch.owner).unwrap().unwrap();
+        let release_owner = try_acquire(&release_launch.owner).unwrap().unwrap();
+
+        let (debug_state, debug_shutdown, debug_worker) = ready_supervisor(debug_launch);
+        let (release_state, release_shutdown, release_worker) = ready_supervisor(release_launch);
+        assert_ne!(
+            debug_state.lock().unwrap().snapshot().endpoint,
+            release_state.lock().unwrap().snapshot().endpoint
+        );
+        let debug = (debug_state, debug_shutdown, debug_worker, debug_owner);
+        let release = (
+            release_state,
+            release_shutdown,
+            release_worker,
+            release_owner,
+        );
+        let ((first_state, first_shutdown, first_worker, first_owner), second) =
+            if debug_stops_first {
+                (debug, release)
+            } else {
+                (release, debug)
+            };
+        first_state.lock().unwrap().stopping().unwrap();
+        first_shutdown.send(RuntimeCommand::Shutdown).unwrap();
+        first_worker.join().unwrap().unwrap();
+        drop(first_owner);
+
+        let (second_state, second_shutdown, second_worker, second_owner) = second;
+        let (reply, result) = mpsc::channel();
+        second_shutdown
+            .send(RuntimeCommand::CheckQuit(reply))
+            .unwrap();
+        assert_eq!(
+            result
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap()
+                .unwrap()
+                .sessions,
+            Vec::new()
+        );
+        second_state.lock().unwrap().stopping().unwrap();
+        second_shutdown.send(RuntimeCommand::Shutdown).unwrap();
+        second_worker.join().unwrap().unwrap();
+        drop(second_owner);
+        fs::remove_dir_all(debug_root).unwrap();
+        fs::remove_dir_all(release_root).unwrap();
+    }
 }
 
 #[test]

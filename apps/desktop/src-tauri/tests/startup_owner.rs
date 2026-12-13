@@ -12,7 +12,10 @@ use std::{
 };
 
 use app_lib::{
-    startup_owner::{StartupOwner, acquire},
+    startup_owner::{
+        DEBUG_OWNER_NAME, DEBUG_WINDOW_MARKER, OWNER_NAME, RELEASE_OWNER_NAME,
+        RELEASE_WINDOW_MARKER, StartupOwner, WINDOW_MARKER, acquire,
+    },
     window_owner::{mark_until_destroyed, request_show},
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -28,6 +31,18 @@ fn unique_name() -> String {
             .expect("system clock must be after the Unix epoch")
             .as_nanos()
     )
+}
+
+#[test]
+fn selected_identity_matches_the_build_profile() {
+    let expected = if cfg!(debug_assertions) {
+        (DEBUG_OWNER_NAME, DEBUG_WINDOW_MARKER)
+    } else {
+        (RELEASE_OWNER_NAME, RELEASE_WINDOW_MARKER)
+    };
+    assert_eq!((OWNER_NAME, WINDOW_MARKER), expected);
+    assert_eq!(RELEASE_OWNER_NAME, "Local\\Goldfinch.Desktop.Owner");
+    assert_eq!(RELEASE_WINDOW_MARKER, "Goldfinch.Desktop.OwnerWindow");
 }
 
 #[test]
@@ -104,6 +119,96 @@ fn second_process_discovers_the_owner_without_acquiring_the_mutex() {
     let destroyed = unsafe { DestroyWindow(window) };
     assert_ne!(destroyed, 0);
     drop(owner);
+}
+
+#[test]
+fn debug_and_release_owners_route_to_their_own_windows() {
+    let suffix = unique_name();
+    let debug_owner = format!("{DEBUG_OWNER_NAME}.{suffix}");
+    let release_owner = format!("{RELEASE_OWNER_NAME}.{suffix}");
+    let debug_marker = format!("{DEBUG_WINDOW_MARKER}.{suffix}");
+    let release_marker = format!("{RELEASE_WINDOW_MARKER}.{suffix}");
+    let debug = acquire(&debug_owner, &debug_marker, Duration::from_secs(1)).unwrap();
+    let release = acquire(&release_owner, &release_marker, Duration::from_secs(1)).unwrap();
+    assert!(matches!(debug, StartupOwner::Owner(_)));
+    assert!(matches!(release, StartupOwner::Owner(_)));
+
+    let class: Vec<u16> = "STATIC".encode_utf16().chain([0]).collect();
+    let mut windows = Vec::new();
+    let mut shown = Vec::new();
+    for marker in [&debug_marker, &release_marker] {
+        // SAFETY: Both strings are null-terminated and the optional handles are null.
+        let window = unsafe {
+            CreateWindowExW(
+                0,
+                class.as_ptr(),
+                class.as_ptr(),
+                0,
+                0,
+                0,
+                1,
+                1,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null(),
+            )
+        };
+        assert!(!window.is_null());
+        let notified = Arc::new(AtomicBool::new(false));
+        let callback = Arc::clone(&notified);
+        mark_until_destroyed(
+            window.expose_provenance().cast_signed(),
+            marker,
+            move || callback.store(true, Ordering::SeqCst),
+            || {},
+        )
+        .unwrap();
+        windows.push(window);
+        shown.push(notified);
+    }
+
+    for (index, (owner, marker)) in [
+        (&debug_owner, &debug_marker),
+        (&release_owner, &release_marker),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let StartupOwner::Existing(window) =
+            acquire(owner, marker, Duration::from_secs(1)).unwrap()
+        else {
+            panic!("An existing build acquired ownership again");
+        };
+        assert_eq!(window, windows[index].expose_provenance().cast_signed());
+        request_show(window).unwrap();
+        // SAFETY: An all-zero MSG is a valid initial value for the output buffer.
+        let mut message: MSG = unsafe { std::mem::zeroed() };
+        // SAFETY: The message buffer is writable and the window belongs to this thread.
+        while unsafe { PeekMessageW(&raw mut message, windows[index], 0, 0, PM_REMOVE) } != 0 {
+            // SAFETY: PeekMessageW initialized the message before it is dispatched.
+            unsafe { DispatchMessageW(&raw const message) };
+        }
+        assert!(shown[index].load(Ordering::SeqCst));
+        if index == 0 {
+            assert!(!shown[1].load(Ordering::SeqCst));
+        }
+    }
+
+    for window in windows {
+        // SAFETY: Each window was created on this thread and has not been destroyed.
+        assert_ne!(unsafe { DestroyWindow(window) }, 0);
+    }
+    drop(debug);
+    assert!(matches!(
+        acquire(&debug_owner, &debug_marker, Duration::from_secs(1)).unwrap(),
+        StartupOwner::Owner(_)
+    ));
+    assert!(matches!(
+        acquire(&release_owner, &release_marker, Duration::from_millis(50)),
+        Err(error) if error.kind() == std::io::ErrorKind::TimedOut
+    ));
+    drop(release);
 }
 
 #[test]
