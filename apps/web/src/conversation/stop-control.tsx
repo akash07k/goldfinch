@@ -2,21 +2,28 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ConversationState } from "contracts";
 import { Button } from "@/components/ui/button";
 import { stopConversation } from "./conversation";
+import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
 
 export function StopControl({
   session,
   connected,
+  onStoppingChange,
 }: {
-  session: NonNullable<ConversationState["session"]>;
+  session: ConversationState["session"];
   connected: boolean;
+  onStoppingChange?: (stopping: boolean) => void;
 }) {
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState("");
   const requested = useRef(false);
   const stopButton = useRef<HTMLButtonElement | null>(null);
   const available =
-    connected && !session.idle && session.status !== "failed" && session.status !== "closed";
+    connected &&
+    !!session &&
+    !session.idle &&
+    session.status !== "failed" &&
+    session.status !== "closed";
   const setStopButton = useCallback((element: HTMLButtonElement | null) => {
     if (!element && stopButton.current === document.activeElement) {
       document.getElementById("conversation-draft")?.focus();
@@ -24,12 +31,25 @@ export function StopControl({
     stopButton.current = element;
   }, []);
   const stop = useCallback(async () => {
-    if (!available || requested.current) return;
+    if (requested.current) return;
+    if (!connected) {
+      announceForeground("Cannot stop while disconnected.");
+      return;
+    }
+    if (!session || session.status === "failed" || session.status === "closed") {
+      announceForeground("Conversation state is unavailable.");
+      return;
+    }
+    if (!available) {
+      announceForeground("Nothing to stop.");
+      return;
+    }
     requested.current = true;
     if (stopButton.current === document.activeElement) {
       document.getElementById("conversation-draft")?.focus();
     }
     setStopping(true);
+    onStoppingChange?.(true);
     setError("");
     try {
       await stopConversation(session.sessionId);
@@ -40,12 +60,12 @@ export function StopControl({
     } finally {
       requested.current = false;
       setStopping(false);
+      onStoppingChange?.(false);
     }
-  }, [available, session.sessionId]);
+  }, [available, connected, onStoppingChange, session]);
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if (
-        !available ||
         event.key !== "Escape" ||
         !event.shiftKey ||
         event.ctrlKey ||
@@ -62,10 +82,15 @@ export function StopControl({
     }
     window.addEventListener("keydown", shortcut, true);
     return () => window.removeEventListener("keydown", shortcut, true);
-  }, [available, stop]);
+  }, [stop]);
   return (
     <>
-      {(available || stopping) && (
+      {(available ||
+        stopping ||
+        (!!session &&
+          !session.idle &&
+          session.status !== "failed" &&
+          session.status !== "closed")) && (
         <Button
           ref={setStopButton}
           type="button"

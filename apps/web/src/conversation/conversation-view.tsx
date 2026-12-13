@@ -473,7 +473,10 @@ export function ConversationView({
           onRetry={() => setUnsentRetry((value) => value + 1)}
         />
       )}
-      {session && <StopControl key={session.sessionId} session={session} connected={connected} />}
+      {!drafts.some(
+        (draft) =>
+          selection && sessionPathKey(draft.sessionFile) === sessionPathKey(selection.sessionFile),
+      ) && <StopControl session={session} connected={connected} />}
       <SessionTranscript
         session={session}
         messages={messages}

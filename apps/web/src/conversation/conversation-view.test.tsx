@@ -250,7 +250,7 @@ it("stops active work with Shift+Escape without sending duplicate requests", asy
   await act(async () => finish());
 });
 
-it("does not intercept the shortcut when the session is idle", async () => {
+it("announces when there is nothing to stop", async () => {
   await renderReady();
   const shortcut = new KeyboardEvent("keydown", {
     key: "Escape",
@@ -259,12 +259,35 @@ it("does not intercept the shortcut when the session is idle", async () => {
     bubbles: true,
   });
   await act(async () => document.dispatchEvent(shortcut));
-  expect(shortcut.defaultPrevented).toBe(false);
+  expect(shortcut.defaultPrevented).toBe(true);
   expect(stopConversation).not.toHaveBeenCalled();
+  expect(announceForeground).toHaveBeenCalledWith("Nothing to stop.");
   expect(document.body.textContent).not.toContain("Conversation ready.");
   expect([...document.querySelectorAll("button")].some((item) => item.textContent === "Stop")).toBe(
     false,
   );
+});
+
+it("reports unavailable state instead of claiming there is nothing to stop", async () => {
+  vi.mocked(loadConversationSelection).mockResolvedValue(null);
+  await render();
+  await act(async () =>
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", shiftKey: true })),
+  );
+  expect(stopConversation).not.toHaveBeenCalled();
+  expect(announceForeground).toHaveBeenCalledWith("Conversation state is unavailable.");
+});
+
+it("reports disconnection instead of claiming there is nothing to stop", async () => {
+  await renderReady();
+  await act(async () =>
+    root?.render(<ConversationView connected={false} session={readySession} />),
+  );
+  await act(async () =>
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", shiftKey: true })),
+  );
+  expect(stopConversation).not.toHaveBeenCalled();
+  expect(announceForeground).toHaveBeenCalledWith("Cannot stop while disconnected.");
 });
 
 it("returns focus to the composer when active work ends with Stop focused", async () => {
@@ -279,6 +302,19 @@ it("returns focus to the composer when active work ends with Stop focused", asyn
   expect([...document.querySelectorAll("button")].some((item) => item.textContent === "Stop")).toBe(
     false,
   );
+});
+
+it("returns focus to the composer when work starts with Send focused", async () => {
+  const editor = await renderReady();
+  const send = [...document.querySelectorAll("button")].find((item) => item.textContent === "Send");
+  if (!send) throw new Error("Send button not found");
+  send.focus();
+  await act(async () =>
+    root?.render(
+      <ConversationView connected session={{ ...readySession, idle: false }} sendKey="enter" />,
+    ),
+  );
+  expect(document.activeElement).toBe(editor);
 });
 
 it("reports a Stop failure and allows retry", async () => {

@@ -3,7 +3,7 @@ import { act } from "react";
 import { createDraftRoot as createRoot, type DraftTestRoot } from "../test-support/draft-root";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { ComposerBusySend, ComposerSendKey, ConversationState } from "contracts";
-import { sendConversation } from "./conversation";
+import { sendConversation, stopConversation } from "./conversation";
 import { ConversationDraft } from "../composer/conversation-draft";
 import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
@@ -133,21 +133,29 @@ it.each(["enter", "ctrl-enter"] as const)(
   },
 );
 
-it.each([
-  ["steer", undefined],
-  ["followUp", "followUp"],
-] as const)("uses the %s default for Send while busy", async (busySend, mode) => {
-  vi.mocked(sendConversation).mockResolvedValue();
-  await render(ready, "enter", busySend);
-  expect(button("Send").getAttribute("aria-label")).toBe(
-    `Send (${busySend === "steer" ? "Steer" : "Follow-up"})`,
-  );
-  await act(async () => button("Send").click());
-  expect(sendConversation).toHaveBeenCalledWith({
-    sessionId: "session",
-    text: "message",
-    ...(mode ? { mode } : {}),
-  });
+it("replaces Send with Stop while work is active", async () => {
+  await render();
+  expect(button("Stop").disabled).toBe(false);
+  expect(
+    [...container!.querySelectorAll("button")].some((item) => item.textContent === "Send"),
+  ).toBe(false);
+});
+
+it("keeps submission blocked until a Stop request finishes", async () => {
+  let finish!: () => void;
+  vi.mocked(stopConversation).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+  await render();
+  await act(async () => button("Stop").click());
+  await render({ ...ready, idle: true });
+  expect(button("Stopping...").disabled).toBe(true);
+  expect(
+    [...container!.querySelectorAll("button")].some((item) => item.textContent === "Send"),
+  ).toBe(false);
+  await press(editor(), { key: "Enter" });
+  expect(sendConversation).not.toHaveBeenCalled();
+  expect(announceForeground).toHaveBeenCalledWith("Wait for stopping to finish.");
+  await act(async () => finish());
+  expect(button("Send").disabled).toBe(false);
 });
 
 it.each(["enter", "ctrl-enter"] as const)(
@@ -155,7 +163,6 @@ it.each(["enter", "ctrl-enter"] as const)(
   async (sendKey) => {
     vi.mocked(sendConversation).mockResolvedValue();
     await render(ready, sendKey, "followUp");
-    expect(button("Send").getAttribute("aria-label")).toBe("Send (Follow-up)");
     await press(editor(), { key: "Enter", ctrlKey: sendKey === "ctrl-enter" });
     expect(sendConversation).toHaveBeenCalledWith({
       sessionId: "session",
@@ -186,6 +193,22 @@ it("sends normally when idle even when the busy default is follow-up", async () 
   expect(sendConversation).toHaveBeenCalledWith({ sessionId: "session", text: "message" });
 });
 
+it.each(["enter", "ctrl-enter"] as const)(
+  "announces an empty send with the %s shortcut and the Send button",
+  async (sendKey) => {
+    await render({ ...ready, idle: true }, sendKey);
+    await act(async () => {
+      Reflect.set(HTMLTextAreaElement.prototype, "value", "  ", editor());
+      editor().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press(editor(), { key: "Enter", ctrlKey: sendKey === "ctrl-enter" });
+    await act(async () => button("Send").click());
+    expect(announceForeground).toHaveBeenCalledTimes(2);
+    expect(announceForeground).toHaveBeenLastCalledWith("Nothing to send.");
+    expect(sendConversation).not.toHaveBeenCalled();
+  },
+);
+
 it.each([true, false])("sends follow-up with the button (idle: %s)", async (idle) => {
   vi.mocked(sendConversation).mockResolvedValue();
   await render({ ...ready, idle });
@@ -200,7 +223,7 @@ it.each([true, false])("sends follow-up with the button (idle: %s)", async (idle
 
 it("keeps the draft when the runtime cannot admit a prompt", async () => {
   await render({ ...ready, canSend: false });
-  expect(button("Send").disabled).toBe(true);
+  expect(button("Steer").disabled).toBe(true);
   expect(button("Follow-up").disabled).toBe(true);
   expect((await press(editor(), { key: "q", ctrlKey: true })).defaultPrevented).toBe(true);
   expect(sendConversation).not.toHaveBeenCalled();
@@ -212,7 +235,7 @@ it.each([true, false])("toasts an uncertain send failure, active at failure=%s",
   let reject!: (error: Error) => void;
   vi.mocked(sendConversation).mockReturnValue(new Promise((_, fail) => (reject = fail)));
   await render();
-  await act(async () => button("Send").click());
+  await press(editor(), { key: "Enter" });
   if (!active) await render(ready, "enter", "steer", false);
   await act(async () => reject(new Error("Connection lost")));
   const detail =
@@ -235,7 +258,7 @@ it.each([true, false])(
     vi.mocked(sendConversation).mockReturnValue(new Promise((_, fail) => (reject = fail)));
     vi.mocked(toastForeground).mockReturnValueOnce(false).mockReturnValueOnce(true);
     await render();
-    await act(async () => button("Send").click());
+    await press(editor(), { key: "Enter" });
     if (!active) await render(ready, "enter", "steer", false);
     await act(async () => reject(new Error("Connection lost")));
     if (active) await render(ready, "enter", "steer", false);
@@ -261,7 +284,7 @@ it("keeps a deferred send failure bound to its original backend", async () => {
   vi.mocked(sendConversation).mockReturnValue(new Promise((_, fail) => (reject = fail)));
   vi.mocked(toastForeground).mockReturnValueOnce(false).mockReturnValueOnce(true);
   await render();
-  await act(async () => button("Send").click());
+  await press(editor(), { key: "Enter" });
   await act(async () => reject(new Error("Connection lost")));
   setRemoteController("second");
   references.setConversation({

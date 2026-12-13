@@ -89,6 +89,12 @@ export function ConversationDraft({
   const switching = sessionSwitching || deletionDraft.paused;
   const isSwitchPaused = deletionDraft.isPaused;
   const [sending, setSending] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const stoppingRef = useRef(false);
+  const updateStopping = useCallback((value: boolean) => {
+    stoppingRef.current = value;
+    setStopping(value);
+  }, []);
   const [sendError, setSendError] = useState("");
   const [acceptedMessage, setAcceptedMessage] = useState("");
   const [recalling, setRecalling] = useState(false);
@@ -357,15 +363,17 @@ export function ConversationDraft({
         setText("");
         writer.update("");
       };
-      if (
-        (!message.trim() && !selectedAttachments.length) ||
-        requested.current ||
-        isQuitDraftPaused() ||
-        isSwitchPaused()
-      )
+      if (requested.current || isQuitDraftPaused() || isSwitchPaused()) return;
+      if (stoppingRef.current) {
+        announceForeground("Wait for stopping to finish.");
         return;
+      }
       if (attachmentsPending()) {
         announceForeground("Wait for attachments to finish.");
+        return;
+      }
+      if (!message.trim() && !selectedAttachments.length) {
+        announceForeground("Nothing to send.");
         return;
       }
       if (message.trim() === "/tree") {
@@ -567,9 +575,11 @@ export function ConversationDraft({
         sending={sending}
         attachmentsBusy={attachments.busy}
         hasContent={Boolean(text.trim() || attachments.items.length)}
-        sessionIdle={session?.idle}
+        session={session}
+        connected={connected}
+        stopping={stopping}
+        onStoppingChange={updateStopping}
         sendKey={sendKey}
-        busySend={busySend}
         send={send}
       />
       {sendError && <p>{`${sendError === acceptedMessage ? "" : "Cannot send: "}${sendError}`}</p>}
