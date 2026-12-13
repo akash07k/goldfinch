@@ -45,6 +45,7 @@ import { replacedUnsentFile, useConversationSelection } from "./use-conversation
 import { useSwitchDraft } from "./use-switch-draft";
 import { isDeletionDraftPaused } from "../sessions/recovery/deletion-draft";
 import { useNewSession } from "../sessions/navigation/new-session";
+import { renameSession } from "../sessions/navigation/session-discovery";
 import { SessionTree } from "../sessions/navigation/tree/session-tree";
 import type { SessionControlHandler } from "../platform/desktop-commands";
 import { modalOpen, openedSessionMessage, useSessionShortcuts } from "@/sessions/session-shortcuts";
@@ -567,7 +568,7 @@ export function ConversationView({
                 return quickSessionCommand(id, session?.sessionId, control, argument, canPresent);
               if (control !== "new" && control !== "resume" && control !== "name")
                 return onSessionControl?.(id, control, argument, canPresent) ?? false;
-              if (argument && control !== "name")
+              if (argument && control !== "name" && control !== "new")
                 return Promise.reject(new Error(`/${control} takes no arguments.`));
               if (id !== session?.sessionId || !canPresent() || !canSwitch || modalOpen())
                 return false;
@@ -575,7 +576,14 @@ export function ConversationView({
               if (!selection) return false;
               if (control === "name") {
                 const { cwd, sessionFile } = selection;
-                return treeControls.current?.rename(cwd, sessionFile, argument) ?? false;
+                if (!argument) return treeControls.current?.rename(cwd, sessionFile) ?? false;
+                return renameSession({ cwd, sessionFile, name: argument }).then(() => {
+                  toastForeground("Session renamed.", "success");
+                });
+              }
+              if (argument) {
+                void switchSession({ cwd: selection.cwd, name: argument });
+                return true;
               }
               newSession.show();
               return true;

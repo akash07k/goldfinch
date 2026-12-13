@@ -34,7 +34,9 @@ export type SessionControlHandler = (
 
 export function desktopSessionCommand(text: string) {
   const command = /^\/([^\s/]+)(?: ([\s\S]*))?$/.exec(text.trim());
-  const control = desktopControls.find((item) => item === command?.[1]);
+  const control = desktopControls.find(
+    (item) => item === (command?.[1] === "rename" ? "name" : command?.[1]),
+  );
   return control ? { control, argument: command?.[2]?.trim() } : undefined;
 }
 

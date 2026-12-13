@@ -15,6 +15,7 @@ import { chooseAttachments, chooseWorkingDirectory } from "../../platform/platfo
 import { setRemoteController, setRemoteMode } from "../../platform/http";
 import { installQuitDraftBridge } from "../../platform/quit-draft";
 import { useNewSession } from "./new-session";
+import { renameSession } from "./session-discovery";
 
 vi.mock("../../conversation/conversation", () => ({
   loadConversationSelection: vi.fn(),
@@ -29,6 +30,10 @@ vi.mock("../../platform/platform", () => ({
 }));
 vi.mock("../../feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
 vi.mock("../../feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
+vi.mock("./session-discovery", () => ({
+  renameSession: vi.fn().mockResolvedValue({ ok: true }),
+  saveSessionRoots: vi.fn(),
+}));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const selection = {
@@ -144,6 +149,70 @@ it("allows browsing without creating until Start and preserves the existing text
   await click("Open unsent draft");
   expect(container?.querySelector("textarea")?.value).toBe(selection.draft);
   expect(container?.textContent).toContain("note.txt");
+});
+
+it("starts a named session in the current directory without the chooser", async () => {
+  await setup();
+  const editor = container?.querySelector("textarea");
+  if (!editor) throw new Error("Missing composer");
+  vi.mocked(loadConversationSelection).mockResolvedValue(next);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+      editor,
+      "/new A new conversation",
+    );
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+    editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  await vi.waitFor(() =>
+    expect(openConversation).toHaveBeenCalledWith({
+      cwd: selection.cwd,
+      name: "A new conversation",
+    }),
+  );
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(chooseWorkingDirectory).not.toHaveBeenCalled();
+  expect(root?.store.load(selection.sessionFile)?.draft).toBe("");
+});
+
+it.each(["name", "rename"])("applies /%s with a multiword name directly", async (command) => {
+  await setup();
+  vi.mocked(renameSession).mockResolvedValue({ ok: true });
+  const editor = container?.querySelector("textarea");
+  if (!editor) throw new Error("Missing composer");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+      editor,
+      `/${command} Example name`,
+    );
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+    editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(renameSession).toHaveBeenCalledWith({
+    cwd: selection.cwd,
+    sessionFile: selection.sessionFile,
+    name: "Example name",
+  });
+  expect(editor.value).toBe("");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+it("keeps the rename command when saving the name fails", async () => {
+  await setup();
+  vi.mocked(renameSession).mockRejectedValueOnce(new Error("Cannot rename session."));
+  const editor = container?.querySelector("textarea");
+  if (!editor) throw new Error("Missing composer");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+      editor,
+      "/rename Example name",
+    );
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+    editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(editor.value).toBe("/rename Example name");
+  expect(container?.textContent).toContain("Cannot rename session.");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
 
 it("opens a new session using a directory entered for the remote backend", async () => {

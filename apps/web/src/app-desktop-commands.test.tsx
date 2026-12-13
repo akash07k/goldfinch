@@ -18,7 +18,6 @@ import {
   sendConversation,
   stopConversation,
 } from "./conversation/conversation";
-import { renameSession } from "./sessions/navigation/session-discovery";
 import { desktopAction } from "./platform/platform";
 import { installQuitDraftBridge } from "./platform/quit-draft";
 import { HttpError } from "./platform/http";
@@ -122,6 +121,7 @@ it.each([
   ["new", "New session"],
   ["resume", "Search sessions"],
   ["name", "Rename session"],
+  ["rename", "Rename session"],
   ["trust", "Project trust"],
   ["scoped-models", "Model scope"],
 ])("opens /%s from the composer", async (command, title) => {
@@ -144,13 +144,13 @@ it.each([
         editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
       });
 
-    if (command !== "name" && command !== "login") {
+    if (!["name", "rename", "new", "login"].includes(command)) {
       await submit(`/${command} unexpected`);
       expect(editor.value).toBe(`/${command} unexpected`);
       expect(container.textContent).toContain(`/${command} takes no arguments.`);
       expect(document.querySelector('[role="dialog"]')).toBeNull();
     }
-    await submit(command === "name" ? "/name Example name" : `/${command}`);
+    await submit(`/${command}`);
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
     expect(editor.value).toBe("");
     expect(sendConversation).not.toHaveBeenCalled();
@@ -161,25 +161,10 @@ it.each([
     expect(dialog?.textContent).toContain(title);
     expect(dialog?.contains(document.activeElement)).toBe(true);
     if (command === "debug") expect(document.activeElement?.textContent).toBe("Logging and files");
-    if (command === "name") {
-      const input = document.querySelector<HTMLInputElement>("#session-name");
-      if (!input) throw new Error("Missing session name input");
-      expect(input.value).toBe("Example name");
-      await act(async () =>
-        input.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
-      );
-      expect(renameSession).toHaveBeenCalledWith({
-        cwd: "C:\\project",
-        sessionFile: "C:\\session.jsonl",
-        name: "Example name",
-      });
-      expect(document.querySelector('[role="dialog"]')).toBeNull();
-      expect(document.activeElement).toBe(editor);
-      return;
-    }
     const close = [...(dialog?.querySelectorAll("button") ?? [])].find(
       (button) =>
-        button.textContent === (["new", "scoped-models"].includes(command) ? "Cancel" : "Close"),
+        button.textContent ===
+        (["new", "name", "rename", "scoped-models"].includes(command) ? "Cancel" : "Close"),
     );
     if (!close) throw new Error("Missing Close");
     await act(async () => close.click());

@@ -473,7 +473,12 @@ export function createFoundationHandler(
         400,
       );
     }
-    const { cwd, sessionFile: requestedFile } = selection;
+    const { cwd, sessionFile: requestedFile, name } = selection;
+    if (name && requestedFile)
+      return context.json(
+        { error: { code: "invalid-request", message: "Cannot name a saved session" } },
+        400,
+      );
     if (!isAbsolute(cwd) || (requestedFile && !isAbsolute(requestedFile))) {
       return context.json(
         { error: { code: "invalid-request", message: "Conversation paths must be absolute" } },
@@ -529,6 +534,7 @@ export function createFoundationHandler(
       const manager =
         retained ?? createSessionManager(sdk, cwd, requestedFile, configuredSessionDirectory(cwd));
       conversation.assertCanOpen(manager);
+      if (name) manager.appendSessionInfo(name);
       withEditorOrigin(controller ?? null, (finishOrigin) => {
         try {
           void conversation.open(manager).then(finishOrigin, (error: unknown) => {

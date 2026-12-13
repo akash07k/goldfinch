@@ -691,10 +691,11 @@ tools in the request. Provider and model support can vary.
 
 Composer commands `/settings`, `/hotkeys`, `/login`, `/logout` and `/debug`
 open the corresponding desktop settings, shortcut help, provider management or
-logging settings. `/new` opens the new-session dialog, `/resume` opens
-session search, and `/name` opens the current session's rename dialog; an
-optional name fills that dialog without saving it. These commands do not send
-a message or remove attachments.
+logging settings. `/new` opens the new-session dialog; `/new <name>` starts a
+named session in the current directory. `/resume` opens session search. `/name`
+and `/rename` open the current session's rename dialog; with a name argument,
+they rename it directly. These commands do not send a message or remove
+attachments.
 `/login` and `/logout` both open provider management, where the provider and action
 are selected. `/login <provider>` selects a matching provider by ID or name;
 choose a sign-in method in the dialog. `/quit` starts the normal quit flow,

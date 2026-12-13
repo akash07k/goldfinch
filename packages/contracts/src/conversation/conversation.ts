@@ -65,6 +65,7 @@ export const openConversationSchema = Type.Object(
   {
     cwd: Type.String({ minLength: 1 }),
     sessionFile: Type.Optional(Type.String({ minLength: 1 })),
+    name: Type.Optional(Type.String({ minLength: 1 })),
   },
   { additionalProperties: false },
 );

@@ -33,11 +33,11 @@ function handler(dataRoot: string) {
       throw new Error("Unexpected accessibility action");
     },
   );
-  const open = (cwd: string, sessionFile?: string) =>
+  const open = (cwd: string, sessionFile?: string, name?: string) =>
     instance.app.request("http://127.0.0.1:1234/api/conversation/open", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ cwd, sessionFile }),
+      body: JSON.stringify({ cwd, sessionFile, name }),
     });
   return { instance, errors, open };
 }
@@ -51,6 +51,25 @@ async function waitReady(instance: ReturnType<typeof createFoundationHandler>) {
   }
   throw new Error("Timed out waiting for the Pi session");
 }
+
+it("opens a named new session without changing the retained source", async () => {
+  const { root, cwd, agentDir } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  const app = handler(root);
+  try {
+    expect((await app.open(cwd)).status).toBe(202);
+    const source = await waitReady(app.instance);
+    expect((await app.open(cwd, undefined, "A new conversation")).status).toBe(202);
+    const destination = await waitReady(app.instance);
+    expect(destination.sessionId).not.toBe(source.sessionId);
+    expect(destination.cwd).toBe(cwd);
+    expect(destination.name).toBe("A new conversation");
+    expect(app.instance.conversation.snapshot(source.sessionId).session?.status).toBe("ready");
+    expect((await app.open(cwd, destination.sessionFile, "Not a new session")).status).toBe(400);
+  } finally {
+    await app.instance.close();
+  }
+});
 
 it.each(["dismiss", "windows-cancel"] as const)(
   "reopens a retained session after %s without changing its saved draft",
