@@ -22,7 +22,7 @@ function costKnown(usage: Usage) {
   );
 }
 
-// Keep these calculations aligned with Pi 1.9.1's non-exported usage-totals and cache-stats.
+// Keep these calculations aligned with Pi 1.10.0's non-exported usage-totals and cache-stats.
 export function usageBreakdown(entries: SessionEntry[]): Breakdown[] {
   const grouped = new Map<string, Breakdown>();
   for (const entry of entries) {

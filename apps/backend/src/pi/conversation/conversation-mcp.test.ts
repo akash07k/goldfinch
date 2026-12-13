@@ -6,9 +6,147 @@ import * as pi from "@earendil-works/pi-coding-agent";
 import { ProjectTrustStore } from "@earendil-works/pi-coding-agent";
 import { validateMcpSessionResult, type ConversationEvent } from "contracts";
 import { createConversation } from "./conversation";
-import { allowFixtureOrigin, cleanupFixtures, fixture } from "../test-fixture";
+import * as piSession from "../sessions/session";
+import { allowFixtureOrigin, cleanupFixtures, fixture, loadFaux } from "../test-fixture";
 
 afterEach(cleanupFixtures);
+
+it("runs codemode while an MCP namespace connects and waits for its requested tool", async () => {
+  const { cwd, agentDir, manager } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  const initializeStarted = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const toolWaiting = Promise.withResolvers<void>();
+  let calls = 0;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (request.method !== "POST") return new Response(null, { status: 405 });
+      const body = (await request.json()) as {
+        id?: number;
+        method: string;
+        params?: { protocolVersion?: string; name?: string };
+      };
+      if (body.id === undefined) return new Response(null, { status: 202 });
+      let result: unknown;
+      if (body.method === "initialize") {
+        initializeStarted.resolve();
+        await release.promise;
+        result = {
+          protocolVersion: body.params?.protocolVersion,
+          capabilities: { tools: {} },
+          serverInfo: { name: "fixture", version: "1" },
+        };
+      } else if (body.method === "tools/list") {
+        result = {
+          tools: [{ name: "ping", description: "Fixture tool", inputSchema: { type: "object" } }],
+        };
+      } else if (body.method === "tools/call" && body.params?.name === "ping") {
+        calls++;
+        result = { content: [{ type: "text", text: "fixture pong" }] };
+      } else {
+        return Response.json({
+          jsonrpc: "2.0",
+          id: body.id,
+          error: { code: -32601, message: "Unsupported method" },
+        });
+      }
+      return Response.json({ jsonrpc: "2.0", id: body.id, result });
+    },
+  });
+  allowFixtureOrigin(server.url);
+  await writeFile(
+    join(agentDir, "mcp.json"),
+    JSON.stringify({ mcpServers: { fixture: { url: `${server.url.href}mcp` } } }),
+  );
+  const { fauxProvider, fauxAssistantMessage } = await loadFaux();
+  const provider = fauxProvider();
+  provider.setResponses([
+    fauxAssistantMessage(
+      [
+        {
+          type: "toolCall",
+          id: "script",
+          name: "codemode",
+          arguments: { code: "return await tools.mcp__fixture__ping({});" },
+        },
+      ],
+      { stopReason: "toolUse" },
+    ),
+    fauxAssistantMessage("Finished."),
+  ]);
+  const original = piSession.startPiSession;
+  const start = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
+    const result = await original(options);
+    if (result) {
+      result.session.agent.streamFunction = provider.provider.streamSimple;
+      result.session.subscribe((event) => {
+        if (event.type === "tool_execution_update" && event.toolName === "codemode") {
+          const details = event.partialResult.details as {
+            calls?: { name: string; status: string }[];
+          };
+          if (
+            details.calls?.some(
+              (call) => call.name === "mcp__fixture__ping" && call.status === "running",
+            )
+          )
+            toolWaiting.resolve();
+        }
+      });
+    }
+    return result;
+  });
+  const errors: Error[] = [];
+  const conversation = createConversation(
+    () => {},
+    (error) => errors.push(error),
+  );
+  let prompt: Promise<unknown> | undefined;
+  try {
+    expect(await conversation.open(manager)).toBe(true);
+    await initializeStarted.promise;
+    prompt = conversation.prompt(manager.getSessionId(), "Call the fixture tool.");
+    await Promise.race([
+      toolWaiting.promise,
+      prompt.then(() => {
+        throw new Error("Prompt finished before codemode waited for the tool.");
+      }),
+    ]);
+    expect(calls).toBe(0);
+    release.resolve();
+    await prompt;
+    expect(calls).toBe(1);
+    expect(manager.getEntries()).toContainEqual(
+      expect.objectContaining({
+        message: expect.objectContaining({
+          role: "toolResult",
+          toolName: "codemode",
+          isError: false,
+          content: expect.arrayContaining([
+            expect.objectContaining({
+              type: "text",
+              text: expect.stringContaining("fixture pong"),
+            }),
+          ]),
+        }),
+      }),
+    );
+    expect(errors).toEqual([]);
+  } finally {
+    release.resolve();
+    try {
+      try {
+        await prompt;
+      } finally {
+        await conversation.close();
+      }
+    } finally {
+      start.mockRestore();
+      await server.stop(true);
+    }
+  }
+}, 15000);
 
 it("runs Pi's non-terminal MCP status and reports unsupported server actions", async () => {
   const { cwd, agentDir, manager } = await fixture();

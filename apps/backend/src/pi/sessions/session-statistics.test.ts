@@ -104,6 +104,21 @@ it("counts cache misses above the noise floor, including model changes and warme
   expect(result.costKnown).toBe(true);
 });
 
+it("keeps warm and assistant usage together when the served model differs from the requested model", async () => {
+  const manager = SessionManager.inMemory();
+  manager.appendUsage("cache_warm", "provider", "served", usage(0, 4000));
+  manager.appendMessage(await assistant("requested", usage(2500, 1500), "served"));
+
+  expect(cacheRebilling(manager.getEntries(), () => undefined)).toMatchObject({
+    missCount: 1,
+    missedTokens: 2500,
+    costKnown: true,
+  });
+  expect(usageBreakdown(manager.getEntries())).toMatchObject([
+    { key: "provider/served", tokens: 8000 },
+  ]);
+});
+
 it("uses catalog read pricing for full misses and resets after compaction and branch summaries", async () => {
   const manager = SessionManager.inMemory();
   const root = manager.appendMessage({ role: "user", content: "question", timestamp: 1 });

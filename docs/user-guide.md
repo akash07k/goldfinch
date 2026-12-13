@@ -314,6 +314,10 @@ contain executable extensions, skills, prompts, and themes and may require
 external tools such as Git or a package manager. Goldfinch does not need a
 separate Pi installation.
 
+Pi 1.10 no longer reports tools reached by a codemode script through
+`reachesTools`. Extensions that register tools late from a `tool_call` handler
+must declare their pending namespace with `pi.registerPendingNamespace()`.
+
 **Review package updates** shows the personal and trusted-project
 declarations that Pi can consider before you confirm. Pi's update applies to
 both shown scopes, not just the selected scope, and skips local sources and
