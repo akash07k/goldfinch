@@ -40,6 +40,10 @@ pub(crate) fn process_path(pid: u32) -> io::Result<PathBuf> {
     }
     // SAFETY: A successful OpenProcess returns a new owned handle.
     let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
+    process_path_for_handle(&handle)
+}
+
+pub(crate) fn process_path_for_handle(handle: &OwnedHandle) -> io::Result<PathBuf> {
     let mut buffer = vec![0u16; 32768];
     let mut len = u32::try_from(buffer.len())
         .map_err(|_| io::Error::other("Process path buffer is too large"))?;
