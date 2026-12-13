@@ -10,6 +10,7 @@ import {
   openConversation,
 } from "../../conversation/conversation";
 import { ConversationView } from "../../conversation/conversation-view";
+import { announceForeground } from "../../feedback/foreground-announcement";
 
 vi.mock("../../conversation/conversation", () => ({
   acknowledgeQueueRecall: vi.fn(),
@@ -193,13 +194,15 @@ it.each(["directory", "session"] as const)(
       { altKey: true },
       { ctrlKey: true },
       { metaKey: true },
-      { shiftKey: true },
       { isComposing: true },
       { keyCode: 229 },
     ]) {
       expect((await escape(options)).defaultPrevented).toBe(false);
       expect(document.querySelector('[role="menu"]')).toBeTruthy();
     }
+    expect((await escape({ shiftKey: true })).defaultPrevented).toBe(true);
+    expect(announceForeground).toHaveBeenCalledWith("Nothing to stop.");
+    expect(document.querySelector('[role="menu"]')).toBeTruthy();
     await escape({}, true);
     expect(document.querySelector('[role="menu"]')).toBeTruthy();
     await escape();
