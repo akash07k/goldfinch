@@ -51,6 +51,7 @@ it("requires explicit models when the source model is unavailable and explains w
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     expect(change).toHaveBeenCalledWith({ writerIndex: 0 });
+    select.focus();
     await act(async () =>
       root.render(
         <HandoffSetupDialog
@@ -64,6 +65,7 @@ it("requires explicit models when the source model is unavailable and explains w
       ),
     );
     expect(generate?.disabled).toBe(false);
+    expect(document.activeElement).toBe(select);
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -107,6 +109,9 @@ it("confirms before discarding edited setup instructions and restores focus", as
   const root = createRoot(container);
   try {
     await act(async () => root.render(<Setup />));
+    await vi.waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("Hand off conversation"),
+    );
     const input = document.querySelector<HTMLTextAreaElement>("#handoff-instructions")!;
     await act(async () => edit(input, "Edited"));
     const cancel = button("Cancel");
@@ -175,6 +180,9 @@ it("retains a review prompt when discard is canceled or the dialog closes", asyn
   const root = createRoot(container);
   try {
     await act(async () => root.render(<Review />));
+    await vi.waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("Review handoff prompt"),
+    );
     const input = document.querySelector<HTMLTextAreaElement>("#handoff-prompt")!;
     await act(async () => edit(input, "Edited prompt"));
     const trigger = button("Discard prompt");

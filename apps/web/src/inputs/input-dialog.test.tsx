@@ -96,6 +96,7 @@ it("retains editor input after a failed response and retries it", async () => {
   );
   const editor = document.querySelector("textarea");
   if (!editor) throw new Error("Editor not found");
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Edit"));
   expect(editor.value).toBe("Keep this");
   const descriptor = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
   if (!descriptor?.set) throw new Error("Textarea value setter not found");

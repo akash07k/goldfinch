@@ -31,6 +31,7 @@ export function UpdateMenu({
 }) {
   const pending = useRef<"desktop" | "backend">(undefined);
   const desktopTitle = useRef<HTMLHeadingElement>(null);
+  const backendTitle = useRef<HTMLHeadingElement>(null);
   const [backendOpen, setBackendOpen] = useState(false);
   const [desktopOpen, setDesktopOpen] = useState(false);
   const [backendAvailable, setBackendAvailable] = useState(false);
@@ -123,9 +124,11 @@ export function UpdateMenu({
   function backendDialog(content: ReactNode) {
     return (
       <Dialog open={backendOpen} onOpenChange={setBackendOpen}>
-        <DialogContent showCloseButton={false}>
+        <DialogContent initialFocus={backendTitle} showCloseButton={false}>
           <DialogHeader>
-            <DialogTitle>Connected backend updates</DialogTitle>
+            <DialogTitle ref={backendTitle} tabIndex={-1}>
+              Connected backend updates
+            </DialogTitle>
             <DialogDescription>
               {backendVersion
                 ? `Connected backend version ${backendVersion}.`

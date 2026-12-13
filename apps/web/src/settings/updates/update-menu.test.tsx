@@ -46,6 +46,7 @@ it.each([
       expect(document.querySelector('[role="dialog"]:not([hidden])')).not.toBeNull(),
     );
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]:not([hidden])');
+    expect(document.activeElement).toBe(dialog?.querySelector('[data-slot="dialog-title"]'));
     const closeButtons = [...(dialog?.querySelectorAll("button") ?? [])].filter(
       (button) => (button.getAttribute("aria-label") ?? button.textContent?.trim()) === "Close",
     );

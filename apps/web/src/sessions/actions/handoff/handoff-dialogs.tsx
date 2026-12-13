@@ -93,6 +93,7 @@ export function HandoffSetupDialog({
   onRetry: () => void;
 }) {
   const discard = useDiscardConfirmation(value !== null);
+  const title = useRef<HTMLHeadingElement>(null);
   function requestClose() {
     if (discard.confirming) discard.keep();
     else if (value && value.instructions !== initialInstructions) discard.request();
@@ -106,9 +107,11 @@ export function HandoffSetupDialog({
   );
   return (
     <Dialog open={value !== null} onOpenChange={(open) => !open && requestClose()}>
-      <DialogContent showCloseButton={false}>
+      <DialogContent initialFocus={title} showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle>Hand off conversation</DialogTitle>
+          <DialogTitle ref={title} tabIndex={-1}>
+            Hand off conversation
+          </DialogTitle>
           <DialogDescription>
             Conversation content is sent to the writer's provider. A fresh writer uses at most
             24,000 characters of current-context user and assistant text. It omits images, tool
@@ -281,6 +284,7 @@ export function HandoffReviewDialog({
   onDiscard: () => void;
 }) {
   const discard = useDiscardConfirmation(open);
+  const title = useRef<HTMLHeadingElement>(null);
   const modelIndex = catalog.findIndex(
     (model) => model.provider === continuation.provider && model.id === continuation.id,
   );
@@ -293,9 +297,11 @@ export function HandoffReviewDialog({
         else onClose();
       }}
     >
-      <DialogContent showCloseButton={false}>
+      <DialogContent initialFocus={title} showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle>Review handoff prompt</DialogTitle>
+          <DialogTitle ref={title} tabIndex={-1}>
+            Review handoff prompt
+          </DialogTitle>
           <DialogDescription>
             The prompt is retained only while this app remains open. Retrying does not make another
             writer request.

@@ -58,6 +58,8 @@ export function SessionBranch({
   const [picker, setPicker] = useState<Picker | null>(null);
   const [unsaved, setUnsaved] = useState<{ sessionFile: string; text: string }[]>([]);
   const [review, setReview] = useState<number>();
+  const reviewTitle = useRef<HTMLHeadingElement>(null);
+  const pickerTitle = useRef<HTMLHeadingElement>(null);
   const pickerToken = useRef(0);
   const mounted = useRef(true);
   const { report: reportError } = useDeferredErrorToast();
@@ -246,9 +248,11 @@ export function SessionBranch({
         </Button>
       ))}
       <Dialog open={review !== undefined} onOpenChange={(open) => !open && setReview(undefined)}>
-        <DialogContent showCloseButton={false}>
+        <DialogContent initialFocus={reviewTitle} showCloseButton={false}>
           <DialogHeader>
-            <DialogTitle>Unsaved fork text</DialogTitle>
+            <DialogTitle ref={reviewTitle} tabIndex={-1}>
+              Unsaved fork text
+            </DialogTitle>
             <DialogDescription>
               The destination is {review === undefined ? "" : unsaved[review]?.sessionFile}. The
               text was not saved and is available only while this frontend remains open. The source
@@ -272,9 +276,11 @@ export function SessionBranch({
         </DialogContent>
       </Dialog>
       <Dialog open={currentPicker !== null} onOpenChange={(open) => !open && closePicker()}>
-        <DialogContent showCloseButton={false}>
+        <DialogContent initialFocus={pickerTitle} showCloseButton={false}>
           <DialogHeader>
-            <DialogTitle>Fork session</DialogTitle>
+            <DialogTitle ref={pickerTitle} tabIndex={-1}>
+              Fork session
+            </DialogTitle>
             <DialogDescription>
               Choose a user message. The new session starts before it and restores its text.
               Historical attachments must be added again.

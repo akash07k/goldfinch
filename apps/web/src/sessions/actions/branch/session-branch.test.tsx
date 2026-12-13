@@ -244,6 +244,7 @@ it("shows a fork history load failure without an extra live region", async () =>
     expect(control.current?.show("source", "fork", undefined, () => true)).toBe(true);
     await Promise.resolve();
   });
+  expect(document.activeElement?.textContent).toBe("Fork session");
   expect(toastForeground).toHaveBeenCalledWith("Cannot load fork history", "error");
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
     "Cannot load fork history",
@@ -458,6 +459,7 @@ it.each(["saved draft", "open editor", "storage failure"])(
     if (!review) throw new Error("Missing unsaved fork recovery");
     await act(async () => review.click());
     const dialog = document.querySelector('[role="dialog"]');
+    expect(document.activeElement?.textContent).toBe("Unsaved fork text");
     expect(dialog?.textContent).toContain(destination.sessionFile);
     expect(dialog?.textContent).toContain("source history");
     expect(dialog?.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("Text");

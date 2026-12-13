@@ -124,6 +124,7 @@ export function InputDialog({
       }}
     >
       <DialogContent
+        initialFocus={title}
         showCloseButton={false}
         onFocusCapture={(event) => {
           if (!confirming && event.target instanceof HTMLElement) opener.current = event.target;
