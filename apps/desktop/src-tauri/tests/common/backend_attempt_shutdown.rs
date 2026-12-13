@@ -118,7 +118,7 @@ fn timed_out_shutdown_keeps_the_child_until_retry_cancel_or_force() {
             assert_eq!(snapshot.phase, StartupPhase::Stopped);
         }
         assert_eq!(
-            state.lock().unwrap().take_update_after_shutdown(),
+            state.lock().unwrap().take_action_after_shutdown(),
             action == "update-retry"
         );
         fs::remove_dir_all(root).unwrap();

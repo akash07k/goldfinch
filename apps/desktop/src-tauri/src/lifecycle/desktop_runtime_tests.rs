@@ -72,8 +72,8 @@ fn retry_after_shutdown_timeout_preserves_pending_update() {
 
     let mut state = runtime.state.lock().unwrap();
     state.finish_shutdown();
-    assert!(state.take_update_after_shutdown());
-    assert!(!state.take_update_after_shutdown());
+    assert!(state.take_action_after_shutdown());
+    assert!(!state.take_action_after_shutdown());
 }
 
 #[test]
@@ -117,6 +117,6 @@ fn failed_canceled_and_forced_shutdowns_do_not_preserve_pending_update() {
         );
         let mut state = runtime.state.lock().unwrap();
         state.finish_shutdown();
-        assert!(!state.take_update_after_shutdown(), "{outcome}");
+        assert!(!state.take_action_after_shutdown(), "{outcome}");
     }
 }

@@ -349,7 +349,7 @@ impl DesktopRuntime {
                     .map_err(|_| io::Error::other("Pending update state is unavailable"))? = None;
                 return Ok(());
             }
-            if state.take_update_after_shutdown() {
+            if state.take_action_after_shutdown() {
                 self.pending_update
                     .lock()
                     .map_err(|_| "Pending update state is unavailable".to_owned())

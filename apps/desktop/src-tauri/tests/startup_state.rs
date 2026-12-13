@@ -186,11 +186,11 @@ fn update_waits_for_shutdown_and_is_consumed_once() {
     assert!(state.stopping_for_update().is_err());
     state.ready("http://127.0.0.1:1234".into()).unwrap();
     state.stopping_for_update().unwrap();
-    assert!(!state.take_update_after_shutdown());
+    assert!(!state.take_action_after_shutdown());
     assert!(state.shutdown_timed_out(Duration::ZERO));
     state.finish_shutdown();
-    assert!(state.take_update_after_shutdown());
-    assert!(!state.take_update_after_shutdown());
+    assert!(state.take_action_after_shutdown());
+    assert!(!state.take_action_after_shutdown());
 }
 
 #[test]
@@ -216,6 +216,6 @@ fn canceled_failed_and_forced_shutdowns_do_not_install() {
             }
             _ => unreachable!(),
         }
-        assert!(!state.take_update_after_shutdown(), "{outcome}");
+        assert!(!state.take_action_after_shutdown(), "{outcome}");
     }
 }

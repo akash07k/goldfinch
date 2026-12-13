@@ -65,7 +65,7 @@ enum Lifecycle {
 #[derive(Debug, Default)]
 pub struct StartupState {
     lifecycle: Lifecycle,
-    install_after_shutdown: bool,
+    action_after_shutdown: bool,
     message: Option<String>,
     warnings: Vec<String>,
     local_network_warning: Option<String>,
@@ -122,7 +122,7 @@ impl StartupState {
         ) {
             return Err(io::Error::other("A backend attempt is still active"));
         }
-        self.install_after_shutdown = false;
+        self.action_after_shutdown = false;
         self.lifecycle = Lifecycle::Starting;
         self.message = None;
         self.endpoint = None;
@@ -155,7 +155,7 @@ impl StartupState {
         Ok(())
     }
 
-    /// Begins or retries shutdown and reports whether a pending update is preserved.
+    /// Begins or retries shutdown and reports whether a pending action is preserved.
     ///
     /// # Errors
     ///
@@ -170,11 +170,11 @@ impl StartupState {
         ) {
             return Err(io::Error::other("No backend attempt can be stopped"));
         }
-        let preserve_update =
-            matches!(self.lifecycle, Lifecycle::ShutdownTimedOut) && self.install_after_shutdown;
+        let preserve_action =
+            matches!(self.lifecycle, Lifecycle::ShutdownTimedOut) && self.action_after_shutdown;
         self.start_stopping();
-        self.install_after_shutdown = preserve_update;
-        Ok(preserve_update)
+        self.action_after_shutdown = preserve_action;
+        Ok(preserve_action)
     }
 
     /// Begins shutdown in preparation for installing an update.
@@ -189,7 +189,7 @@ impl StartupState {
             ));
         }
         self.stopping()?;
-        self.install_after_shutdown = true;
+        self.action_after_shutdown = true;
         Ok(())
     }
 
@@ -212,7 +212,7 @@ impl StartupState {
     }
 
     fn start_stopping(&mut self) {
-        self.install_after_shutdown = false;
+        self.action_after_shutdown = false;
         self.lifecycle = Lifecycle::Stopping(Instant::now());
         self.message = None;
         self.endpoint = None;
@@ -244,7 +244,7 @@ impl StartupState {
         ) {
             return false;
         }
-        self.install_after_shutdown = false;
+        self.action_after_shutdown = false;
         self.lifecycle = Lifecycle::ShutdownFailedWhileActive;
         self.message = Some(message);
         true
@@ -262,7 +262,7 @@ impl StartupState {
         ) {
             return Err(io::Error::other("No failed shutdown can be canceled"));
         }
-        self.install_after_shutdown = false;
+        self.action_after_shutdown = false;
         self.lifecycle = Lifecycle::FailedWhileActive;
         self.message = Some(
             "Quit canceled. Waiting for the backend to exit before restart is available.".into(),
@@ -272,7 +272,7 @@ impl StartupState {
 
     /// Records a backend failure and clears its endpoint.
     pub fn fail(&mut self, message: String) {
-        self.install_after_shutdown = false;
+        self.action_after_shutdown = false;
         self.lifecycle = match self.lifecycle {
             Lifecycle::Starting
             | Lifecycle::Ready
@@ -323,7 +323,7 @@ impl StartupState {
     /// Finishes an attempt that did not complete normal shutdown.
     pub fn finish(&mut self) {
         self.local_network_warning = None;
-        self.install_after_shutdown = false;
+        self.action_after_shutdown = false;
         if !matches!(
             self.lifecycle,
             Lifecycle::ShutdownTimedOut
@@ -353,11 +353,11 @@ impl StartupState {
         )
     }
 
-    /// Takes the pending update-install flag after shutdown completes.
-    pub fn take_update_after_shutdown(&mut self) -> bool {
+    /// Takes the pending action flag after shutdown completes.
+    pub fn take_action_after_shutdown(&mut self) -> bool {
         if !matches!(self.lifecycle, Lifecycle::Stopped) {
             return false;
         }
-        std::mem::take(&mut self.install_after_shutdown)
+        std::mem::take(&mut self.action_after_shutdown)
     }
 }
