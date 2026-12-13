@@ -38,16 +38,7 @@ export function conversationSnapshot(
       session: null,
       ...(background.length ? { background } : {}),
     };
-  const {
-    manager,
-    inputs,
-    session,
-    transcript,
-    diagnostics,
-    status,
-    submissions,
-    responseOutcome,
-  } = current;
+  const { manager, inputs, session, transcript, diagnostics, status, responseOutcome } = current;
   const history = transcript?.snapshot();
   const pending = inputs.pending();
   const questions = current.questions?.pending() ?? [];
@@ -61,9 +52,7 @@ export function conversationSnapshot(
       name: quitSessionName(manager),
       status,
       ...conversationStatus(current),
-      idle: Boolean(
-        session?.isIdle && submissions.size === 0 && pending.length === 0 && !questions.length,
-      ),
+      idle: Boolean(session?.isIdle && !sessionBusy(current)),
       canSend: Boolean(
         session &&
         status === "ready" &&

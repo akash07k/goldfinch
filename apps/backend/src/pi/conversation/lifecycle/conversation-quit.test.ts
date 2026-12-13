@@ -15,6 +15,54 @@ import { cleanupFixtures, fixture, loadFaux } from "../../test-fixture";
 afterEach(cleanupFixtures);
 
 describe("conversation quit coordination", () => {
+  it("reports a pending Stop as active in foreground, background, and Quit", async () => {
+    const { cwd, agentDir, root } = await fixture();
+    new ProjectTrustStore(agentDir).set(cwd, true);
+    const first = SessionManager.create(cwd, join(root, "first"));
+    const second = SessionManager.create(cwd, join(root, "second"));
+    const original = piSession.startPiSession;
+    let session: AgentSession | undefined;
+    const start = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
+      const result = await original(options);
+      if (!session) session = result?.session;
+      return result;
+    });
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const conversation = createConversation(
+      () => {},
+      () => {},
+    );
+    try {
+      expect(await conversation.open(first)).toBe(true);
+      if (!session) throw new Error("Missing session");
+      spyOn(session, "abort").mockImplementation(async () => {
+        entered.resolve();
+        await release.promise;
+      });
+      const stopping = conversation.stop(first.getSessionId());
+      await entered.promise;
+      expect(conversation.snapshot().session).toMatchObject({ idle: false, activity: "stopping" });
+      expect(await conversation.open(second)).toBe(true);
+      expect(conversation.snapshot().background?.[0]).toMatchObject({
+        sessionId: first.getSessionId(),
+        idle: false,
+      });
+      expect(conversation.prepareQuit()).toEqual([{ sessionId: first.getSessionId(), cwd }]);
+      conversation.cancelQuit();
+      release.resolve();
+      await stopping;
+      expect(conversation.snapshot().background?.[0]?.idle).toBe(true);
+    } finally {
+      release.resolve();
+      try {
+        await conversation.close();
+      } finally {
+        start.mockRestore();
+      }
+    }
+  });
+
   it("waits for credential writes from every retained session after shutdown", async () => {
     const { cwd, agentDir, root } = await fixture();
     new ProjectTrustStore(agentDir).set(cwd, true);

@@ -5,6 +5,7 @@ import { hasPendingRequests } from "./conversation-runtime";
 type SessionActivity = {
   status: ConversationRuntime["status"];
   navigating?: boolean;
+  stopping?: boolean;
   inputs: { pending: () => readonly unknown[] };
   questions?: { pending: () => readonly unknown[] };
   submissions: ReadonlySet<unknown>;
@@ -15,6 +16,7 @@ export function sessionBusy(record: SessionActivity) {
   return (
     record.status === "starting" ||
     record.navigating ||
+    record.stopping ||
     hasPendingRequests(record) ||
     record.submissions.size > 0 ||
     Boolean(record.session && !record.session.isIdle)
