@@ -1,11 +1,12 @@
 import { mkdirSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export function testTempRoot() {
   const root =
     process.platform === "win32"
       ? "C:\\temp\\goldfinch"
-      : resolve(import.meta.dir, "..", "..", "temp", "goldfinch");
+      : resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "temp", "goldfinch");
   mkdirSync(root, { recursive: true });
   return root;
 }
