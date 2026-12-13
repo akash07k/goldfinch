@@ -104,7 +104,7 @@ export function UpdateMenu({
   function desktopDialog(content: ReactNode) {
     return (
       <Dialog open={desktopOpen} onOpenChange={setDesktopOpen}>
-        <DialogContent initialFocus={desktopTitle}>
+        <DialogContent initialFocus={desktopTitle} showCloseButton={false}>
           <DialogHeader>
             <DialogTitle ref={desktopTitle} tabIndex={-1}>
               Desktop updates
@@ -123,7 +123,7 @@ export function UpdateMenu({
   function backendDialog(content: ReactNode) {
     return (
       <Dialog open={backendOpen} onOpenChange={setBackendOpen}>
-        <DialogContent>
+        <DialogContent showCloseButton={false}>
           <DialogHeader>
             <DialogTitle>Connected backend updates</DialogTitle>
             <DialogDescription>

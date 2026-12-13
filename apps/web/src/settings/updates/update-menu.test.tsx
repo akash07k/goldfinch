@@ -24,6 +24,44 @@ async function click(text: string) {
   await act(async () => element.click());
 }
 
+it.each([
+  { name: "desktop", available: true, action: "Desktop updates" },
+  { name: "connected backend", available: true, action: "Connected backend updates" },
+  { name: "disconnected backend", available: false, action: "Connected backend updates" },
+])("provides one working Close button for $name updates", async ({ available, action }) => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ target: "desktop" })));
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <Toolbar.Root>
+          <UpdateMenu desktopAvailable available={available} />
+        </Toolbar.Root>,
+      ),
+    );
+    await click("Updates");
+    await click(action);
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="dialog"]:not([hidden])')).not.toBeNull(),
+    );
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]:not([hidden])');
+    const closeButtons = [...(dialog?.querySelectorAll("button") ?? [])].filter(
+      (button) => (button.getAttribute("aria-label") ?? button.textContent?.trim()) === "Close",
+    );
+    expect(closeButtons).toHaveLength(1);
+    await act(async () => closeButtons[0]?.click());
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="dialog"]:not([hidden])')).toBeNull(),
+    );
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("offers the manual backend path to a browser without desktop actions", async () => {
   const fetchMock = vi.fn<typeof fetch>(async (input) =>
     typeof input === "string" && input.endsWith("/check")
