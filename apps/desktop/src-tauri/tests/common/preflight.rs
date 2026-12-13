@@ -59,7 +59,11 @@ const pending = setInterval(() => {
                 }
             };
             wait_hash("pending");
-            dialog::request_external_quit(window.hwnd().unwrap().0.cast());
+            if let Ok(pid) = fs::read_to_string(root.join("switch-pid")) {
+                request_switch(window.hwnd().unwrap().0.cast(), pid.parse().unwrap());
+            } else {
+                dialog::request_external_quit(window.hwnd().unwrap().0.cast());
+            }
             dialog::choose("1 locally saved draft", IDOK, Some(IDCANCEL), deadline);
             let dialog =
                 dialog::wait_for_text("Conversations have work or pending messages", deadline);
@@ -203,7 +207,12 @@ fn run_preflight_cases() {
         "{}",
         String::from_utf8_lossy(&contracts.stderr)
     );
-    for mode in [PreflightOutcome::Cancel, PreflightOutcome::Accept] {
+    for mode in [
+        PreflightOutcome::Cancel,
+        PreflightOutcome::Accept,
+        PreflightOutcome::SwitchCancel,
+        PreflightOutcome::SwitchAccept,
+    ] {
         run_preflight_case(&parent, mode);
     }
 }
@@ -212,11 +221,25 @@ fn run_preflight_cases() {
 enum PreflightOutcome {
     Cancel,
     Accept,
+    SwitchCancel,
+    SwitchAccept,
 }
 
 fn run_preflight_case(parent: &Path, mode: PreflightOutcome) {
-    let accept = matches!(mode, PreflightOutcome::Accept);
+    let accept = matches!(
+        mode,
+        PreflightOutcome::Accept | PreflightOutcome::SwitchAccept
+    );
+    let switch = matches!(
+        mode,
+        PreflightOutcome::SwitchCancel | PreflightOutcome::SwitchAccept
+    );
     let root = isolated::root_in(parent, "goldfinch-preflight-quit-test");
+    let events = switch.then(|| {
+        fs::write(root.join("switch-pid"), std::process::id().to_string())
+            .expect("write the switch requester PID");
+        (switch_event("Ready"), switch_event("Canceled"))
+    });
     if accept {
         fs::write(root.join("accept"), "yes").expect("select accepting preflight");
     }
@@ -282,8 +305,78 @@ export default (pi) => pi.on("input", async (_event, ctx) => {
     let accepted = root.join("accepted").is_file();
     let owner_released = fs::read_to_string(root.join("owner"))
         .is_ok_and(|owner| try_acquire(&owner).expect("check owner mutex").is_some());
+    let signals = events
+        .as_ref()
+        .map(|(ready, canceled)| (switch_signaled(ready), switch_signaled(canceled)));
     cleanup::cleanup(&root, &output);
     assert!(status.is_some_and(|status| status.success()), "{output}");
     assert!(if accept { accepted } else { canceled }, "{output}");
     assert!(owner_released, "The backend still holds the owner mutex");
+    if let Some((ready, canceled)) = signals {
+        assert_eq!((ready, canceled), (accept, !accept), "{output}");
+    }
+}
+
+const SWITCH_REQUEST: u32 = 7284;
+
+fn switch_event(outcome: &str) -> std::os::windows::io::OwnedHandle {
+    use std::{os::windows::io::FromRawHandle, ptr};
+    use windows_sys::Win32::System::Threading::CreateEventW;
+    let name: Vec<u16> = format!(
+        "Local\\Goldfinch.Desktop.Switch.{}.{SWITCH_REQUEST}.{outcome}",
+        std::process::id()
+    )
+    .encode_utf16()
+    .chain([0])
+    .collect();
+    // SAFETY: The event name is terminated and the optional security attributes are null.
+    let handle = unsafe { CreateEventW(ptr::null(), 1, 0, name.as_ptr()) };
+    assert!(!handle.is_null(), "cannot create the switch event");
+    // SAFETY: CreateEventW returned a new owned handle.
+    unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(handle) }
+}
+
+fn switch_signaled(handle: &std::os::windows::io::OwnedHandle) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::{
+        Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
+        System::Threading::WaitForSingleObject,
+    };
+    // SAFETY: The handle is live and the zero timeout does not block.
+    match unsafe { WaitForSingleObject(handle.as_raw_handle(), 0) } {
+        WAIT_OBJECT_0 => true,
+        WAIT_TIMEOUT => false,
+        _ => panic!(
+            "Cannot inspect switch event: {}",
+            std::io::Error::last_os_error()
+        ),
+    }
+}
+
+fn request_switch(window: windows_sys::Win32::Foundation::HWND, pid: u32) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        RegisterWindowMessageW, SMTO_ABORTIFHUNG, SendMessageTimeoutW,
+    };
+    let name: Vec<u16> = "Goldfinch.Desktop.Switch"
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    // SAFETY: The message name is NUL-terminated.
+    let message = unsafe { RegisterWindowMessageW(name.as_ptr()) };
+    assert_ne!(message, 0, "cannot register the switch message");
+    let mut result = 0;
+    // SAFETY: The window is opaque and the message carries only numeric identifiers.
+    let sent = unsafe {
+        SendMessageTimeoutW(
+            window,
+            message,
+            usize::try_from(pid).expect("process ID fits in a window parameter"),
+            isize::try_from(SWITCH_REQUEST).expect("switch request fits in a window parameter"),
+            SMTO_ABORTIFHUNG,
+            2000,
+            &raw mut result,
+        )
+    };
+    assert_ne!(sent, 0, "cannot send the switch message");
+    assert_eq!(result, 1, "the owner did not accept the switch");
 }
