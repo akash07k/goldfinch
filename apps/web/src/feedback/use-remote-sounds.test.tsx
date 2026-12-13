@@ -206,7 +206,7 @@ it("resolves classified remote feedback through the session reference at deliver
     });
     await act(async () => end());
     expect(announceForeground).toHaveBeenLastCalledWith(
-      "Session Renamed: project: Tool read failed.",
+      "Session Renamed: project: Tool read ended with an error or was interrupted.",
     );
   } finally {
     await act(async () => root.unmount());

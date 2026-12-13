@@ -73,7 +73,7 @@ describe("settings contract", () => {
     expect(resolveFeedbackSettings({ soundTheme: "" }).soundTheme).toBe("");
     expect(resolveFeedbackSettings({ soundTheme: "Ocean" }).soundTheme).toBe("Ocean");
     expect(feedback.events.queue).toEqual({ speech: true, sound: false });
-    expect(feedback.events.tools).toEqual({ speech: true, sound: true });
+    expect(feedback.events.tools).toEqual({ speech: false, sound: true });
     expect(saved).toEqual({ periodicStatus: false, events: { queue: { speech: true } } });
     expect(
       Value.Check(settingsSchema, {

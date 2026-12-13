@@ -24,6 +24,8 @@ pub enum FeedbackKind {
     ToolStart,
     /// A tool finished.
     ToolFinish,
+    /// A tool was interrupted.
+    ToolInterrupted,
     /// Work was submitted.
     Submission,
     /// Work was queued.

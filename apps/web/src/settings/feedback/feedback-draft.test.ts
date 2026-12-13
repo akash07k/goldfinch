@@ -9,6 +9,15 @@ describe("feedback settings draft", () => {
     expect(parseFeedbackDraft(draft).value?.periodicIntervalSeconds).toBe(5);
   });
 
+  it("preserves independently selected tool and interruption feedback", () => {
+    const events = {
+      tools: { speech: true, sound: false },
+      toolInterrupted: { speech: false, sound: true },
+    };
+    const draft = feedbackDraft({ events });
+    expect(parseFeedbackDraft(draft).value?.events).toMatchObject(events);
+  });
+
   it("rejects an empty or non-positive interval while retaining the draft", () => {
     const draft = { ...feedbackDraft(), periodicIntervalSeconds: "" };
     expect(parseFeedbackDraft(draft)).toEqual({

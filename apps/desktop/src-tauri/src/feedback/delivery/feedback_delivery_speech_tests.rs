@@ -272,6 +272,24 @@ fn stopped_responses_select_the_distinct_stop_sound() {
 }
 
 #[test]
+fn interrupted_tools_select_a_distinct_sound() {
+    let delivery = FeedbackDelivery::new(Arc::new(Mutex::new(StartupState::default())));
+    assert!(delivery.themes.set(Ok(SoundThemes::default())).is_ok());
+    let mut event = feedback();
+    event.kind = FeedbackKind::ToolInterrupted;
+    event.sound = true;
+    event.sound_theme = String::new();
+    assert_eq!(
+        delivery.select_sound(&event).unwrap().wave,
+        SoundCue::ToolInterrupted.builtin()
+    );
+    assert_ne!(
+        SoundCue::ToolInterrupted.builtin(),
+        SoundCue::Stop.builtin()
+    );
+}
+
+#[test]
 fn stopped_response_speech_follows_sound_and_uses_one_delivery_path() {
     let delivery = Arc::new(FeedbackDelivery::new(Arc::new(Mutex::new(
         StartupState::default(),

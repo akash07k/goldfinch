@@ -25,6 +25,8 @@ pub enum SoundCue {
     ToolStart,
     /// A tool finished.
     ToolFinish,
+    /// A tool was interrupted.
+    ToolInterrupted,
     /// A message was queued.
     Queue,
     /// A response completed.
@@ -41,11 +43,12 @@ pub enum SoundCue {
 
 impl SoundCue {
     /// All built-in sound cues.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Submission,
         Self::Thinking,
         Self::ToolStart,
         Self::ToolFinish,
+        Self::ToolInterrupted,
         Self::Queue,
         Self::Completion,
         Self::Stop,
@@ -61,6 +64,7 @@ impl SoundCue {
             Self::Thinking => "thinking.wav",
             Self::ToolStart => "tool-start.wav",
             Self::ToolFinish => "tool-finish.wav",
+            Self::ToolInterrupted => "tool-interrupted.wav",
             Self::Queue => "queue.wav",
             Self::Completion => "completion.wav",
             Self::Stop => "stop.wav",
@@ -79,6 +83,7 @@ impl SoundCue {
             Self::Thinking => 523.25,
             Self::ToolStart => 587.33,
             Self::ToolFinish => 659.25,
+            Self::ToolInterrupted => 466.16,
             Self::Queue => 698.46,
             Self::Completion => 783.99,
             Self::Stop => 392.0,
@@ -256,6 +261,7 @@ mod tests {
             SoundCue::Thinking,
             SoundCue::ToolStart,
             SoundCue::ToolFinish,
+            SoundCue::ToolInterrupted,
             SoundCue::Queue,
             SoundCue::Completion,
             SoundCue::Stop,

@@ -24,6 +24,7 @@ import { createQueueRecalls } from "./messaging/queue/queue-recall";
 import { quitSessionName, sessionBusy, sessionQueued } from "./lifecycle/quit-session";
 import {
   CredentialSettlementError,
+  annotateInterruptedTool,
   createConversationRuntime,
   type ConversationRuntime as Current,
 } from "./lifecycle/conversation-runtime";
@@ -321,12 +322,8 @@ export function createConversation(
                   );
                 }
                 if (event.event.type === "agent_start") record.responseFailed = false;
-                if (event.event.type === "message_end" && "message" in event.event) {
-                  const message = event.event.message;
-                  if (message.role === "assistant") {
-                    record.responseFailed = message.stopReason === "error";
-                  }
-                }
+                if (event.event.type === "message_end" && event.event.message.role === "assistant")
+                  record.responseFailed = event.event.message.stopReason === "error";
                 if (event.event.type === "agent_settled") {
                   record.pendingShellResults = undefined;
                   record.responseOutcome = {
@@ -355,7 +352,8 @@ export function createConversation(
                     send(snapshot());
                   });
                 }
-                send({ type: "conversation-event", ...event });
+                const wireEvent = annotateInterruptedTool(record, event.event);
+                send({ type: "conversation-event", ...event, event: wireEvent });
                 if (event.event.type === "agent_settled") send(snapshot());
                 if (
                   event.event.type === "thinking_level_changed" ||

@@ -1012,6 +1012,7 @@ submission.wav
 thinking.wav
 tool-start.wav
 tool-finish.wav
+tool-interrupted.wav
 queue.wav
 completion.wav
 stop.wav
@@ -1023,6 +1024,10 @@ generation.wav
 Use uncompressed PCM WAV files with one or two channels and 8-bit or 16-bit
 samples. Quit and restart Goldfinch after changing theme folders or files.
 Select the theme in Settings under Speech and sound, then save that section.
+Tool start and finish sounds are enabled by default; their speech is off.
+Interrupted-tool speech and sound have separate settings. When a tool reports
+an error without a distinct interruption outcome, Goldfinch cannot tell whether
+it failed or was interrupted.
 Files you omit use built-in sounds; if the selected folder is missing,
 Goldfinch reports it and uses built-in sounds. An invalid or unplayable file
 is reported instead of being treated as played. The generation sound repeats while

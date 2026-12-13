@@ -74,7 +74,9 @@ it("uses a readable fallback for a tool failure from an unavailable session", ()
     sessionId: "private-id",
     event,
   });
-  expect(notify).toHaveBeenCalledExactlyOnceWith("Session Unavailable session: Tool read failed.");
+  expect(notify).toHaveBeenCalledExactlyOnceWith(
+    "Session Unavailable session: Tool read ended with an error or was interrupted.",
+  );
 });
 
 it("resolves current names and forgets the display name of a removed session", () => {
@@ -93,9 +95,9 @@ it("resolves current names and forgets the display name of a removed session", (
   announcements.receive({ type: "conversation-state", session: null });
   announcements.receive(failed);
   expect(notify.mock.calls.map(([message]) => message)).toEqual([
-    "Session First: Tool read failed.",
-    "Session Renamed: Tool read failed.",
-    "Session Unavailable session: Tool read failed.",
+    "Session First: Tool read ended with an error or was interrupted.",
+    "Session Renamed: Tool read ended with an error or was interrupted.",
+    "Session Unavailable session: Tool read ended with an error or was interrupted.",
   ]);
   expect(onFeedback.mock.calls.map(([, label]) => label)).toEqual([
     "First",
@@ -500,6 +502,7 @@ it("applies event speech settings while retaining selected-session completion ac
 it("reports selected thinking and tool boundaries and all-session tool failures", () => {
   const notify = vi.fn();
   const { receive, setFeedback } = createConversationAnnouncements(notify);
+  setFeedback({ events: { tools: { speech: true } } });
   const first = session();
   const background = {
     sessionId: "other",
@@ -524,7 +527,7 @@ it("reports selected thinking and tool boundaries and all-session tool failures"
     "Thinking started.",
     "Tool read started.",
     "Tool read finished.",
-    "Session Other: Tool write failed.",
+    "Session Other: Tool write ended with an error or was interrupted.",
   ]);
   setFeedback({ events: { thinking: { speech: false }, tools: { speech: false } } });
   event("session", { type: "message_update", assistantMessageEvent: { type: "thinking_start" } });
@@ -534,8 +537,8 @@ it("reports selected thinking and tool boundaries and all-session tool failures"
     "Thinking started.",
     "Tool read started.",
     "Tool read finished.",
-    "Session Other: Tool write failed.",
-    "Session Untitled session: Tool read failed.",
+    "Session Other: Tool write ended with an error or was interrupted.",
+    "Session Untitled session: Tool read ended with an error or was interrupted.",
   ]);
 });
 
@@ -579,7 +582,7 @@ it("classifies sound feedback independently of speech and distinguishes tool bou
     {
       kind: "error",
       sessionId: "session",
-      message: "Session Untitled session: Tool read failed.",
+      message: "Session Untitled session: Tool read ended with an error or was interrupted.",
       completion: false,
       speech: false,
       sound: false,

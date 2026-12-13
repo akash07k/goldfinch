@@ -319,6 +319,7 @@ describe("conversation quit coordination", () => {
     const toolEnds: Array<{ type: string }> = [];
     const spoken: string[] = [];
     const announcements = createConversationAnnouncements((message) => spoken.push(message));
+    announcements.setFeedback({ events: { tools: { speech: true } } });
     let partialReceived = () => {};
     const streaming = new Promise<void>((resolve) => {
       partialReceived = resolve;
@@ -445,7 +446,10 @@ describe("conversation quit coordination", () => {
       ]);
       expect(spoken).toContain("Tool bash started.");
       expect(
-        spoken.filter((message) => message === "Session hello: Tool bash failed."),
+        spoken.filter(
+          (message) =>
+            message === "Session hello: Tool bash ended with an error or was interrupted.",
+        ),
       ).toHaveLength(2);
       expect(spoken).not.toContain("Tool bash finished.");
       const toolResults = SessionManager.open(sessionFile)

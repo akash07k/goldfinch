@@ -105,6 +105,7 @@ impl FeedbackDelivery {
             FeedbackKind::Thinking => SoundCue::Thinking,
             FeedbackKind::ToolStart => SoundCue::ToolStart,
             FeedbackKind::ToolFinish => SoundCue::ToolFinish,
+            FeedbackKind::ToolInterrupted => SoundCue::ToolInterrupted,
             FeedbackKind::Submission => SoundCue::Submission,
             FeedbackKind::Queue => SoundCue::Queue,
         };

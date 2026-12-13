@@ -17,6 +17,7 @@ export function createQuestionFormTool(
   sessionId: string,
   notify: () => void,
   captureAdmission: () => () => boolean = () => () => true,
+  onInterrupted: (toolCallId: string) => void = () => {},
 ) {
   return defineTool<typeof questionToolSchema, QuestionResult>({
     name: "ask_user",
@@ -34,6 +35,7 @@ export function createQuestionFormTool(
       const canAsk = captureAdmission();
       const form = questionFormFromToolArguments(params);
       const result = await questions.ask(sessionId, toolCallId, form, notify, signal, canAsk);
+      if (result.response.outcome === "interrupted") onInterrupted(toolCallId);
       return {
         content: [{ type: "text", text: JSON.stringify(result) }],
         details: { ...result, sessionId, form },

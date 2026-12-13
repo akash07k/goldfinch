@@ -29,6 +29,26 @@ export function createConversationViews(
       if (
         type === "tool_execution_end" &&
         "isError" in event.event &&
+        event.event.isError === false &&
+        "interrupted" in event.event &&
+        event.event.interrupted === true
+      ) {
+        const signal = {
+          type,
+          isError: false,
+          interrupted: true,
+          ...("toolName" in event.event &&
+            typeof event.event.toolName === "string" && { toolName: event.event.toolName }),
+        };
+        return {
+          type: event.type,
+          sessionId: event.sessionId,
+          event: signal,
+        };
+      }
+      if (
+        type === "tool_execution_end" &&
+        "isError" in event.event &&
         event.event.isError === true
       ) {
         const signal = {

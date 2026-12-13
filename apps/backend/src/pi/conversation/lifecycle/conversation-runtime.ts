@@ -23,6 +23,7 @@ export type ConversationRuntime = {
   manager: SessionManager;
   inputs: ReturnType<typeof createInputRequests>;
   questions?: { pending: () => QuestionFormRequest[]; interruptAll: () => Promise<void> };
+  interruptedToolCalls: Set<string>;
   extensionText: ReturnType<typeof createExtensionText>;
   status: "starting" | "ready" | "closed" | "failed";
   preparingDestination?: boolean;
@@ -73,6 +74,20 @@ export type ConversationRuntime = {
   sessionFileAtOpen?: string;
 };
 
+export function annotateInterruptedTool(
+  record: ConversationRuntime,
+  event: Parameters<Parameters<typeof createTranscript>[1]>[0]["event"],
+) {
+  if (event.type === "agent_settled") record.interruptedToolCalls.clear();
+  if (
+    event.type === "tool_execution_end" &&
+    record.interruptedToolCalls.delete(event.toolCallId) &&
+    !event.isError
+  )
+    return { ...event, interrupted: true };
+  return event;
+}
+
 export function hasPendingRequests(record: {
   inputs: { pending: () => readonly unknown[] };
   questions?: { pending: () => readonly unknown[] };
@@ -89,6 +104,7 @@ export function createConversationRuntime(
   return {
     manager,
     inputs,
+    interruptedToolCalls: new Set(),
     extensionText: createExtensionText(publish),
     status: "starting",
     preparingDestination,

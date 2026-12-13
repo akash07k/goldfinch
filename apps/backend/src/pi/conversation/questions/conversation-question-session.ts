@@ -17,13 +17,19 @@ export function attachQuestionSession(
       return questions.interruptSession(sessionId);
     },
   };
-  return createQuestionFormTool(questions, sessionId, notify, () => {
-    const captured = generation;
-    return () =>
-      captured === generation &&
-      admissionOpen() &&
-      !record.stopping &&
-      !record.release &&
-      !record.handoff?.controller.signal.aborted;
-  });
+  return createQuestionFormTool(
+    questions,
+    sessionId,
+    notify,
+    () => {
+      const captured = generation;
+      return () =>
+        captured === generation &&
+        admissionOpen() &&
+        !record.stopping &&
+        !record.release &&
+        !record.handoff?.controller.signal.aborted;
+    },
+    (toolCallId) => record.interruptedToolCalls.add(toolCallId),
+  );
 }

@@ -21,6 +21,7 @@ export const classifiedConversationFeedbackSchema = Type.Object(
       Type.Literal("thinking"),
       Type.Literal("tool-start"),
       Type.Literal("tool-finish"),
+      Type.Literal("tool-interrupted"),
       Type.Literal("submission"),
       Type.Literal("queue"),
     ]),
@@ -87,9 +88,11 @@ export function createConversationAnnouncements(
       feedback.events[
         kind === "tool-start" || kind === "tool-finish"
           ? "tools"
-          : kind === "stopped"
-            ? "completion"
-            : kind
+          : kind === "tool-interrupted"
+            ? "toolInterrupted"
+            : kind === "stopped"
+              ? "completion"
+              : kind
       ];
     options?.onFeedback?.(
       {
@@ -168,7 +171,17 @@ export function createConversationAnnouncements(
               emit(
                 "error",
                 event.sessionId,
-                `Session ${label(event.sessionId, currentSessions.has(event.sessionId) ? item : undefined)}: Tool${name} failed.`,
+                `Session ${label(event.sessionId, currentSessions.has(event.sessionId) ? item : undefined)}: Tool${name} ended with an error or was interrupted.`,
+              );
+            } else if (
+              event.event.isError === false &&
+              "interrupted" in event.event &&
+              event.event.interrupted === true
+            ) {
+              emit(
+                "tool-interrupted",
+                event.sessionId,
+                `Session ${label(event.sessionId, currentSessions.has(event.sessionId) ? item : undefined)}: Tool${name} interrupted.`,
               );
             } else if (selected && event.event.isError === false) {
               emit("tool-finish", event.sessionId, `Tool${name} finished.`);

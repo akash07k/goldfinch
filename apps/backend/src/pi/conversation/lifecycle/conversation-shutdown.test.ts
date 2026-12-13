@@ -27,6 +27,7 @@ function runtime(manager: SessionManager, session?: AgentSession): ConversationR
   return {
     manager,
     inputs: createInputRequests(manager.getSessionId(), () => {}),
+    interruptedToolCalls: new Set(),
     extensionText: createExtensionText(() => {}),
     status: session ? "ready" : "starting",
     diagnostics: [],

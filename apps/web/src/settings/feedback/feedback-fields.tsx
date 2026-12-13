@@ -16,6 +16,7 @@ const eventLabels = {
   submission: "Message submission",
   thinking: "Thinking",
   tools: "Tools",
+  toolInterrupted: "Interrupted tools",
   queue: "Queued messages",
   completion: "Completion",
   error: "Errors",

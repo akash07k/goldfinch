@@ -11,6 +11,7 @@ const frequencies: Record<Exclude<Cue, "generation">, number> = {
   thinking: 523.25,
   "tool-start": 587.33,
   "tool-finish": 659.25,
+  "tool-interrupted": 466.16,
   queue: 698.46,
   completion: 783.99,
   stopped: 392,

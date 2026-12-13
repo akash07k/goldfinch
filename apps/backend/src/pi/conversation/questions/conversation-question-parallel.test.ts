@@ -127,3 +127,60 @@ it("records an answered question only after parallel tools settle", async () => 
     }
   }
 }, 15_000);
+
+it("marks a stopped question tool as interrupted in the conversation event", async () => {
+  const { root, cwd, agentDir } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  const manager = SessionManager.create(cwd, join(root, "interrupt"));
+  const { fauxProvider, fauxAssistantMessage } = await loadFaux();
+  const provider = fauxProvider();
+  provider.setResponses([
+    fauxAssistantMessage(
+      [
+        {
+          type: "toolCall",
+          id: "question",
+          name: "ask_user",
+          arguments: { message: "Question", fields: [] },
+        },
+      ],
+      { stopReason: "toolUse" },
+    ),
+  ]);
+  const original = piSession.startPiSession;
+  const start = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
+    const result = await original(options);
+    if (result) result.session.agent.streamFunction = provider.provider.streamSimple;
+    return result;
+  });
+  const ready = Promise.withResolvers<void>();
+  const endings: unknown[] = [];
+  const conversation = createConversation(
+    (event) => {
+      if (event.type === "conversation-state" && event.session?.questions?.length) ready.resolve();
+      if (event.type === "conversation-event" && event.event.type === "tool_execution_end")
+        endings.push(event.event);
+    },
+    (error) => {
+      throw error;
+    },
+    undefined,
+    undefined,
+    createQuestionRequests(createQuestionJournal(root), (error) => {
+      throw error;
+    }),
+  );
+  try {
+    expect(await conversation.open(manager)).toBe(true);
+    const prompt = conversation.prompt(manager.getSessionId(), "Ask");
+    await ready.promise;
+    await conversation.stop(manager.getSessionId());
+    await prompt;
+    expect(endings).toEqual([
+      expect.objectContaining({ toolCallId: "question", isError: false, interrupted: true }),
+    ]);
+  } finally {
+    await conversation.close();
+    start.mockRestore();
+  }
+}, 15_000);

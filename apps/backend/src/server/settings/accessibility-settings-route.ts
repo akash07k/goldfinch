@@ -13,6 +13,7 @@ const cueFiles = {
   thinking: "thinking.wav",
   "tool-start": "tool-start.wav",
   "tool-finish": "tool-finish.wav",
+  "tool-interrupted": "tool-interrupted.wav",
   queue: "queue.wav",
   completion: "completion.wav",
   stopped: "stop.wav",

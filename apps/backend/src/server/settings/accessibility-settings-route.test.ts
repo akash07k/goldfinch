@@ -59,7 +59,15 @@ it("saves accessibility settings, publishes changes, and preserves external edit
       (
         await post({
           kind: "feedback",
-          value: { periodicStatus: false, inputCountdown: false, inputWarningSeconds: [30, 5] },
+          value: {
+            periodicStatus: false,
+            inputCountdown: false,
+            inputWarningSeconds: [30, 5],
+            events: {
+              tools: { speech: true, sound: false },
+              toolInterrupted: { speech: false, sound: true },
+            },
+          },
         })
       ).status,
     ).toBe(200);
@@ -69,6 +77,10 @@ it("saves accessibility settings, publishes changes, and preserves external edit
       periodicStatus: false,
       inputCountdown: false,
       inputWarningSeconds: [30, 5],
+      events: {
+        tools: { speech: true, sound: false },
+        toolInterrupted: { speech: false, sound: true },
+      },
     });
     expect(store.settings.reading).toEqual({ transcriptLoadSize: 75, previewTime: "clock" });
     const path = join(root, "settings.toml");
@@ -154,6 +166,7 @@ it("serves only known theme cues, respecting custom theme precedence and missing
     await mkdir(custom, { recursive: true });
     await writeFile(join(bundled, "finch", "completion.wav"), "bundled");
     await writeFile(join(custom, "completion.wav"), "custom");
+    await writeFile(join(custom, "tool-interrupted.wav"), "interrupted");
     const app = accessibilitySettingsRoute(
       root,
       async () => store.settings,
@@ -165,6 +178,9 @@ it("serves only known theme cues, respecting custom theme precedence and missing
       app.request(`/sound?${new URLSearchParams({ theme, cue }).toString()}`);
     expect(await (await get("finch", "completion")).json()).toEqual({
       data: Buffer.from("custom").toString("base64"),
+    });
+    expect(await (await get("finch", "tool-interrupted")).json()).toEqual({
+      data: Buffer.from("interrupted").toString("base64"),
     });
     expect(await (await get("finch", "input")).json()).toEqual({ data: null });
     expect(await (await get("", "input")).json()).toEqual({ data: null });
