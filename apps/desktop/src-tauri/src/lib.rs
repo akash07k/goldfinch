@@ -89,6 +89,9 @@ pub mod output_drain;
 /// Bundled application payload validation.
 #[path = "resources/payload.rs"]
 pub mod payload;
+#[cfg(windows)]
+#[path = "lifecycle/ownership/process_identity.rs"]
+mod process_identity;
 /// Desktop quit coordination.
 #[cfg(windows)]
 #[path = "lifecycle/quit/quit.rs"]
