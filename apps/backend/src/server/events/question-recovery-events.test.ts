@@ -80,6 +80,7 @@ it("broadcasts saved-answer changes without including answers on the event strea
     }
     const prompt = handler.conversation.prompt(sessionId, "Ask");
     let question;
+    let usageEvent;
     while (!question) {
       const event = await Promise.race([
         next(),
@@ -87,12 +88,26 @@ it("broadcasts saved-answer changes without including answers on the event strea
           throw new Error("Pi finished without asking.");
         }),
       ]);
+      if (event.startsWith("event: conversation-context-usage")) {
+        const data = event.split("\n").find((line) => line.startsWith("data: "));
+        if (!data) throw new Error("Missing usage.");
+        usageEvent = validateConversationEvent(JSON.parse(data.slice(6)));
+        continue;
+      }
       if (!event.startsWith("event: conversation-state")) continue;
       const data = event.split("\n").find((line) => line.startsWith("data: "));
       if (!data) throw new Error("Missing state.");
       const state = validateConversationEvent(JSON.parse(data.slice(6)));
       if (state.type === "conversation-state") question = state.session?.questions?.[0];
     }
+    while (!usageEvent) {
+      const event = await next();
+      if (!event.startsWith("event: conversation-context-usage")) continue;
+      const data = event.split("\n").find((line) => line.startsWith("data: "));
+      if (!data) throw new Error("Missing usage.");
+      usageEvent = validateConversationEvent(JSON.parse(data.slice(6)));
+    }
+    expect(usageEvent).toMatchObject({ type: "conversation-context-usage", sessionId });
     expect(
       await handler.conversation.respondQuestion({
         sessionId: question.sessionId,

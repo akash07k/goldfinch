@@ -90,6 +90,7 @@ export function subscribeFoundation(
       for (const name of [
         "conversation-state",
         "conversation-event",
+        "conversation-context-usage",
         "conversation-feedback",
         "conversation-notice",
       ]) {

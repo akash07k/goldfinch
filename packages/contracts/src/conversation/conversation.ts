@@ -309,6 +309,15 @@ const backgroundSession = Type.Object(
   { additionalProperties: false },
 );
 
+const contextUsage = Type.Object(
+  {
+    tokens: Type.Union([Type.Number(), Type.Null()]),
+    contextWindow: Type.Number(),
+    percent: Type.Union([Type.Number(), Type.Null()]),
+  },
+  { additionalProperties: false },
+);
+
 const conversationState = Type.Object(
   {
     type: Type.Literal("conversation-state"),
@@ -345,16 +354,7 @@ const conversationState = Type.Object(
           hideThinkingBlock: Type.Optional(Type.Boolean()),
           thinkingLevel: Type.Optional(Type.String()),
           thinkingLevels: Type.Optional(Type.Array(thinkingLevelSchema)),
-          contextUsage: Type.Optional(
-            Type.Object(
-              {
-                tokens: Type.Union([Type.Number(), Type.Null()]),
-                contextWindow: Type.Number(),
-                percent: Type.Union([Type.Number(), Type.Null()]),
-              },
-              { additionalProperties: false },
-            ),
-          ),
+          contextUsage: Type.Optional(contextUsage),
           canSend: Type.Optional(Type.Boolean()),
           recalls: Type.Optional(
             Type.Array(
@@ -403,6 +403,14 @@ const conversationState = Type.Object(
 
 export const conversationEventSchema = Type.Union([
   conversationState,
+  Type.Object(
+    {
+      type: Type.Literal("conversation-context-usage"),
+      sessionId: Type.String({ minLength: 1 }),
+      contextUsage: Type.Union([contextUsage, Type.Null()]),
+    },
+    { additionalProperties: false },
+  ),
   Type.Object(
     {
       type: Type.Literal("conversation-event"),

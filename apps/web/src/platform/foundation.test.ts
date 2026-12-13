@@ -113,6 +113,11 @@ describe("foundation communication", () => {
       sessionId: "session",
       kind: "steering-queued",
     };
+    const usage = {
+      type: "conversation-context-usage",
+      sessionId: "session",
+      contextUsage: { tokens: 123, contextWindow: 1000, percent: 12.3 },
+    };
     source.dispatchEvent(
       new MessageEvent("foundation-state", {
         data: JSON.stringify({
@@ -127,8 +132,16 @@ describe("foundation communication", () => {
     source.dispatchEvent(
       new MessageEvent("conversation-feedback", { data: JSON.stringify(feedback) }),
     );
+    source.dispatchEvent(
+      new MessageEvent("conversation-context-usage", { data: JSON.stringify(usage) }),
+    );
     source.dispatchEvent(new MessageEvent("conversation-event", { data: JSON.stringify(state) }));
-    expect(conversation.mock.calls.map(([event]) => event)).toEqual([state, notice, feedback]);
+    expect(conversation.mock.calls.map(([event]) => event)).toEqual([
+      state,
+      notice,
+      feedback,
+      usage,
+    ]);
     expect(error).not.toHaveBeenCalled();
     expect(invalid).toHaveBeenCalledOnce();
     expect(connection).toHaveBeenLastCalledWith("connecting");

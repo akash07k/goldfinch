@@ -42,6 +42,7 @@ import { retainedSessions } from "./lifecycle/conversation-retained";
 import { conversationBranch } from "./branch/conversation-branch";
 import { conversationHandoff } from "./handoff/conversation-handoff";
 import { projectTrustPrompt } from "./lifecycle/conversation-project-trust";
+import { publishContextUsage, recordResponseOutcome } from "./lifecycle/conversation-status";
 import type { startPiSession } from "../sessions/session";
 import type { BackendLogger } from "../../diagnostics/logging";
 
@@ -324,22 +325,8 @@ export function createConversation(
                 if (event.event.type === "agent_start") record.responseFailed = false;
                 if (event.event.type === "message_end" && event.event.message.role === "assistant")
                   record.responseFailed = event.event.message.stopReason === "error";
-                if (event.event.type === "agent_settled") {
-                  record.pendingShellResults = undefined;
-                  record.responseOutcome = {
-                    id: randomUUID(),
-                    status: event.event.aborted
-                      ? "stopped"
-                      : record.responseFailed
-                        ? "failed"
-                        : "finished",
-                  };
-                  if (record.responseOutcome.status === "failed")
-                    logger?.error("Agent response failed");
-                  else if (record.responseOutcome.status === "stopped")
-                    logger?.info("Agent response stopped");
-                  else logger?.info("Agent response finished");
-                }
+                if (event.event.type === "agent_settled")
+                  recordResponseOutcome(record, event.event.aborted, logger);
                 if (event.event.type === "queue_update") logger?.debug("Session queue changed");
                 if (
                   record.stopping &&
@@ -354,6 +341,13 @@ export function createConversation(
                 }
                 const wireEvent = annotateInterruptedTool(record, event.event);
                 send({ type: "conversation-event", ...event, event: wireEvent });
+                if (event.event.type === "message_end")
+                  publishContextUsage(
+                    record,
+                    () => !closed && retained.get(sessionId) === record,
+                    send,
+                    reportError,
+                  );
                 if (event.event.type === "agent_settled") send(snapshot());
                 if (
                   event.event.type === "thinking_level_changed" ||

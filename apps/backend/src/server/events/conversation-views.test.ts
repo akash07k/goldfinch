@@ -37,3 +37,29 @@ it("projects a known background interruption without private tool results", () =
   };
   expect(views.project(subscriber, event)).toEqual(expected);
 });
+
+it("only sends context usage to a frontend viewing that session", () => {
+  const views = createConversationViews(
+    createConversation(
+      () => {},
+      () => {},
+    ),
+    new Set(),
+  );
+  const subscriber = {
+    controller: "frontend",
+    discovery: false,
+    enqueue: () => {},
+    finishWith: () => {},
+    stop: () => {},
+    finished: Promise.resolve(),
+  };
+  views.select("frontend", "selected");
+  const update = {
+    type: "conversation-context-usage" as const,
+    sessionId: "selected",
+    contextUsage: { tokens: 123, contextWindow: 1000, percent: 12.3 },
+  };
+  expect(views.project(subscriber, update)).toEqual(update);
+  expect(views.project(subscriber, { ...update, sessionId: "other" })).toBeUndefined();
+});

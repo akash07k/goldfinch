@@ -270,6 +270,19 @@ function App() {
         }
         announcements.receive(event);
         if (!valid && event.type !== "conversation-state") return;
+        if (
+          event.type === "conversation-context-usage" &&
+          selectedSessionId.current === event.sessionId
+        ) {
+          setConversation((previous) =>
+            previous?.session?.sessionId === event.sessionId
+              ? {
+                  ...previous,
+                  session: { ...previous.session, contextUsage: event.contextUsage ?? undefined },
+                }
+              : previous,
+          );
+        }
         try {
           const next = updateTranscript(transcript, event);
           if (next !== transcript || event.type === "conversation-state") {
