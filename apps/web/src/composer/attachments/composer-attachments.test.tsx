@@ -37,13 +37,15 @@ it("retains a picked file when its size is unavailable", async () => {
   ]);
   await render();
   const attach = button("Attach files");
-  expect(attach.getAttribute("aria-keyshortcuts")).toBe("Control+U Alt+B");
+  expect(attach.getAttribute("aria-keyshortcuts")).toBe("Control+U");
   attach.focus();
   await act(async () =>
     attach.dispatchEvent(
       new KeyboardEvent("keydown", { key: "b", altKey: true, bubbles: true, cancelable: true }),
     ),
   );
+  expect(chooseAttachments).not.toHaveBeenCalled();
+  await click("Attach files");
   expect(container?.textContent).toContain("missing.txt (size unavailable)");
   expect(container?.textContent).toContain("Access denied");
   await click("Send");

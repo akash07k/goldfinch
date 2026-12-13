@@ -67,7 +67,11 @@ it("saves the toggled mode, reports failures, and leaves the prior mode active",
       "Cannot save the send shortcut: Disk full",
       "error",
     );
-    await act(async () => expect(shortcut(container, "F1").defaultPrevented).toBe(true));
+    await act(async () =>
+      container.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "/", ctrlKey: true, bubbles: true, cancelable: true }),
+      ),
+    );
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
       "Ctrl+Enter: send a message from the editor.",
     );

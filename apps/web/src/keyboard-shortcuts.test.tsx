@@ -135,7 +135,11 @@ it("opens shortcut help at the top and restores the invoking focus", async () =>
     expect(
       container.querySelector('main > [role="toolbar"][aria-label="Main actions"] > button'),
     ).toBe(help);
-    expect(help.getAttribute("aria-keyshortcuts")).toBe("F1 Control+/");
+    expect(help.getAttribute("aria-keyshortcuts")).toBe("Control+/");
+    const f1 = new KeyboardEvent("keydown", { key: "F1", bubbles: true, cancelable: true });
+    await act(async () => help.dispatchEvent(f1));
+    expect(f1.defaultPrevented).toBe(false);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     help.focus();
     await act(async () => help.click());
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]');

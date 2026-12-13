@@ -554,7 +554,7 @@ shows its message count and last activity. Show session paths reveals full
 paths in every group to distinguish otherwise identical sessions. A filtered
 or unavailable parent leaves its matching children at the top level.
 
-Open the Keyboard shortcuts dialog using its button, F1, or Ctrl+/,
+Open the Keyboard shortcuts dialog using its button or Ctrl+/,
 including while editing text:
 
 - Alt+Shift+N opens or closes Notifications; Alt+Shift+O opens Connections.

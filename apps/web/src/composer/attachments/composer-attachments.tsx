@@ -88,7 +88,7 @@ export function ComposerAttachments({
         type="button"
         variant="secondary"
         disabled={disabled || busy}
-        aria-keyshortcuts="Control+U Alt+B"
+        aria-keyshortcuts="Control+U"
         onClick={onPick}
       >
         {picking ? "Choosing files..." : "Attach files"}

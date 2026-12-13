@@ -88,10 +88,8 @@ export function KeyboardShortcuts({
         event.shiftKey ||
         event.altKey ||
         event.metaKey ||
-        !(
-          (event.ctrlKey && (event.key === "/" || event.code === "Slash")) ||
-          (!event.ctrlKey && event.key === "F1")
-        ) ||
+        !event.ctrlKey ||
+        (event.key !== "/" && event.code !== "Slash") ||
         modalOpen()
       )
         return;
@@ -110,7 +108,7 @@ export function KeyboardShortcuts({
         render={toolbar ? <Toolbar.Button /> : undefined}
         ref={trigger}
         type="button"
-        aria-keyshortcuts="F1 Control+/"
+        aria-keyshortcuts="Control+/"
         onClick={() => {
           returnFocus.current = trigger.current;
           setOpen(true);
@@ -133,7 +131,7 @@ export function KeyboardShortcuts({
             <DialogDescription>Shortcuts for navigating and managing sessions.</DialogDescription>
           </DialogHeader>
           <ul>
-            <li>F1 or Ctrl+/: open keyboard shortcuts.</li>
+            <li>Ctrl+/: open keyboard shortcuts.</li>
             <li>Alt+Shift+N: open or close notifications.</li>
             <li>Alt+Shift+O: open Connections.</li>
             <li>Ctrl+,: open Settings.</li>
