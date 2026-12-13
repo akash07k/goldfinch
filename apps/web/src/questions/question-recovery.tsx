@@ -5,6 +5,7 @@ import { writeClipboardText } from "../platform/clipboard";
 import { captureRequestOwner } from "../platform/http";
 import { questionAnswerText } from "./question-answer-text";
 import { dismissQuestionRecovery, loadQuestionRecovery } from "./question-recovery-api";
+import { subscribeQuestionRecoveryChanges } from "./question-recovery-events";
 
 type Recovery = Awaited<ReturnType<typeof loadQuestionRecovery>>;
 
@@ -27,6 +28,8 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
   const generation = useRef(0);
   const recovery = snapshot?.owner() ? snapshot.data : undefined;
 
+  useEffect(() => subscribeQuestionRecoveryChanges(() => setRefresh((value) => value + 1)), []);
+
   useEffect(() => {
     if (!connected) return;
     let active = true;
@@ -41,7 +44,6 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
       },
       (failure: unknown) => {
         if (!active || !owner() || request !== generation.current) return;
-        setSnapshot(undefined);
         setError(failure instanceof Error ? failure.message : "Cannot load saved answers.");
       },
     );
@@ -84,7 +86,8 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
     }
   }
 
-  if (!connected) return null;
+  if (!connected || (!recovery?.records.length && !recovery?.unreadable && !error && !notice))
+    return null;
   return (
     <section aria-label="Saved question answers">
       <Button type="button" disabled={busy} onClick={() => setRefresh((value) => value + 1)}>

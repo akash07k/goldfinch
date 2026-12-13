@@ -3,6 +3,7 @@ import { defaultSettings } from "contracts";
 import { saveComposerSendKey, saveDebug, subscribeFoundation } from "./foundation";
 import { requestJson, setRemoteMode } from "./http";
 import { subscribeNotificationEvents } from "../notifications/notification-client";
+import { subscribeQuestionRecoveryChanges } from "../questions/question-recovery-events";
 import { sessionPathKey, setBackendPathStyle } from "../sessions/session-path";
 
 class EventSourceFixture extends EventTarget {
@@ -29,6 +30,20 @@ afterEach(() => {
 });
 
 describe("foundation communication", () => {
+  it("forwards saved-answer invalidations only from the active stream", () => {
+    vi.stubGlobal("EventSource", EventSourceFixture);
+    const changed = vi.fn();
+    const unsubscribe = subscribeQuestionRecoveryChanges(changed);
+    const close = subscribeFoundation(vi.fn(), vi.fn(), vi.fn());
+    const source = EventSourceFixture.current;
+    source.dispatchEvent(new MessageEvent("question-recovery-change", { data: "{}" }));
+    expect(changed).toHaveBeenCalledOnce();
+    close();
+    source.dispatchEvent(new MessageEvent("question-recovery-change", { data: "{}" }));
+    expect(changed).toHaveBeenCalledOnce();
+    unsubscribe();
+  });
+
   it("receives notification invalidations on the existing stream", () => {
     vi.stubGlobal("EventSource", EventSourceFixture);
     const notification = vi.fn();

@@ -17,12 +17,24 @@ import {
 
 type Journal = ReturnType<typeof createQuestionJournal>;
 
-export function createQuestionRequests(journal: Journal, reportError: (error: Error) => void) {
+export function createQuestionRequests(
+  journal: Journal,
+  reportError: (error: Error) => void,
+  recoveryChanged: () => void = () => {},
+) {
   function report(error: Error) {
     try {
       reportError(error);
     } catch {
       process.emitWarning("Cannot report a question journal failure.");
+    }
+  }
+
+  function notifyRecovery() {
+    try {
+      recoveryChanged();
+    } catch (error) {
+      report(error instanceof Error ? error : new Error(String(error)));
     }
   }
 
@@ -32,9 +44,11 @@ export function createQuestionRequests(journal: Journal, reportError: (error: Er
   const lifecycle = createQuestionLifecycle(async (record) => {
     try {
       const result = await journal.persist(record);
+      notifyRecovery();
       if (result.cleanupError) report(result.cleanupError);
     } catch (error) {
       if (error instanceof QuestionJournalConflict) {
+        notifyRecovery();
         if (error.cleanupError) report(error.cleanupError);
         return error.accepted();
       }
@@ -171,7 +185,9 @@ export function createQuestionRequests(journal: Journal, reportError: (error: Er
   async function dismissRecovery(input: unknown) {
     const record = validateQuestionRecoveryRecord(input);
     await initialize();
-    return { status: await journal.dismiss(record) };
+    const status = await journal.dismiss(record);
+    if (status === "removed") notifyRecovery();
+    return { status };
   }
 
   async function restoreRecorded(input: unknown) {

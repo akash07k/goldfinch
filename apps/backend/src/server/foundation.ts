@@ -132,8 +132,13 @@ export function createFoundationHandler(
     (error) => reportError(error, "conversation"),
     logger,
     () => getState().settings.providers?.automaticCatalogRefresh ?? true,
-    createQuestionRequests(createQuestionJournal(dataRoot), (error) =>
-      reportError(error, "conversation"),
+    createQuestionRequests(
+      createQuestionJournal(dataRoot),
+      (error) => reportError(error, "conversation"),
+      () => {
+        for (const subscriber of subscribers)
+          subscriber.enqueue({ name: "question-recovery-change", data: "{}" });
+      },
     ),
   );
   const views = createConversationViews(conversation, subscribers, canDeliverRemoteEvents);

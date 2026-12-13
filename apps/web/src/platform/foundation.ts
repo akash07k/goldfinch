@@ -16,6 +16,7 @@ import { apiUrl, isRemoteMode, postJson, requestJson } from "./http";
 import { connectRemoteController } from "./connection/remote-controller";
 import { setBackendPathStyle } from "../sessions/session-path";
 import { publishNotificationEvent } from "../notifications/notification-client";
+import { publishQuestionRecoveryChange } from "../questions/question-recovery-events";
 
 export type Connection = "connecting" | "connected" | "reconnecting";
 
@@ -129,6 +130,9 @@ export function subscribeFoundation(
         publishNotificationEvent(name);
       });
     }
+    current.addEventListener("question-recovery-change", () => {
+      if (received()) publishQuestionRecoveryChange();
+    });
     if (id) current.addEventListener("heartbeat", received);
     if (id)
       current.addEventListener("backend-shutdown", (event) => {

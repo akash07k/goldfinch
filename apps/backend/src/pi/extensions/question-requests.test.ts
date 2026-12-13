@@ -88,6 +88,40 @@ it("preserves accepted answers and bound retry identity across restart", async (
   ).toBeInstanceOf(Error);
 });
 
+it("signals persisted and dismissed answers without changing settlement on notification errors", async () => {
+  const journal = await fixture();
+  const errors: Error[] = [];
+  let changes = 0;
+  const service = createQuestionRequests(
+    journal,
+    (error) => errors.push(error),
+    () => {
+      changes++;
+      if (changes === 1) throw new Error("Cannot notify listeners.");
+    },
+  );
+  const ready = Promise.withResolvers<void>();
+  const completion = service.ask("session", "tool", form, ready.resolve);
+  await ready.promise;
+  const request = service.pending("session")[0];
+  if (!request) throw new Error("Expected a pending question.");
+  const submission = {
+    sessionId: request.sessionId,
+    id: request.id,
+    submissionId: "submission",
+    response,
+  };
+  expect(await service.submit(submission, user)).toEqual({ status: "accepted" });
+  await completion;
+  expect(errors).toEqual([new Error("Cannot notify listeners.")]);
+  const record = (await journal.list()).records[0];
+  if (!record) throw new Error("Missing persisted answer.");
+  expect(await service.dismissRecovery(record)).toEqual({ status: "removed" });
+  expect(changes).toBe(2);
+  expect(await service.dismissRecovery(record)).toEqual({ status: "unknown" });
+  expect(changes).toBe(2);
+});
+
 it("recovers an acknowledged answer after the submitting process exits", async () => {
   const root = await mkdtemp(join(testTempRoot(), "goldfinch-question-process-"));
   roots.push(root);

@@ -659,12 +659,15 @@ matching question, unless another input is also waiting, and resume when you
 leave it unanswered.
 
 Accepted answers are saved in the backend data directory before Goldfinch
-confirms them. Use **Check saved answers** and **Review saved answers** in the
-conversation to review, copy, or dismiss them, including answers for sessions
-that are unavailable. An answer may already have reached its session; saving
+confirms them. Goldfinch checks for saved answers on connection and when new
+answers are saved. Use **Review saved answers** in the conversation to review,
+copy, or dismiss them, including answers for sessions that are unavailable.
+An answer may already have reached its session; saving
 it does not resume an interrupted Pi call. Dismissing an answer may remove
 the only saved copy if it has not been recorded in session history. Protect
 the backend data directory: saved answers are not encrypted by Goldfinch.
+If loading fails or an answer cannot be read, use **Check saved answers** to
+retry. Previously loaded answers remain available if a refresh fails.
 
 An agent can request a pending question from another retained session. Before
 the question is shared, Goldfinch asks you to approve that relay and shows both
