@@ -40,6 +40,7 @@ import { useLocalDraft } from "./draft/use-local-draft";
 import { useRestoreRecall } from "./draft/use-restore-recall";
 import { useDeferredErrorToast } from "../feedback/use-deferred-error-toast";
 import { useUncertainSend } from "./draft/use-uncertain-send";
+import { sendAvailability } from "./draft/send-availability";
 import {
   desktopSessionCommand,
   immediateSessionControl,
@@ -336,22 +337,9 @@ export function ConversationDraft({
     }
   }, [active, connected, editable, isSwitchPaused, session]);
 
-  const canSend = session ? (session.canSend ?? session.idle) : false;
-  const available =
-    !quitPaused &&
-    !switching &&
-    editable &&
-    connected &&
-    session?.status === "ready" &&
-    canSend &&
-    !session.inputs.length;
+  const paused = quitPaused || switching;
+  const { available, unavailable } = sendAvailability(session, connected, editable, paused);
   const shortcutDescription = `${sendKey === "enter" ? "Enter" : "Ctrl+Enter"} sends, or accepts the highlighted suggestion.`;
-  let unavailableDescription = "";
-  if (!connected) unavailableDescription = "Disconnected. Your draft is kept.";
-  else if (!editable || !session || session.status !== "ready")
-    unavailableDescription = "Sending is unavailable. Your draft is kept.";
-  else if (!canSend || session.inputs.length)
-    unavailableDescription = "The conversation is busy. Your draft is kept.";
 
   const send = useCallback(
     async (mode: "steer" | "followUp" = session && !session.idle ? busySend : "steer") => {
@@ -381,7 +369,7 @@ export function ConversationDraft({
         return;
       }
       if (!available || !session) {
-        announceForeground(unavailableDescription);
+        announceForeground(unavailable);
         return;
       }
       const sessionLabel = references.capture(session.sessionId);
@@ -494,7 +482,7 @@ export function ConversationDraft({
       references,
       session,
       setText,
-      unavailableDescription,
+      unavailable,
       writer,
       setUncertainSend,
     ],
@@ -560,13 +548,13 @@ export function ConversationDraft({
           {quitPaused ? "Saving draft before quitting." : shortcutDescription}
         </FieldDescription>
         <ExtensionEditorStatus control={extensionEditor} />
-        {unavailableDescription && <p>{unavailableDescription}</p>}
+        {unavailable && <p>{unavailable}</p>}
         {completion.error && <p>Cannot load suggestions: {completion.error}</p>}
         {completion.warning && <p>{completion.warning}</p>}
       </Field>
       <ComposerAttachments
         attachments={attachments}
-        disabled={!editable || quitPaused || switching}
+        disabled={!editable || paused}
         onPick={pickAttachments}
         editor={editor}
       />

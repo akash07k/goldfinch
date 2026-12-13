@@ -9,6 +9,7 @@ import { ConversationView } from "./conversation-view";
 import { HttpError } from "../platform/http";
 import { toastForeground } from "../feedback/foreground-toast";
 import { installQuitDraftBridge } from "../platform/quit-draft";
+import { createLocalDrafts } from "../composer/draft/local-drafts";
 vi.mock("../extensions/extension-editor-api", () => ({
   claimEditorAction: vi.fn(),
   acknowledgeEditorAction: vi.fn(),
@@ -92,6 +93,30 @@ async function edit(editor: HTMLTextAreaElement, value: string) {
     editor.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
+
+it("offers only this frontend's local drafts for the selected backend", async () => {
+  vi.mocked(loadSessionVisits).mockResolvedValue([]);
+  vi.mocked(loadConversationSelection).mockResolvedValue(saved);
+  vi.mocked(openConversation).mockResolvedValue({ sessionId: "session" });
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container, [saved]);
+  createLocalDrafts(root.storage, "backend", "other").save({
+    ...saved,
+    cwd: "C:\\other",
+    sessionFile: "C:\\other.jsonl",
+  });
+  createLocalDrafts(root.storage, "another backend", "frontend").save({
+    ...saved,
+    cwd: "C:\\different-backend",
+    sessionFile: "C:\\different-backend.jsonl",
+  });
+  root.store.save({ ...saved, cwd: "C:\\own", sessionFile: "C:\\own.jsonl" });
+  await act(async () => root?.render(<ConversationView session={null} connected />));
+  await vi.waitFor(() => expect(container?.textContent).toContain("Unsent draft in C:\\own."));
+  expect(container.textContent).not.toContain("C:\\other");
+  expect(container.textContent).not.toContain("C:\\different-backend");
+});
 
 it("keeps the draft and offers reopening after a session is closed", async () => {
   const { editor } = await setup();

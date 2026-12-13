@@ -4,6 +4,7 @@ import { createDraftRoot as createRoot } from "../test-support/draft-root";
 import { expect, it, vi } from "vite-plus/test";
 import { loadConversationSelection, loadSessionVisits, openConversation } from "./conversation";
 import { ConversationView } from "./conversation-view";
+import { toastForeground } from "../feedback/foreground-toast";
 
 vi.mock("./conversation", () => ({
   loadConversationSelection: vi.fn(),
@@ -28,6 +29,36 @@ function button(text: string) {
   if (!found) throw new Error(`Missing button: ${text}`);
   return found;
 }
+
+it("reports an unsent-draft lookup failure and allows retry", async () => {
+  vi.mocked(loadSessionVisits).mockResolvedValue([]);
+  vi.mocked(loadConversationSelection).mockResolvedValue(null);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  vi.spyOn(root.store, "listOwn").mockImplementationOnce(() => {
+    throw new Error("Cannot read drafts");
+  });
+  try {
+    await act(async () => root.render(<ConversationView session={null} connected />));
+    expect(container.textContent).toContain("Cannot check unsent drafts: Cannot read drafts");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(toastForeground).toHaveBeenCalledWith(
+      "Cannot check unsent drafts: Cannot read drafts",
+      "error",
+    );
+    const retry = [...container.querySelectorAll("button")].find((item) =>
+      item.textContent?.includes("Retry checking drafts"),
+    );
+    if (!retry) throw new Error("Missing draft retry");
+    await act(async () => retry.click());
+    expect(container.textContent).not.toContain("Cannot check unsent drafts");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.resetAllMocks();
+  }
+});
 
 it("lets the frontend start another conversation without discarding a missing session draft", async () => {
   const saved = {

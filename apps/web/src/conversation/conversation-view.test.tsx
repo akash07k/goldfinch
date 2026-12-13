@@ -14,7 +14,6 @@ import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
 import { chooseWorkingDirectory } from "../platform/platform";
 import { installQuitDraftBridge } from "../platform/quit-draft";
-import { createLocalDrafts } from "../composer/draft/local-drafts";
 vi.mock("../../../desktop/src-tauri/bootstrap/local-editor-quit.js", () => ({
   finishLocalEditorQuit: vi.fn().mockResolvedValue(undefined),
 }));
@@ -47,11 +46,10 @@ beforeEach(() => {
   vi.mocked(loadSessionVisits).mockResolvedValue([]);
 });
 
-async function render(prepare?: (root: DraftTestRoot) => void) {
+async function render() {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container, [selection]);
-  prepare?.(root);
   await act(async () => root?.render(<ConversationView session={null} connected />));
 }
 
@@ -61,48 +59,6 @@ afterEach(async () => {
   root = undefined;
   container = undefined;
   vi.resetAllMocks();
-});
-
-it("reports an unsent-draft lookup failure and allows retry", async () => {
-  vi.mocked(loadConversationSelection).mockResolvedValue(null);
-  await render((draftRoot) => {
-    vi.spyOn(draftRoot.store, "listOwn").mockImplementationOnce(() => {
-      throw new Error("Cannot read drafts");
-    });
-  });
-  expect(container?.textContent).toContain("Cannot check unsent drafts: Cannot read drafts");
-  expect(container?.querySelector('[role="alert"]')).toBeNull();
-  expect(toastForeground).toHaveBeenCalledWith(
-    "Cannot check unsent drafts: Cannot read drafts",
-    "error",
-  );
-  const retry = [...container!.querySelectorAll("button")].find((item) =>
-    item.textContent?.includes("Retry checking drafts"),
-  );
-  if (!retry) throw new Error("Missing draft retry");
-  await act(async () => retry.click());
-  expect(container?.textContent).not.toContain("Cannot check unsent drafts");
-});
-
-it("offers only this frontend's local drafts for the selected backend", async () => {
-  vi.mocked(loadConversationSelection).mockResolvedValue(selection);
-  vi.mocked(openConversation).mockResolvedValue({ sessionId: "session" });
-  await render((draftRoot) => {
-    createLocalDrafts(draftRoot.storage, "backend", "other").save({
-      ...selection,
-      cwd: "C:\\other",
-      sessionFile: "C:\\other.jsonl",
-    });
-    createLocalDrafts(draftRoot.storage, "another backend", "frontend").save({
-      ...selection,
-      cwd: "C:\\different-backend",
-      sessionFile: "C:\\different-backend.jsonl",
-    });
-    draftRoot.store.save({ ...selection, cwd: "C:\\own", sessionFile: "C:\\own.jsonl" });
-  });
-  await vi.waitFor(() => expect(container?.textContent).toContain("Unsent draft in C:\\own."));
-  expect(container?.textContent).not.toContain("C:\\other");
-  expect(container?.textContent).not.toContain("C:\\different-backend");
 });
 
 it("restores the selected conversation and keeps its draft editable", async () => {
