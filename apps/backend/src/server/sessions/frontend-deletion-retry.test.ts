@@ -53,7 +53,7 @@ it("retries failed deletion cleanup without touching a recreated history file", 
     const { token } = (await prepared.json()) as { token: string };
     const deleted = await post({ action: "delete-permanently", ...identity, token });
     expect(deleted.status).toBe(422);
-    expect(await deleted.text()).toMatch(/reported successful.*Cannot save pins/i);
+    expect(await deleted.text()).toMatch(/permanently deleted.*Cannot save pins/i);
     expect(await Bun.file(sessionFile).exists()).toBe(false);
     expect(app.conversation.deletionStatus(token).status).toBe("cleanup-failed");
     failPins = false;
