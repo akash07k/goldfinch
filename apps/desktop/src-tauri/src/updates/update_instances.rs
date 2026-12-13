@@ -114,8 +114,42 @@ mod tests {
         process::{Child, Command, Stdio},
         sync::mpsc,
         thread,
-        time::Duration,
+        time::{Duration, SystemTime, UNIX_EPOCH},
     };
+
+    struct ExecutableFixture(PathBuf);
+
+    impl ExecutableFixture {
+        fn new() -> Self {
+            let root = crate::test_temp::root().join(format!(
+                "goldfinch-process-check-{}-{}",
+                std::process::id(),
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+            fs::create_dir(&root).unwrap();
+            fs::copy(
+                std::env::current_exe().unwrap(),
+                root.join("process-check.exe"),
+            )
+            .unwrap();
+            Self(root)
+        }
+
+        fn executable(&self) -> PathBuf {
+            self.0.join("process-check.exe")
+        }
+    }
+
+    impl Drop for ExecutableFixture {
+        fn drop(&mut self) {
+            if let Err(error) = fs::remove_dir_all(&self.0) {
+                eprintln!("Cannot remove process-check fixture: {error}");
+            }
+        }
+    }
 
     struct ChildGuard(Child);
 
@@ -143,7 +177,12 @@ mod tests {
 
     #[test]
     fn detects_another_process_using_the_same_executable() {
-        let executable = std::env::current_exe().unwrap();
+        let fixture = ExecutableFixture::new();
+        let executable = fixture.executable();
+        assert_eq!(
+            find_process(std::slice::from_ref(&executable), std::process::id()).unwrap(),
+            None
+        );
         let child = Command::new(&executable)
             .args([
                 "--exact",
@@ -178,12 +217,16 @@ mod tests {
             .recv_timeout(Duration::from_secs(10))
             .expect("process-check fixture did not become ready");
         assert_eq!(
-            find_process(&[executable], std::process::id()).unwrap(),
+            find_process(std::slice::from_ref(&executable), std::process::id()).unwrap(),
             Some(child.0.id())
         );
         child.0.stdin.as_mut().unwrap().write_all(&[1]).unwrap();
         assert!(child.0.wait().unwrap().success());
         reader.join().unwrap();
+        assert_eq!(
+            find_process(&[executable], std::process::id()).unwrap(),
+            None
+        );
     }
 
     #[test]
