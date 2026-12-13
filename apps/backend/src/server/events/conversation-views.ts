@@ -80,6 +80,8 @@ export function createConversationViews(
     },
     has: (controller: string) => views.has(controller),
     get: (controller: string | undefined) => views.get(controller),
+    hasOther: (sessionId: string, controller: string | undefined) =>
+      [...views].some(([owner, selected]) => owner !== controller && selected === sessionId),
     forget: (controller: string) => views.delete(controller),
   };
 }

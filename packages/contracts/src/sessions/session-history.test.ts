@@ -47,6 +47,9 @@ it("validates branch requests and created or cancelled results", () => {
   expect(() => validateSessionBranch({ ...fork, expectedLeafId: undefined })).toThrow();
   expect(() => validateSessionBranch({ ...fork, kind: "clone" })).toThrow();
   expect(() => validateSessionBranch({ sessionId: "source", kind: "other" })).toThrow();
+  const clear = { sessionId: "source", kind: "clear", name: "A new conversation" };
+  expect(validateSessionBranch(clear)).toEqual(clear);
+  expect(() => validateSessionBranch({ ...clear, kind: "clone" })).toThrow();
   expect(validateSessionBranchResult({ status: "cancelled" })).toEqual({ status: "cancelled" });
   const result = { status: "created", sessionId: "new", sessionFile: "file", cwd: "project" };
   expect(validateSessionBranchResult(result)).toEqual(result);

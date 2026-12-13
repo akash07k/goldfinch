@@ -29,7 +29,8 @@ export function conversationBranch(
 ) {
   function createBranch(
     request:
-      | { sessionId: string; kind: "clear" | "clone" }
+      | { sessionId: string; kind: "clear"; name?: string }
+      | { sessionId: string; kind: "clone" }
       | { sessionId: string; kind: "fork"; targetId: string; expectedLeafId: string | null },
     prepareDestination: (
       manager: SessionManager,
@@ -156,7 +157,11 @@ export function conversationBranch(
             {
               background: true,
               initialSelection,
-              prepareDestination: () => prepareDestination(branch.manager, branch.selectedText),
+              prepareDestination: async () => {
+                if (request.kind === "clear" && request.name)
+                  branch.manager.appendSessionInfo(request.name);
+                await prepareDestination(branch.manager, branch.selectedText);
+              },
             },
           );
           if (!started) return { status: "cancelled" as const };

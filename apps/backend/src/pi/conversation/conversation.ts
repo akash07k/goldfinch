@@ -60,6 +60,9 @@ export function createConversation(
     retained,
     () => current,
     () => send(snapshot()),
+    assertAdmission,
+    (id) => recalls.hasPending(id),
+    (id) => editorActions.assertSettled(id),
   );
   const editorActions = createEditorActions(
     (sessionId) => retained.get(sessionId),
@@ -201,6 +204,8 @@ export function createConversation(
       throw new Error("Wait for the new session and its draft to finish preparing.");
     if (existing?.status === "failed" && existing.release)
       throw new Error("The session could not be safely released. Restart before reopening.");
+    if (existing?.release && existing.status !== "closed")
+      throw new Error("The session is still closing.");
     for (const record of retained.values()) {
       const file = record.manager.getSessionFile();
       if (

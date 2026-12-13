@@ -1,4 +1,4 @@
-import { validateSessionBranch } from "contracts";
+import { validateClearRelease, validateSessionBranch } from "contracts";
 import { Hono } from "hono";
 import type { createConversation } from "../../../pi/conversation/conversation";
 import { handoffRoutes } from "./handoff-routes";
@@ -7,9 +7,36 @@ export function branchRoutes(
   conversation: ReturnType<typeof createConversation>,
   refresh: () => Promise<void> | undefined,
   reportError: (error: Error) => void,
+  releaseClear: (
+    sessionId: string,
+    destinationId: string,
+    controller: string | undefined,
+  ) => Promise<"released" | "shared">,
 ) {
   const app = new Hono();
   app.route("/", handoffRoutes(conversation, refresh, reportError));
+  app.post("/branch/release", async (context) => {
+    let request: ReturnType<typeof validateClearRelease>;
+    try {
+      request = validateClearRelease(await context.req.json());
+    } catch {
+      return context.json(
+        { error: { code: "invalid-request", message: "Invalid clear release" } },
+        400,
+      );
+    }
+    try {
+      const status = await releaseClear(
+        request.sessionId,
+        request.destinationId,
+        context.req.header("x-goldfinch-controller"),
+      );
+      return context.json({ status });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return context.json({ error: { code: "clear-release-failed", message } }, 409);
+    }
+  });
   app.post("/branch", async (context) => {
     let request: ReturnType<typeof validateSessionBranch>;
     try {

@@ -74,7 +74,15 @@ export const sessionBranchSchema = Type.Union([
   Type.Object(
     {
       sessionId: Type.String({ minLength: 1 }),
-      kind: Type.Union([Type.Literal("clear"), Type.Literal("clone")]),
+      kind: Type.Literal("clear"),
+      name: Type.Optional(Type.String({ minLength: 1 })),
+    },
+    { additionalProperties: false },
+  ),
+  Type.Object(
+    {
+      sessionId: Type.String({ minLength: 1 }),
+      kind: Type.Literal("clone"),
     },
     { additionalProperties: false },
   ),
@@ -103,6 +111,19 @@ export const sessionBranchResultSchema = Type.Union([
   ),
 ]);
 
+const clearReleaseSchema = Type.Object(
+  {
+    sessionId: Type.String({ minLength: 1 }),
+    destinationId: Type.String({ minLength: 1 }),
+  },
+  { additionalProperties: false },
+);
+
+const clearReleaseResultSchema = Type.Object(
+  { status: Type.Union([Type.Literal("released"), Type.Literal("shared")]) },
+  { additionalProperties: false },
+);
+
 export const historyStopResultSchema = Type.Union([
   Type.Object(
     { ok: Type.Literal(true), stopped: Type.Literal(false) },
@@ -124,6 +145,18 @@ export type HistoryNavigationResult = Static<typeof historyNavigationResultSchem
 export type HistoryLabel = Static<typeof historyLabelSchema>;
 export type SessionBranch = Static<typeof sessionBranchSchema>;
 export type SessionBranchResult = Static<typeof sessionBranchResultSchema>;
+
+export function validateClearRelease(value: unknown): Static<typeof clearReleaseSchema> {
+  if (Value.Check(clearReleaseSchema, value)) return value;
+  throw new Error("Invalid clear release request");
+}
+
+export function validateClearReleaseResult(
+  value: unknown,
+): Static<typeof clearReleaseResultSchema> {
+  if (Value.Check(clearReleaseResultSchema, value)) return value;
+  throw new Error("Invalid clear release result");
+}
 
 export function validateSessionHistory(value: unknown): SessionHistory {
   if (!Value.Check(sessionHistorySchema, value)) throw new Error("Invalid session history");

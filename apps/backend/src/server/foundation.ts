@@ -450,6 +450,16 @@ export function createFoundationHandler(
       conversation,
       () => discovery.refresh(),
       (error) => reportError(error, "server-request"),
+      async (sessionId, destinationId, controller) => {
+        if (preparing) throw new Error("Wait for the session switch to finish.");
+        if (sessionId === destinationId || views.get(controller) !== destinationId)
+          throw new Error("The new session is no longer selected.");
+        if (conversation.snapshot(destinationId).session?.status !== "ready")
+          throw new Error("The new session is no longer ready.");
+        if (views.hasOther(sessionId, controller)) return "shared";
+        await conversation.releaseClearedSession(sessionId, destinationId);
+        return "released";
+      },
     ),
   );
 

@@ -28,6 +28,9 @@ it("generates a handoff without persisting its prompt or changing the source", a
     conversation,
     () => undefined,
     (error) => errors.push(error),
+    async () => {
+      throw new Error("Unexpected clear release");
+    },
   );
   const post = (path: string, value: unknown) =>
     app.request(`http://localhost/${path}`, {

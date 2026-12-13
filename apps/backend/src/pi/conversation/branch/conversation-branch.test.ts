@@ -12,6 +12,79 @@ import { cleanupFixtures, fixture, loadFaux } from "../../test-fixture";
 afterEach(cleanupFixtures);
 const prepare = async () => {};
 
+it("names a cleared session without changing the source", async () => {
+  const { root, cwd, agentDir } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  const source = SessionManager.create(cwd, join(root, "sessions"));
+  source.appendMessage({ role: "user", content: "Original", timestamp: 1 });
+  const conversation = createConversation(
+    () => {},
+    () => {},
+  );
+  try {
+    expect(await conversation.open(source)).toBe(true);
+    const result = await conversation.startBranch(
+      { sessionId: source.getSessionId(), kind: "clear", name: "A new conversation" },
+      prepare,
+    );
+    if (result.status !== "created") throw new Error("Clear was unexpectedly canceled");
+    const destination = conversation.retainedManager(cwd, result.sessionFile);
+    expect(destination?.getSessionName()).toBe("A new conversation");
+    expect(source.getSessionName()).toBeUndefined();
+    expect(destination?.getSessionId()).not.toBe(source.getSessionId());
+    expect(destination?.getBranch().some((entry) => entry.type === "message")).toBe(false);
+  } finally {
+    await conversation.close();
+  }
+});
+
+it("keeps queued work and can reopen an unsaved source after it becomes idle", async () => {
+  const { root, cwd, agentDir } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  const source = SessionManager.create(cwd, join(root, "sessions"));
+  const original = piSession.startPiSession;
+  let session: Pi.AgentSession | undefined;
+  const start = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
+    const result = await original(options);
+    if (options.sessionManager === source) session = result?.session;
+    return result;
+  });
+  const conversation = createConversation(
+    () => {},
+    () => {},
+  );
+  try {
+    expect(await conversation.open(source)).toBe(true);
+    const result = await conversation.startBranch(
+      { sessionId: source.getSessionId(), kind: "clear" },
+      prepare,
+    );
+    if (result.status !== "created") throw new Error("Clear was unexpectedly canceled");
+    const destination = conversation.retainedManager(cwd, result.sessionFile);
+    if (!destination || !session) throw new Error("Missing session");
+    expect(await conversation.open(destination)).toBe(true);
+    await session.followUp("Queued while opening");
+    await rejects(
+      conversation.releaseClearedSession(source.getSessionId(), result.sessionId),
+      /active or queued work/i,
+    );
+    expect(conversation.snapshot(source.getSessionId()).session?.queues?.followUp).toEqual([
+      "Queued while opening",
+    ]);
+    session.clearQueue();
+    await conversation.releaseClearedSession(source.getSessionId(), result.sessionId);
+    expect(conversation.snapshot(source.getSessionId()).session?.status).toBe("closed");
+    expect(await Bun.file(source.getSessionFile()!).exists()).toBe(false);
+    expect(conversation.renameRetained(cwd, source.getSessionFile()!, "Saved name")).toBe(true);
+    expect(await conversation.open(source)).toBe(true);
+    expect(conversation.snapshot().session?.sessionId).toBe(source.getSessionId());
+    expect(conversation.snapshot().session?.name).toBe("Saved name");
+  } finally {
+    await conversation.close();
+    start.mockRestore();
+  }
+});
+
 it("forks a retained source without changing the current conversation", async () => {
   const { root, cwd, agentDir } = await fixture();
   new ProjectTrustStore(agentDir).set(cwd, true);
