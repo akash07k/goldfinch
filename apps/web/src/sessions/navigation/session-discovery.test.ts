@@ -31,7 +31,7 @@ it("uses the prepared deletion token and validates each response", async () => {
   };
   const fetch = vi
     .fn()
-    .mockResolvedValueOnce(new Response(JSON.stringify({ token: "prepared" })))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ token: "prepared", unsaved: false })))
     .mockResolvedValueOnce(new Response(JSON.stringify({ status: "pending" })))
     .mockResolvedValueOnce(new Response(JSON.stringify({ status: "failed", message: "Failed" })))
     .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true })))
@@ -40,7 +40,7 @@ it("uses the prepared deletion token and validates each response", async () => {
     .mockResolvedValueOnce(new Response(JSON.stringify({ token: "" })))
     .mockResolvedValueOnce(new Response(JSON.stringify({ ok: false })));
   vi.stubGlobal("fetch", fetch);
-  expect(await prepareSessionDeletion(session)).toEqual({ token: "prepared" });
+  expect(await prepareSessionDeletion(session)).toEqual({ token: "prepared", unsaved: false });
   expect(await sessionDeletionStatus("prepared")).toEqual({ status: "pending" });
   expect(await sessionDeletionStatus("prepared")).toEqual({ status: "failed", message: "Failed" });
   await deletePreparedSession({ ...session, token: "prepared" });

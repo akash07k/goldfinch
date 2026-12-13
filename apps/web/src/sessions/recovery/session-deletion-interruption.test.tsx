@@ -54,7 +54,7 @@ it("dismisses a late preparation after the dialog unmounts without deleting", as
     await act(async () => root.unmount());
     mounted = false;
     await act(async () => {
-      resolvePrepare(new Response(JSON.stringify({ token: "prepared" })));
+      resolvePrepare(new Response(JSON.stringify({ token: "prepared", unsaved: false })));
       await preparation;
     });
     await vi.waitFor(() =>

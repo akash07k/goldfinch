@@ -9,6 +9,7 @@ import {
 } from "contracts";
 import { Hono } from "hono";
 import type { createConversation } from "../../pi/conversation/conversation";
+import { isErrorCode } from "../../storage/atomic-file";
 import { createSessionManager, inspectSessionFile, samePath } from "../../pi/sessions/manager";
 import type { createSessionVisits } from "../../pi/sessions/discovery/session-visits";
 
@@ -25,13 +26,21 @@ function verifyDeletionTarget(
   conversation: ReturnType<typeof createConversation>,
   isPreparing: boolean,
   update: SessionIdentity,
+  allowUnsaved = false,
 ) {
   if (!isAbsolute(update.cwd) || !isAbsolute(update.sessionFile)) {
     throw new Error("Session paths must be absolute.");
   }
   if (isPreparing) throw new Error("A conversation is already opening.");
   conversation.assertAdmission();
-  assertSessionIdentity(update);
+  try {
+    assertSessionIdentity(update);
+    return false;
+  } catch (error) {
+    if (!allowUnsaved || !isErrorCode(error, "ENOENT")) throw error;
+    conversation.assertUnsavedDeletion(update.cwd, update.sessionFile, update.sessionId);
+    return true;
+  }
 }
 
 export function beginSessionDeletion(
@@ -47,11 +56,20 @@ export async function claimPreparedSessionDeletion(
   conversation: ReturnType<typeof createConversation>,
   isPreparing: () => boolean,
   update: SessionIdentity & { token: string },
+  unsaved = false,
 ) {
-  verifyDeletionTarget(conversation, isPreparing(), update);
-  conversation.claimDeletion(update.token, update.sessionFile, update.sessionId, update.cwd);
+  if (verifyDeletionTarget(conversation, isPreparing(), update, unsaved) !== unsaved)
+    throw new Error("The session history state changed. Check the session before retrying.");
+  conversation.claimDeletion(
+    update.token,
+    update.sessionFile,
+    update.sessionId,
+    update.cwd,
+    unsaved,
+  );
   try {
-    verifyDeletionTarget(conversation, isPreparing(), update);
+    if (verifyDeletionTarget(conversation, isPreparing(), update, unsaved) !== unsaved)
+      throw new Error("The session history state changed. Check the session before retrying.");
     conversation.checkClaimedDeletion(update.token, update.sessionFile, update.sessionId);
     return update.token;
   } catch (error) {
@@ -84,9 +102,9 @@ export function sessionRoutes(
     }
     try {
       if (update.action === "prepare") {
-        verifyDeletionTarget(conversation, isPreparing(), update);
-        const token = conversation.prepareDeletion(update.sessionFile, update.sessionId);
-        return context.json({ token }, 202);
+        const unsaved = verifyDeletionTarget(conversation, isPreparing(), update, true);
+        const token = conversation.prepareDeletion(update.sessionFile, update.sessionId, unsaved);
+        return context.json({ token, unsaved }, 202);
       }
       if (update.action === "status") {
         return context.json(conversation.deletionStatus(update.token));
@@ -124,6 +142,12 @@ export function sessionRoutes(
         } finally {
           if (!confirmed || cleaned) conversation.finishDeletion(update.token);
         }
+        return context.json({ ok: true });
+      }
+      if (update.action === "discard-unsaved") {
+        await claimPreparedSessionDeletion(conversation, isPreparing, update, true);
+        await completeDeleted(update.token);
+        conversation.finishDeletion(update.token);
         return context.json({ ok: true });
       }
       conversation.dismissDeletion(update.token);

@@ -4,13 +4,19 @@ import { statSync } from "node:fs";
 import { isErrorCode } from "../../../storage/atomic-file";
 import type { ConversationRuntime } from "../lifecycle/conversation-runtime";
 import { releaseConversationRuntime } from "../lifecycle/conversation-stop";
-import { assertRetainedHistory, samePath } from "../../sessions/manager";
+import {
+  assertRetainedHistory,
+  hasConversationMessages,
+  hasUsage,
+  samePath,
+} from "../../sessions/manager";
 
 type Reservation = {
   sessionFile: string;
   sessionId: string;
   cwd?: string;
   token: string;
+  unsaved: boolean;
   status: "pending" | "ready" | "failed" | "executing" | "cleaning" | "cleanup-failed";
   dismissed: boolean;
   message?: string;
@@ -55,7 +61,32 @@ export function createSessionDeletion(
     });
   }
 
-  function reserve(sessionFile: string, sessionId: string) {
+  function assertUnsavedDeletion(cwd: string, sessionFile: string, sessionId: string) {
+    const record = findRetained(sessionFile, sessionId);
+    const file = record?.manager.getSessionFile();
+    if (
+      !record ||
+      !file ||
+      !samePath(file, sessionFile) ||
+      record.manager.getSessionId() !== sessionId ||
+      !samePath(record.manager.getCwd(), cwd) ||
+      record.existedAtOpen ||
+      hasConversationMessages(record.manager) ||
+      hasUsage(record.manager)
+    ) {
+      throw new Error("Cannot confirm that this session has no saved history.");
+    }
+    assertRetainedHistory({ parseSessionEntries }, record.manager, record.existedAtOpen);
+    try {
+      statSync(sessionFile);
+    } catch (error) {
+      if (isErrorCode(error, "ENOENT")) return;
+      throw error;
+    }
+    throw new Error("The session history file appeared. Check the session before retrying.");
+  }
+
+  function reserve(sessionFile: string, sessionId: string, unsaved = false) {
     assertAdmission();
     if (deletion) throw new Error("A session deletion is already in progress.");
     if (!sessionId) throw new Error("The session deletion identity is missing.");
@@ -63,13 +94,14 @@ export function createSessionDeletion(
       sessionFile,
       sessionId,
       token: randomUUID(),
+      unsaved,
       status: "ready",
       dismissed: false,
     };
     return deletion;
   }
 
-  function prepareDeletion(sessionFile: string, sessionId: string) {
+  function prepareDeletion(sessionFile: string, sessionId: string, unsaved = false) {
     assertRecallsSettled(sessionId);
     assertEditorUpdatesSettled(sessionId);
     const record = findRetained(sessionFile, sessionId);
@@ -83,7 +115,7 @@ export function createSessionDeletion(
       }
       assertRetainedHistory({ parseSessionEntries }, record.manager, record.existedAtOpen);
     }
-    const reservation = reserve(sessionFile, sessionId);
+    const reservation = reserve(sessionFile, sessionId, unsaved);
     if (!record) return reservation.token;
     reservation.status = "pending";
     const release = releaseConversationRuntime(record);
@@ -165,12 +197,19 @@ export function createSessionDeletion(
     return deletion;
   }
 
-  function claimDeletion(token: string, sessionFile: string, sessionId: string, cwd?: string) {
+  function claimDeletion(
+    token: string,
+    sessionFile: string,
+    sessionId: string,
+    cwd?: string,
+    unsaved = false,
+  ) {
     const reservation = finishableDeletion(token);
     if (reservation.status !== "ready") throw new Error("Invalid session deletion.");
     if (!samePath(reservation.sessionFile, sessionFile) || reservation.sessionId !== sessionId) {
       throw new Error("The session deletion identity changed.");
     }
+    if (reservation.unsaved !== unsaved) throw new Error("The session deletion method changed.");
     assertAdmission();
     reservation.cwd = cwd;
     reservation.status = "executing";
@@ -260,6 +299,7 @@ export function createSessionDeletion(
 
   return {
     assertNotDeleting,
+    assertUnsavedDeletion,
     beginDeletion,
     prepareDeletion,
     deletionStatus,

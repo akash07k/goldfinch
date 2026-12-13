@@ -1,3 +1,5 @@
+import { sessionPathKey } from "../../session-path";
+
 export type DeletionFocus = { origin: string; others: string[]; deleted: boolean };
 
 export function visible(element: HTMLElement) {
@@ -7,6 +9,28 @@ export function visible(element: HTMLElement) {
     if (style.display === "none" || style.visibility === "hidden") return false;
   }
   return true;
+}
+
+export function captureDeletionFocus(
+  tree: HTMLElement | null,
+  sessionFile: string,
+  origin: string,
+) {
+  const items = [...(tree?.querySelectorAll<HTMLElement>("[data-session-file]") ?? [])].filter(
+    visible,
+  );
+  const index = items.findIndex((item) => item.id === origin);
+  const others =
+    index < 0 ? items : [...items.slice(index + 1), ...items.slice(0, index).reverse()];
+  return {
+    origin,
+    others: others
+      .filter(
+        (item) => sessionPathKey(item.dataset.sessionFile ?? "") !== sessionPathKey(sessionFile),
+      )
+      .map((item) => item.id),
+    deleted: false,
+  };
 }
 
 export function deletionFinalFocus(focus?: DeletionFocus) {

@@ -18,7 +18,7 @@ beforeEach(() => {
       return new Response(
         JSON.stringify(
           request.action === "prepare"
-            ? { token: "prepared" }
+            ? { token: "prepared", unsaved: false }
             : request.action === "status"
               ? { status: "ready" }
               : { ok: true },
@@ -421,7 +421,9 @@ it.each([false, true])("dismisses shutdown safely: %s", async (pending) => {
       return status;
     }
     return new Response(
-      JSON.stringify(request.action === "prepare" ? { token: "prepared" } : { ok: true }),
+      JSON.stringify(
+        request.action === "prepare" ? { token: "prepared", unsaved: false } : { ok: true },
+      ),
     );
   });
   const { item, cleanup } = await setup();

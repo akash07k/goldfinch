@@ -21,6 +21,7 @@ import {
 } from "../../platform/platform";
 import {
   deletePreparedSession,
+  discardUnsavedSession,
   dismissSessionDeletion,
   prepareSessionDeletion,
   retrySessionDeletionCleanup,
@@ -55,6 +56,7 @@ type Attempt = {
   decisionFailed: boolean;
   cancelled: boolean;
   executing: boolean;
+  unsaved?: boolean;
 };
 
 function detail(failure: unknown) {
@@ -83,7 +85,7 @@ export function SessionDelete({
   target: DeletionTarget | null;
   canManage: boolean;
   onClose: () => void;
-  onDeleted: (target: DeletionTarget) => void;
+  onDeleted: (target: DeletionTarget, unsaved: boolean) => void;
   finalFocus?: () => HTMLElement | null;
 }) {
   const [method, setMethod] = useState<"recycle" | "permanent">("recycle");
@@ -248,6 +250,7 @@ export function SessionDelete({
       const { label: _label, ...identity } = attempt.target;
       const prepared = await prepareSessionDeletion(identity);
       attempt.token = prepared.token;
+      attempt.unsaved = prepared.unsaved;
       if (attempt.cancelled) {
         try {
           await dismissReservation(attempt);
@@ -273,8 +276,11 @@ export function SessionDelete({
       }
       attempt.executing = true;
       setPhase("deleting");
-      let outcome: "recycled" | "permanently-deleted" | "canceled-or-aborted";
-      if (method === "permanent") {
+      let outcome: "recycled" | "permanently-deleted" | "discarded" | "canceled-or-aborted";
+      if (prepared.unsaved) {
+        await discardUnsavedSession({ ...identity, token: prepared.token });
+        outcome = "discarded";
+      } else if (method === "permanent") {
         await deletePreparedSession({ ...identity, token: prepared.token });
         outcome = "permanently-deleted";
       } else {
@@ -290,7 +296,7 @@ export function SessionDelete({
       attempt.token = undefined;
       if (outcome !== "canceled-or-aborted") {
         attempt.deleted = true;
-        onDeleted(attempt.target);
+        onDeleted(attempt.target, prepared.unsaved);
       }
       await release(attempt);
       if (warning) {
@@ -303,6 +309,7 @@ export function SessionDelete({
         toastForeground("Session moved to the Recycle Bin.", "success");
       else if (outcome === "permanently-deleted")
         toastForeground("Session permanently deleted.", "success");
+      else if (outcome === "discarded") toastForeground("Unsaved session discarded.", "success");
       else
         toastForeground(
           "Session deletion canceled or aborted. The session stopped; reopen it to continue.",
@@ -322,6 +329,8 @@ export function SessionDelete({
           if (status.status === "cleanup-failed") {
             attempt.deleted = true;
             setCanRetryCleanup(true);
+          } else if (status.status === "ready") {
+            attempt.executing = false;
           } else if (status.status === "cleaning" || attempt.deleted) {
             if (status.status === "cleaning") attempt.deleted = true;
             setCanCheckCleanup(true);
@@ -340,7 +349,9 @@ export function SessionDelete({
         }
         message += " The session may have stopped; check it before retrying.";
       } else if (attempt.deleted) {
-        message = `The session was deleted, but cleanup could not be confirmed: ${message}`;
+        message = attempt.unsaved
+          ? `The unsaved session was closed, but cleanup could not be confirmed: ${message}`
+          : `The session was deleted, but cleanup could not be confirmed: ${message}`;
       } else if (attempt.canceledOrAborted) {
         message = `Session deletion was canceled or aborted, but cleanup could not be confirmed: ${message}`;
       } else if (attempt.executing) {
@@ -393,11 +404,13 @@ export function SessionDelete({
       await retrySessionDeletionCleanup(attempt.token);
       attempt.token = undefined;
       attempt.executing = false;
-      onDeleted(attempt.target);
+      onDeleted(attempt.target, Boolean(attempt.unsaved));
       toastForeground("Session deletion cleanup completed.", "success");
       close();
     } catch (failure) {
-      showError(`The session was deleted, but cleanup still failed: ${detail(failure)}`);
+      showError(
+        `${attempt.unsaved ? "The unsaved session was closed" : "The session was deleted"}, but cleanup still failed: ${detail(failure)}`,
+      );
     }
   }
 
@@ -446,6 +459,7 @@ export function SessionDelete({
             Delete {target?.label}? This stops work, cancels input and discards queued messages.
             Unsent text and attachments are discarded only after confirmed deletion. If deletion is
             canceled after stopping, reopen the session to continue; stopped work does not resume.
+            If no history file exists, the local draft and attachments are discarded instead.
           </DialogDescription>
           <p>{target?.sessionFile}</p>
           <p>

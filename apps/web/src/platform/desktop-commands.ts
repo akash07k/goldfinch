@@ -22,6 +22,7 @@ const desktopControls = [
   "fork",
   "clone",
   "clear",
+  "delete",
   "hand-off",
 ] as const;
 export type DesktopSessionControl = (typeof desktopControls)[number];

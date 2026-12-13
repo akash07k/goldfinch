@@ -111,10 +111,20 @@ const sessionDeletionActionSchema = Type.Union([
     },
     { additionalProperties: false },
   ),
+  Type.Object(
+    {
+      action: Type.Literal("discard-unsaved"),
+      cwd: Type.String({ minLength: 1 }),
+      sessionFile: Type.String({ minLength: 1 }),
+      sessionId: Type.String({ minLength: 1 }),
+      token: Type.String({ minLength: 1 }),
+    },
+    { additionalProperties: false },
+  ),
 ]);
 
 const sessionDeletionPreparationSchema = Type.Object(
-  { token: Type.String({ minLength: 1 }) },
+  { token: Type.String({ minLength: 1 }), unsaved: Type.Boolean() },
   { additionalProperties: false },
 );
 

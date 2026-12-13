@@ -45,11 +45,11 @@ import { replacedUnsentFile, useConversationSelection } from "./use-conversation
 import { useSwitchDraft } from "./use-switch-draft";
 import { isDeletionDraftPaused } from "../sessions/recovery/deletion-draft";
 import { useNewSession } from "../sessions/navigation/new-session";
-import { renameSession } from "../sessions/navigation/session-discovery";
 import { SessionTree } from "../sessions/navigation/tree/session-tree";
 import type { SessionControlHandler } from "../platform/desktop-commands";
-import { modalOpen, openedSessionMessage, useSessionShortcuts } from "@/sessions/session-shortcuts";
+import { openedSessionMessage, useSessionShortcuts } from "@/sessions/session-shortcuts";
 import { sessionPathKey } from "../sessions/session-path";
+import { navigationCommand, type SessionTreeControl } from "./conversation-navigation-command";
 import { StopControl } from "./stop-control";
 import { QueuedMessages } from "./queued-messages";
 import { SessionTranscript } from "../transcript/session-transcript";
@@ -119,8 +119,15 @@ export function ConversationView({
     flushTargetDraft,
     settleDraft,
   );
-  const { selection, setSelection, drafts, select, forgetDraft, prepareReplacement } =
-    selectionState;
+  const {
+    selection,
+    setSelection,
+    drafts,
+    select,
+    forgetDraft,
+    discardOwnDraft,
+    prepareReplacement,
+  } = selectionState;
   const { restore, mounted } = useConversationRestore(
     session,
     connected,
@@ -146,10 +153,7 @@ export function ConversationView({
   const sessionBranch = useRef<SessionBranchControl>(null);
   const sessionHandoff = useRef<SessionHandoffControl>(null);
   const switchGeneration = useRef(0);
-  const treeControls = useRef<{
-    search: () => boolean;
-    rename: (cwd: string, sessionFile: string, value?: string) => boolean;
-  }>(null);
+  const treeControls = useRef<SessionTreeControl>(null);
   const focusAfterSwitch = useRef(false);
   const switchAnnouncement = useRef<string>(undefined);
   const historyRequestId = useRef(0);
@@ -352,8 +356,9 @@ export function ConversationView({
           }
         }}
         onNewSession={(cwd) => void switchSession({ cwd })}
-        onDeleted={(deleted) => {
+        onDeleted={(deleted, unsaved) => {
           const key = sessionPathKey(deleted.sessionFile);
+          if (unsaved) discardOwnDraft(deleted.sessionFile);
           forgetDraft(deleted.sessionFile);
           if (selection && sessionPathKey(selection.sessionFile) === key) {
             try {
@@ -566,27 +571,21 @@ export function ConversationView({
                 return sessionModelScope.current?.show(id, argument, canPresent) ?? false;
               if (control === "reload" || control === "copy")
                 return quickSessionCommand(id, session?.sessionId, control, argument, canPresent);
-              if (control !== "new" && control !== "resume" && control !== "name")
+              if (
+                control !== "new" &&
+                control !== "resume" &&
+                control !== "name" &&
+                control !== "delete"
+              )
                 return onSessionControl?.(id, control, argument, canPresent) ?? false;
-              if (argument && control !== "name" && control !== "new")
-                return Promise.reject(new Error(`/${control} takes no arguments.`));
-              if (id !== session?.sessionId || !canPresent() || !canSwitch || modalOpen())
-                return false;
-              if (control === "resume") return treeControls.current?.search() ?? false;
-              if (!selection) return false;
-              if (control === "name") {
-                const { cwd, sessionFile } = selection;
-                if (!argument) return treeControls.current?.rename(cwd, sessionFile) ?? false;
-                return renameSession({ cwd, sessionFile, name: argument }).then(() => {
-                  toastForeground("Session renamed.", "success");
-                });
-              }
-              if (argument) {
-                void switchSession({ cwd: selection.cwd, name: argument });
-                return true;
-              }
-              newSession.show();
-              return true;
+              return navigationCommand(id, control, argument, canPresent, {
+                session,
+                selection,
+                canSwitch,
+                tree: treeControls.current,
+                newSession: newSession.show,
+                switchSession,
+              });
             }}
           />
         );

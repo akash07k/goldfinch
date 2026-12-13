@@ -402,12 +402,9 @@ export function createFoundationHandler(
       void discovery.refresh();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      const failure = new Error(
-        `Deletion was reported successful, but cleanup failed: ${message}`,
-        {
-          cause: error,
-        },
-      );
+      const failure = new Error(`Session deletion cleanup failed: ${message}`, {
+        cause: error,
+      });
       conversation.deletionCleanupFailed(token, failure.message);
       throw failure;
     }

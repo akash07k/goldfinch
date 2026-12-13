@@ -33,7 +33,7 @@ import { DirectoryTreeItem } from "./directory-tree-item";
 import { SessionDelete, type DeletionTarget } from "../../recovery/session-delete";
 import { renameSession } from "../session-discovery";
 import { SessionTreeItem } from "./session-tree-item";
-import { deletionFinalFocus, visible, type DeletionFocus } from "./session-tree-focus";
+import { captureDeletionFocus, deletionFinalFocus, type DeletionFocus } from "./session-tree-focus";
 import { renderSessionThreads } from "./session-threads";
 import { sessionPathKey as pathKey } from "../../session-path";
 import { BackgroundSessionList } from "../background-session-list";
@@ -65,7 +65,7 @@ export function SessionTree({
   onOpen: (cwd: string, sessionFile: string) => void;
   onOpenHistory?: (cwd: string, sessionFile: string) => void;
   onNewSession?: (cwd: string) => void;
-  onDeleted?: (target: DeletionTarget) => void;
+  onDeleted?: (target: DeletionTarget, unsaved: boolean) => void;
   navigation?: NavigationPreferences;
   onNavigation?: (action: NavigationAction) => Promise<NavigationPreferences>;
   visits?: SessionVisit[];
@@ -73,6 +73,7 @@ export function SessionTree({
   controlRef?: Ref<{
     search: () => boolean;
     rename: (cwd: string, sessionFile: string, value?: string) => boolean;
+    delete: (target: DeletionTarget) => boolean;
   }>;
 }) {
   const [query, setQuery] = useState("");
@@ -95,18 +96,7 @@ export function SessionTree({
   const deletionFocus = useRef<DeletionFocus>(undefined);
 
   function beginDelete(target: DeletionTarget, origin: string) {
-    const elements = tree.current?.querySelectorAll<HTMLElement>("[data-session-file]") ?? [];
-    const items = [...elements].filter(visible);
-    const index = items.findIndex((item) => item.id === origin);
-    const others =
-      index < 0 ? items : [...items.slice(index + 1), ...items.slice(0, index).reverse()];
-    deletionFocus.current = {
-      origin,
-      others: others
-        .filter((item) => pathKey(item.dataset.sessionFile ?? "") !== pathKey(target.sessionFile))
-        .map((item) => item.id),
-      deleted: false,
-    };
+    deletionFocus.current = captureDeletionFocus(tree.current, target.sessionFile, origin);
     setDeleteTarget(target);
   }
 
@@ -223,6 +213,11 @@ export function SessionTree({
       setName(value ?? current?.name ?? "");
       setError("");
       setTarget({ cwd, sessionFile });
+      return true;
+    },
+    delete(target) {
+      if (!canManage || modalOpen()) return false;
+      beginDelete(target, "conversation-draft");
       return true;
     },
   }));
@@ -556,9 +551,9 @@ export function SessionTree({
         target={deleteTarget}
         canManage={canManage}
         onClose={() => setDeleteTarget(null)}
-        onDeleted={(deleted) => {
+        onDeleted={(deleted, unsaved) => {
           if (deletionFocus.current) deletionFocus.current.deleted = true;
-          onDeleted?.(deleted);
+          onDeleted?.(deleted, unsaved);
         }}
         finalFocus={() => deletionFinalFocus(deletionFocus.current)}
       />

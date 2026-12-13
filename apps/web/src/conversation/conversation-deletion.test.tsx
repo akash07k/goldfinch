@@ -34,7 +34,7 @@ function mockDeletionRequests() {
       return new Response(
         JSON.stringify(
           request.action === "prepare"
-            ? { token: "prepared" }
+            ? { token: "prepared", unsaved: false }
             : request.action === "status"
               ? { status: "ready" }
               : { ok: true },

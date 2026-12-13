@@ -84,7 +84,7 @@ it("keeps confirmed cleanup reserved when its dialog is closed", async () => {
     sessionId: "one",
     label: "One",
   };
-  vi.mocked(prepareSessionDeletion).mockResolvedValue({ token: "prepared" });
+  vi.mocked(prepareSessionDeletion).mockResolvedValue({ token: "prepared", unsaved: false });
   vi.mocked(sessionDeletionStatus)
     .mockResolvedValueOnce({ status: "ready" })
     .mockResolvedValueOnce({ status: "cleanup-failed", message: "Cannot save drafts" });
@@ -128,7 +128,7 @@ it("reports confirmed deletion alongside a Windows operation warning", async () 
     sessionId: "one",
     label: "One",
   };
-  vi.mocked(prepareSessionDeletion).mockResolvedValue({ token: "prepared" });
+  vi.mocked(prepareSessionDeletion).mockResolvedValue({ token: "prepared", unsaved: false });
   vi.mocked(sessionDeletionStatus).mockResolvedValueOnce({ status: "ready" });
   vi.mocked(recycleSession).mockResolvedValueOnce({
     outcome: "recycled",
@@ -148,7 +148,7 @@ it("reports confirmed deletion alongside a Windows operation warning", async () 
     await act(async () =>
       form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
     );
-    expect(deleted).toHaveBeenCalledWith(target);
+    expect(deleted).toHaveBeenCalledWith(target, false);
     expect(close).toHaveBeenCalled();
     expect(toastForeground).toHaveBeenCalledWith(
       "The session was moved to the Recycle Bin, but Windows operation failed",
@@ -168,7 +168,7 @@ it("preserves the Windows warning if releasing the decision fails", async () => 
     sessionId: "one",
     label: "One",
   };
-  vi.mocked(prepareSessionDeletion).mockResolvedValue({ token: "prepared" });
+  vi.mocked(prepareSessionDeletion).mockResolvedValue({ token: "prepared", unsaved: false });
   vi.mocked(sessionDeletionStatus).mockResolvedValueOnce({ status: "ready" });
   vi.mocked(recycleSession).mockResolvedValueOnce({
     outcome: "recycled",
@@ -207,7 +207,7 @@ it("keeps a confirmed outcome when backend cleanup cannot be checked", async () 
     sessionId: "one",
     label: "One",
   };
-  vi.mocked(prepareSessionDeletion).mockResolvedValue({ token: "prepared" });
+  vi.mocked(prepareSessionDeletion).mockResolvedValue({ token: "prepared", unsaved: false });
   vi.mocked(sessionDeletionStatus)
     .mockResolvedValueOnce({ status: "ready" })
     .mockRejectedValueOnce(new Error("Backend unavailable"));
@@ -249,7 +249,7 @@ it("rechecks a timed-out cleanup and offers retry after a late failure", async (
     sessionId: "one",
     label: "One",
   };
-  vi.mocked(prepareSessionDeletion).mockResolvedValue({ token: "prepared" });
+  vi.mocked(prepareSessionDeletion).mockResolvedValue({ token: "prepared", unsaved: false });
   vi.mocked(sessionDeletionStatus)
     .mockResolvedValueOnce({ status: "ready" })
     .mockResolvedValueOnce({ status: "cleaning" })
@@ -285,7 +285,7 @@ it("rechecks a timed-out cleanup and offers retry after a late failure", async (
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Cannot save drafts");
     await act(async () => button("Retry cleanup").click());
     expect(recycleSession).toHaveBeenCalledTimes(1);
-    expect(deleted).toHaveBeenCalledWith(target);
+    expect(deleted).toHaveBeenCalledWith(target, false);
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -300,7 +300,7 @@ it("retries confirmed cleanup without deleting the session again", async () => {
     sessionId: "one",
     label: "One",
   };
-  vi.mocked(prepareSessionDeletion).mockResolvedValue({ token: "prepared" });
+  vi.mocked(prepareSessionDeletion).mockResolvedValue({ token: "prepared", unsaved: false });
   vi.mocked(sessionDeletionStatus)
     .mockResolvedValueOnce({ status: "ready" })
     .mockResolvedValueOnce({ status: "cleanup-failed", message: "Cannot save drafts" });
@@ -339,7 +339,7 @@ it("retries confirmed cleanup without deleting the session again", async () => {
     await act(async () => button()?.click());
     expect(recycleSession).toHaveBeenCalledTimes(1);
     expect(retrySessionDeletionCleanup).toHaveBeenCalledTimes(2);
-    expect(onDeleted).toHaveBeenCalledWith(target);
+    expect(onDeleted).toHaveBeenCalledWith(target, false);
     expect(onClose).toHaveBeenCalledTimes(1);
   } finally {
     await act(async () => root.unmount());

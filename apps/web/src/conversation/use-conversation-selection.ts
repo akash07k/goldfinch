@@ -94,6 +94,22 @@ export function useConversationSelection(
     setDrafts((current) => current.filter((entry) => sessionPathKey(entry.sessionFile) !== key));
   }, []);
 
+  const discardOwnDraft = useCallback(
+    (sessionFile: string) => {
+      try {
+        const saved = store?.load(sessionFile);
+        if (saved) store?.save({ ...saved, draft: "" });
+      } catch (failure) {
+        const message = failure instanceof Error ? failure.message : String(failure);
+        toastForeground(
+          `Session closed, but its local draft could not be discarded: ${message}`,
+          "error",
+        );
+      }
+    },
+    [store],
+  );
+
   const clearUnavailableSelection = useCallback(() => {
     try {
       select(null);
@@ -174,6 +190,7 @@ export function useConversationSelection(
     drafts,
     select,
     forgetDraft,
+    discardOwnDraft,
     prepareReplacement,
     clearUnavailableSelection,
   };

@@ -77,3 +77,15 @@ export async function deletePreparedSession(
     ),
   );
 }
+
+export async function discardUnsavedSession(
+  update: Omit<Extract<SessionDeletionAction, { action: "discard-unsaved" }>, "action">,
+) {
+  return validateConversationActionResult(
+    await requestJson(
+      "/api/conversation/deletion",
+      "Cannot discard unsaved session",
+      postJson({ action: "discard-unsaved", ...update }),
+    ),
+  );
+}
