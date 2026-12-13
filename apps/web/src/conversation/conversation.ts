@@ -18,6 +18,7 @@ import {
   validateSessionCommands,
   validateSessionHistory,
   validateSessionBranchResult,
+  validateClearReleaseResult,
   validateHandoffResult,
   validateSessionVisits,
   validateStopConversationResult,
@@ -180,6 +181,16 @@ export async function loadSessionHistory(sessionId: string) {
 export async function createSessionBranch(request: SessionBranch) {
   return validateSessionBranchResult(
     await requestJson("/api/conversation/branch", "Cannot create session", postJson(request)),
+  );
+}
+
+export async function releaseClearedSession(sessionId: string, destinationId: string) {
+  return validateClearReleaseResult(
+    await requestJson(
+      "/api/conversation/branch/release",
+      "Cannot release the source session",
+      postJson({ sessionId, destinationId }),
+    ),
   );
 }
 

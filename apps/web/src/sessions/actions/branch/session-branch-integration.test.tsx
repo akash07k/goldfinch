@@ -10,6 +10,7 @@ import {
   loadSessionHistory,
   loadSessionVisits,
   openConversation,
+  releaseClearedSession,
   sendConversation,
 } from "../../../conversation/conversation";
 
@@ -19,13 +20,15 @@ vi.mock("../../../conversation/conversation", () => ({
   loadSessionHistory: vi.fn(),
   loadSessionVisits: vi.fn(),
   openConversation: vi.fn(),
+  releaseClearedSession: vi.fn(),
   sendConversation: vi.fn(),
 }));
 vi.mock("../../../feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
 vi.mock("../../../feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-it("consumes /clear and flushes its source draft before opening the new session", async () => {
+it("consumes a named /clear and flushes its source draft", async () => {
+  const name = "My new conversation";
   const source = {
     cwd: "C:\\project",
     sessionFile: "C:\\source.jsonl",
@@ -50,6 +53,7 @@ it("consumes /clear and flushes its source draft before opening the new session"
   };
   vi.mocked(loadConversationSelection).mockResolvedValue(source);
   vi.mocked(loadSessionVisits).mockResolvedValue([]);
+  vi.mocked(releaseClearedSession).mockResolvedValue({ status: "released" });
   vi.mocked(createSessionBranch).mockResolvedValue({
     status: "created",
     sessionId: "destination",
@@ -70,7 +74,7 @@ it("consumes /clear and flushes its source draft before opening the new session"
     if (!editor) throw new Error("Missing composer");
     const descriptor = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
     await act(async () => {
-      descriptor?.set?.call(editor, "/clear");
+      descriptor?.set?.call(editor, name ? `/clear ${name}` : "/clear");
       editor.dispatchEvent(new Event("input", { bubbles: true }));
     });
     const send = [...container.querySelectorAll("button")].find(
@@ -87,7 +91,12 @@ it("consumes /clear and flushes its source draft before opening the new session"
         sessionFile: destination.sessionFile,
       }),
     );
-    expect(createSessionBranch).toHaveBeenCalledWith({ sessionId: "source", kind: "clear" });
+    expect(createSessionBranch).toHaveBeenCalledWith({
+      sessionId: "source",
+      kind: "clear",
+      ...(name ? { name } : {}),
+    });
+    expect(releaseClearedSession).toHaveBeenCalledWith("source", "destination");
     expect(root.store.load(source.sessionFile)?.draft).toBe("");
     expect(sendConversation).not.toHaveBeenCalled();
   } finally {

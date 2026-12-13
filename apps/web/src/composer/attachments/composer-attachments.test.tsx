@@ -85,6 +85,26 @@ it.each(["reload", "scoped-models"])(
   },
 );
 
+it("keeps attachments when clearing the session", async () => {
+  const control = vi.fn().mockReturnValue(true);
+  await render(true, control);
+  await click("Attach files");
+  const editor = container?.querySelector("textarea");
+  if (!editor) throw new Error("Missing editor");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+      editor,
+      "/clear",
+    );
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+    editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(editor.value).toBe("");
+  expect(container?.textContent).toContain("one.txt");
+  expect(control).toHaveBeenCalledWith("session", "clear", undefined, expect.any(Function));
+  expect(sendConversation).not.toHaveBeenCalled();
+});
+
 it("focuses the next attachment, the previous one, then the attach button after removal", async () => {
   vi.mocked(chooseAttachments).mockResolvedValue([
     attachmentFile("C:\\project\\one.txt"),

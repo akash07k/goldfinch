@@ -16,8 +16,8 @@ export function BackgroundSessionList({
 }) {
   if (!sessions.length) return null;
   return (
-    <section aria-label="Other open sessions">
-      <p>Other open sessions</p>
+    <section aria-label="Other sessions">
+      <p>Other sessions</p>
       <ul>
         {sessions.map((session) => (
           <li key={session.sessionId}>
@@ -36,6 +36,7 @@ export function BackgroundSessionList({
                   ? ` - ${session.sessionFile.split(/[\\/]/u).at(-1)}`
                   : ""}
               {session.status === "starting" ? " - starting" : ""}
+              {session.status === "closed" ? " - closed" : ""}
               {session.waiting ? " - waiting for input" : ""}
             </Button>
           </li>

@@ -595,8 +595,8 @@ offers Handle later; its unfinished answer stays in memory while the request
 is pending, and Answer pending input reopens it. Escape asks before canceling
 an unfinished answer. Background input is marked in
 the tree and becomes available when its session is selected. Opened session
-runtimes remain in memory until Goldfinch exits or releases them for deletion,
-and are reused on revisit.
+runtimes remain in memory until Goldfinch exits or releases them for deletion
+or after `/clear`, and are reused on revisit.
 Detected external changes are reported; a restart may be needed before
 reopening a retained session safely.
 
@@ -723,10 +723,11 @@ session directory.
 to the initiating frontend's destination draft; historical attachments must
 be added again. `/clone` copies the current branch.
 Both wait for active and queued source work to settle. `/clear` starts an empty
-session with the current model and thinking level, leaving the source available
-to reopen. It requires active work to finish or stop and queued or recalled
-messages to be resolved first. These commands leave drafts and attachments with
-their source.
+session with the current model and thinking level; `/clear <name>` names it.
+After the new session opens, Goldfinch closes the old runtime without deleting
+its history. It stays open if another frontend is viewing it or if work becomes
+active or queued. Resolve queued or recalled messages before clearing.
+These commands leave drafts and attachments with their source.
 If you change sessions or edit the draft while creation is pending, the new
 session remains available in the background. A model restoration failure is
 reported rather than silently choosing a replacement. If a submission is still

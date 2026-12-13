@@ -3,7 +3,11 @@ import { act, createRef } from "react";
 import { createDraftRoot as createRoot } from "../../../test-support/draft-root";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { SessionBranchResult, SessionHistory } from "contracts";
-import { createSessionBranch, loadSessionHistory } from "../../../conversation/conversation";
+import {
+  createSessionBranch,
+  loadSessionHistory,
+  releaseClearedSession,
+} from "../../../conversation/conversation";
 import { announceForeground } from "../../../feedback/foreground-announcement";
 import { toastForeground } from "../../../feedback/foreground-toast";
 import { SessionBranch, type SessionBranchControl } from "./session-branch";
@@ -14,6 +18,7 @@ import { setRemoteController, setRemoteMode } from "../../../platform/http";
 vi.mock("../../../conversation/conversation", () => ({
   createSessionBranch: vi.fn(),
   loadSessionHistory: vi.fn(),
+  releaseClearedSession: vi.fn(),
 }));
 vi.mock("../../../feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
 vi.mock("../../../feedback/foreground-toast", () => ({ toastForeground: vi.fn(() => true) }));
@@ -28,6 +33,7 @@ afterEach(async () => {
 });
 
 async function setup() {
+  vi.mocked(releaseClearedSession).mockResolvedValue({ status: "released" });
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -123,6 +129,61 @@ it("opens a created clear destination only while the original selection and draf
   expect(switchSession).toHaveBeenCalledWith({
     cwd: "C:\\project",
     sessionFile: "C:\\sessions\\destination.jsonl",
+  });
+  expect(releaseClearedSession).toHaveBeenCalledWith("source", "destination");
+});
+
+it("reports when another frontend keeps the source open", async () => {
+  const { control } = await setup();
+  vi.mocked(releaseClearedSession).mockResolvedValue({ status: "shared" });
+  vi.mocked(createSessionBranch).mockResolvedValue({
+    status: "created",
+    sessionId: "destination",
+    cwd: "C:\\project",
+    sessionFile: "C:\\sessions\\destination.jsonl",
+  });
+  await act(async () => {
+    expect(control.current?.show("source", "clear", undefined, () => true)).toBe(true);
+    await Promise.resolve();
+  });
+  expect(announceForeground).toHaveBeenCalledWith(expect.stringContaining("another frontend"));
+});
+
+it("reports a source-release failure after opening the new session", async () => {
+  const { control } = await setup();
+  vi.mocked(releaseClearedSession).mockRejectedValue(new Error("Source has queued work."));
+  vi.mocked(createSessionBranch).mockResolvedValue({
+    status: "created",
+    sessionId: "destination",
+    cwd: "C:\\project",
+    sessionFile: "C:\\sessions\\destination.jsonl",
+  });
+  await act(async () => {
+    expect(control.current?.show("source", "clear", undefined, () => true)).toBe(true);
+    await Promise.resolve();
+  });
+  expect(toastForeground).toHaveBeenCalledWith(
+    "New session opened, but the source could not be released: Source has queued work.",
+    "error",
+  );
+});
+
+it("passes the full name to a clear destination", async () => {
+  const { control } = await setup();
+  vi.mocked(createSessionBranch).mockResolvedValue({
+    status: "created",
+    sessionId: "destination",
+    cwd: "C:\\project",
+    sessionFile: "C:\\sessions\\destination.jsonl",
+  });
+  await act(async () => {
+    expect(control.current?.show("source", "clear", "A new conversation", () => true)).toBe(true);
+    await Promise.resolve();
+  });
+  expect(createSessionBranch).toHaveBeenCalledWith({
+    sessionId: "source",
+    kind: "clear",
+    name: "A new conversation",
   });
 });
 
@@ -248,32 +309,35 @@ it("announces fork loading and an empty result without a live region", async () 
   expect(announceForeground).toHaveBeenCalledWith("No user messages with text to fork.");
 });
 
-it.each(["selection", "draft"])(
-  "keeps a late clone in the background after a %s change",
-  async (change) => {
-    const { control, generation, switchSession } = await setup();
-    let resolve!: (value: SessionBranchResult) => void;
-    vi.mocked(createSessionBranch).mockReturnValue(new Promise((done) => (resolve = done)));
-    let unchanged = true;
-    await act(async () => {
-      expect(control.current?.show("source", "clone", undefined, () => unchanged)).toBe(true);
-      await Promise.resolve();
+it.each([
+  ["clone", "selection"],
+  ["clone", "draft"],
+  ["clear", "selection"],
+  ["clear", "draft"],
+] as const)("keeps a late %s in the background after a %s change", async (kind, change) => {
+  const { control, generation, switchSession } = await setup();
+  let resolve!: (value: SessionBranchResult) => void;
+  vi.mocked(createSessionBranch).mockReturnValue(new Promise((done) => (resolve = done)));
+  let unchanged = true;
+  await act(async () => {
+    expect(control.current?.show("source", kind, undefined, () => unchanged)).toBe(true);
+    await Promise.resolve();
+  });
+  if (change === "selection") generation.current += 2;
+  else unchanged = false;
+  await act(async () => {
+    resolve({
+      status: "created",
+      sessionId: "destination",
+      cwd: "C:\\project",
+      sessionFile: "C:\\target.jsonl",
     });
-    if (change === "selection") generation.current += 2;
-    else unchanged = false;
-    await act(async () => {
-      resolve({
-        status: "created",
-        sessionId: "destination",
-        cwd: "C:\\project",
-        sessionFile: "C:\\target.jsonl",
-      });
-      await Promise.resolve();
-    });
-    expect(switchSession).not.toHaveBeenCalled();
-    expect(toastForeground).toHaveBeenCalledWith("Session created in the background.", "info");
-  },
-);
+    await Promise.resolve();
+  });
+  expect(switchSession).not.toHaveBeenCalled();
+  expect(releaseClearedSession).not.toHaveBeenCalled();
+  expect(toastForeground).toHaveBeenCalledWith("Session created in the background.", "info");
+});
 
 it("offers only eligible fork messages and warns that attachments must be reattached", async () => {
   const { control, switchSession, store } = await setup();

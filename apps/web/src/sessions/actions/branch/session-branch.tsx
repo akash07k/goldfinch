@@ -11,7 +11,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { createSessionBranch, loadSessionHistory } from "../../../conversation/conversation";
+import {
+  createSessionBranch,
+  loadSessionHistory,
+  releaseClearedSession,
+} from "../../../conversation/conversation";
+import { captureRequestOwner } from "../../../platform/http";
 import { announceForeground } from "../../../feedback/foreground-announcement";
 import { toastForeground } from "../../../feedback/foreground-toast";
 import { modalOpen } from "../../session-shortcuts";
@@ -75,6 +80,7 @@ export function SessionBranch({
 
   function run(request: SessionBranch, startedAt: number, canPresent: () => boolean) {
     const same = () => mounted.current && generation.current === startedAt && canPresent();
+    const sameOwner = captureRequestOwner();
     const label = references.capture(request.sessionId);
     void Promise.resolve().then(async () => {
       if (!same()) {
@@ -84,7 +90,7 @@ export function SessionBranch({
           );
         return;
       }
-      announceForeground("Creating session. The source remains open.");
+      announceForeground("Creating session.");
       try {
         const result = await createSessionBranch(request);
         if (result.status === "cancelled") {
@@ -130,6 +136,26 @@ export function SessionBranch({
             () => `Session created from ${label()}, but could not be opened.`,
             `${request.sessionId}\0open`,
           );
+          return;
+        }
+        if (request.kind === "clear") {
+          try {
+            if (!sameOwner()) throw new Error("The backend connection changed.");
+            const release = await releaseClearedSession(request.sessionId, result.sessionId);
+            announceForeground(
+              release.status === "shared"
+                ? "New session opened. The source remains open because another frontend is viewing it."
+                : "New session opened. The source session was closed and can be reopened.",
+            );
+          } catch (failure) {
+            const detail = failure instanceof Error ? failure.message : String(failure);
+            const message = `New session opened, but the source could not be released: ${detail}`;
+            reportError(
+              message,
+              () => `Session ${label()}: ${message}`,
+              `${request.sessionId}\0release`,
+            );
+          }
           return;
         }
         announceForeground(
@@ -188,11 +214,18 @@ export function SessionBranch({
 
   useImperativeHandle(controlRef, () => ({
     show(id, kind, argument, canPresent) {
-      if (argument) return Promise.reject(new Error(`/${kind} takes no arguments.`));
+      if (argument && kind !== "clear")
+        return Promise.reject(new Error(`/${kind} takes no arguments.`));
       if (id !== sessionId || !canPresent() || modalOpen()) return false;
       const startedAt = generation.current;
       if (kind !== "fork") {
-        run({ sessionId: id, kind }, startedAt, canPresent);
+        run(
+          kind === "clear"
+            ? { sessionId: id, kind, ...(argument ? { name: argument } : {}) }
+            : { sessionId: id, kind },
+          startedAt,
+          canPresent,
+        );
         return true;
       }
       loadFork({ sessionId: id, generation: startedAt, canPresent });

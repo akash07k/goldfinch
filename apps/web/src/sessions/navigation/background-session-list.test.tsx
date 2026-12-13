@@ -84,7 +84,7 @@ it("offers undiscovered background sessions without duplicating saved sessions",
         />,
       ),
     );
-    const region = container.querySelector<HTMLElement>('[aria-label="Other open sessions"]')!;
+    const region = container.querySelector<HTMLElement>('[aria-label="Other sessions"]')!;
     const buttons = [...region.querySelectorAll("button")];
     expect(buttons).toHaveLength(2);
     expect(buttons[0]?.textContent).toBe("Fresh");
@@ -136,7 +136,7 @@ it("can reveal paths for open sessions even before discovery loads", async () =>
     )!;
     expect(toggle.disabled).toBe(false);
     await act(async () => toggle.click());
-    expect(container.querySelector('[aria-label="Other open sessions"]')?.textContent).toContain(
+    expect(container.querySelector('[aria-label="Other sessions"]')?.textContent).toContain(
       "C:\\sessions\\fresh.jsonl",
     );
   } finally {
