@@ -175,6 +175,25 @@ it("starts a named session in the current directory without the chooser", async 
   expect(root?.store.load(selection.sessionFile)?.draft).toBe("");
 });
 
+it("reports a named session that cannot be opened", async () => {
+  await setup();
+  vi.mocked(openConversation).mockRejectedValueOnce(new Error("Cannot open session."));
+  const editor = container?.querySelector("textarea");
+  if (!editor) throw new Error("Missing composer");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+      editor,
+      "/new Example name",
+    );
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+    editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  await vi.waitFor(() =>
+    expect(toastForeground).toHaveBeenCalledWith("Cannot open session.", "error"),
+  );
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
 it.each(["name", "rename"])("applies /%s with a multiword name directly", async (command) => {
   await setup();
   vi.mocked(renameSession).mockResolvedValue({ ok: true });
