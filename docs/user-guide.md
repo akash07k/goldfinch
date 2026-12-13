@@ -1061,8 +1061,10 @@ on save rather than silently overwritten.
 Backend diagnostic entries use fixed failure categories and agent or extension
 outcomes; debug logging also records selected lifecycle and queue transitions.
 Frontend failures include a fixed exception category and, when available, an
-app-source or bundle category and line number. These entries do not include
-conversation content, filesystem paths, or raw exception messages.
+app-source or bundle category, raw error message, stack, source, and location.
+Error details may themselves contain private text, filesystem paths, URLs, or
+credentials; entries are subject to log size limits. Inspect logs before sharing
+them; Goldfinch does not transmit logs automatically.
 
 Startup errors offer relevant recovery actions, including Retry and Quit.
 An unexpected backend exit does not automatically restart it. If an external

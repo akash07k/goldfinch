@@ -2,52 +2,63 @@
 import { expect, it, vi } from "vite-plus/test";
 import { installFrontendDiagnostics } from "./frontend-diagnostics";
 
-it("reports fixed frontend classifications and bounded locations without error content", () => {
+it("reports available frontend error details and event fallbacks", () => {
   const invoke = vi.fn().mockResolvedValue(null);
   vi.stubGlobal("__TAURI__", { core: { invoke } });
   installFrontendDiagnostics();
-
+  const error = new TypeError("fixture failure");
   window.dispatchEvent(
     new ErrorEvent("error", {
-      error: new TypeError("private message"),
-      filename: `${window.location.origin}/src/private-file.ts?secret=token`,
+      error,
+      filename: `${window.location.origin}/src/fixture.ts?detail=value`,
       lineno: 42,
+      colno: 7,
     }),
   );
   window.dispatchEvent(
     new ErrorEvent("error", {
-      error: new RangeError("another private message"),
-      filename: "https://external.example/private-file.js",
-      lineno: 15,
+      message: "Script error.",
+      filename: "https://example.test/fixture.js",
+      lineno: 12,
+      colno: 3,
     }),
   );
   const rejection = new Event("unhandledrejection");
-  Object.defineProperty(rejection, "reason", { value: "private rejection" });
+  Object.defineProperty(rejection, "reason", { value: "fixture rejection" });
   window.dispatchEvent(rejection);
-  window.dispatchEvent(
-    new ErrorEvent("error", {
-      error: new ReferenceError("private detail"),
-      filename: `${window.location.origin}/assets/main.js`,
-      lineno: 1_000_001,
-    }),
-  );
-
+  const objectRejection = new Event("unhandledrejection");
+  Object.defineProperty(objectRejection, "reason", { value: { state: "not an error" } });
+  window.dispatchEvent(objectRejection);
   expect(invoke).toHaveBeenNthCalledWith(1, "plugin:desktop|action", {
     action: "uncaught-error",
-    diagnostic: { classification: "type-error", location: "app-source", line: 42 },
+    diagnostic: {
+      classification: "type-error",
+      location: "app-source",
+      message: "fixture failure",
+      stack: error.stack,
+      source: `${window.location.origin}/src/fixture.ts?detail=value`,
+      line: 42,
+      column: 7,
+    },
   });
   expect(invoke).toHaveBeenNthCalledWith(2, "plugin:desktop|action", {
     action: "uncaught-error",
-    diagnostic: { classification: "range-error", location: "unknown" },
+    diagnostic: {
+      classification: "other",
+      location: "unknown",
+      message: "Script error.",
+      source: "https://example.test/fixture.js",
+      line: 12,
+      column: 3,
+    },
   });
   expect(invoke).toHaveBeenNthCalledWith(3, "plugin:desktop|action", {
     action: "unhandled-rejection",
-    diagnostic: { classification: "other", location: "unknown" },
+    diagnostic: { classification: "other", location: "unknown", message: "fixture rejection" },
   });
   expect(invoke).toHaveBeenNthCalledWith(4, "plugin:desktop|action", {
-    action: "uncaught-error",
-    diagnostic: { classification: "reference-error", location: "app-bundle" },
+    action: "unhandled-rejection",
+    diagnostic: { classification: "other", location: "unknown" },
   });
-  expect(JSON.stringify(invoke.mock.calls)).not.toMatch(/private|token|external\.example/);
   vi.unstubAllGlobals();
 });

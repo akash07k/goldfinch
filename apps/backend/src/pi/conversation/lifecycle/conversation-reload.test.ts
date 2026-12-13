@@ -14,6 +14,32 @@ import { cleanupFixtures, fixture } from "../../test-fixture";
 
 afterEach(cleanupFixtures);
 
+it("identifies malformed skill files at startup and after reload", async () => {
+  const { cwd, agentDir, manager } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  const skill = join(cwd, ".pi", "skills", "fixture", "SKILL.md");
+  await mkdir(join(cwd, ".pi", "skills", "fixture"), { recursive: true });
+  await writeFile(skill, "---\nname: fixture\n---\nNo description.");
+  const conversation = createConversation(
+    () => {},
+    () => {},
+  );
+  try {
+    expect(await conversation.open(manager)).toBe(true);
+    const startup = conversation.snapshot().session?.diagnostics ?? [];
+    expect(startup.some((entry) => entry.type === "warning" && entry.message.includes(skill))).toBe(
+      true,
+    );
+    await conversation.reload(manager.getSessionId());
+    const reloaded = conversation.snapshot().session?.diagnostics ?? [];
+    expect(
+      reloaded.some((entry) => entry.type === "warning" && entry.message.includes(skill)),
+    ).toBe(true);
+  } finally {
+    await conversation.close();
+  }
+});
+
 it("reloads the selected session's Pi resources and reports extension load failures", async () => {
   const { cwd, agentDir, manager } = await fixture();
   new ProjectTrustStore(agentDir).set(cwd, true);

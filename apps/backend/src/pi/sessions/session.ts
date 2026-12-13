@@ -20,6 +20,7 @@ import { llamaExtension } from "../providers/builtin/llama";
 import type { createQuestionFormTool } from "../extensions/question-form-tool";
 import type { createQuestionRelayTools } from "../conversation/questions/question-relay-tools";
 import { resolveProjectTrust, type ProjectTrustAnswer } from "./trust";
+import { resourceDiagnostic } from "./resource-diagnostic";
 
 type Bindings = Parameters<AgentSession["bindExtensions"]>[0];
 type RequiredBindings = Bindings & { onError: NonNullable<Bindings["onError"]> };
@@ -92,10 +93,7 @@ export async function startPiSession(options: {
       ...services.resourceLoader.getSkills().diagnostics,
       ...services.resourceLoader.getPrompts().diagnostics,
       ...services.resourceLoader.getThemes().diagnostics,
-    ].map(({ type, message }) => ({
-      type: type === "error" ? ("error" as const) : ("warning" as const),
-      message,
-    })),
+    ].map(resourceDiagnostic),
   ];
   if (!trusted) {
     diagnostics.push({

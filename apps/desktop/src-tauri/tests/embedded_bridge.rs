@@ -421,7 +421,7 @@ fn check_failed_frontend_diagnostics(
     window.eval(
         r#"window.__TAURI__.core.invoke("plugin:desktop|action", {
             action: "uncaught-error",
-            diagnostic: { classification: "type-error", location: "unknown", message: "private injected detail" }
+            diagnostic: { classification: "type-error", location: "unknown", unexpected: "fixture invalid detail" }
         }).then(
             () => location.hash = "proof-failed:invalid-diagnostic-accepted",
             () => location.hash = "invalid-diagnostic-rejected",
@@ -435,8 +435,8 @@ fn check_failed_frontend_diagnostics(
     window
         .eval(
             r#"window.dispatchEvent(new ErrorEvent("error", {
-            error: new TypeError("private diagnostic detail"),
-            filename: `${location.origin}/assets/private-file.js?secret=token`,
+            error: new TypeError("fixture diagnostic detail"),
+            filename: `${location.origin}/assets/fixture-file.js?detail=value`,
             lineno: 123,
         }));"#,
         )
@@ -450,18 +450,17 @@ fn check_failed_frontend_diagnostics(
             .unwrap_or_default()
     };
     wait("frontend diagnostics after backend exit", &|| {
-        log().contains(
-            "Frontend: uncaught error; classification=type-error; location=app-bundle; line=123",
-        )
+        let content = log();
+        content.contains("Frontend: uncaught error; classification=type-error; location=app-bundle")
+            && content.contains("fixture diagnostic detail")
+            && content.contains("fixture-file.js?detail=value")
+            && content.contains("line=123")
+            && content.contains("stack=TypeError: fixture diagnostic detail")
     });
-    for secret in [
-        "private diagnostic detail",
-        "private injected detail",
-        "private-file.js",
-        "secret=token",
-    ] {
-        assert!(!log().contains(secret), "frontend log leaked {secret}");
-    }
+    assert!(
+        !log().contains("fixture invalid detail"),
+        "invalid frontend diagnostic was logged"
+    );
     block_bootstrap.store(false, Ordering::SeqCst);
     window
         .navigate(
