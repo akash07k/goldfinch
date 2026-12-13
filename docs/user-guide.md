@@ -606,7 +606,9 @@ deletion; cancel preserves the file. Deletion stops the session's observed
 work and waits for extension shutdown handlers. Other frontends' local drafts
 are not deleted with the session and can be reviewed if the session becomes
 unavailable. If Windows cancels after the session stops, reopen it to
-continue; stopped work does not resume.
+continue; stopped work does not resume. If a session has no history file,
+confirmation closes it and discards this frontend's local draft and attachments
+instead.
 
 If deletion succeeds but cleanup fails, use Retry cleanup in the deletion
 dialog; this does not delete the session again. After a delayed response,
@@ -701,6 +703,8 @@ are selected. `/login <provider>` selects a matching provider by ID or name;
 choose a sign-in method in the dialog. `/quit` starts the normal quit flow,
 including its warnings.
 `/copy` copies the last assistant response text.
+`/delete` opens the confirmation to delete only the current session. Remote
+session deletion is unavailable.
 `/session` shows message and usage statistics across the whole session file,
 including branches. It includes prompt-cache activity, cache-warming status,
 model and tool/summary usage, and estimated cache re-billing when applicable.

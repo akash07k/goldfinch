@@ -16,31 +16,37 @@ import { cleanupFixtures, fixture, loadFaux } from "../../test-fixture";
 
 afterEach(cleanupFixtures);
 
-it("reserves rename for the built-in command even if an extension registers it", async () => {
-  const { cwd, agentDir, manager } = await fixture();
-  new ProjectTrustStore(agentDir).set(cwd, true);
-  await writeFile(
-    join(cwd, ".pi", "extensions", "rename.js"),
-    `export default (pi) => pi.registerCommand("rename", { handler: async () => {} });`,
-  );
-  const conversation = createConversation(
-    () => {},
-    () => {},
-  );
-  try {
-    expect(await conversation.open(manager)).toBe(true);
-    expect(
-      conversation
-        .commands(manager.getSessionId())
-        .commands.filter(({ name }) => name === "rename"),
-    ).toEqual([{ name: "rename", source: "builtin", description: "Rename the current session" }]);
-    expect(() => conversation.prompt(manager.getSessionId(), "/rename New name")).toThrow(
-      /not supported/i,
+it.each([
+  ["rename", "Rename the current session"],
+  ["delete", "Delete the current session"],
+])(
+  "reserves %s for the built-in command even if an extension registers it",
+  async (name, description) => {
+    const { cwd, agentDir, manager } = await fixture();
+    new ProjectTrustStore(agentDir).set(cwd, true);
+    await writeFile(
+      join(cwd, ".pi", "extensions", `${name}.js`),
+      `export default (pi) => pi.registerCommand("${name}", { handler: async () => {} });`,
     );
-  } finally {
-    await conversation.close();
-  }
-});
+    const conversation = createConversation(
+      () => {},
+      () => {},
+    );
+    try {
+      expect(await conversation.open(manager)).toBe(true);
+      expect(
+        conversation
+          .commands(manager.getSessionId())
+          .commands.filter((command) => command.name === name),
+      ).toEqual([{ name, source: "builtin", description }]);
+      expect(() => conversation.prompt(manager.getSessionId(), `/${name} argument`)).toThrow(
+        /not supported/i,
+      );
+    } finally {
+      await conversation.close();
+    }
+  },
+);
 
 it("rejects unknown and unsupported slash commands before accepting a prompt", async () => {
   const { cwd, agentDir, manager } = await fixture();
