@@ -125,7 +125,7 @@ it("defaults to recycling, blocks duplicate submissions and reports the native r
     expect(dialog().textContent).toContain("Original");
     const recycle = dialog().querySelector<HTMLInputElement>("#session-recycle");
     expect(recycle?.checked).toBe(true);
-    expect(document.activeElement).toBe(button(dialog(), "Cancel"));
+    expect(document.activeElement).toBe(dialog().querySelector("[data-slot=dialog-title]"));
     await submit();
     await submit();
     expect(
@@ -171,7 +171,7 @@ it("cancels without deleting and requires fresh confirmation after a native erro
     if (!deleteAction) throw new Error("Missing delete action");
     await act(async () => deleteAction.click());
     expect(open).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(button(dialog(), "Cancel"));
+    expect(document.activeElement).toBe(dialog().querySelector("[data-slot=dialog-title]"));
     await act(async () => button(dialog(), "Cancel").click());
     expect(document.activeElement).toBe(item);
     await act(async () => {
@@ -226,7 +226,7 @@ it("offers context-menu actions without shortcut instructions in the item name",
       ),
     );
     expect(dialog().textContent).toContain("Original");
-    expect(document.activeElement).toBe(button(dialog(), "Cancel"));
+    expect(document.activeElement).toBe(dialog().querySelector("[data-slot=dialog-title]"));
     await act(async () => button(dialog(), "Cancel").click());
     expect(document.activeElement).toBe(item);
     expect(open).not.toHaveBeenCalled();

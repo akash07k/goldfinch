@@ -95,6 +95,7 @@ export function SessionDelete({
   const [canCheckCleanup, setCanCheckCleanup] = useState(false);
   const remote = isRemoteMode();
   const current = useRef<Attempt>(undefined);
+  const title = useRef<HTMLHeadingElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const progress = useRef<HTMLParagraphElement>(null);
 
@@ -452,9 +453,11 @@ export function SessionDelete({
         }
       }}
     >
-      <DialogContent initialFocus={cancel} finalFocus={finalFocus} showCloseButton={false}>
+      <DialogContent initialFocus={title} finalFocus={finalFocus} showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle>Delete session</DialogTitle>
+          <DialogTitle ref={title} tabIndex={-1}>
+            Delete session
+          </DialogTitle>
           <DialogDescription>
             Delete {target?.label}? This stops work, cancels input and discards queued messages.
             Unsent text and attachments are discarded only after confirmed deletion. If deletion is
