@@ -1,22 +1,23 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ProjectTrustStore } from "@earendil-works/pi-coding-agent";
 import lockfile from "proper-lockfile";
+import { testTempRoot } from "../../test-support/temp";
 import { isProjectTrusted } from "../project-trust";
 import { ProjectTrustStore as GoldfinchTrustStore } from "../project-trust-store";
-import { windowsShortPath } from "../test-fixture";
+import { assertIsolatedProject, windowsShortPath } from "../test-fixture";
 import { resolveProjectTrust } from "./trust";
 
 const fixtures: string[] = [];
 
 async function fixture() {
-  const root = await realpath(await mkdtemp(join(tmpdir(), "goldfinch-pi-trust-")));
+  const root = await realpath(await mkdtemp(join(testTempRoot(), "goldfinch-pi-trust-")));
   fixtures.push(root);
   const cwd = join(root, "project", "child");
   const agentDir = join(root, "agent");
+  assertIsolatedProject(cwd);
   await mkdir(join(cwd, ".pi", "extensions"), { recursive: true });
   return { root, cwd, agentDir, store: new ProjectTrustStore(agentDir) };
 }
@@ -269,11 +270,12 @@ describe("project trust", () => {
   });
 
   it("does not ask or save when no protected resources exist", async () => {
-    const root = await mkdtemp(join(tmpdir(), "goldfinch-pi-trust-"));
+    const root = await mkdtemp(join(testTempRoot(), "goldfinch-pi-trust-"));
     fixtures.push(root);
     const cwd = join(root, "empty");
     const agentDir = join(root, "agent");
     await mkdir(cwd);
+    assertIsolatedProject(cwd);
     let prompted = false;
     expect(
       await resolveProjectTrust(cwd, agentDir, async () => {

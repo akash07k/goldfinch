@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { chmod, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { reset } from "@logtape/logtape";
 import { ProjectTrustStore } from "@earendil-works/pi-coding-agent";
@@ -14,12 +13,13 @@ import {
 import { startBackendRuntime } from "../runtime/startup";
 import { loadSettings } from "../settings/settings";
 import * as atomicFile from "../storage/atomic-file";
+import { testTempRoot } from "../test-support/temp";
 import { startBackendLogging } from "./logging";
 
 const fixtures: string[] = [];
 
 async function fixture() {
-  const directory = await mkdtemp(join(tmpdir(), "goldfinch-logging-test-"));
+  const directory = await mkdtemp(join(testTempRoot(), "goldfinch-logging-test-"));
   fixtures.push(directory);
   return directory;
 }

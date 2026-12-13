@@ -1,17 +1,17 @@
 import { afterEach, expect, it } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ProjectTrustStore } from "@earendil-works/pi-coding-agent";
 import { defaultSettings } from "contracts";
 import { cleanupFixtures, fixture } from "../../pi/test-fixture";
+import { testTempRoot } from "../../test-support/temp";
 import { createFoundationHandler } from "../foundation";
 
 afterEach(cleanupFixtures);
 
 it("stops the originating session and rejects invalid or stale Stop requests", async () => {
   const { cwd, agentDir } = await fixture();
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-stop-test-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-stop-test-"));
   const errors: Error[] = [];
   const handler = createFoundationHandler(
     () => ({ type: "foundation-state", appVersion: "0.1.0", settings: defaultSettings }),

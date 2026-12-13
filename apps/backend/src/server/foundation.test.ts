@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
 import {
@@ -12,6 +11,7 @@ import {
 } from "contracts";
 import { cleanupFixtures, fixture } from "../pi/test-fixture";
 import * as piSession from "../pi/sessions/session";
+import { testTempRoot } from "../test-support/temp";
 import { createFoundationHandler as createHandler } from "./foundation";
 
 const decoder = new TextDecoder();
@@ -22,7 +22,7 @@ function createFoundationHandler(
   reportError: Parameters<typeof createHandler>[2],
   updateDebug: Parameters<typeof createHandler>[3],
 ) {
-  const root = mkdtempSync(join(tmpdir(), "goldfinch-foundation-test-"));
+  const root = mkdtempSync(join(testTempRoot(), "goldfinch-foundation-test-"));
   roots.push(root);
   return createHandler(
     getState,

@@ -1,7 +1,6 @@
 import { afterEach, expect, it } from "bun:test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, parse } from "node:path";
+import { join } from "node:path";
 import { ProjectTrustStore } from "@earendil-works/pi-coding-agent";
 import { validateProviderDefaultsState } from "contracts";
 import { createConversation } from "../../pi/conversation/conversation";
@@ -14,7 +13,7 @@ afterEach(cleanupFixtures);
 it.skipIf(process.platform !== "win32")(
   "reports conflicting path-alias trust decisions with reconciliation guidance",
   async () => {
-    const { root, cwd, agentDir } = await fixture(true, process.env.PUBLIC ?? parse(tmpdir()).root);
+    const { root, cwd, agentDir } = await fixture();
     const store = new ProjectTrustStore(agentDir);
     store.set(windowsShortPath(cwd), false);
     store.set(cwd, true);

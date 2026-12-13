@@ -1,7 +1,6 @@
 import { afterEach, expect, it } from "bun:test";
-import { dirname, join, parse } from "node:path";
+import { dirname, join } from "node:path";
 import { writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
 import { validateSessionTrust } from "contracts";
 import { conversationRoutes } from "../../../server/conversation/conversation-routes";
@@ -126,7 +125,7 @@ it("reports inherited and active trust, and persists changes for the current dir
 it.skipIf(process.platform !== "win32")(
   "reads and saves conversation trust through a Windows short path",
   async () => {
-    const { cwd, agentDir } = await fixture(true, process.env.PUBLIC ?? parse(tmpdir()).root);
+    const { cwd, agentDir } = await fixture();
     const short = windowsShortPath(cwd);
     const manager = SessionManager.inMemory(short);
     const store = new ProjectTrustStore(agentDir);

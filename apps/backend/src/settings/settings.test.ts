@@ -23,7 +23,9 @@ describe("settings storage", () => {
   it("persists partial accessibility preferences without changing the schema version", async () => {
     const root = await fixture();
     expect(dirname(root)).toBe(
-      resolve(import.meta.dir, "..", "..", "..", "..", "..", "temp", "goldfinch"),
+      process.platform === "win32"
+        ? "C:\\temp\\goldfinch"
+        : resolve(import.meta.dir, "..", "..", "..", "..", "..", "temp", "goldfinch"),
     );
     const store = await loadSettings(root);
     const reading = { previewMode: "full" as const, transcriptLoadSize: 75 };

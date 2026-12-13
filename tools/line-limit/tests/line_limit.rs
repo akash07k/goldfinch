@@ -8,12 +8,16 @@ use std::{
 use goldfinch_line_limit::{Exception, check_tree};
 
 fn test_root() -> tempfile::TempDir {
-    let parent = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .nth(3)
-        .expect("line-limit manifest must have a checkout parent")
-        .join("temp")
-        .join("goldfinch");
+    let parent = if cfg!(windows) {
+        PathBuf::from(r"C:\temp\goldfinch")
+    } else {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(3)
+            .expect("line-limit manifest must have a checkout parent")
+            .join("temp")
+            .join("goldfinch")
+    };
     fs::create_dir_all(&parent).expect("create Goldfinch temporary directory");
     tempfile::tempdir_in(parent).expect("create line-limit test directory")
 }
@@ -24,13 +28,17 @@ fn counts_nonblank_lines_in_rust_and_typescript() {
     assert_eq!(
         root.path().parent(),
         Some(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .ancestors()
-                .nth(3)
-                .unwrap()
-                .join("temp")
-                .join("goldfinch")
-                .as_path()
+            if cfg!(windows) {
+                PathBuf::from(r"C:\temp\goldfinch")
+            } else {
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .ancestors()
+                    .nth(3)
+                    .unwrap()
+                    .join("temp")
+                    .join("goldfinch")
+            }
+            .as_path()
         )
     );
     for (name, code) in [("under.rs", "let x = 1;"), ("under.ts", "const x = 1;")] {

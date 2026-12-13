@@ -1,12 +1,13 @@
 import { existsSync } from "node:fs";
 import { mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   type AgentSession,
   hasTrustRequiringProjectResources,
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
+import { testTempRoot } from "../test-support/temp";
 
 const originalEnv = process.env;
 const originalFetch = globalThis.fetch;
@@ -117,9 +118,15 @@ export async function fixture(auth = true, parentOverride?: string) {
   const configuredParent = parentOverride ?? originalEnv.GOLDFINCH_PI_FIXTURE_PARENT;
   if (configuredParent !== undefined && !isAbsolute(configuredParent))
     throw new Error("Pi fixture parent must be an absolute path.");
-  const parent = configuredParent
-    ? await realpath(configuredParent)
-    : dirname(resolve(import.meta.dir, "..", "..", "..", ".."));
+  const fixtureRoot = await realpath(testTempRoot());
+  const parent = configuredParent ? await realpath(configuredParent) : fixtureRoot;
+  const relativeParent = relative(fixtureRoot, parent);
+  if (
+    relativeParent === ".." ||
+    relativeParent.startsWith(`..${sep}`) ||
+    isAbsolute(relativeParent)
+  )
+    throw new Error("Pi fixture parent must be inside the Goldfinch fixture root.");
   const root = await mkdtemp(join(parent, "goldfinch-pi-test-"));
   fixtures.push(root);
   const cwd = join(root, "project");

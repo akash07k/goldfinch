@@ -1,15 +1,15 @@
 import { expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { reset } from "@logtape/logtape";
 import { allowFixtureOrigin, cleanupFixtures, fixture } from "../pi/test-fixture";
+import { testTempRoot } from "../test-support/temp";
 import { startStandalone } from "./standalone";
 
 it("starts independently, persists settings and closes on explicit shutdown", async () => {
   await fixture(false);
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-standalone-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-standalone-"));
   try {
     const frontend = join(root, "web");
     const dataRoot = join(root, "data");
@@ -48,7 +48,7 @@ it("starts independently, persists settings and closes on explicit shutdown", as
 
 it("reports an incomplete-upload cleanup failure during startup", async () => {
   await fixture(false);
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-upload-recovery-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-upload-recovery-"));
   try {
     const frontend = join(root, "web");
     const dataRoot = join(root, "data");

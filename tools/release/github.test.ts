@@ -16,6 +16,7 @@ console.log(JSON.stringify({nameWithOwner:"example/project",url:"https://github.
     const compile = Bun.spawnSync(
       [process.execPath, "build", "--compile", source, "--outfile", executable],
       {
+        cwd: root,
         stdout: "pipe",
         stderr: "pipe",
       },

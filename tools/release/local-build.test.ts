@@ -47,14 +47,10 @@ const name = basename(process.execPath).toLowerCase();
 if (name === "vpk.exe") console.log("Velopack CLI 1.2.161,");
 if (name === "wsl.exe") { writeFileSync(process.env.WSL_MARKER, "called"); process.exit(1); }`,
       );
-      const build = Bun.spawnSync([
-        process.execPath,
-        "build",
-        "--compile",
-        source,
-        "--outfile",
-        executable,
-      ]);
+      const build = Bun.spawnSync(
+        [process.execPath, "build", "--compile", source, "--outfile", executable],
+        { cwd: root },
+      );
       expect(build.exitCode).toBe(0);
       for (const name of ["gh.exe", "vpk.exe", "cargo.exe", "wsl.exe"]) {
         await copyFile(executable, join(root, name));

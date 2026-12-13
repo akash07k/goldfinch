@@ -1,8 +1,7 @@
 import { afterEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, parse } from "node:path";
+import { join } from "node:path";
 import { ModelRuntime, ProjectTrustStore } from "@earendil-works/pi-coding-agent";
 import type { ProviderDefaultsRequest } from "contracts";
 import { createProviderDefaults } from "./provider-defaults";
@@ -14,7 +13,7 @@ afterEach(cleanupFixtures);
 it.skipIf(process.platform !== "win32")(
   "loads saved trust decisions through a Windows short path",
   async () => {
-    const { cwd, agentDir } = await fixture(true, process.env.PUBLIC ?? parse(tmpdir()).root);
+    const { cwd, agentDir } = await fixture();
     const short = windowsShortPath(cwd);
     const store = new ProjectTrustStore(agentDir);
     const defaults = createProviderDefaults(

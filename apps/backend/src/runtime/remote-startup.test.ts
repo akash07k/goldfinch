@@ -1,15 +1,15 @@
 import { expect, it } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { reset } from "@logtape/logtape";
 import { validateDebugActionResult } from "contracts";
 import { allowFixtureOrigin, cleanupFixtures, fixture } from "../pi/test-fixture";
+import { testTempRoot } from "../test-support/temp";
 import { startBackendRuntime } from "./startup";
 
 it("starts a configured remote listener with the shared runtime", async () => {
   await fixture(false);
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-remote-startup-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-remote-startup-"));
   try {
     const frontend = join(root, "frontend");
     const runDirectory = join(root, "logs");

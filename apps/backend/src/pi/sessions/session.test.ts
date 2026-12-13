@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { rejects } from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type ExtensionError, ProjectTrustStore } from "@earendil-works/pi-coding-agent";
 import { createConversation } from "../conversation/conversation";
@@ -93,6 +93,14 @@ describe("Pi session startup", () => {
     const { root, cwd } = await fixture();
     await writeFile(join(root, "AGENTS.md"), "outside project");
     expect(() => assertIsolatedProject(cwd)).toThrow(/would read context/);
+  });
+
+  it("refuses to load ancestor skills outside the isolated project", async () => {
+    const { root } = await fixture();
+    const cwd = join(root, "empty");
+    await mkdir(cwd);
+    await mkdir(join(root, ".agents", "skills"), { recursive: true });
+    expect(() => assertIsolatedProject(cwd)).toThrow(/project resources outside/);
   });
 
   it("uses the saved default within the enabled model scope and its thinking level", async () => {

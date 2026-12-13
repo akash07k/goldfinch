@@ -1,12 +1,12 @@
 import { expect, it } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { allowFixtureOrigin, cleanupFixtures, fixture } from "../pi/test-fixture";
+import { testTempRoot } from "../test-support/temp";
 
 it("runs the standalone entry point until an explicit shutdown signal", async () => {
   await fixture(false);
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-standalone-process-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-standalone-process-"));
   const frontend = join(root, "web");
   await mkdir(frontend);
   await writeFile(join(frontend, "index.html"), "standalone process");

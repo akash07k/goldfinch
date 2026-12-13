@@ -2,12 +2,12 @@ import { afterEach, expect, it, spyOn } from "bun:test";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultSettings, type DebugActionResult } from "contracts";
 import { type AgentSession, ProjectTrustStore } from "@earendil-works/pi-coding-agent";
 import * as piSession from "../pi/sessions/session";
 import { allowFixtureOrigin, cleanupFixtures, fixture, loadFaux } from "../pi/test-fixture";
+import { testTempRoot } from "../test-support/temp";
 import { startFoundationListener } from "./listener";
 
 const fixtures: string[] = [];
@@ -48,7 +48,7 @@ afterEach(async () => {
 
 it("allows only configured browser origins over HTTP", async () => {
   await fixture(false);
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-browser-origin-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-browser-origin-"));
   fixtures.push(root);
   const frontend = join(root, "frontend");
   await mkdir(frontend);
@@ -86,7 +86,7 @@ it("allows only configured browser origins over HTTP", async () => {
 
 it("accepts uploads only from the active controller and cleans an unsent file", async () => {
   await fixture(false);
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-remote-upload-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-remote-upload-"));
   fixtures.push(root);
   const frontend = join(root, "frontend");
   await mkdir(frontend);
@@ -123,7 +123,7 @@ it("accepts uploads only from the active controller and cleans an unsent file", 
 
 it("removes a partial upload after the client disconnects mid-stream", async () => {
   await fixture(false);
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-interrupted-upload-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-interrupted-upload-"));
   fixtures.push(root);
   const frontend = join(root, "frontend");
   await mkdir(frontend);
@@ -162,7 +162,7 @@ it("removes a partial upload after the client disconnects mid-stream", async () 
 
 it("serves the browser bundle only in standalone mode without exposing adjacent files", async () => {
   await fixture(false);
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-remote-listener-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-remote-listener-"));
   fixtures.push(root);
   const frontend = join(root, "frontend");
   await mkdir(join(frontend, "api"), { recursive: true });
@@ -195,7 +195,7 @@ it("serves the browser bundle only in standalone mode without exposing adjacent 
 
 it("serves another client while a released client's admitted action settles", async () => {
   await fixture(false);
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-remote-controller-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-remote-controller-"));
   fixtures.push(root);
   const frontend = join(root, "frontend");
   await mkdir(frontend);
@@ -381,7 +381,7 @@ it("keeps a Pi response running across controller release and reconnect", async 
 
 it("sends heartbeats on a remote event stream", async () => {
   await fixture(false);
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-remote-heartbeat-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-remote-heartbeat-"));
   fixtures.push(root);
   const frontend = join(root, "frontend");
   await mkdir(frontend);
@@ -418,7 +418,7 @@ it("sends heartbeats on a remote event stream", async () => {
 
 it("stops a released controller from receiving later state events", async () => {
   await fixture(false);
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-stale-stream-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-stale-stream-"));
   fixtures.push(root);
   const frontend = join(root, "frontend");
   await mkdir(frontend);

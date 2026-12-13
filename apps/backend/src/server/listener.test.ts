@@ -4,7 +4,6 @@ import { once } from "node:events";
 import { mkdtempSync } from "node:fs";
 import { mkdtemp, mkdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
 import {
@@ -15,6 +14,7 @@ import {
   type Settings,
 } from "contracts";
 import { allowFixtureOrigin, cleanupFixtures, fixture } from "../pi/test-fixture";
+import { testTempRoot } from "../test-support/temp";
 import { startFoundationListener as startListener } from "./listener";
 
 const fixtures: string[] = [];
@@ -25,7 +25,7 @@ function startFoundationListener(
   updateDebug: Parameters<typeof startListener>[3],
   soundsDirectory = join(frontendDirectory, "..", "backend", "sounds"),
 ) {
-  const root = mkdtempSync(join(tmpdir(), "goldfinch-listener-data-"));
+  const root = mkdtempSync(join(testTempRoot(), "goldfinch-listener-data-"));
   fixtures.push(root);
   return startListener(
     soundsDirectory,
@@ -52,7 +52,7 @@ const unusedUpdate = async () => {
 };
 
 async function frontendFixture() {
-  const root = await mkdtemp(join(tmpdir(), "goldfinch-listener-test-"));
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-listener-test-"));
   fixtures.push(root);
   const frontend = join(root, "frontend");
   await mkdir(join(frontend, "api"), { recursive: true });
@@ -141,7 +141,7 @@ describe("foundation listener", () => {
       });
       await writeFile(join(root, "conversation.json"), legacy);
       const listener = await startListener(
-        join(tmpdir(), "goldfinch-unused-sounds"),
+        join(testTempRoot(), "goldfinch-unused-sounds"),
         () => ({ type: "foundation-state", appVersion: "0.1.0", settings: defaultSettings }),
         (error) => {
           throw error;
@@ -202,7 +202,7 @@ describe("foundation listener", () => {
     });
     await writeFile(join(root, "conversation.json"), selection);
     const listener = await startListener(
-      join(tmpdir(), "goldfinch-unused-sounds"),
+      join(testTempRoot(), "goldfinch-unused-sounds"),
       () => ({ type: "foundation-state", appVersion: "0.1.0", settings: defaultSettings }),
       (error) => {
         throw error;
@@ -392,7 +392,7 @@ describe("foundation listener", () => {
       });
       const errors: Error[] = [];
       const listener = await startListener(
-        join(tmpdir(), "goldfinch-unused-sounds"),
+        join(testTempRoot(), "goldfinch-unused-sounds"),
         () => ({ type: "foundation-state", appVersion: "0.1.0", settings }),
         (error) => errors.push(error),
         unusedUpdate,

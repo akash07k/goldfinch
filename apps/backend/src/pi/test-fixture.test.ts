@@ -2,6 +2,7 @@ import { afterEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { realpath } from "node:fs/promises";
 import { dirname } from "node:path";
+import { testTempRoot } from "../test-support/temp";
 import { allowFixtureOrigin, cleanupFixtures, fixture } from "./test-fixture";
 
 afterEach(cleanupFixtures);
@@ -9,7 +10,7 @@ afterEach(cleanupFixtures);
 it("blocks unregistered requests while allowing a registered loopback fixture", async () => {
   const parent = process.env.GOLDFINCH_PI_FIXTURE_PARENT;
   const { root } = await fixture(false);
-  if (parent) expect(dirname(root)).toBe(await realpath(parent));
+  expect(dirname(root)).toBe(await realpath(parent ?? testTempRoot()));
   expect(() => fetch("https://api.anthropic.com/v1/messages")).toThrow(
     /Pi fixture blocked request/,
   );
@@ -51,4 +52,11 @@ it("rejects a relative fixture parent", async () => {
     if (previous === undefined) delete process.env.GOLDFINCH_PI_FIXTURE_PARENT;
     else process.env.GOLDFINCH_PI_FIXTURE_PARENT = previous;
   }
+});
+
+it("rejects a fixture parent outside the Goldfinch fixture root", async () => {
+  await rejects(
+    fixture(false, dirname(testTempRoot())),
+    /must be inside the Goldfinch fixture root/,
+  );
 });
