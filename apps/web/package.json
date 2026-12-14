@@ -20,6 +20,7 @@
     "cn": "^0.5.2",
     "contracts": "workspace:*",
     "lucide-react": "^1.90.0",
+    "marked": "^18.2.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "shadcn": "^4.24.1",

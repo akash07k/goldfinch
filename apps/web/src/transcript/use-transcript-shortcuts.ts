@@ -15,6 +15,7 @@ import { modalOpen, sessionShortcutFor } from "../sessions/session-shortcuts";
 import { writeClipboardText } from "../platform/clipboard";
 import { handleActionShortcut } from "../action-shortcuts";
 import type { TranscriptMessage } from "./data/transcript-messages";
+import { spokenMarkdown } from "./spoken-markdown";
 
 type PendingJump = {
   messageId: string;
@@ -27,7 +28,11 @@ function descriptor(message: TranscriptMessage, reading?: ReadingSettings) {
   const settings = resolveReadingSettings(reading);
   const text = message.parts
     .flatMap((part) =>
-      part.type === "text" ? [part.text] : part.type === "shell" ? [part.command] : [],
+      part.type === "text"
+        ? [spokenMarkdown(part.text, part.streaming)]
+        : part.type === "shell"
+          ? [part.command]
+          : [],
     )
     .join(" ")
     .trim();
@@ -53,7 +58,7 @@ function descriptor(message: TranscriptMessage, reading?: ReadingSettings) {
   }
   const count = truncated && settings.announceWordCount ? `, ${words.length} words` : "";
   const remainder = truncated
-    ? `, ${words.length - settings.previewWordLimit} words remaining`
+    ? `${/[.!?]$/u.test(preview) ? " " : ", "}${words.length - settings.previewWordLimit} words remaining`
     : "";
   const thinking = message.parts.some((part) => part.type === "thinking")
     ? ". Thinking included"
