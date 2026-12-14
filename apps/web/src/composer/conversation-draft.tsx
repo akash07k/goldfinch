@@ -23,10 +23,7 @@ import { toastForeground } from "../feedback/foreground-toast";
 import { isQuitDraftPaused, subscribeQuitDraft } from "../platform/quit-draft";
 import { QueueRecallRecovery } from "../conversation/queue-recall-recovery";
 import { SessionHistoryDialog } from "../sessions/history/session-history-dialog";
-import {
-  useDeletionDraftPause,
-  useDeletionDraftRegistration,
-} from "../sessions/recovery/use-deletion-draft";
+import * as deletionDraftHooks from "../sessions/recovery/use-deletion-draft";
 import { flushDeletionDraft } from "../sessions/recovery/deletion-draft";
 import { useDraftShortcuts } from "./draft/use-draft-shortcuts";
 import { useQueueRecalls } from "../conversation/use-queue-recalls";
@@ -86,7 +83,7 @@ export function ConversationDraft({
   onSessionControl?: SessionControlHandler;
   editorSession?: Pick<NonNullable<Session>, "sessionId" | "editorActions">;
 }) {
-  const deletionDraft = useDeletionDraftPause(isSessionSwitchPaused);
+  const deletionDraft = deletionDraftHooks.useDeletionDraftPause(isSessionSwitchPaused);
   const switching = sessionSwitching || deletionDraft.paused;
   const isSwitchPaused = deletionDraft.isPaused;
   const [sending, setSending] = useState(false);
@@ -103,6 +100,7 @@ export function ConversationDraft({
   const editor = useRef<HTMLTextAreaElement>(null);
   const latest = useRef("");
   const revision = useRef(0);
+  const attachmentRevision = useRef(0);
   const localDraft = useLocalDraft(selection, editor, latest, revision);
   const { text, setText, writer, status, recovery, reconciling } = localDraft;
   const requested = useRef(false);
@@ -115,6 +113,7 @@ export function ConversationDraft({
   const { report: reportDraftError, clear: clearDraftError } = useDeferredErrorToast();
   const attachmentChanged = useCallback(() => {
     revision.current++;
+    attachmentRevision.current++;
   }, []);
   const attachments = useComposerAttachments({
     cwd: selection.cwd,
@@ -239,7 +238,7 @@ export function ConversationDraft({
     checkPending();
     return { text: latest.current, attachments: attachmentSnapshot().map((item) => item.label) };
   }, [attachmentSnapshot, compaction, uncertainSend, waitForAttachments, writer]);
-  useDeletionDraftRegistration(
+  deletionDraftHooks.useDeletionDraftRegistration(
     selection.sessionFile,
     deletionDraft.pause,
     settleDeletion,
@@ -381,8 +380,12 @@ export function ConversationDraft({
         return;
       }
       const sentRevision = revision.current;
+      // Attachment changes share the draft revision but do not edit the text.
+      const sentTextRevision = sentRevision - attachmentRevision.current;
       const canClearSentDraft = () =>
-        mounted.current && !writer.isPaused() && revision.current === sentRevision;
+        mounted.current &&
+        !writer.isPaused() &&
+        revision.current - attachmentRevision.current === sentTextRevision;
       const canPresent = () =>
         mounted.current &&
         activeRef.current &&
