@@ -402,7 +402,16 @@ export function Transcript({
             <div ref={inlineQuestionsRef} />
           </MessageScrollerContent>
         </MessageScrollerViewport>
-        <MessageScrollerButton />
+        <MessageScrollerButton
+          onClick={(event) => {
+            if (document.activeElement !== event.currentTarget) return;
+            const headings = root.current?.querySelectorAll<HTMLElement>("[data-message-heading]");
+            const target =
+              headings?.item(headings.length - 1) ??
+              root.current?.querySelector<HTMLElement>('[aria-label="Conversation transcript"]');
+            target?.focus({ preventScroll: true });
+          }}
+        />
       </MessageScroller>
     </MessageScrollerProvider>
   );

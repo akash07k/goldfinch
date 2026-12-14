@@ -26,6 +26,49 @@ function ids(container: HTMLElement) {
   );
 }
 
+it("keeps keyboard focus in the transcript after scrolling to the end", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<Transcript messages={messages(2)} />));
+    const viewport = container.querySelector<HTMLElement>('[aria-label="Conversation transcript"]');
+    const item = container.querySelector<HTMLElement>('[data-message-id="message-1"]');
+    const button = container.querySelector<HTMLButtonElement>(
+      '[data-slot="message-scroller-button"]',
+    );
+    const heading = container.querySelector<HTMLElement>('[data-message-heading="message-1"]');
+    if (!viewport || !item || !button || !heading) throw new Error("Missing transcript controls");
+    Object.defineProperties(viewport, {
+      clientHeight: { configurable: true, value: 100 },
+      scrollHeight: { configurable: true, value: 200 },
+    });
+    vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 100));
+    vi.spyOn(item, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 200));
+    const scroll = vi.spyOn(viewport, "scrollTo").mockImplementation(() => {});
+    await act(async () => {
+      viewport.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -10 }));
+      viewport.dispatchEvent(new Event("scroll"));
+    });
+    await vi.waitFor(() => expect(button.getAttribute("data-active")).toBe("true"));
+    button.focus();
+    await act(async () => button.click());
+    expect(scroll).toHaveBeenLastCalledWith({ top: 100, behavior: "smooth" });
+    expect(document.activeElement).toBe(heading);
+    const load = [...container.querySelectorAll("button")].find((item) =>
+      item.textContent?.includes("Load older messages"),
+    );
+    if (!load) throw new Error("Missing history control");
+    load.focus();
+    await act(async () => button.click());
+    expect(document.activeElement).toBe(load);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.restoreAllMocks();
+  }
+});
+
 it("loads older messages in bounded batches without replacing loaded messages or moving focus", async () => {
   const container = document.createElement("div");
   document.body.append(container);
