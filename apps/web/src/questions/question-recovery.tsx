@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { questionFormEntries, type QuestionRecoveryRecord } from "contracts";
 import { Button } from "@/components/ui/button";
 import { writeClipboardText } from "../platform/clipboard";
@@ -26,7 +26,26 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<QuestionRecoveryRecord>();
   const generation = useRef(0);
+  const pendingFocus = useRef<{ record: QuestionRecoveryRecord; target: "keep" | "dismiss" }>(
+    undefined,
+  );
+  const warningId = useId();
   const recovery = snapshot?.owner() ? snapshot.data : undefined;
+
+  function focusPending(
+    button: HTMLButtonElement | null,
+    record: QuestionRecoveryRecord,
+    target: "keep" | "dismiss",
+  ) {
+    if (
+      !button ||
+      pendingFocus.current?.record !== record ||
+      pendingFocus.current.target !== target
+    )
+      return;
+    button.focus();
+    pendingFocus.current = undefined;
+  }
 
   useEffect(() => subscribeQuestionRecoveryChanges(() => setRefresh((value) => value + 1)), []);
 
@@ -141,16 +160,35 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
               </Button>
               {confirm === record ? (
                 <>
-                  <p>This answer may not be recorded in the session. Dismiss it anyway?</p>
+                  <p id={warningId}>
+                    This answer may not be recorded in the session. Dismiss it anyway?
+                  </p>
                   <Button type="button" disabled={busy} onClick={() => void dismiss(record)}>
                     Confirm dismissal
                   </Button>
-                  <Button type="button" disabled={busy} onClick={() => setConfirm(undefined)}>
+                  <Button
+                    ref={(button) => focusPending(button, record, "keep")}
+                    type="button"
+                    disabled={busy}
+                    aria-describedby={warningId}
+                    onClick={() => {
+                      pendingFocus.current = { record, target: "dismiss" };
+                      setConfirm(undefined);
+                    }}
+                  >
                     Keep answer
                   </Button>
                 </>
               ) : (
-                <Button type="button" disabled={busy} onClick={() => setConfirm(record)}>
+                <Button
+                  ref={(button) => focusPending(button, record, "dismiss")}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    pendingFocus.current = { record, target: "keep" };
+                    setConfirm(record);
+                  }}
+                >
                   Dismiss saved answer
                 </Button>
               )}

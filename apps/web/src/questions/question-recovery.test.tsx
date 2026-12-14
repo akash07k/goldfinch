@@ -45,6 +45,45 @@ it("hides empty recovery controls and discovers a later saved answer", async () 
   }
 });
 
+it("focuses dismissal confirmation and restores focus when keeping an answer", async () => {
+  const secondAnswer = { ...savedAnswer, requestId: "another-request" };
+  vi.mocked(loadQuestionRecovery).mockResolvedValue({
+    records: [savedAnswer, secondAnswer],
+    unreadable: 0,
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const button = (text: string, scope: ParentNode = container) => {
+    const found = [...scope.querySelectorAll("button")].find((item) => item.textContent === text);
+    if (!found) throw new Error(`Missing button: ${text}`);
+    return found;
+  };
+  try {
+    await act(async () => root.render(<QuestionRecovery connected />));
+    const details = container.querySelector("details");
+    if (!details) throw new Error("Missing saved answers");
+    details.open = true;
+    const answer = [...details.querySelectorAll("section")].find((section) =>
+      section.textContent?.includes("another-request"),
+    );
+    if (!answer) throw new Error("Missing second saved answer");
+    button("Dismiss saved answer", answer).focus();
+    await act(async () => button("Dismiss saved answer", answer).click());
+    const keep = button("Keep answer", answer);
+    expect(document.activeElement).toBe(keep);
+    const description = document.getElementById(keep.getAttribute("aria-describedby") ?? "");
+    expect(description?.textContent).toContain("Dismiss it anyway?");
+    await act(async () => keep.click());
+    expect(document.activeElement).toBe(button("Dismiss saved answer", answer));
+    expect(dismissQuestionRecovery).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.resetAllMocks();
+  }
+});
+
 it("retains saved answers when a refresh fails and permits retry", async () => {
   vi.mocked(loadQuestionRecovery)
     .mockResolvedValueOnce({ records: [savedAnswer], unreadable: 0 })
