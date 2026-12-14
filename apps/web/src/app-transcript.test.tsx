@@ -157,8 +157,7 @@ it("renders ordered events and reports a malformed stream until a new snapshot a
     messageId: "live",
     event: value,
   });
-  const container = document.createElement("div");
-  document.body.append(container);
+  const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   await act(async () => root.render(<App />));
   const snapshot: ConversationEvent = {
@@ -281,17 +280,14 @@ it("renders ordered events and reports a malformed stream until a new snapshot a
       },
     }),
   );
-  const responseActivity = () =>
-    [...container.querySelectorAll("p")].find((item) =>
-      item.textContent?.includes("Response stopped."),
-    );
-  expect(responseActivity()).toBeDefined();
+  const activity = () => [...container.querySelectorAll("p")].map((p) => p.textContent).join("");
+  expect(activity()).toContain("Response stopped.");
   await act(async () =>
     emit({ type: "conversation-event", sessionId: "background", event: { type: "agent_start" } }),
   );
-  expect(responseActivity()).toBeDefined();
+  expect(activity()).toContain("Response stopped.");
   await act(async () => vi.advanceTimersByTime(6000));
-  expect(responseActivity()).toBeUndefined();
+  expect(activity()).not.toContain("Response stopped.");
   vi.useRealTimers();
   await act(async () => emit(snapshot));
   await act(async () =>
