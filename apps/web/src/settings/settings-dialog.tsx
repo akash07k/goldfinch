@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
@@ -70,6 +71,7 @@ export function SettingsDialog({
   const [themes, setThemes] = useState<string[]>();
   const [themeError, setThemeError] = useState("");
   const [fileError, setFileError] = useState("");
+  const confirmationDescription = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const loggingHeading = useRef<HTMLHeadingElement>(null);
@@ -280,7 +282,7 @@ export function SettingsDialog({
             <DialogTitle ref={title} tabIndex={-1}>
               {confirming ? "Discard unsaved settings?" : "Settings"}
             </DialogTitle>
-            <DialogDescription>
+            <DialogDescription id={confirmationDescription}>
               {confirming
                 ? "Unsaved changes will be lost."
                 : "Change settings by section, or save all your changes."}
@@ -292,6 +294,7 @@ export function SettingsDialog({
                 ref={cancel}
                 type="button"
                 aria-keyshortcuts="Alt+C"
+                aria-describedby={confirmationDescription}
                 disabled={quitPaused}
                 onClick={() => setConfirming(false)}
               >
