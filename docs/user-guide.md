@@ -1,6 +1,8 @@
 # User guide
 
-Modern generation AI companion
+Goldfinch is a full-featured, accessibility-focused desktop interface for AI
+coding agents and harnesses. It currently supports Pi, with plans to support
+others.
 
 The first conversation uses existing Pi configuration and its shared model
 catalog. If a selected llama.cpp model is

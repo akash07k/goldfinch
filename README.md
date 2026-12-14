@@ -1,8 +1,9 @@
 # Goldfinch
 
-Goldfinch is a keyboard- and screen-reader-oriented desktop interface for
-Pi conversations. It supports concurrent sessions, tools and extensions,
-provider management, and optional remote frontends.
+Goldfinch is a full-featured, accessibility-focused desktop interface for AI
+coding agents and harnesses. It currently supports Pi, with plans to support
+others. It offers concurrent sessions, tools and extensions, provider
+management, and optional remote frontends.
 
 ## Install
 
