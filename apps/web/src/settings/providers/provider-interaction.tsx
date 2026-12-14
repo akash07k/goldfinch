@@ -16,11 +16,13 @@ export function ProviderPrompt({
   prompt,
   busy,
   githubEnterprise = false,
+  describedBy,
   submit,
 }: {
   prompt: Prompt;
   busy: boolean;
   githubEnterprise?: boolean;
+  describedBy?: string;
   submit: (value: string) => Promise<boolean>;
 }) {
   const [value, setValue] = useState("");
@@ -31,6 +33,9 @@ export function ProviderPrompt({
   const select = useRef<HTMLSelectElement>(null);
   const defaultSignIn = useRef<HTMLButtonElement>(null);
   const required = prompt.type !== "select" && prompt.required === true;
+  const inputDescription =
+    [describedBy, error ? "provider-answer-error" : undefined].filter(Boolean).join(" ") ||
+    undefined;
 
   useEffect(() => {
     const field =
@@ -61,6 +66,7 @@ export function ProviderPrompt({
             disabled={busy}
             focusableWhenDisabled
             className="data-disabled:opacity-50"
+            aria-describedby={describedBy}
             onClick={() => {
               if (!busy) void submit("");
             }}
@@ -75,6 +81,7 @@ export function ProviderPrompt({
             className="data-disabled:opacity-50"
             aria-expanded={showEnterprise}
             aria-controls={showEnterprise ? "provider-enterprise-prompt" : undefined}
+            aria-describedby={describedBy}
             onClick={() => {
               if (!busy) setShowEnterprise((show) => !show);
             }}
@@ -112,6 +119,7 @@ export function ProviderPrompt({
                   value={value}
                   required
                   aria-disabled={busy}
+                  aria-describedby={inputDescription}
                   onChange={(event) => {
                     if (!busy) setValue(event.currentTarget.value);
                   }}
@@ -139,7 +147,7 @@ export function ProviderPrompt({
                   readOnly={busy}
                   aria-required={required || undefined}
                   aria-invalid={Boolean(error)}
-                  aria-describedby={error ? "provider-answer-error" : undefined}
+                  aria-describedby={inputDescription}
                   onChange={(event) => {
                     setValue(event.currentTarget.value);
                     setError("");
@@ -179,10 +187,12 @@ export function ProviderNotices({
   notices,
   openUrl,
   deviceCodeRef,
+  descriptionPrefix,
 }: {
   notices: Flow["notices"];
   openUrl: (url: string) => void;
   deviceCodeRef?: Ref<HTMLParagraphElement>;
+  descriptionPrefix?: string;
 }) {
   const [copyResult, setCopyResult] = useState<{ value: string; message: string } | null>(null);
   const latestDeviceCode = notices.findLastIndex((notice) => notice.type === "device_code");
@@ -206,7 +216,11 @@ export function ProviderNotices({
         <div key={index}>
           {notice.type === "auth_url" && (
             <>
-              {notice.instructions && <p>{notice.instructions}</p>}
+              {notice.instructions && (
+                <p id={descriptionPrefix ? `${descriptionPrefix}-${index}` : undefined}>
+                  {notice.instructions}
+                </p>
+              )}
               <p>Sign-in URL: {notice.url}</p>
               <Button type="button" variant="outline" onClick={() => openUrl(notice.url)}>
                 Open sign-in page
@@ -223,7 +237,11 @@ export function ProviderNotices({
           )}
           {notice.type === "device_code" && (
             <>
-              <p ref={index === latestDeviceCode ? deviceCodeRef : undefined} tabIndex={-1}>
+              <p
+                id={descriptionPrefix ? `${descriptionPrefix}-${index}` : undefined}
+                ref={index === latestDeviceCode ? deviceCodeRef : undefined}
+                tabIndex={-1}
+              >
                 Enter this code on the provider page: {notice.userCode}
               </p>
               <Button
@@ -245,7 +263,17 @@ export function ProviderNotices({
               {copyResult?.value === notice.userCode && <p>{copyResult.message}</p>}
             </>
           )}
-          {(notice.type === "info" || notice.type === "progress") && <p>{notice.message}</p>}
+          {(notice.type === "info" || notice.type === "progress") && (
+            <p
+              id={
+                notice.type === "info" && descriptionPrefix
+                  ? `${descriptionPrefix}-${index}`
+                  : undefined
+              }
+            >
+              {notice.message}
+            </p>
+          )}
           {notice.type === "info" &&
             notice.links?.map((link) => (
               <Button

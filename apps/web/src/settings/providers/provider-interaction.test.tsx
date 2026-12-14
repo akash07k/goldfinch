@@ -25,7 +25,15 @@ it("offers the standard GitHub sign-in before revealing the enterprise URL field
   };
   try {
     await act(async () =>
-      root.render(<ProviderPrompt prompt={prompt} githubEnterprise busy={false} submit={submit} />),
+      root.render(
+        <ProviderPrompt
+          prompt={prompt}
+          githubEnterprise
+          busy={false}
+          describedBy="sign-in-instructions"
+          submit={submit}
+        />,
+      ),
     );
     const buttons = () => [...container.querySelectorAll<HTMLButtonElement>("button")];
     const standard = buttons().find((button) => button.textContent === "Continue with github.com");
@@ -33,6 +41,8 @@ it("offers the standard GitHub sign-in before revealing the enterprise URL field
       (button) => button.textContent === "Enter a custom GitHub Enterprise URL",
     );
     if (!standard || !custom) throw new Error("Missing GitHub sign-in choices");
+    expect(standard.getAttribute("aria-describedby")).toBe("sign-in-instructions");
+    expect(custom.getAttribute("aria-describedby")).toBe("sign-in-instructions");
     expect(container.querySelector("#provider-answer")).toBeNull();
     expect(submit).not.toHaveBeenCalled();
     standard.focus();
@@ -165,6 +175,7 @@ it("focuses a required key and lets the user show it without accepting blank inp
         <ProviderPrompt
           prompt={{ type: "secret", id: "prompt", message: "API key", required: true }}
           busy={false}
+          describedBy="sign-in-instructions"
           submit={submit}
         />,
       ),
@@ -190,6 +201,9 @@ it("focuses a required key and lets the user show it without accepting blank inp
     );
     expect(submit).not.toHaveBeenCalled();
     expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(input.getAttribute("aria-describedby")).toBe(
+      "sign-in-instructions provider-answer-error",
+    );
     expect(container.textContent).toContain("API key is required");
     expect(document.activeElement).toBe(input);
   } finally {
@@ -289,6 +303,7 @@ it("presents selectable options and provider browser links", async () => {
               options: [{ id: "one", label: "Browser", description: "Use a browser" }],
             }}
             busy={false}
+            describedBy="sign-in-instructions"
             submit={submit}
           />
           <ProviderNotices
@@ -307,6 +322,7 @@ it("presents selectable options and provider browser links", async () => {
     );
     const select = container.querySelector("select");
     if (!select) throw new Error("Missing selection");
+    expect(select.getAttribute("aria-describedby")).toBe("sign-in-instructions");
     expect(container.textContent).toContain("Browser — Use a browser");
     expect(container.textContent).toContain("ABCD");
     await act(async () => {

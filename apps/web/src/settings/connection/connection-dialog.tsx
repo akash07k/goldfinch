@@ -297,7 +297,11 @@ export function ConnectionDialog() {
       >
         <DialogContent initialFocus={title} finalFocus={returnFocus} showCloseButton={false}>
           <DialogHeader>
-            <DialogTitle ref={title} tabIndex={-1}>
+            <DialogTitle
+              ref={title}
+              tabIndex={-1}
+              aria-describedby={!settings && error ? "connection-error" : undefined}
+            >
               {discard
                 ? "Discard connection changes?"
                 : warning

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type Ref } from "react";
+import { useEffect, useId, useRef, type Ref } from "react";
 import type { ProviderSetupAction, ProviderSetupState } from "contracts";
 import { Button } from "@/components/ui/button";
 import { ProviderNotices, ProviderPrompt } from "./provider-interaction";
@@ -36,6 +36,18 @@ export function ProviderOperation({
   const verificationUri = deviceCode?.verificationUri;
   const codeRef = useRef<HTMLParagraphElement>(null);
   const focusedCode = useRef("");
+  const noticePrefix = useId();
+  const latestCodeIndex = flow.notices.findLastIndex((notice) => notice.type === "device_code");
+  const describedBy =
+    flow.notices
+      .flatMap((notice, index) =>
+        (notice.type === "auth_url" && notice.instructions) ||
+        (notice.type === "device_code" && index === latestCodeIndex) ||
+        notice.type === "info"
+          ? [`${noticePrefix}-${index}`]
+          : [],
+      )
+      .join(" ") || undefined;
 
   useEffect(() => {
     if (!working || promptId || deviceCodeValue === undefined || verificationUri === undefined)
@@ -101,7 +113,12 @@ export function ProviderOperation({
       )}
       {working && (
         <div ref={noticeArea}>
-          <ProviderNotices notices={flow.notices} openUrl={openUrl} deviceCodeRef={codeRef} />
+          <ProviderNotices
+            notices={flow.notices}
+            openUrl={openUrl}
+            deviceCodeRef={codeRef}
+            descriptionPrefix={noticePrefix}
+          />
         </div>
       )}
       {working && prompt && (
@@ -111,6 +128,7 @@ export function ProviderOperation({
             prompt={prompt}
             busy={busy}
             githubEnterprise={githubEnterprise}
+            describedBy={describedBy}
             submit={(value) => act({ type: "respond", id: flow.id, promptId: prompt.id, value })}
           />
         </div>

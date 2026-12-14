@@ -348,6 +348,15 @@ it("allows reconnecting after invalid browser connection settings are reset", as
   const dispose = await render();
   try {
     await click("Connections");
+    const heading = document.querySelector<HTMLElement>('[data-slot="dialog-title"]');
+    const loadError = document.getElementById("connection-error");
+    if (!heading || !loadError?.textContent) throw new Error("Missing connection load error");
+    await vi.waitFor(() => expect(document.activeElement).toBe(heading));
+    const errorIds = heading.getAttribute("aria-describedby")?.split(" ") ?? [];
+    expect(errorIds.map((id) => document.getElementById(id)?.textContent).join(" ")).toContain(
+      loadError.textContent,
+    );
+    expect(document.body.textContent).not.toContain("Saved connections reset.");
     await click("Reset saved connections");
     expect(document.body.textContent).toContain("Reconnect to apply them.");
     await click("Close");

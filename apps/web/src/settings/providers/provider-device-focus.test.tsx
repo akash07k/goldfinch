@@ -208,6 +208,11 @@ it("keeps a simultaneous manual-code prompt focused until it is removed", async 
       status: "working",
       prompt: { type: "manual_code", id: "manual", message: "Paste authorization code" },
       notices: [
+        {
+          type: "auth_url",
+          url: "https://example.test/sign-in",
+          instructions: "Open the sign-in page and paste the resulting code.",
+        },
         { type: "device_code", verificationUri: "https://example.test/device", userCode: "ABCD" },
       ],
     },
@@ -226,13 +231,29 @@ it("keeps a simultaneous manual-code prompt focused until it is removed", async 
     await act(async () => vi.advanceTimersByTimeAsync(50));
     const input = document.querySelector<HTMLInputElement>("#provider-answer");
     if (!input || !state.flow) throw new Error("Missing manual-code prompt");
+    const descriptions = (input.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent);
+    expect(descriptions).toContain("Open the sign-in page and paste the resulting code.");
+    expect(descriptions).toContain("Enter this code on the provider page: ABCD");
+    expect(document.body.textContent).toContain("Open sign-in page");
     input.focus();
+    state.flow.notices.push({
+      type: "device_code",
+      verificationUri: "https://example.test/device",
+      userCode: "EFGH",
+    });
     await act(async () => vi.advanceTimersByTimeAsync(1100));
     expect(document.activeElement).toBe(input);
+    const updatedDescriptions = (input.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent);
+    expect(updatedDescriptions).toContain("Enter this code on the provider page: EFGH");
+    expect(updatedDescriptions).not.toContain("Enter this code on the provider page: ABCD");
     delete state.flow.prompt;
     await act(async () => vi.advanceTimersByTimeAsync(1100));
     await act(async () => vi.advanceTimersByTimeAsync(50));
-    expect(document.activeElement?.textContent).toBe("Enter this code on the provider page: ABCD");
+    expect(document.activeElement?.textContent).toBe("Enter this code on the provider page: EFGH");
   } finally {
     await act(async () => root.unmount());
     focused.mockRestore();
