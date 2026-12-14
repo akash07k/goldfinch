@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { XIcon } from "lucide-react";
 import { cancelIgnoredEscape } from "@/escape-key";
 import { handleActionShortcut } from "@/action-shortcuts";
+import { ForegroundLiveRegion } from "@/feedback/foreground-live-region";
 
 function Dialog({ onOpenChange, ...props }: DialogPrimitive.Root.Props) {
   return (
@@ -77,6 +78,7 @@ function DialogContent({
         }}
         {...props}
       >
+        <ForegroundLiveRegion scope="dialog" />
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close

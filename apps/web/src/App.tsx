@@ -26,6 +26,7 @@ import { isRemoteMode } from "./platform/http";
 import { transcriptMessages, type TranscriptMessage } from "./transcript/data/transcript-messages";
 import { updateTranscript, type TranscriptState } from "./transcript/data/transcript-state";
 import { announceForeground } from "./feedback/foreground-announcement";
+import { ForegroundLiveRegion, ForegroundSupportNotice } from "./feedback/foreground-live-region";
 import { onHistoryError } from "./feedback/foreground-history";
 import { toastForeground } from "./feedback/foreground-toast";
 import { BackgroundDiagnostics } from "./feedback/background-diagnostics";
@@ -454,6 +455,7 @@ function App() {
 
   return (
     <SessionReferencesProvider references={sessionReferences}>
+      <ForegroundLiveRegion scope="root" />
       <h1>{session ? label : "Goldfinch"}</h1>
       <NotificationArea connection={connection} conversation={conversation} discovery={discovery} />
       <LocalDraftRecovery />
@@ -501,15 +503,7 @@ function App() {
       </Toolbar.Root>
       {updates.browserReloadNeeded && <BrowserReloadNotice />}
       {status && <p>{status}</p>}
-      {(!("ariaNotify" in document) || typeof document.ariaNotify !== "function") && (
-        <p>
-          Some foreground speech is unavailable because ariaNotify is not supported. Update your
-          browser or WebView runtime.{" "}
-          {desktop === "available" &&
-            !isRemoteMode() &&
-            "Local desktop conversation feedback can still use native speech."}
-        </p>
-      )}
+      <ForegroundSupportNotice nativeFeedback={desktop === "available" && !isRemoteMode()} />
       <RemoteSoundControl blocked={remoteSounds.blocked} enable={remoteSounds.enable} />
       {localNetwork.status?.active &&
         !desktopNotice.includes("Local network access is enabled.") && (

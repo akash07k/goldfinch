@@ -72,7 +72,7 @@ it("identifies unavailable remote background speech instead of claiming native f
   }
 });
 
-it("explains unavailable foreground speech without claiming native speech is unavailable", async () => {
+it("explains the foreground fallback without claiming native speech is unavailable", async () => {
   Reflect.deleteProperty(document, "ariaNotify");
   vi.mocked(hasDesktop).mockReturnValue(true);
   vi.mocked(desktopAction).mockResolvedValue();
@@ -82,16 +82,20 @@ it("explains unavailable foreground speech without claiming native speech is una
   const root = createRoot(container);
   try {
     await act(async () => root.render(<App />));
+    expect(container.textContent).toContain("does not support ariaNotify");
+    expect(container.textContent).toContain("uses a live region for foreground announcements");
     expect(container.textContent).toContain(
-      "Some foreground speech is unavailable because ariaNotify is not supported.",
+      "Update your browser or WebView runtime for ariaNotify.",
     );
-    expect(container.textContent).toContain("Update your browser or WebView runtime.");
+    expect(
+      container.querySelector('[data-foreground-announcer="root"][aria-live="polite"]'),
+    ).not.toBeNull();
     expect(container.textContent).toContain(
       "Local desktop conversation feedback can still use native speech.",
     );
     Object.defineProperty(document, "ariaNotify", { configurable: true, value: vi.fn() });
     await act(async () => root.render(<App />));
-    expect(container.textContent).not.toContain("ariaNotify is not supported");
+    expect(container.textContent).not.toContain("does not support ariaNotify");
   } finally {
     await act(async () => root.unmount());
     container.remove();

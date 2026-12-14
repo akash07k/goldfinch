@@ -586,6 +586,10 @@ including while editing text:
   Shift+Tab returns to the previous control.
 - Ctrl+L opens model selection; Alt+T cycles the available thinking levels.
 
+When `ariaNotify` is unavailable, Goldfinch uses a live region for foreground
+announcements and repeats. Local desktop conversation feedback can still use
+native speech.
+
 If desktop feedback disconnects, use Reconnect desktop feedback in
 Diagnostics. Reconnecting does not repeat feedback that may already have been
 announced; F9 repeats the latest recorded announcement.
