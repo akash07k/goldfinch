@@ -304,7 +304,15 @@ export function QuestionFormFieldControl({
               variant="outline"
               disabled={disabled}
               aria-describedby={describedBy}
-              onClick={() => setAnswer({ kind: "multi", values: [] })}
+              onClick={() =>
+                setAnswer({
+                  kind: "multi",
+                  values: [],
+                  ...(answer?.kind === "multi" && answer.custom !== undefined
+                    ? { custom: answer.custom }
+                    : {}),
+                })
+              }
             >
               Select no options
             </Button>

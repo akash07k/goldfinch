@@ -228,6 +228,26 @@ it("preserves choice labels, custom drafts, multiple selections, and comments", 
       },
       skipped: [],
     });
+    const clear = [...tags.querySelectorAll("button")].find(
+      (item) => item.textContent === "Select no options",
+    );
+    if (!clear) throw new Error("Missing clear selection action");
+    await act(async () => clear.click());
+    expect(checkbox.checked).toBe(false);
+    expect(additional.value).toBe("docs");
+    expect(comment.value).toBe("Include both");
+    await act(async () => button.click());
+    expect(submit).toHaveBeenLastCalledWith({
+      status: "ready",
+      response: {
+        outcome: "answered",
+        answers: {
+          theme: { kind: "custom", text: "My theme" },
+          tags: { kind: "multi", values: [], custom: "docs", comment: "Include both" },
+        },
+      },
+      skipped: [],
+    });
   } finally {
     await act(async () => root.unmount());
     container.remove();
