@@ -133,6 +133,7 @@ it("changes event feedback independently and exposes an unavailable saved theme"
         errors={{}}
         themes={["Ocean"]}
         disabled={false}
+        active
       />
     );
   }
@@ -172,6 +173,7 @@ it("makes delayed sound themes available without retaining stale option state", 
       errors={{}}
       themes={themes}
       disabled={false}
+      active
     />
   );
   try {
@@ -206,6 +208,7 @@ it("shows the pause only while enabled and preserves and describes invalid hidde
         errors={saved.errors}
         themes={["finch"]}
         disabled={false}
+        active
       />
     );
   }
@@ -258,6 +261,7 @@ it("edits timed-input warnings and associates validation with the field", async 
         errors={saved.errors}
         themes={["finch"]}
         disabled={false}
+        active
       />
     );
   }

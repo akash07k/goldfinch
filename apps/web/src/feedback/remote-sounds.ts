@@ -124,9 +124,7 @@ export function createRemoteSoundPlayer(report: (message: string) => void, block
           try {
             source.stop();
           } catch (error) {
-            report(
-              `Cannot stop generation sound: ${error instanceof Error ? error.message : String(error)}`,
-            );
+            report(`Cannot stop sound: ${error instanceof Error ? error.message : String(error)}`);
           }
           finish();
         };

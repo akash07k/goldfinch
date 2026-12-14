@@ -401,6 +401,7 @@ export function SettingsDialog({
                 errors={draft.feedbackErrors}
                 themes={themes}
                 disabled={disabled}
+                active={open && !confirming}
               />
               {saveButton("feedback")}
             </section>

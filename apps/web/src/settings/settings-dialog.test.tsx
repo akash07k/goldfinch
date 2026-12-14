@@ -90,6 +90,62 @@ it("clears an invalid setting when it is returned to its saved value", async () 
   }
 });
 
+it("stops a sound preview when Settings closes", async () => {
+  const stopped = vi.fn();
+  class AudioFixture {
+    state = "running";
+    destination = {};
+    async resume() {}
+    createBuffer(_channels: number, count: number) {
+      return { getChannelData: () => new Float32Array(count) };
+    }
+    createBufferSource() {
+      return {
+        buffer: null,
+        onended: null,
+        connect() {},
+        disconnect() {},
+        start() {},
+        stop: stopped,
+      };
+    }
+    async close() {
+      this.state = "closed";
+    }
+  }
+  vi.stubGlobal("AudioContext", AudioFixture);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ data: null })),
+  );
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <SettingsDialog
+          settings={defaultSettings}
+          available
+          desktopAvailable
+          actions={actions()}
+          openFile={vi.fn()}
+        />,
+      ),
+    );
+    await act(async () => button("Settings").click());
+    await act(async () => button("Preview thinking sound").click());
+    expect(button("Stop thinking sound")).toBeTruthy();
+    await act(async () => button("Close").click());
+    expect(stopped).toHaveBeenCalledOnce();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("reveals and focuses a hidden invalid setting without changing its enabling option", async () => {
   const container = document.createElement("div");
   document.body.append(container);

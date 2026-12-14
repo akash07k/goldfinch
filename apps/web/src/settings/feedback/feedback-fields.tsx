@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
 import {
   Field,
   FieldDescription,
@@ -11,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { maxGenerationSoundPauseMs } from "contracts";
 import type { FeedbackDraft, FeedbackErrors } from "./feedback-draft";
+import { useSoundPreview } from "./use-sound-preview";
 
 const eventLabels = {
   submission: "Message submission",
@@ -22,6 +24,22 @@ const eventLabels = {
   error: "Errors",
   input: "Input requests",
 } as const;
+const eventSounds = {
+  submission: [["submission", "message submission"]],
+  thinking: [["thinking", "thinking"]],
+  tools: [
+    ["tool-start", "tool start"],
+    ["tool-finish", "tool finish"],
+  ],
+  toolInterrupted: [["tool-interrupted", "interrupted tool"]],
+  queue: [["queue", "queued message"]],
+  completion: [
+    ["completion", "completion"],
+    ["stopped", "stopped"],
+  ],
+  error: [["error", "error"]],
+  input: [["input", "input request"]],
+} as const;
 const selectClass =
   "w-full rounded-md border border-input bg-transparent px-3 py-2 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
 
@@ -31,14 +49,35 @@ export function FeedbackFields({
   errors,
   themes,
   disabled,
+  active,
 }: {
   value: FeedbackDraft;
   onChange: (value: FeedbackDraft) => void;
   errors: FeedbackErrors;
   themes: string[] | undefined;
   disabled: boolean;
+  active: boolean;
 }) {
   const [retainPause, setRetainPause] = useState(false);
+  const { playing, preview } = useSoundPreview(active);
+  function previewButton(
+    cue: (typeof eventSounds)[keyof typeof eventSounds][number][0] | "generation",
+    name: string,
+  ) {
+    const label = `${playing === cue ? "Stop" : "Preview"} ${name} sound`;
+    return (
+      <Field key={cue} orientation="horizontal">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!active || (disabled && playing !== cue)}
+          onClick={() => preview(cue, value.soundTheme)}
+        >
+          {label}
+        </Button>
+      </Field>
+    );
+  }
   const selectedThemeMissing =
     themes !== undefined && value.soundTheme !== "" && !themes.includes(value.soundTheme);
   return (
@@ -72,6 +111,7 @@ export function FeedbackFields({
                 </FieldLabel>
               </Field>
             ))}
+            {eventSounds[event].map(([cue, name]) => previewButton(cue, name))}
           </FieldGroup>
         </FieldSet>
       ))}
@@ -146,6 +186,7 @@ export function FeedbackFields({
         />
         <FieldLabel htmlFor="typing-sound">Play generation sound</FieldLabel>
       </Field>
+      {previewButton("generation", "generation")}
       {value.typingSound || errors.generationSoundPauseMs || retainPause ? (
         <Field data-invalid={Boolean(errors.generationSoundPauseMs)}>
           <FieldLabel htmlFor="generation-sound-pause">
