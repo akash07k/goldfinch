@@ -3,13 +3,139 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import type { ConversationState, InputRequest } from "contracts";
-import { announceForeground } from "../feedback/foreground-announcement";
+import { announceForeground, isForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
+import { InputCountdown } from "./input-countdown";
 import { InputRequests } from "./input-requests";
 
-vi.mock("../feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
+vi.mock("../feedback/foreground-announcement", () => ({
+  announceForeground: vi.fn(),
+  isForeground: vi.fn(() => true),
+}));
 vi.mock("../feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+it("announces one current warning when returning after missed thresholds", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const warned = new Set<number>();
+  const warningSeconds = [60, 10];
+  try {
+    await act(async () =>
+      root.render(
+        <InputCountdown
+          expiresAt={65_000}
+          visible
+          warningSeconds={warningSeconds}
+          warned={warned}
+        />,
+      ),
+    );
+    vi.mocked(isForeground).mockReturnValue(false);
+    await act(async () => vi.advanceTimersByTime(58_000));
+    expect(announceForeground).not.toHaveBeenCalled();
+    vi.mocked(isForeground).mockReturnValue(true);
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(announceForeground).toHaveBeenCalledExactlyOnceWith("7 seconds remaining.");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.useRealTimers();
+    vi.mocked(isForeground).mockReturnValue(true);
+    vi.clearAllMocks();
+  }
+});
+
+it("detects a missed warning on return when the timer was suspended", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const warned = new Set<number>();
+  try {
+    vi.mocked(isForeground).mockReturnValue(false);
+    await act(async () =>
+      root.render(
+        <InputCountdown expiresAt={30_000} visible warningSeconds={[15]} warned={warned} />,
+      ),
+    );
+    vi.setSystemTime(23_000);
+    await act(async () =>
+      root.render(
+        <InputCountdown expiresAt={30_000} visible warningSeconds={[15]} warned={warned} />,
+      ),
+    );
+    vi.mocked(isForeground).mockReturnValue(true);
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(announceForeground).toHaveBeenCalledExactlyOnceWith("7 seconds remaining.");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.useRealTimers();
+    vi.mocked(isForeground).mockReturnValue(true);
+    vi.clearAllMocks();
+  }
+});
+
+it("does not catch up expired, disabled, or already-passed warnings", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    const warned = new Set<number>();
+    vi.mocked(isForeground).mockReturnValue(false);
+    await act(async () =>
+      root.render(
+        <InputCountdown expiresAt={20_000} visible warningSeconds={[60]} warned={warned} />,
+      ),
+    );
+    await act(async () => vi.advanceTimersByTime(2_000));
+    vi.mocked(isForeground).mockReturnValue(true);
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(announceForeground).not.toHaveBeenCalled();
+
+    vi.mocked(isForeground).mockReturnValue(false);
+    await act(async () =>
+      root.render(
+        <InputCountdown expiresAt={20_000} visible warningSeconds={[15]} warned={warned} />,
+      ),
+    );
+    await act(async () => vi.advanceTimersByTime(4_000));
+    expect(warned.has(15)).toBe(true);
+    await act(async () =>
+      root.render(
+        <InputCountdown expiresAt={20_000} visible warningSeconds={[]} warned={warned} />,
+      ),
+    );
+    vi.mocked(isForeground).mockReturnValue(true);
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(announceForeground).not.toHaveBeenCalled();
+
+    vi.mocked(isForeground).mockReturnValue(false);
+    await act(async () =>
+      root.render(
+        <InputCountdown expiresAt={20_000} visible warningSeconds={[10]} warned={warned} />,
+      ),
+    );
+    await act(async () => vi.advanceTimersByTime(15_000));
+    expect(warned.has(10)).toBe(true);
+    vi.mocked(isForeground).mockReturnValue(true);
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(announceForeground).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.useRealTimers();
+    vi.mocked(isForeground).mockReturnValue(true);
+    vi.clearAllMocks();
+  }
+});
 
 it("shows a countdown and warns once per threshold across deferral", async () => {
   vi.useFakeTimers();
