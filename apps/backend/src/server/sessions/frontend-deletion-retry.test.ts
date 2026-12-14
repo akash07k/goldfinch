@@ -51,6 +51,7 @@ it("retries failed deletion cleanup without touching a recreated history file", 
     const prepared = await post({ action: "prepare", ...identity });
     expect(prepared.status).toBe(202);
     const { token } = (await prepared.json()) as { token: string };
+    expect((await post({ action: "retry-cleanup", token: "wrong" })).status).toBe(422);
     const deleted = await post({ action: "delete-permanently", ...identity, token });
     expect(deleted.status).toBe(422);
     expect(await deleted.text()).toMatch(/permanently deleted.*Cannot save pins/i);
@@ -62,6 +63,7 @@ it("retries failed deletion cleanup without touching a recreated history file", 
     expect(retry.status).toBe(422);
     expect(await readFile(sessionFile, "utf8")).toBe("Recreated session");
     await unlink(sessionFile);
+    expect((await post({ action: "retry-cleanup", token })).status).toBe(200);
     app.conversation.prepareQuit();
     expect(await app.prepareDraftQuit()).toBe(0);
     app.conversation.cancelQuit();

@@ -611,9 +611,11 @@ confirmation closes it and discards this frontend's local draft and attachments
 instead.
 
 If deletion succeeds but cleanup fails, use Retry cleanup in the deletion
-dialog; this does not delete the session again. After a delayed response,
-Check cleanup can reveal a later failure and offer a retry. If cleanup is
-interrupted, inspect the session before retrying. Use **Review saved local
+dialog; this does not delete the session again. After closing the dialog or
+reloading the frontend, use **Review session deletion cleanup** to check and,
+if needed, retry cleanup against the same running backend. A stale or
+unavailable recovery record does not confirm that cleanup finished. Deletion
+cannot start if its recovery record cannot be saved. Use **Review saved local
 drafts** to find locally saved text for a missing session and copy it
 manually. Attachments are not restored after a restart.
 

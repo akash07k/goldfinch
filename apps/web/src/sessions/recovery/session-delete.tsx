@@ -11,18 +11,22 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { DeletionDraftSaveFailure, pauseDeletionDraft } from "./deletion-draft";
+import { SessionDeletionRecovery } from "./session-deletion-recovery";
+import { useSessionDeletionRecovery } from "./session-deletion-recovery-store";
+import {
+  clearRecovery,
+  detail,
+  dismissReservation,
+  releaseDecision,
+  type Attempt,
+} from "./session-delete-attempt";
 import { announceForeground } from "../../feedback/foreground-announcement";
 import { toastForeground } from "../../feedback/foreground-toast";
 import { isRemoteMode } from "../../platform/http";
-import {
-  beginDeletionDecision,
-  endDeletionDecision,
-  recycleSession,
-} from "../../platform/platform";
+import { beginDeletionDecision, recycleSession } from "../../platform/platform";
 import {
   deletePreparedSession,
   discardUnsavedSession,
-  dismissSessionDeletion,
   prepareSessionDeletion,
   retrySessionDeletionCleanup,
   sessionDeletionStatus,
@@ -42,52 +46,39 @@ type Phase =
   | "cleaning"
   | "canceling"
   | "error";
-type Attempt = {
-  target: DeletionTarget;
-  decision: Promise<string>;
-  release?: Promise<void>;
-  draft?: ReturnType<typeof pauseDeletionDraft>;
-  token?: string;
-  dismissal?: Promise<void>;
-  started: boolean;
-  preparing: boolean;
-  deleted: boolean;
-  canceledOrAborted?: boolean;
-  decisionFailed: boolean;
-  cancelled: boolean;
-  executing: boolean;
-  unsaved?: boolean;
-};
-
-function detail(failure: unknown) {
-  return failure instanceof Error ? failure.message : String(failure);
-}
-
-function releaseDecision(attempt: Attempt) {
-  return (attempt.release ??= attempt.decision.then((id) => endDeletionDecision(id)));
-}
-
-function dismissReservation(attempt: Attempt) {
-  const token = attempt.token;
-  if (!token) return Promise.resolve();
-  return (attempt.dismissal ??= dismissSessionDeletion(token).then(() => {
-    if (attempt.token === token) attempt.token = undefined;
-  }));
-}
-
-export function SessionDelete({
-  target,
-  canManage,
-  onClose,
-  onDeleted,
-  finalFocus,
-}: {
+type Props = {
   target: DeletionTarget | null;
   canManage: boolean;
   onClose: () => void;
   onDeleted: (target: DeletionTarget, unsaved: boolean) => void;
   finalFocus?: () => HTMLElement | null;
-}) {
+};
+
+export function SessionDelete(props: Props) {
+  const recovery = useSessionDeletionRecovery();
+  return (
+    <>
+      {!props.target && (
+        <SessionDeletionRecovery
+          recovery={recovery}
+          canManage={props.canManage && !isRemoteMode()}
+          onDeleted={props.onDeleted}
+          finalFocus={props.finalFocus}
+        />
+      )}
+      <SessionDeleteDialog {...props} recovery={recovery} />
+    </>
+  );
+}
+
+function SessionDeleteDialog({
+  target,
+  canManage,
+  onClose,
+  onDeleted,
+  finalFocus,
+  recovery,
+}: Props & { recovery: ReturnType<typeof useSessionDeletionRecovery> }) {
   const [method, setMethod] = useState<"recycle" | "permanent">("recycle");
   const [phase, setPhase] = useState<Phase>("acquiring");
   const [error, setError] = useState("");
@@ -234,7 +225,15 @@ export function SessionDelete({
 
   async function confirm() {
     const attempt = current.current;
-    if (!attempt || !canManage || phase !== "confirm" || attempt.cancelled || attempt.started)
+    if (
+      !attempt ||
+      !canManage ||
+      recovery.record ||
+      recovery.error ||
+      phase !== "confirm" ||
+      attempt.cancelled ||
+      attempt.started
+    )
       return;
     attempt.started = true;
     setError("");
@@ -275,6 +274,8 @@ export function SessionDelete({
         await new Promise<void>((resolve) => window.setTimeout(resolve, 250));
         if (attempt.cancelled) return;
       }
+      recovery.save(attempt.target, prepared.token, prepared.unsaved);
+      attempt.recoverySaved = true;
       attempt.executing = true;
       setPhase("deleting");
       let outcome: "recycled" | "permanently-deleted" | "discarded" | "canceled-or-aborted";
@@ -294,6 +295,7 @@ export function SessionDelete({
           throw new Error(`${result.cleanupError}${warning ? `; ${warning}` : ""}`);
         }
       }
+      clearRecovery(attempt, recovery.clear);
       attempt.token = undefined;
       if (outcome !== "canceled-or-aborted") {
         attempt.deleted = true;
@@ -332,18 +334,27 @@ export function SessionDelete({
             setCanRetryCleanup(true);
           } else if (status.status === "ready") {
             attempt.executing = false;
-          } else if (status.status === "cleaning" || attempt.deleted) {
+          } else if (
+            status.status === "cleaning" ||
+            status.status === "executing" ||
+            attempt.deleted
+          ) {
             if (status.status === "cleaning") attempt.deleted = true;
             setCanCheckCleanup(true);
           }
         } catch (statusFailure) {
           message += ` Cleanup status could not be checked: ${detail(statusFailure)}.`;
-          if (attempt.deleted) setCanCheckCleanup(true);
+          setCanCheckCleanup(true);
         }
       }
       if (attempt.token && !attempt.executing) {
+        const preparedToken = attempt.token;
         try {
           await dismissReservation(attempt);
+          if (attempt.recoverySaved) {
+            recovery.clear(preparedToken);
+            attempt.recoverySaved = false;
+          }
         } catch (dismissFailure) {
           alreadyReported = false;
           message += ` Cannot confirm reservation dismissal: ${detail(dismissFailure)}.`;
@@ -403,6 +414,7 @@ export function SessionDelete({
     setPhase("cleaning");
     try {
       await retrySessionDeletionCleanup(attempt.token);
+      clearRecovery(attempt, recovery.clear);
       attempt.token = undefined;
       attempt.executing = false;
       onDeleted(attempt.target, Boolean(attempt.unsaved));
@@ -506,6 +518,9 @@ export function SessionDelete({
               </Field>
             </FieldSet>
             {!canManage && <p>Reconnect before deleting this session.</p>}
+            {(recovery.record || recovery.error) && (
+              <p>Review the saved session deletion recovery before starting another deletion.</p>
+            )}
             {phase === "acquiring" && <p>Preparing the deletion decision.</p>}
             {phase === "settling" && (
               <p ref={progress} tabIndex={-1}>
@@ -582,7 +597,9 @@ export function SessionDelete({
               <Button
                 type="submit"
                 variant="destructive"
-                disabled={!canManage || phase !== "confirm"}
+                disabled={
+                  !canManage || phase !== "confirm" || Boolean(recovery.record || recovery.error)
+                }
               >
                 Delete session
               </Button>

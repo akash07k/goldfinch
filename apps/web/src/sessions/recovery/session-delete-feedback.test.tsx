@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vite-plus/test";
+import { afterEach, expect, it, vi } from "vite-plus/test";
 import { DeletionDraftSaveFailure, registerDeletionDraft } from "./deletion-draft";
 import { toastForeground } from "../../feedback/foreground-toast";
 import { endDeletionDecision, recycleSession } from "../../platform/platform";
@@ -27,6 +27,8 @@ vi.mock("../navigation/session-discovery", () => ({
   sessionDeletionStatus: vi.fn(),
 }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+afterEach(() => sessionStorage.removeItem("goldfinch.session-deletion-cleanup"));
 
 it.each([false, true])(
   "reports deletion settlement errors without repeating draft errors: %s",

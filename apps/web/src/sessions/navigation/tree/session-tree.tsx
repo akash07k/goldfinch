@@ -547,16 +547,6 @@ export function SessionTree({
         showPaths={showPaths}
         onOpen={onOpen}
       />
-      <SessionDelete
-        target={deleteTarget}
-        canManage={canManage}
-        onClose={() => setDeleteTarget(null)}
-        onDeleted={(deleted, unsaved) => {
-          if (deletionFocus.current) deletionFocus.current.deleted = true;
-          onDeleted?.(deleted, unsaved);
-        }}
-        finalFocus={() => deletionFinalFocus(deletionFocus.current)}
-      />
       <Dialog open={target !== null} onOpenChange={(open) => !open && !saving && setTarget(null)}>
         <DialogContent initialFocus={nameInput} showCloseButton={false}>
           <DialogHeader>
@@ -601,5 +591,16 @@ export function SessionTree({
         </DialogContent>
       </Dialog>
     </section>,
+    <SessionDelete
+      key="deletion"
+      target={deleteTarget}
+      canManage={canManage}
+      onClose={() => setDeleteTarget(null)}
+      onDeleted={(deleted, unsaved) => {
+        if (deletionFocus.current) deletionFocus.current.deleted = true;
+        onDeleted?.(deleted, unsaved);
+      }}
+      finalFocus={() => deletionFinalFocus(deletionFocus.current)}
+    />,
   ];
 }
