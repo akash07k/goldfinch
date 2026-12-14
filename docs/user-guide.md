@@ -572,6 +572,12 @@ including while editing text:
 - Ctrl+Q sends a follow-up; Alt+Q recalls queued messages to the draft.
 - Ctrl+U attaches files; Alt+Shift+Up or `/tree` opens session history.
 - Ctrl+Up in the editor selects the latest user message on the current branch.
+- Alt+1 through Alt+0 preview the ten most recent messages, newest first.
+  Press the same shortcut twice within the configured interval to focus that
+  message. Spoken previews identify headings, list items, links, and code
+  without reading ordinary formatting markers or link destinations. The preview
+  limit applies to this spoken content; code punctuation remains available
+  to the screen reader.
 - Alt+Ctrl+X quits Goldfinch from its foreground main window, with the same
   checks and warnings as tray Quit.
 - Alt+Shift+Delete opens the WebView2 browser task manager.
@@ -1015,7 +1021,15 @@ existing locations.
 Finch is the default bundled sound theme. The theme selector also offers
 built-in sounds and named folders in `sounds` under the backend's data
 directory. Remote frontends use the selected backend's themes.
-For the standard portable package this is `data\sounds` beside `Goldfinch.exe`.
+
+In Settings under Speech and sound, each cue has a Preview button. It uses
+the currently selected theme, even before saving and even when that cue's
+sound is unchecked. A preview plays once, including generation. Activate
+its Stop button to end it, or preview another cue to replace it. Closing
+Settings stops the preview without affecting normal feedback sounds.
+
+For the standard portable package the sounds directory is `data\sounds` beside
+`Goldfinch.exe`.
 In a Velopack portable layout, it is `data\sounds` beside `current`, outside
 the replaceable application directory. Without a portable marker, it is
 `%LOCALAPPDATA%\dev.goldfinch.desktop\sounds`.
