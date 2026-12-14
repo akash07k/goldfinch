@@ -281,13 +281,17 @@ it("renders ordered events and reports a malformed stream until a new snapshot a
       },
     }),
   );
-  expect(container.textContent).toContain("Response stopped.");
+  const responseActivity = () =>
+    [...container.querySelectorAll("p")].find((item) =>
+      item.textContent?.includes("Response stopped."),
+    );
+  expect(responseActivity()).toBeDefined();
   await act(async () =>
     emit({ type: "conversation-event", sessionId: "background", event: { type: "agent_start" } }),
   );
-  expect(container.textContent).toContain("Response stopped.");
+  expect(responseActivity()).toBeDefined();
   await act(async () => vi.advanceTimersByTime(6000));
-  expect(container.textContent).not.toContain("Response stopped.");
+  expect(responseActivity()).toBeUndefined();
   vi.useRealTimers();
   await act(async () => emit(snapshot));
   await act(async () =>

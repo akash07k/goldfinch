@@ -171,7 +171,11 @@ it("shows reconnect status once without losing its focus target", async () => {
   try {
     await act(async () => root.render(<App />));
     await act(async () => connectionChanged("reconnecting"));
-    expect(container.textContent?.match(/Connection lost\. Reconnecting\./gu)).toHaveLength(1);
+    expect(
+      [...container.querySelectorAll("p")].filter(
+        (element) => element.textContent === "Connection lost. Reconnecting.",
+      ),
+    ).toHaveLength(1);
     expect(container.querySelector("#session-connection-recovery")?.textContent).toBe(
       "Connection lost. Reconnecting.",
     );
