@@ -20,8 +20,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
@@ -37,6 +41,15 @@ data class ConnectionState(
     val directories: List<SessionDirectory> = emptyList(),
     val sessionId: String? = null,
     val sessionStatus: String? = null,
+    val conversation: ConversationState? = null,
+)
+
+data class ConversationState(
+    val transcript: Transcript,
+    val idle: Boolean,
+    val canSend: Boolean,
+    val steering: List<String>,
+    val followUp: List<String>,
 )
 
 class BackendConnection(
@@ -94,7 +107,7 @@ class BackendConnection(
                     if (target.sessionFile != null) onSelected(target.copy(sessionId = id))
                     mutableState.update {
                         if (it.sessionId == id) it
-                        else it.copy(sessionId = id, sessionStatus = "starting")
+                        else it.copy(sessionId = id, sessionStatus = "starting", conversation = null)
                     }
                 }
             } catch (error: CancellationException) {
@@ -156,6 +169,7 @@ class BackendConnection(
                                 restoreFrom(discovery)
                             }
                             "conversation-state" -> updateSession(data)
+                            "conversation-event" -> updateConversation(data)
                             "backend-shutdown" -> throw IOException("The backend is shutting down.")
                         }
                     }
@@ -223,7 +237,7 @@ class BackendConnection(
             backend.eventRequest(controller, state.value.sessionId),
             object : EventSourceListener() {
                 override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
-                    if (type in setOf("foundation-state", "session-discovery", "conversation-state", "heartbeat", "backend-shutdown")) {
+                    if (type in setOf("foundation-state", "session-discovery", "conversation-state", "conversation-event", "heartbeat", "backend-shutdown")) {
                         messages.trySend(type!! to data)
                     }
                 }
@@ -253,7 +267,7 @@ class BackendConnection(
         require(event["type"]?.jsonPrimitive?.content == "conversation-state")
         val value = event["session"] ?: throw IllegalArgumentException("Invalid conversation state.")
         if (value is JsonNull) {
-            mutableState.update { it.copy(sessionId = null, sessionStatus = null) }
+            mutableState.update { it.copy(sessionId = null, sessionStatus = null, conversation = null) }
             return
         }
         val session = value.jsonObject
@@ -266,6 +280,49 @@ class BackendConnection(
             saved = ConversationTarget(cwd, path, id)
             onSelected(saved!!)
         }
-        mutableState.update { it.copy(sessionId = id, sessionStatus = status) }
+        val idle = session.requiredBoolean("idle")
+        val canSend = session["canSend"]?.let { session.requiredBoolean("canSend") } ?: false
+        val queues = session["queues"]?.jsonObject
+        val steering = queues?.texts("steering") ?: emptyList()
+        val followUp = queues?.texts("followUp") ?: emptyList()
+        mutableState.update {
+            it.copy(
+                sessionId = id,
+                sessionStatus = status,
+                conversation = ConversationState(
+                    transcriptSnapshot(session, it.conversation?.transcript),
+                    idle,
+                    canSend,
+                    steering,
+                    followUp,
+                ),
+            )
+        }
+    }
+
+    private fun updateConversation(data: String) {
+        val event = Json.parseToJsonElement(data).jsonObject
+        mutableState.update { state ->
+            val conversation = state.conversation ?: return@update state
+            val transcript = updateTranscript(conversation.transcript, event)
+            if (transcript == conversation.transcript) state
+            else state.copy(conversation = conversation.copy(transcript = requireNotNull(transcript)))
+        }
+    }
+}
+
+private fun JsonObject.requiredBoolean(key: String): Boolean {
+    val value = this[key] as? JsonPrimitive
+    require(value != null && !value.isString) { "Invalid conversation $key." }
+    return value.booleanOrNull ?: throw IllegalArgumentException("Invalid conversation $key.")
+}
+
+private fun JsonObject.texts(key: String): List<String> {
+    val values = this[key] as? JsonArray
+        ?: throw IllegalArgumentException("Invalid conversation queue.")
+    return values.map {
+        val value = it as? JsonPrimitive
+        require(value != null && value.isString) { "Invalid conversation queue." }
+        value.contentOrNull ?: throw IllegalArgumentException("Invalid conversation queue.")
     }
 }

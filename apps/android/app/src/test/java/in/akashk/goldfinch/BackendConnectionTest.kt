@@ -10,6 +10,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -19,6 +22,58 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class BackendConnectionTest {
+    @Test
+    fun `receives snapshots and streaming updates for the selected session`(): Unit = runBlocking {
+        val released = CompletableDeferred<Unit>()
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/controller" -> json("""{"id":"lease"}""")
+                request.path!!.startsWith("/api/events?") -> stream(
+                    discovery,
+                    keepOpen = true,
+                    session = """{"sessionId":"one","cwd":"/project","sessionFile":"/one","status":"ready","canSend":true,"queues":{"steering":["next"],"followUp":[]}}""",
+                    extraEvents = """
+                        event: conversation-event
+                        data: {"type":"conversation-event","sessionId":"one","messageId":"live","event":{"type":"message_start","message":{"role":"assistant","content":[]}}}
+
+                        event: conversation-event
+                        data: {"type":"conversation-event","sessionId":"one","messageId":"live","event":{"type":"message_update","assistantMessageEvent":{"type":"text_start","contentIndex":0},"contentBlock":{"type":"text","text":""}}}
+
+                        event: conversation-event
+                        data: {"type":"conversation-event","sessionId":"one","messageId":"live","event":{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"Hello"}}}
+
+                    """.trimIndent() + "\n\n",
+                )
+                request.path == "/api/controller/release" -> {
+                    released.complete(Unit)
+                    json("""{"ok":true}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val connection = BackendConnection(scope, OkHttpClient()) {}
+        try {
+            connection.connect(server.url("/").toString(), null)
+            val state = withTimeout(10_000) {
+                connection.state.first {
+                    it.conversation?.transcript?.streaming?.message?.get("content")
+                        ?.jsonArray?.firstOrNull()?.jsonObject?.get("text")?.jsonPrimitive?.content == "Hello"
+                }
+            }
+            val conversation = requireNotNull(state.conversation)
+            assertEquals(true, conversation.canSend)
+            assertEquals(listOf("next"), conversation.steering)
+        } finally {
+            connection.disconnect()
+            withTimeout(10_000) { released.await() }
+            scope.cancel()
+            server.shutdown()
+        }
+    }
+
     @Test
     fun `accepts a foundation event without the optional path style`(): Unit = runBlocking {
         val released = CompletableDeferred<Unit>()
@@ -358,12 +413,15 @@ class BackendConnectionTest {
         padding: Int = 0,
         session: String = "null",
         pathStyle: String = ",\"pathStyle\":\"posix\"",
+        extraEvents: String = "",
     ): MockResponse {
+        val snapshot = if (session == "null") session else
+            session.dropLast(1) + ""","idle":true,"entries":[]}"""
         val events = "event: foundation-state\ndata: " +
             """{"type":"foundation-state","appVersion":"1"$pathStyle,"settings":{}}""" +
             "\n\nevent: conversation-state\ndata: " +
-            """{"type":"conversation-state","session":$session}""" +
-            "\n\nevent: session-discovery\ndata: $discovery\n\n"
+            """{"type":"conversation-state","session":$snapshot}""" +
+            "\n\nevent: session-discovery\ndata: $discovery\n\n" + extraEvents
         return MockResponse().setHeader("Content-Type", "text/event-stream")
             .setBody(events + if (keepOpen) ":" + " ".repeat(1_000_000) else ":" + " ".repeat(padding))
             .throttleBody(1024, 100, TimeUnit.MILLISECONDS)
