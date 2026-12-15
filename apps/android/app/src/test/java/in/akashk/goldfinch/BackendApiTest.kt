@@ -63,4 +63,47 @@ class BackendApiTest {
         assertEquals(409, error.status)
         assertEquals("Connection expired.", error.message)
     }
+
+    @Test
+    fun `conversation controls use the controller and queue recall contract`() {
+        server.enqueue(MockResponse().setResponseCode(202).setBody("""{"ok":true}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true,"recallId":"receipt"}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true,"count":2}"""))
+        server.enqueue(MockResponse().setBody("""{"status":"claimed"}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+
+        api.send("lease", "session", "message", SendMode.FollowUp)
+        api.stop("lease", "session")
+        assertEquals(2, api.recall("lease", "session"))
+        assertEquals(RecallClaim.Claimed, api.claimRecall("lease", "session", "receipt", true))
+        api.acknowledgeRecall("lease", "session", "receipt")
+
+        val expected = listOf(
+            "/prompt" to """{"sessionId":"session","text":"message","mode":"followUp"}""",
+            "/stop" to """{"sessionId":"session"}""",
+            "/recall" to """{"sessionId":"session"}""",
+            "/recall/claim" to """{"sessionId":"session","id":"receipt","review":true}""",
+            "/recall/acknowledge" to """{"sessionId":"session","id":"receipt"}""",
+        )
+        for ((path, body) in expected) {
+            val request = server.takeRequest()
+            assertEquals("/backend/api/conversation$path", request.path)
+            assertEquals("lease", request.getHeader("x-goldfinch-controller"))
+            assertEquals(body, request.body.readUtf8())
+        }
+    }
+
+    @Test
+    fun `conversation controls reject malformed success responses`() {
+        server.enqueue(MockResponse().setBody("""{"ok":false}"""))
+        assertThrows(IllegalArgumentException::class.java) {
+            api.send("lease", "session", "message", SendMode.Steer)
+        }
+        server.enqueue(MockResponse().setBody("""{"ok":true,"count":"2"}"""))
+        assertThrows(IllegalArgumentException::class.java) { api.recall("lease", "session") }
+        server.enqueue(MockResponse().setBody("""{"status":"unexpected"}"""))
+        assertThrows(IllegalArgumentException::class.java) {
+            api.claimRecall("lease", "session", "receipt", false)
+        }
+    }
 }

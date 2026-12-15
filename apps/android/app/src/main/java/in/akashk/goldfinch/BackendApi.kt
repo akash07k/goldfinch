@@ -23,6 +23,18 @@ data class ConversationTarget(
     val sessionId: String? = null,
 )
 
+enum class SendMode(val wireValue: String) {
+    Steer("steer"),
+    FollowUp("followUp"),
+}
+
+enum class RecallClaim(val wireValue: String) {
+    Claimed("claimed"),
+    Other("other"),
+    Review("review"),
+    Gone("gone"),
+}
+
 class BackendApi(endpoint: String, private val client: OkHttpClient) {
     val endpoint: String
 
@@ -57,6 +69,52 @@ class BackendApi(endpoint: String, private val client: OkHttpClient) {
         }
         return post("/api/conversation/open", controller, body)
             .requiredString("sessionId", "Invalid conversation response.")
+    }
+
+    fun send(controller: String, sessionId: String, text: String, mode: SendMode) {
+        require(text.isNotBlank()) { "Enter a message." }
+        val body = buildJsonObject {
+            require(sessionId.isNotBlank()) { "The conversation is no longer open." }
+            put("sessionId", sessionId)
+            put("text", text)
+            put("mode", mode.wireValue)
+        }
+        post("/api/conversation/prompt", controller, body).requireOk()
+    }
+
+    fun stop(controller: String, sessionId: String) {
+        post("/api/conversation/stop", controller, sessionBody(sessionId)).requireOk()
+    }
+
+    fun recall(controller: String, sessionId: String): Int {
+        val result = post("/api/conversation/recall", controller, sessionBody(sessionId))
+        result.requireOk()
+        val count = (result["count"] as? JsonPrimitive)?.takeIf { !it.isString }
+            ?.contentOrNull?.toIntOrNull()
+        require(count != null && count >= 0) { "Invalid queue recall response." }
+        return count
+    }
+
+    fun claimRecall(controller: String, sessionId: String, id: String, review: Boolean): RecallClaim {
+        val body = buildJsonObject {
+            require(sessionId.isNotBlank() && id.isNotBlank()) { "Invalid queue recall." }
+            put("sessionId", sessionId)
+            put("id", id)
+            put("review", review)
+        }
+        val status = post("/api/conversation/recall/claim", controller, body)
+            .requiredString("status", "Invalid queue recall claim.")
+        return RecallClaim.entries.find { it.wireValue == status }
+            ?: throw IllegalArgumentException("Invalid queue recall claim.")
+    }
+
+    fun acknowledgeRecall(controller: String, sessionId: String, id: String) {
+        val body = buildJsonObject {
+            require(sessionId.isNotBlank() && id.isNotBlank()) { "Invalid queue recall." }
+            put("sessionId", sessionId)
+            put("id", id)
+        }
+        post("/api/conversation/recall/acknowledge", controller, body).requireOk()
     }
 
     fun eventRequest(controller: String, sessionId: String?): Request {
@@ -94,6 +152,15 @@ class BackendApi(endpoint: String, private val client: OkHttpClient) {
         }
         return value
     }
+}
+
+private fun sessionBody(sessionId: String): JsonObject = buildJsonObject {
+    require(sessionId.isNotBlank()) { "The conversation is no longer open." }
+    put("sessionId", sessionId)
+}
+
+private fun JsonObject.requireOk() {
+    require(this["ok"] == JsonPrimitive(true)) { "The backend returned an invalid response." }
 }
 
 private fun JsonObject.requiredString(key: String, message: String): String {
