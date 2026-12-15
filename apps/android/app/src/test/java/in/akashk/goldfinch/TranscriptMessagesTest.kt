@@ -47,4 +47,16 @@ class TranscriptMessagesTest {
         val transcript = Transcript("one", listOf(entry("user", """{"role":"user","content":[{"type":"unknown"}]}""")), null)
         assertThrows(IllegalArgumentException::class.java) { conversationMessages(transcript) }
     }
+
+    @Test
+    fun `response failures do not change original Markdown`() {
+        val transcript = Transcript(
+            "one",
+            listOf(entry("response", """{"role":"assistant","content":[{"type":"text","text":"**Partial**"}],"stopReason":"error","errorMessage":"Network error"}""")),
+            null,
+        )
+        val message = conversationMessages(transcript).single()
+        assertEquals("**Partial**", message.markdown)
+        assertEquals(listOf("Response attempt failed: Network error"), message.errors)
+    }
 }
