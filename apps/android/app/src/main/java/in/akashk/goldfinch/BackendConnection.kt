@@ -43,6 +43,7 @@ data class ConnectionState(
     val sessionId: String? = null,
     val sessionStatus: String? = null,
     val conversation: ConversationState? = null,
+    val conversationSynced: Boolean = false,
 )
 
 data class ConversationState(
@@ -120,7 +121,7 @@ class BackendConnection(
                     if (target.sessionFile != null) onSelected(target.copy(sessionId = id))
                     mutableState.update {
                         if (it.sessionId == id) it
-                        else it.copy(sessionId = id, sessionStatus = "starting", conversation = null)
+                        else it.copy(sessionId = id, sessionStatus = "starting", conversation = null, conversationSynced = false)
                     }
                 }
             } catch (error: CancellationException) {
@@ -144,6 +145,19 @@ class BackendConnection(
         api = null
     }
 
+    fun refresh(owner: ConversationOwner) {
+        val backend = api ?: return
+        if (backend.endpoint != owner.endpoint || state.value.sessionId != owner.sessionId || !state.value.connected) return
+        val old = connection
+        old?.cancel()
+        lease = null
+        mutableState.update { it.copy(status = "Reconnecting", connected = false, conversationSynced = false) }
+        connection = scope.launch {
+            old?.join()
+            reconnect(backend)
+        }
+    }
+
     suspend fun send(owner: ConversationOwner, text: String, mode: SendMode) =
         action(owner) { backend, controller -> backend.send(controller, owner.sessionId, text, mode) }
 
@@ -164,7 +178,8 @@ class BackendConnection(
         val controller = lease
         check(
             backend != null && controller != null && state.value.connected &&
-                backend.endpoint == owner.endpoint && state.value.sessionId == owner.sessionId,
+                state.value.conversationSynced && backend.endpoint == owner.endpoint &&
+                state.value.sessionId == owner.sessionId,
         ) {
             "The conversation is not connected."
         }
@@ -229,7 +244,11 @@ class BackendConnection(
                     lease = null
                     if (api === backend) {
                         mutableState.update {
-                            it.copy(status = if (wasConnected) "Reconnecting" else "Connecting", connected = false)
+                            it.copy(
+                                status = if (wasConnected) "Reconnecting" else "Connecting",
+                                connected = false,
+                                conversationSynced = false,
+                            )
                         }
                     }
                 }
@@ -311,7 +330,9 @@ class BackendConnection(
         require(event["type"]?.jsonPrimitive?.content == "conversation-state")
         val value = event["session"] ?: throw IllegalArgumentException("Invalid conversation state.")
         if (value is JsonNull) {
-            mutableState.update { it.copy(sessionId = null, sessionStatus = null, conversation = null) }
+            mutableState.update {
+                it.copy(sessionId = null, sessionStatus = null, conversation = null, conversationSynced = false)
+            }
             return
         }
         val session = value.jsonObject
@@ -342,6 +363,7 @@ class BackendConnection(
             it.copy(
                 sessionId = id,
                 sessionStatus = status,
+                conversationSynced = true,
                 conversation = ConversationState(
                     transcriptSnapshot(session, it.conversation?.transcript),
                     idle,

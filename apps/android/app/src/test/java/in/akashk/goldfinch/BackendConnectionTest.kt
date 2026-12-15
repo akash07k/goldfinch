@@ -460,6 +460,102 @@ class BackendConnectionTest {
     }
 
     @Test
+    fun `reconnection does not allow actions until a fresh session snapshot arrives`(): Unit = runBlocking {
+        val claims = AtomicInteger()
+        val released = CompletableDeferred<Unit>()
+        val server = MockWebServer()
+        val session = """{"sessionId":"one","cwd":"/project","sessionFile":"/one","status":"ready"}"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/controller" -> json("""{"id":"lease${claims.incrementAndGet()}"}""")
+                request.path!!.startsWith("/api/events?") -> {
+                    if (claims.get() == 1) stream(discovery, keepOpen = false, padding = 8_192, session = session)
+                    else {
+                        val foundation = """event: foundation-state
+data: {"type":"foundation-state","appVersion":"1","settings":{}}
+
+""".trimIndent() + "\n\n"
+                        val snapshot = """event: conversation-state
+data: {"type":"conversation-state","session":{"sessionId":"one","status":"ready","idle":true,"entries":[]}}
+
+""".trimIndent() + "\n\n"
+                        MockResponse().setHeader("Content-Type", "text/event-stream")
+                            .setBody(foundation + ":" + " ".repeat(8_192) + "\n\n" + snapshot + ":" + " ".repeat(1_000_000))
+                            .throttleBody(1024, 100, TimeUnit.MILLISECONDS)
+                    }
+                }
+                request.path == "/api/controller/release" -> {
+                    if (claims.get() >= 2) released.complete(Unit)
+                    json("""{"ok":true}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val connection = BackendConnection(scope, OkHttpClient()) {}
+        try {
+            connection.connect(server.url("/").toString(), null)
+            withTimeout(10_000) { connection.state.first { it.conversationSynced } }
+            val waiting = withTimeout(15_000) {
+                connection.state.first { claims.get() >= 2 && it.connected && !it.conversationSynced }
+            }
+            assertEquals("one", waiting.sessionId)
+            val owner = ConversationOwner(server.url("/").toString().trimEnd('/'), "one")
+            assertThrows(IllegalStateException::class.java) {
+                runBlocking { connection.send(owner, "message", SendMode.Steer) }
+            }
+            withTimeout(10_000) { connection.state.first { it.conversationSynced } }
+        } finally {
+            connection.disconnect()
+            if (claims.get() >= 2) withTimeout(10_000) { released.await() }
+            scope.cancel()
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `refresh reconnects the selected conversation only`() = runBlocking {
+        val claims = AtomicInteger()
+        val releases = AtomicInteger()
+        val released = CompletableDeferred<Unit>()
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/controller" -> json("""{"id":"lease${claims.incrementAndGet()}"}""")
+                request.path!!.startsWith("/api/events?") -> stream(
+                    discovery,
+                    keepOpen = true,
+                    session = """{"sessionId":"one","cwd":"/project","sessionFile":"/one","status":"ready"}""",
+                )
+                request.path == "/api/controller/release" -> {
+                    if (releases.incrementAndGet() >= 2) released.complete(Unit)
+                    json("""{"ok":true}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val connection = BackendConnection(scope, OkHttpClient()) {}
+        try {
+            connection.connect(server.url("/").toString(), null)
+            withTimeout(10_000) { connection.state.first { it.conversationSynced } }
+            val owner = ConversationOwner(server.url("/").toString().trimEnd('/'), "one")
+            connection.refresh(owner.copy(sessionId = "other"))
+            assertEquals(1, claims.get())
+            connection.refresh(owner)
+            withTimeout(10_000) { connection.state.first { claims.get() >= 2 && it.conversationSynced } }
+            assertEquals("one", connection.state.value.sessionId)
+        } finally {
+            connection.disconnect()
+            if (claims.get() >= 2) withTimeout(10_000) { released.await() }
+            scope.cancel()
+            server.shutdown()
+        }
+    }
+
+    @Test
     fun `reopens the saved session when the backend loses it on reconnect`(): Unit = runBlocking {
         val claims = AtomicInteger()
         val opens = AtomicInteger()

@@ -1,6 +1,7 @@
 package `in`.akashk.goldfinch
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -32,7 +33,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
 class MainActivity : ComponentActivity() {
@@ -105,6 +110,7 @@ class MainActivity : ComponentActivity() {
                         } else connect()
                     },
                     onOpen = connection::open,
+                    connection = connection,
                 )
             }
         }
@@ -117,6 +123,17 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private object DraftSessions {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val editors = mutableMapOf<ConversationOwner, DraftEditor>()
+
+    fun editor(context: Context, owner: ConversationOwner): DraftEditor =
+        editors.getOrPut(owner) {
+            val store = DraftStore(context.getSharedPreferences("drafts", Context.MODE_PRIVATE))
+            DraftEditor(store, owner.endpoint, owner.sessionId, scope)
+        }
+}
+
 @Composable
 private fun ConnectionScreen(
     address: String,
@@ -126,13 +143,31 @@ private fun ConnectionScreen(
     state: ConnectionState,
     onConnect: () -> Unit,
     onOpen: (ConversationTarget) -> Unit,
+    connection: BackendConnection,
 ) {
     var cwd by remember { mutableStateOf("") }
     var showSessions by remember { mutableStateOf(false) }
-    if (state.sessionId != null && !showSessions) {
-        ConversationScreen(state, onSessions = { showSessions = true })
+    val endpoint = state.endpoint
+    val sessionId = state.sessionId
+    if (endpoint != null && sessionId != null && !showSessions) {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val owner = remember(endpoint, sessionId) { ConversationOwner(endpoint, sessionId) }
+        val editor = remember(owner) { DraftSessions.editor(context.applicationContext, owner) }
+        ConversationScreen(
+            state = state,
+            editor = editor,
+            onSend = { mode ->
+                DraftSessions.scope.launch {
+                    val refresh = editor.send(mode) { text, selected -> connection.send(owner, text, selected) }
+                    if (refresh) connection.refresh(owner)
+                }
+            },
+            onReviewSend = { DraftSessions.scope.launch { editor.markSendReviewed() } },
+            onSessions = { showSessions = true },
+        )
         return
     }
+
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -173,6 +208,7 @@ private fun ConnectionScreen(
                         }) { Text("New") }
                     }
                 }
+
                 items(directory.sessions, key = { it.path }) { session ->
                     TextButton(enabled = state.connected, onClick = {
                         showSessions = false

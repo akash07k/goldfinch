@@ -52,37 +52,37 @@ class DraftEditor(
         scope.launch { saveLatest() }
     }
 
-    suspend fun send(mode: SendMode, request: suspend (String, SendMode) -> Unit) {
-        if (!beginWork()) return
+    suspend fun send(mode: SendMode, request: suspend (String, SendMode) -> Unit): Boolean {
+        if (!beginWork()) return false
         try {
             val draft = requireNotNull(state.value.draft)
             if (draft.uncertainSend) {
                 fail("Review the previous send before sending again.")
-                return
+                return false
             }
             if (draft.text.isBlank()) {
                 fail("Enter a message.")
-                return
+                return false
             }
-            if (!save(draft.copy(uncertainSend = true), "Cannot save the draft. The message was not sent.")) return
+            if (!save(draft.copy(uncertainSend = true), "Cannot save the draft. The message was not sent.")) return false
             try {
                 request(draft.text, mode)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: IOException) {
                 fail("The message may have been sent. Review the conversation before sending again.")
-                return
+                return true
             } catch (error: BackendException) {
                 fail("The message may have been sent. Review the conversation before sending again: ${error.message}")
-                return
+                return true
             } catch (error: IllegalArgumentException) {
                 fail("The message may have been sent. Review the conversation before sending again.")
-                return
+                return true
             } catch (error: IllegalStateException) {
                 fail("The message may have been sent. Review the conversation before sending again.")
-                return
+                return true
             }
-            save(
+            return !save(
                 draft.copy(text = "", uncertainSend = false),
                 "The message was sent, but its draft could not be cleared. Review it before sending again.",
             )
