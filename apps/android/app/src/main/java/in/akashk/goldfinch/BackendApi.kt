@@ -10,10 +10,13 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.BufferedSink
 
 class BackendException(message: String, val status: Int) : Exception(message)
 
@@ -37,6 +40,11 @@ enum class RecallClaim(val wireValue: String) {
 
 class BackendApi(endpoint: String, private val client: OkHttpClient) {
     val endpoint: String
+    private val requestClient = client.newBuilder()
+        .retryOnConnectionFailure(false)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
 
     init {
         val parsed = endpoint.trim().toHttpUrlOrNull()
@@ -133,9 +141,15 @@ class BackendApi(endpoint: String, private val client: OkHttpClient) {
         val content = (body?.toString() ?: "").toRequestBody(
             if (body == null) null else "application/json".toMediaType(),
         )
-        val request = Request.Builder().url("$endpoint$path").post(content)
+        val oneShot = object : RequestBody() {
+            override fun contentType(): MediaType? = content.contentType()
+            override fun contentLength(): Long = content.contentLength()
+            override fun isOneShot(): Boolean = true
+            override fun writeTo(sink: BufferedSink) = content.writeTo(sink)
+        }
+        val request = Request.Builder().url("$endpoint$path").post(oneShot)
         if (controller != null) request.header("x-goldfinch-controller", controller)
-        client.newCall(request.build()).execute().use { response ->
+        requestClient.newCall(request.build()).execute().use { response ->
             return response.readJson()
         }
     }
