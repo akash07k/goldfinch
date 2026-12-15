@@ -34,8 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
@@ -225,12 +223,10 @@ private fun MessageItem(
         }
         "${tool.name}: $status"
     }
-    val description = (listOf(label, preview, tools) + message.errors).filter(String::isNotBlank).joinToString(". ")
     Column(
         Modifier.fillMaxWidth()
             .combinedClickable(onClick = onOpen, onLongClick = if (canCopy || onRecallAll != null) ({ menuOpen = true }) else null)
-            .clearAndSetSemantics {
-                contentDescription = description
+            .semantics(mergeDescendants = true) {
                 onClick(label = "Open message") { onOpen(); true }
                 customActions = buildList {
                     if (canCopy) add(CustomAccessibilityAction("Copy response as Markdown") { copy(); true })
