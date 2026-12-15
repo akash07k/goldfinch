@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import java.io.IOException
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -34,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -153,9 +155,48 @@ private fun ConnectionScreen(
         val context = androidx.compose.ui.platform.LocalContext.current
         val owner = remember(endpoint, sessionId) { ConversationOwner(endpoint, sessionId) }
         val editor = remember(owner) { DraftSessions.editor(context.applicationContext, owner) }
+        val recovery = remember(owner, connection) {
+            RecallRecovery(
+                DraftSessions.scope,
+                claim = { id, review -> connection.claimRecall(owner, id, review) },
+                restore = editor::restore,
+                acknowledge = { id -> connection.acknowledgeRecall(owner, id) },
+            )
+        }
+        var controlBusy by remember(owner) { mutableStateOf(false) }
+        var controlError by remember(owner) { mutableStateOf<String?>(null) }
+        fun runControl(name: String, action: suspend () -> Unit) {
+            if (controlBusy) return
+            controlBusy = true
+            controlError = null
+            DraftSessions.scope.launch {
+                try {
+                    action()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: IOException) {
+                    controlError = "$name may not have completed. Review the refreshed conversation."
+                    connection.refresh(owner)
+                } catch (error: BackendException) {
+                    controlError = "$name may not have completed: ${error.message}"
+                    connection.refresh(owner)
+                } catch (error: IllegalArgumentException) {
+                    controlError = "$name may not have completed. Review the refreshed conversation."
+                    connection.refresh(owner)
+                } catch (error: IllegalStateException) {
+                    controlError = "$name may not have completed. Review the refreshed conversation."
+                    connection.refresh(owner)
+                } finally {
+                    controlBusy = false
+                }
+            }
+        }
         ConversationScreen(
             state = state,
             editor = editor,
+            recovery = recovery,
+            controlBusy = controlBusy,
+            controlError = controlError,
             onSend = { mode ->
                 DraftSessions.scope.launch {
                     val refresh = editor.send(mode) { text, selected -> connection.send(owner, text, selected) }
@@ -163,6 +204,8 @@ private fun ConnectionScreen(
                 }
             },
             onReviewSend = { DraftSessions.scope.launch { editor.markSendReviewed() } },
+            onStop = { runControl("Stop") { connection.stop(owner) } },
+            onRecall = { runControl("Queue recall") { connection.recall(owner) } },
             onSessions = { showSessions = true },
         )
         return

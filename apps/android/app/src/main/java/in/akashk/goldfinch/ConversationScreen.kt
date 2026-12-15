@@ -1,5 +1,6 @@
 package `in`.akashk.goldfinch
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Button
@@ -44,13 +47,23 @@ import androidx.compose.ui.unit.dp
 fun ConversationScreen(
     state: ConnectionState,
     editor: DraftEditor,
+    recovery: RecallRecovery,
+    controlBusy: Boolean,
+    controlError: String?,
     onSend: (SendMode) -> Unit,
     onReviewSend: () -> Unit,
+    onStop: () -> Unit,
+    onRecall: () -> Unit,
     onSessions: () -> Unit,
 ) {
     val conversation = state.conversation
     val draftState by editor.state.collectAsState()
+    val recoveryState by recovery.state.collectAsState()
     var selected by remember(state.sessionId) { mutableStateOf<ConversationMessage?>(null) }
+    var reviewId by remember(state.sessionId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.conversationSynced, conversation?.recalls) {
+        if (state.conversationSynced && conversation != null) recovery.observe(conversation.recalls)
+    }
     val listState = rememberLazyListState()
     var follow by remember(state.sessionId) { mutableStateOf(true) }
     LaunchedEffect(listState) {
@@ -65,6 +78,17 @@ fun ConversationScreen(
         val count = conversation?.completionCount ?: 0
         if (count > lastCompletion) completion = "Assistant response complete"
         lastCompletion = count
+    }
+    val reviewed = recoveryState.review.find { it.id == reviewId }
+    if (reviewed != null) {
+        RecallReviewScreen(
+            receipt = reviewed,
+            busy = reviewed.id in recoveryState.processing || !state.connected || !state.conversationSynced,
+            error = recoveryState.error,
+            onRestore = { recovery.recover(reviewed) },
+            onBack = { reviewId = null },
+        )
+        return
     }
     selected?.let { message ->
         val latest = if (conversation?.idle == true) {
@@ -87,6 +111,9 @@ fun ConversationScreen(
         Text(state.status)
         Text(completion, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        controlError?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+        recoveryState.error?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+        recoveryState.notice?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         if (conversation == null) {
             Text("Conversation ${state.sessionStatus.orEmpty()}")
             return@Column
@@ -98,6 +125,7 @@ fun ConversationScreen(
             return@Column
         }
         val count = messages.size + conversation.steering.size + conversation.followUp.size
+        val canControl = state.connected && state.conversationSynced && !controlBusy
         LaunchedEffect(messages, conversation.steering, conversation.followUp) {
             if (follow && count > 0) listState.scrollToItem(count - 1, Int.MAX_VALUE)
         }
@@ -110,6 +138,7 @@ fun ConversationScreen(
                     ConversationMessage("steering:$index", MessageRole.User, text, emptyList()),
                     label = "Pending steering",
                     onOpen = { selected = ConversationMessage("steering:$index", MessageRole.User, text, emptyList()) },
+                    onRecallAll = onRecall.takeIf { canControl },
                 )
             }
             itemsIndexed(conversation.followUp, key = { index, _ -> "follow-up:$index" }) { index, text ->
@@ -117,7 +146,13 @@ fun ConversationScreen(
                     ConversationMessage("follow-up:$index", MessageRole.User, text, emptyList()),
                     label = "Pending follow-up",
                     onOpen = { selected = ConversationMessage("follow-up:$index", MessageRole.User, text, emptyList()) },
+                    onRecallAll = onRecall.takeIf { canControl },
                 )
+            }
+        }
+        if (recoveryState.review.isNotEmpty()) {
+            TextButton(onClick = { reviewId = recoveryState.review.first().id }) {
+                Text("Review recalled messages (${recoveryState.review.size})")
             }
         }
         val draft = draftState.draft
@@ -150,6 +185,7 @@ fun ConversationScreen(
             }
             if (!conversation.idle) {
                 Button(enabled = canSend, onClick = { onSend(SendMode.FollowUp) }) { Text("Follow-up") }
+                Button(enabled = canControl, onClick = onStop) { Text("Stop") }
             }
         }
     }
@@ -161,6 +197,7 @@ private fun MessageItem(
     message: ConversationMessage,
     label: String = if (message.role == MessageRole.User) "You" else "Assistant",
     onOpen: () -> Unit,
+    onRecallAll: (() -> Unit)? = null,
 ) {
     val clipboard = LocalClipboardManager.current
     var menuOpen by remember { mutableStateOf(false) }
@@ -179,14 +216,14 @@ private fun MessageItem(
     val description = (listOf(label, preview, tools) + message.errors).filter(String::isNotBlank).joinToString(". ")
     Column(
         Modifier.fillMaxWidth()
-            .combinedClickable(onClick = onOpen, onLongClick = if (canCopy) ({ menuOpen = true }) else null)
+            .combinedClickable(onClick = onOpen, onLongClick = if (canCopy || onRecallAll != null) ({ menuOpen = true }) else null)
             .clearAndSetSemantics {
                 contentDescription = description
                 onClick(label = "Open message") { onOpen(); true }
-                if (canCopy) customActions = listOf(CustomAccessibilityAction("Copy response as Markdown") {
-                    copy()
-                    true
-                })
+                customActions = buildList {
+                    if (canCopy) add(CustomAccessibilityAction("Copy response as Markdown") { copy(); true })
+                    if (onRecallAll != null) add(CustomAccessibilityAction("Recall all queued messages") { onRecallAll(); true })
+                }
             }
             .padding(vertical = 12.dp),
     ) {
@@ -195,10 +232,42 @@ private fun MessageItem(
         if (tools.isNotEmpty()) Text(tools, style = MaterialTheme.typography.labelMedium)
         message.errors.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            DropdownMenuItem(text = { Text("Copy response as Markdown") }, onClick = {
-                copy()
-                menuOpen = false
-            })
+            if (canCopy) {
+                DropdownMenuItem(text = { Text("Copy response as Markdown") }, onClick = {
+                    copy()
+                    menuOpen = false
+                })
+            }
+            if (onRecallAll != null) {
+                DropdownMenuItem(text = { Text("Recall all queued messages") }, onClick = {
+                    onRecallAll()
+                    menuOpen = false
+                })
+            }
         }
+    }
+}
+
+@Composable
+private fun RecallReviewScreen(
+    receipt: RecallReceipt,
+    busy: Boolean,
+    error: String?,
+    onRestore: () -> Unit,
+    onBack: () -> Unit,
+) {
+    BackHandler(onBack = onBack)
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
+        TextButton(onClick = onBack) { Text("Back to conversation") }
+        Text("Review recalled messages", style = MaterialTheme.typography.headlineSmall)
+        if (receipt.uncertain) {
+            Text("The queue may not have been cleared. Check the conversation before restoring these messages.")
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            receipt.steering.forEach { Text("Steering: $it") }
+            receipt.followUp.forEach { Text("Follow-up: $it") }
+        }
+        error?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+        Button(enabled = !busy, onClick = onRestore) { Text("Restore to draft") }
     }
 }
