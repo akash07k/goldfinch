@@ -82,8 +82,12 @@ class BackendApi(endpoint: String, private val client: OkHttpClient) {
         post("/api/conversation/prompt", controller, body).requireOk()
     }
 
-    fun stop(controller: String, sessionId: String) {
-        post("/api/conversation/stop", controller, sessionBody(sessionId)).requireOk()
+    fun stop(controller: String, sessionId: String): String? {
+        val result = post("/api/conversation/stop", controller, sessionBody(sessionId))
+        result.requireOk()
+        return result["recallId"]?.let {
+            result.requiredString("recallId", "Invalid stop recall receipt.")
+        }
     }
 
     fun recall(controller: String, sessionId: String): Int {

@@ -69,8 +69,8 @@ class BackendConnection(
     private val mutableState = MutableStateFlow(ConnectionState())
     val state = mutableState.asStateFlow()
     private var connection: Job? = null
-    private var api: BackendApi? = null
-    private var lease: String? = null
+    @Volatile private var api: BackendApi? = null
+    @Volatile private var lease: String? = null
     private var saved: ConversationTarget? = null
     private var opening = false
     private var restorePending = false
@@ -138,6 +138,34 @@ class BackendConnection(
         connection = null
         lease = null
         api = null
+    }
+
+    suspend fun send(sessionId: String, text: String, mode: SendMode) =
+        action(sessionId) { backend, controller -> backend.send(controller, sessionId, text, mode) }
+
+    suspend fun stop(sessionId: String): String? =
+        action(sessionId) { backend, controller -> backend.stop(controller, sessionId) }
+
+    suspend fun recall(sessionId: String): Int =
+        action(sessionId) { backend, controller -> backend.recall(controller, sessionId) }
+
+    suspend fun claimRecall(sessionId: String, id: String, review: Boolean): RecallClaim =
+        action(sessionId) { backend, controller -> backend.claimRecall(controller, sessionId, id, review) }
+
+    suspend fun acknowledgeRecall(sessionId: String, id: String) =
+        action(sessionId) { backend, controller -> backend.acknowledgeRecall(controller, sessionId, id) }
+
+    private suspend fun <T> action(sessionId: String, request: (BackendApi, String) -> T): T {
+        val backend = api
+        val controller = lease
+        check(backend != null && controller != null && state.value.connected && state.value.sessionId == sessionId) {
+            "The conversation is not connected."
+        }
+        val result = withContext(Dispatchers.IO) { request(backend, controller) }
+        if (api !== backend || lease != controller || state.value.sessionId != sessionId) {
+            throw IOException("The connection changed while the request was in progress; its outcome may be uncertain.")
+        }
+        return result
     }
 
     private suspend fun reconnect(backend: BackendApi) {
