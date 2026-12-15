@@ -30,12 +30,14 @@ class DraftEditorTest {
             editor.ready()
             editor.edit("Hello")
             editor.saved("Hello")
-            editor.send(SendMode.FollowUp) { text, mode ->
+            val refresh = editor.send(SendMode.FollowUp) { text, mode ->
                 assertEquals("Hello", text)
                 assertEquals(SendMode.FollowUp, mode)
                 assertEquals(StoredDraft("Hello", true), store.read("backend", "one"))
                 editor.edit("ignored while sending")
+                assertFalse(editor.send(SendMode.Steer) { _, _ -> error("Overlapping send") })
             }
+            assertFalse(refresh)
             assertEquals(StoredDraft(), store.read("backend", "one"))
             assertEquals(StoredDraft(), editor.state.value.draft)
         } finally {
@@ -52,12 +54,12 @@ class DraftEditorTest {
             editor.ready()
             editor.edit("Keep me")
             editor.saved("Keep me")
-            editor.send(SendMode.Steer) { _, _ -> throw IOException("Disconnected") }
+            assertTrue(editor.send(SendMode.Steer) { _, _ -> throw IOException("Disconnected") })
             val reopened = DraftEditor(store, "backend", "one", scope)
             reopened.ready()
             assertEquals(StoredDraft("Keep me", true), reopened.state.value.draft)
             var requests = 0
-            reopened.send(SendMode.Steer) { _, _ -> requests++ }
+            assertFalse(reopened.send(SendMode.Steer) { _, _ -> requests++ })
             assertEquals(0, requests)
             reopened.markSendReviewed()
             reopened.send(SendMode.Steer) { _, _ -> requests++ }
@@ -79,7 +81,7 @@ class DraftEditorTest {
             editor.saved("Keep me")
             preferences.succeed.set(false)
             var sent = false
-            editor.send(SendMode.Steer) { _, _ -> sent = true }
+            assertFalse(editor.send(SendMode.Steer) { _, _ -> sent = true })
             assertFalse(sent)
             assertEquals("Keep me", editor.state.value.draft?.text)
             assertTrue(editor.state.value.error!!.contains("not sent"))
@@ -98,7 +100,7 @@ class DraftEditorTest {
             editor.ready()
             editor.edit("Keep me")
             editor.saved("Keep me")
-            editor.send(SendMode.Steer) { _, _ -> preferences.succeed.set(false) }
+            assertTrue(editor.send(SendMode.Steer) { _, _ -> preferences.succeed.set(false) })
             assertEquals(StoredDraft("Keep me", true), editor.state.value.draft)
             assertTrue(editor.state.value.error!!.contains("could not be cleared"))
         } finally {

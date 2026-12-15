@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -13,11 +14,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,8 +41,15 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun ConversationScreen(state: ConnectionState, onSessions: () -> Unit) {
+fun ConversationScreen(
+    state: ConnectionState,
+    editor: DraftEditor,
+    onSend: (SendMode) -> Unit,
+    onReviewSend: () -> Unit,
+    onSessions: () -> Unit,
+) {
     val conversation = state.conversation
+    val draftState by editor.state.collectAsState()
     var selected by remember(state.sessionId) { mutableStateOf<ConversationMessage?>(null) }
     val listState = rememberLazyListState()
     var follow by remember(state.sessionId) { mutableStateOf(true) }
@@ -107,6 +118,38 @@ fun ConversationScreen(state: ConnectionState, onSessions: () -> Unit) {
                     label = "Pending follow-up",
                     onOpen = { selected = ConversationMessage("follow-up:$index", MessageRole.User, text, emptyList()) },
                 )
+            }
+        }
+        val draft = draftState.draft
+        OutlinedTextField(
+            value = draft?.text.orEmpty(),
+            onValueChange = editor::edit,
+            enabled = draft != null && !draftState.working,
+            label = { Text("Message") },
+            maxLines = 5,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        draftState.error?.let {
+            Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
+        }
+        if (draft?.uncertainSend == true) {
+            Text(
+                "The previous message may have been sent. Review the refreshed conversation before sending again.",
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            TextButton(
+                enabled = state.connected && state.conversationSynced && !draftState.working,
+                onClick = onReviewSend,
+            ) { Text("I reviewed the conversation") }
+        }
+        val canSend = state.connected && state.conversationSynced && conversation.canSend &&
+            draft != null && !draftState.working && !draft.uncertainSend && draft.text.isNotBlank()
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(enabled = canSend, onClick = { onSend(SendMode.Steer) }) {
+                Text(if (conversation.idle) "Send" else "Steer")
+            }
+            if (!conversation.idle) {
+                Button(enabled = canSend, onClick = { onSend(SendMode.FollowUp) }) { Text("Follow-up") }
             }
         }
     }
