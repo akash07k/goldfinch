@@ -61,8 +61,10 @@ fun conversationMessages(transcript: Transcript): List<ConversationMessage> {
                     }
                 }
                 val error = message.optionalText("errorMessage").orEmpty()
-                if (message.optionalText("stopReason") == "error" || error.isNotEmpty()) {
+                if (message.optionalText("stopReason") == "error") {
                     current.errors.add(if (error.isEmpty()) "Response attempt failed." else "Response attempt failed: $error")
+                } else if (error.isNotEmpty()) {
+                    current.errors.add(error)
                 }
             }
             "toolResult" -> {

@@ -54,6 +54,9 @@ data class ConversationState(
     val followUp: List<String>,
     val recalls: List<RecallReceipt>,
     val completionCount: Long = 0,
+    val completionMessage: String = "",
+    val outcomeId: String? = null,
+    val settlementPending: Boolean = false,
 )
 
 data class RecallReceipt(
@@ -359,7 +362,21 @@ class BackendConnection(
                 RecallReceipt(id, receipt.texts("steering"), receipt.texts("followUp"), receipt.requiredBoolean("uncertain"))
             }
         } ?: emptyList()
+        val outcome = session["responseOutcome"]?.let { value ->
+            val result = value as? JsonObject ?: throw IllegalArgumentException("Invalid response outcome.")
+            val outcomeId = (result["id"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+            require(!outcomeId.isNullOrBlank()) { "Invalid response outcome ID." }
+            val message = when ((result["status"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull) {
+                "finished" -> "Assistant response complete"
+                "stopped" -> "Assistant response stopped"
+                "failed" -> "Assistant response failed"
+                else -> throw IllegalArgumentException("Invalid response outcome status.")
+            }
+            outcomeId to message
+        }
         mutableState.update {
+            val previous = it.conversation?.takeIf { previous -> previous.transcript.sessionId == id }
+            val settled = previous?.settlementPending == true && outcome != null && outcome.first != previous.outcomeId
             it.copy(
                 sessionId = id,
                 sessionStatus = status,
@@ -371,7 +388,10 @@ class BackendConnection(
                     steering,
                     followUp,
                     recalls,
-                    it.conversation?.takeIf { previous -> previous.transcript.sessionId == id }?.completionCount ?: 0,
+                    (previous?.completionCount ?: 0) + if (settled) 1 else 0,
+                    if (settled) requireNotNull(outcome).second else previous?.completionMessage.orEmpty(),
+                    outcome?.first ?: previous?.outcomeId,
+                    previous?.settlementPending == true && !settled,
                 ),
             )
         }
@@ -382,14 +402,13 @@ class BackendConnection(
         mutableState.update { state ->
             val conversation = state.conversation ?: return@update state
             val transcript = updateTranscript(conversation.transcript, event)
-            val completion = if (
+            val settled =
                 event["sessionId"]?.jsonPrimitive?.content == conversation.transcript.sessionId &&
                 event["event"]?.jsonObject?.get("type")?.jsonPrimitive?.content == "agent_settled"
-            ) 1 else 0
-            if (transcript == conversation.transcript && completion == 0) state
+            if (transcript == conversation.transcript && !settled) state
             else state.copy(conversation = conversation.copy(
                 transcript = requireNotNull(transcript),
-                completionCount = conversation.completionCount + completion,
+                settlementPending = conversation.settlementPending || settled,
             ))
         }
     }

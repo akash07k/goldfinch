@@ -88,7 +88,7 @@ fun ConversationScreen(
     LaunchedEffect(conversation?.idle, conversation?.completionCount) {
         if (conversation?.idle == false) completion = ""
         val count = conversation?.completionCount ?: 0
-        if (count > lastCompletion) completion = "Assistant response complete"
+        if (count > lastCompletion) completion = conversation?.completionMessage.orEmpty()
         lastCompletion = count
     }
     val reviewed = recoveryState.review.find { it.id == reviewId }
