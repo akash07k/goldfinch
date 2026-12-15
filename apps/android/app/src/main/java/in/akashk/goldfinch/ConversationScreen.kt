@@ -43,6 +43,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 
+internal class TranscriptFollow {
+    private var wasScrolling = false
+    private var follow = true
+
+    fun update(scrolling: Boolean, canScrollForward: Boolean): Boolean {
+        if (scrolling || wasScrolling) follow = !canScrollForward
+        wasScrolling = scrolling
+        return follow
+    }
+}
+
 @Composable
 fun ConversationScreen(
     state: ConnectionState,
@@ -66,9 +77,10 @@ fun ConversationScreen(
     }
     val listState = rememberLazyListState()
     var follow by remember(state.sessionId) { mutableStateOf(true) }
-    LaunchedEffect(listState) {
+    val transcriptFollow = remember(state.sessionId) { TranscriptFollow() }
+    LaunchedEffect(listState, transcriptFollow) {
         snapshotFlow { listState.isScrollInProgress to listState.canScrollForward }.collect { (scrolling, canScroll) ->
-            if (scrolling) follow = !canScroll
+            follow = transcriptFollow.update(scrolling, canScroll)
         }
     }
     var lastCompletion by remember(state.sessionId) { mutableStateOf(conversation?.completionCount ?: 0) }
