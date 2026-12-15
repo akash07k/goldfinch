@@ -1,0 +1,187 @@
+package `in`.akashk.goldfinch
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import okhttp3.OkHttpClient
+
+class MainActivity : ComponentActivity() {
+    private val scope = MainScope()
+    private val client = OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS).build()
+    private lateinit var connection: BackendConnection
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val preferences = getSharedPreferences("connection", MODE_PRIVATE)
+        connection = BackendConnection(scope, client) { selected ->
+            preferences.edit().putString("cwd", selected.cwd)
+                .putString("sessionFile", selected.sessionFile)
+                .putString("sessionId", selected.sessionId).apply()
+        }
+        val initialEndpoint = preferences.getString("endpoint", "").orEmpty()
+        val initialTarget = preferences.getString("cwd", null)?.let { cwd ->
+            preferences.getString("sessionFile", null)?.let {
+                ConversationTarget(cwd, it, preferences.getString("sessionId", null))
+            }
+        }
+        if (initialEndpoint.isNotBlank()) connection.connect(initialEndpoint, initialTarget)
+
+        setContent {
+            MaterialTheme {
+                var address by remember { mutableStateOf(initialEndpoint) }
+                var addressError by remember { mutableStateOf<String?>(null) }
+                var permissionWarning by remember { mutableStateOf<String?>(null) }
+                val state by connection.state.collectAsState()
+                val connect = {
+                    try {
+                        val endpoint = BackendApi(address, client).endpoint
+                        val target = if (endpoint == preferences.getString("endpoint", null)) {
+                            preferences.getString("cwd", null)?.let { cwd ->
+                                preferences.getString("sessionFile", null)?.let {
+                                    ConversationTarget(cwd, it, preferences.getString("sessionId", null))
+                                }
+                            }
+                        } else {
+                            preferences.edit().remove("cwd").remove("sessionFile").remove("sessionId").apply()
+                            null
+                        }
+                        preferences.edit().putString("endpoint", endpoint).apply()
+                        addressError = null
+                        connection.connect(endpoint, target)
+                    } catch (error: IllegalArgumentException) {
+                        addressError = error.message
+                    }
+                }
+                val permission = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission(),
+                ) { granted ->
+                    permissionWarning = if (granted) null
+                    else "Local network access was denied. Local backends may be unreachable."
+                    connect()
+                }
+                ConnectionScreen(
+                    address = address,
+                    onAddressChange = { address = it },
+                    addressError = addressError,
+                    permissionWarning = permissionWarning,
+                    state = state,
+                    onConnect = {
+                        if (
+                            Build.VERSION.SDK_INT >= 37 &&
+                            checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) !=
+                            PackageManager.PERMISSION_GRANTED
+                        ) {
+                            permission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+                        } else connect()
+                    },
+                    onOpen = connection::open,
+                )
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        connection.disconnect()
+        scope.cancel()
+        super.onDestroy()
+    }
+}
+
+@Composable
+private fun ConnectionScreen(
+    address: String,
+    onAddressChange: (String) -> Unit,
+    addressError: String?,
+    permissionWarning: String?,
+    state: ConnectionState,
+    onConnect: () -> Unit,
+    onOpen: (ConversationTarget) -> Unit,
+) {
+    var cwd by remember { mutableStateOf("") }
+    var showSessions by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Goldfinch", style = MaterialTheme.typography.headlineSmall)
+        OutlinedTextField(
+            value = address,
+            onValueChange = onAddressChange,
+            label = { Text("Backend address") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            isError = addressError != null,
+        )
+        Button(onClick = onConnect) { Text("Connect") }
+        Text(state.status)
+        addressError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        permissionWarning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (state.sessionId != null && !showSessions) {
+            Text("Session: ${state.sessionId}")
+            Text("Status: ${state.sessionStatus.orEmpty()}")
+            TextButton(onClick = { showSessions = true }) { Text("Sessions") }
+        } else {
+            OutlinedTextField(
+                value = cwd,
+                onValueChange = { cwd = it },
+                label = { Text("Backend working directory") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Button(enabled = state.connected && cwd.isNotBlank(), onClick = {
+                showSessions = false
+                onOpen(ConversationTarget(cwd))
+            }) { Text("New session") }
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                state.directories.forEach { directory ->
+                    item {
+                        Row {
+                            Text(directory.cwd, modifier = Modifier.weight(1f))
+                            TextButton(enabled = state.connected, onClick = {
+                                showSessions = false
+                                onOpen(ConversationTarget(directory.cwd))
+                            }) { Text("New") }
+                        }
+                    }
+                    items(directory.sessions, key = { it.path }) { session ->
+                        TextButton(enabled = state.connected, onClick = {
+                            showSessions = false
+                            onOpen(ConversationTarget(session.cwd, session.path))
+                        }) { Text(session.title) }
+                    }
+                }
+            }
+        }
+    }
+}

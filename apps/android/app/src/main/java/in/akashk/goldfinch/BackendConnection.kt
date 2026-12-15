@@ -1,0 +1,271 @@
+package `in`.akashk.goldfinch
+
+import android.util.Log
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.OkHttpClient
+import okhttp3.Response
+import okhttp3.sse.EventSource
+import okhttp3.sse.EventSourceListener
+import okhttp3.sse.EventSources
+
+data class ConnectionState(
+    val status: String = "Disconnected",
+    val connected: Boolean = false,
+    val error: String? = null,
+    val directories: List<SessionDirectory> = emptyList(),
+    val sessionId: String? = null,
+    val sessionStatus: String? = null,
+)
+
+class BackendConnection(
+    private val scope: CoroutineScope,
+    private val client: OkHttpClient,
+    private val onSelected: (ConversationTarget) -> Unit,
+) {
+    private val mutableState = MutableStateFlow(ConnectionState())
+    val state = mutableState.asStateFlow()
+    private var connection: Job? = null
+    private var api: BackendApi? = null
+    private var lease: String? = null
+    private var saved: ConversationTarget? = null
+    private var opening = false
+    private var restorePending = false
+
+    fun connect(endpoint: String, previous: ConversationTarget?) {
+        val backend = try {
+            BackendApi(endpoint, client)
+        } catch (error: IllegalArgumentException) {
+            mutableState.update { it.copy(error = error.message) }
+            return
+        }
+        val old = connection
+        old?.cancel()
+        api = backend
+        saved = previous
+        restorePending = previous?.sessionFile != null
+        lease = null
+        mutableState.value = ConnectionState(
+            status = "Connecting",
+            sessionId = previous?.sessionId,
+            sessionStatus = previous?.sessionId?.let { "Restoring" },
+        )
+        connection = scope.launch {
+            old?.join()
+            reconnect(backend)
+        }
+    }
+
+    fun open(target: ConversationTarget) {
+        val currentApi = api
+        val currentLease = lease
+        if (currentApi == null || currentLease == null || !state.value.connected || opening) {
+            mutableState.update { it.copy(error = "Wait for the connection and session switch to finish.") }
+            return
+        }
+        opening = true
+        scope.launch {
+            mutableState.update { it.copy(error = null, sessionStatus = "Opening") }
+            try {
+                val id = withContext(Dispatchers.IO) { currentApi.open(currentLease, target) }
+                if (lease == currentLease && api === currentApi) {
+                    if (state.value.sessionId != id) saved = target.copy(sessionId = id)
+                    if (target.sessionFile != null) onSelected(target.copy(sessionId = id))
+                    mutableState.update {
+                        if (it.sessionId == id) it
+                        else it.copy(sessionId = id, sessionStatus = "starting")
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (lease == currentLease && api === currentApi) {
+                    mutableState.update {
+                        it.copy(error = error.message ?: "Cannot open the conversation.", sessionStatus = null)
+                    }
+                }
+            } finally {
+                opening = false
+            }
+        }
+    }
+
+    fun disconnect() {
+        connection?.cancel()
+        connection = null
+        lease = null
+        api = null
+    }
+
+    private suspend fun reconnect(backend: BackendApi) {
+        var wasConnected = false
+        while (scope.isActive) {
+            var controller: String? = null
+            try {
+                controller = withContext(Dispatchers.IO) { backend.claimController() }
+                lease = controller
+                restorePending = saved?.sessionFile != null
+                coroutineScope {
+                    launch(Dispatchers.IO) {
+                        while (isActive) {
+                            delay(10_000)
+                            backend.heartbeat(controller)
+                        }
+                    }
+                    receiveEvents(backend, controller) { name, data ->
+                        when (name) {
+                            "foundation-state" -> {
+                                val value = Json.parseToJsonElement(data).jsonObject
+                                require(value["type"]?.jsonPrimitive?.content == "foundation-state")
+                                require(!value["appVersion"]?.jsonPrimitive?.content.isNullOrBlank())
+                                require(value["settings"] is JsonObject)
+                                val pathStyle = value["pathStyle"]
+                                require(pathStyle == null || pathStyle.jsonPrimitive.content in setOf("posix", "windows"))
+                                wasConnected = true
+                                mutableState.update { it.copy(status = "Connected", connected = true, error = null) }
+                            }
+                            "session-discovery" -> {
+                                val discovery = parseDiscovery(data)
+                                mutableState.update {
+                                    it.copy(
+                                        directories = discovery.directories,
+                                        error = discovery.errors.takeIf(List<String>::isNotEmpty)?.joinToString("\n"),
+                                    )
+                                }
+                                restoreFrom(discovery)
+                            }
+                            "conversation-state" -> updateSession(data)
+                            "backend-shutdown" -> throw IOException("The backend is shutting down.")
+                        }
+                    }
+                }
+            } catch (error: TimeoutCancellationException) {
+                mutableState.update { it.copy(error = "The backend event stream stopped responding.") }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                mutableState.update { it.copy(error = error.message ?: "Cannot connect to the backend.") }
+            } finally {
+                if (lease == controller) {
+                    lease = null
+                    if (api === backend) {
+                        mutableState.update {
+                            it.copy(status = if (wasConnected) "Reconnecting" else "Connecting", connected = false)
+                        }
+                    }
+                }
+                if (controller != null) {
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        try {
+                            backend.release(controller)
+                        } catch (error: Exception) {
+                            Log.e("Goldfinch", "Cannot release the backend controller", error)
+                        }
+                    }
+                }
+            }
+            mutableState.update { it.copy(status = if (wasConnected) "Reconnecting" else "Connecting", connected = false) }
+            delay(5_000)
+        }
+    }
+
+    private fun restoreFrom(discovery: Discovery) {
+        if (!restorePending) return
+        if (state.value.sessionId != null) {
+            restorePending = false
+            return
+        }
+        val target = saved ?: return
+        val exists = discovery.directories.any { directory ->
+            directory.sessions.any { it.path == target.sessionFile && it.cwd == target.cwd }
+        }
+        if (exists) {
+            restorePending = false
+            open(target)
+        } else if (discovery.errors.isEmpty()) {
+            restorePending = false
+            mutableState.update { it.copy(error = "The previous session is unavailable.") }
+        }
+    }
+
+    private suspend fun receiveEvents(
+        backend: BackendApi,
+        controller: String,
+        onEvent: (String, String) -> Unit,
+    ) {
+        val messages = Channel<Pair<String, String>>(Channel.UNLIMITED)
+        val streamClient = client.newBuilder()
+            .callTimeout(0, TimeUnit.MILLISECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .build()
+        val source = EventSources.createFactory(streamClient).newEventSource(
+            backend.eventRequest(controller, state.value.sessionId),
+            object : EventSourceListener() {
+                override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
+                    if (type in setOf("foundation-state", "session-discovery", "conversation-state", "heartbeat", "backend-shutdown")) {
+                        messages.trySend(type!! to data)
+                    }
+                }
+
+                override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
+                    messages.close(IOException("The backend event stream failed${response?.let { " (HTTP ${it.code})" } ?: "."}", t))
+                }
+
+                override fun onClosed(eventSource: EventSource) {
+                    messages.close(IOException("The backend event stream closed."))
+                }
+            },
+        )
+        try {
+            while (true) {
+                val (name, data) = withTimeout(35_000) { messages.receive() }
+                onEvent(name, data)
+            }
+        } finally {
+            source.cancel()
+            messages.close()
+        }
+    }
+
+    private fun updateSession(data: String) {
+        val event = Json.parseToJsonElement(data).jsonObject
+        require(event["type"]?.jsonPrimitive?.content == "conversation-state")
+        val value = event["session"] ?: throw IllegalArgumentException("Invalid conversation state.")
+        if (value is JsonNull) {
+            mutableState.update { it.copy(sessionId = null, sessionStatus = null) }
+            return
+        }
+        val session = value.jsonObject
+        val id = session["sessionId"]?.jsonPrimitive?.content
+        val status = session["status"]?.jsonPrimitive?.content
+        require(!id.isNullOrBlank() && status in setOf("starting", "ready", "failed", "closed"))
+        val cwd = session["cwd"]?.jsonPrimitive?.content
+        val path = session["sessionFile"]?.jsonPrimitive?.content
+        if (!cwd.isNullOrBlank() && !path.isNullOrBlank()) {
+            saved = ConversationTarget(cwd, path, id)
+            onSelected(saved!!)
+        }
+        mutableState.update { it.copy(sessionId = id, sessionStatus = status) }
+    }
+}
