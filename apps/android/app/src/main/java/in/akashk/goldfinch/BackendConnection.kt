@@ -50,6 +50,14 @@ data class ConversationState(
     val canSend: Boolean,
     val steering: List<String>,
     val followUp: List<String>,
+    val recalls: List<RecallReceipt>,
+)
+
+data class RecallReceipt(
+    val id: String,
+    val steering: List<String>,
+    val followUp: List<String>,
+    val uncertain: Boolean,
 )
 
 class BackendConnection(
@@ -285,6 +293,15 @@ class BackendConnection(
         val queues = session["queues"]?.jsonObject
         val steering = queues?.texts("steering") ?: emptyList()
         val followUp = queues?.texts("followUp") ?: emptyList()
+        val recalls = session["recalls"]?.let { value ->
+            require(value is JsonArray) { "Invalid conversation recalls." }
+            value.map { entry ->
+                val receipt = entry as? JsonObject ?: throw IllegalArgumentException("Invalid conversation recall.")
+                val id = (receipt["id"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+                require(!id.isNullOrBlank()) { "Invalid conversation recall ID." }
+                RecallReceipt(id, receipt.texts("steering"), receipt.texts("followUp"), receipt.requiredBoolean("uncertain"))
+            }
+        } ?: emptyList()
         mutableState.update {
             it.copy(
                 sessionId = id,
@@ -295,6 +312,7 @@ class BackendConnection(
                     canSend,
                     steering,
                     followUp,
+                    recalls,
                 ),
             )
         }

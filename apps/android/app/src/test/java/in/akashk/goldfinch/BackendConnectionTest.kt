@@ -32,7 +32,7 @@ class BackendConnectionTest {
                 request.path!!.startsWith("/api/events?") -> stream(
                     discovery,
                     keepOpen = true,
-                    session = """{"sessionId":"one","cwd":"/project","sessionFile":"/one","status":"ready","canSend":true,"queues":{"steering":["next"],"followUp":[]}}""",
+                    session = """{"sessionId":"one","cwd":"/project","sessionFile":"/one","status":"ready","canSend":true,"queues":{"steering":["next"],"followUp":[]},"recalls":[{"id":"receipt","steering":["recover"],"followUp":["later"],"uncertain":true}]}""",
                     extraEvents = """
                         event: conversation-event
                         data: {"type":"conversation-event","sessionId":"one","messageId":"live","event":{"type":"message_start","message":{"role":"assistant","content":[]}}}
@@ -66,6 +66,10 @@ class BackendConnectionTest {
             val conversation = requireNotNull(state.conversation)
             assertEquals(true, conversation.canSend)
             assertEquals(listOf("next"), conversation.steering)
+            assertEquals(
+                listOf(RecallReceipt("receipt", listOf("recover"), listOf("later"), true)),
+                conversation.recalls,
+            )
         } finally {
             connection.disconnect()
             withTimeout(10_000) { released.await() }
