@@ -14,7 +14,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -135,6 +140,53 @@ class DraftEditorTest {
             )
         } finally {
             scope.cancel()
+        }
+    }
+
+    @Test
+    fun `lost acknowledgement is retried without duplicating a saved recall`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val server = MockWebServer()
+        val store = DraftStore(FakePreferences().value)
+        val receipt = RecallReceipt("receipt", listOf("first"), listOf("second"), false)
+        server.enqueue(MockResponse().setBody("""{"status":"claimed"}"""))
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
+        server.enqueue(MockResponse().setBody("""{"status":"claimed"}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        server.start()
+        try {
+            val editor = DraftEditor(store, "backend", "one", scope)
+            editor.ready()
+            editor.edit("existing")
+            editor.saved("existing")
+            val api = BackendApi(server.url("/").toString(), OkHttpClient())
+            val recovery = RecallRecovery(
+                scope,
+                claim = { id, review -> withContext(Dispatchers.IO) { api.claimRecall("lease", "one", id, review) } },
+                restore = editor::restore,
+                acknowledge = { id -> withContext(Dispatchers.IO) { api.acknowledgeRecall("lease", "one", id) } },
+            )
+            recovery.observe(emptyList())
+            recovery.observe(listOf(receipt))
+            withTimeout(10_000) { recovery.state.first { it.review.isNotEmpty() && it.processing.isEmpty() } }
+            assertEquals(
+                StoredDraft("first\n\nsecond\n\nexisting", false, setOf("receipt")),
+                store.read("backend", "one"),
+            )
+            recovery.recover(receipt)
+            withTimeout(10_000) { recovery.state.first { it.notice != null && it.processing.isEmpty() } }
+            assertEquals(
+                StoredDraft("first\n\nsecond\n\nexisting", false, setOf("receipt")),
+                store.read("backend", "one"),
+            )
+            assertEquals("/api/conversation/recall/claim", server.takeRequest().path)
+            assertEquals("/api/conversation/recall/acknowledge", server.takeRequest().path)
+            assertEquals("/api/conversation/recall/claim", server.takeRequest().path)
+            assertEquals("/api/conversation/recall/acknowledge", server.takeRequest().path)
+            assertEquals(4, server.requestCount)
+        } finally {
+            scope.cancel()
+            server.shutdown()
         }
     }
 
