@@ -1,0 +1,374 @@
+package `in`.akashk.goldfinch
+
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class BackendConnectionTest {
+    @Test
+    fun `accepts a foundation event without the optional path style`(): Unit = runBlocking {
+        val released = CompletableDeferred<Unit>()
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/controller" -> json("""{"id":"lease"}""")
+                request.path!!.startsWith("/api/events?") ->
+                    stream(discovery, keepOpen = true, pathStyle = "")
+                request.path == "/api/controller/release" -> {
+                    released.complete(Unit)
+                    json("""{"ok":true}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val connection = BackendConnection(scope, OkHttpClient()) {}
+        try {
+            connection.connect(server.url("/").toString(), null)
+            withTimeout(3_000) { connection.state.first { it.connected } }
+        } finally {
+            connection.disconnect()
+            withTimeout(10_000) { released.await() }
+            scope.cancel()
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `falls back to the session list when the saved session is unavailable`(): Unit = runBlocking {
+        val released = CompletableDeferred<Unit>()
+        val opens = AtomicInteger()
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/controller" -> json("""{"id":"lease"}""")
+                request.path!!.startsWith("/api/events?") ->
+                    stream("""{"type":"session-discovery","directories":[],"errors":[]}""", keepOpen = true)
+                request.path == "/api/conversation/open" -> {
+                    opens.incrementAndGet()
+                    json("""{"sessionId":"one"}""", 202)
+                }
+                request.path == "/api/controller/release" -> {
+                    released.complete(Unit)
+                    json("""{"ok":true}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val connection = BackendConnection(scope, OkHttpClient()) {}
+        try {
+            connection.connect(server.url("/").toString(), ConversationTarget("/project", "/missing"))
+            val state = withTimeout(10_000) {
+                connection.state.first { it.error == "The previous session is unavailable." }
+            }
+            assertEquals(null, state.sessionId)
+            assertEquals(0, opens.get())
+        } finally {
+            connection.disconnect()
+            withTimeout(10_000) { released.await() }
+            scope.cancel()
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `resumes a retained session that is not in discovery`(): Unit = runBlocking {
+        val events = CompletableDeferred<RecordedRequest>()
+        val released = CompletableDeferred<Unit>()
+        val opens = AtomicInteger()
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/controller" -> json("""{"id":"lease"}""")
+                request.path!!.startsWith("/api/events?") -> {
+                    events.complete(request)
+                    stream(
+                        discovery.replace("\"one\"", "\"other\"").replace("/one", "/other"),
+                        keepOpen = true,
+                        session = """{"sessionId":"one","cwd":"/project","sessionFile":"/one","status":"ready"}""",
+                    )
+                }
+                request.path == "/api/conversation/open" -> {
+                    opens.incrementAndGet()
+                    json("""{"sessionId":"one"}""", 202)
+                }
+                request.path == "/api/controller/release" -> {
+                    released.complete(Unit)
+                    json("""{"ok":true}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val connection = BackendConnection(scope, OkHttpClient()) {}
+        try {
+            connection.connect(server.url("/").toString(), ConversationTarget("/project", "/one", "one"))
+            assertEquals("one", withTimeout(10_000) { events.await() }.requestUrl!!.queryParameter("session"))
+            val state = withTimeout(10_000) {
+                connection.state.first { it.sessionStatus == "ready" && it.directories.isNotEmpty() }
+            }
+            assertEquals("one", state.sessionId)
+            assertEquals(0, opens.get())
+        } finally {
+            connection.disconnect()
+            withTimeout(10_000) { released.await() }
+            scope.cancel()
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `creates a session with the selected backend directory`(): Unit = runBlocking {
+        val opened = CompletableDeferred<RecordedRequest>()
+        val released = CompletableDeferred<Unit>()
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/controller" -> json("""{"id":"lease"}""")
+                request.path!!.startsWith("/api/events?") -> stream(discovery, keepOpen = true)
+                request.path == "/api/conversation/open" -> {
+                    opened.complete(request)
+                    json("""{"sessionId":"new"}""", 202)
+                }
+                request.path == "/api/controller/release" -> {
+                    released.complete(Unit)
+                    json("""{"ok":true}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val connection = BackendConnection(scope, OkHttpClient()) {}
+        try {
+            connection.connect(server.url("/").toString(), null)
+            withTimeout(10_000) { connection.state.first { it.directories.isNotEmpty() } }
+            connection.open(ConversationTarget("/project"))
+            val request = withTimeout(10_000) { opened.await() }
+            assertEquals("lease", request.getHeader("x-goldfinch-controller"))
+            assertEquals("""{"cwd":"/project"}""", request.body.readUtf8())
+            withTimeout(10_000) {
+                connection.state.first { it.sessionId == "new" && it.sessionStatus == "starting" }
+            }
+        } finally {
+            connection.disconnect()
+            withTimeout(10_000) { released.await() }
+            scope.cancel()
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `restores an available saved session using its controller`(): Unit = runBlocking {
+        val opened = CompletableDeferred<RecordedRequest>()
+        val released = CompletableDeferred<Unit>()
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/controller" -> json("""{"id":"lease"}""")
+                request.path!!.startsWith("/api/events?") -> stream(discovery, keepOpen = true)
+                request.path == "/api/conversation/open" -> {
+                    opened.complete(request)
+                    json("""{"sessionId":"one"}""", 202)
+                }
+                request.path == "/api/controller/release" -> {
+                    released.complete(Unit)
+                    json("""{"ok":true}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val connection = BackendConnection(scope, OkHttpClient()) {}
+        try {
+            connection.connect(server.url("/").toString(), ConversationTarget("/project", "/one"))
+            val request = withTimeout(10_000) { opened.await() }
+            assertEquals("lease", request.getHeader("x-goldfinch-controller"))
+            assertEquals("""{"cwd":"/project","sessionFile":"/one"}""", request.body.readUtf8())
+            withTimeout(10_000) { connection.state.first { it.sessionId == "one" } }
+        } finally {
+            connection.disconnect()
+            withTimeout(10_000) { released.await() }
+            scope.cancel()
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `reacquires a controller after the event stream closes`(): Unit = runBlocking {
+        val claims = AtomicInteger()
+        val releases = AtomicInteger()
+        val secondReleased = CompletableDeferred<Unit>()
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/controller" -> json("""{"id":"lease${claims.incrementAndGet()}"}""")
+                request.path!!.startsWith("/api/events?") -> stream(
+                    discovery,
+                    keepOpen = request.path!!.contains("controller=lease2"),
+                )
+                request.path == "/api/controller/release" -> {
+                    if (releases.incrementAndGet() == 2) secondReleased.complete(Unit)
+                    json("""{"ok":true}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val connection = BackendConnection(scope, OkHttpClient()) {}
+        try {
+            connection.connect(server.url("/").toString(), null)
+            withTimeout(15_000) { connection.state.first { claims.get() >= 2 && it.connected } }
+            assertEquals(2, claims.get())
+            assertEquals(1, releases.get())
+        } finally {
+            connection.disconnect()
+            withTimeout(10_000) { secondReleased.await() }
+            scope.cancel()
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `reopens the saved session when the backend loses it on reconnect`(): Unit = runBlocking {
+        val claims = AtomicInteger()
+        val opens = AtomicInteger()
+        val reopened = CompletableDeferred<RecordedRequest>()
+        val reconnected = CompletableDeferred<Unit>()
+        val released = CompletableDeferred<Unit>()
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/controller" -> json("""{"id":"lease${claims.incrementAndGet()}"}""")
+                request.path!!.startsWith("/api/events?") -> {
+                    if (claims.get() >= 2) reconnected.complete(Unit)
+                    stream(discovery, keepOpen = claims.get() >= 2, padding = 8_192)
+                }
+                request.path == "/api/conversation/open" -> {
+                    if (opens.incrementAndGet() == 2) reopened.complete(request)
+                    json("""{"sessionId":"one"}""", 202)
+                }
+                request.path == "/api/controller/release" -> {
+                    if (claims.get() >= 2) released.complete(Unit)
+                    json("""{"ok":true}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val connection = BackendConnection(scope, OkHttpClient()) {}
+        try {
+            connection.connect(server.url("/").toString(), ConversationTarget("/project", "/one"))
+            withTimeout(10_000) { connection.state.first { it.sessionId == "one" } }
+            val request = withTimeout(15_000) { reopened.await() }
+            assertEquals("lease2", request.getHeader("x-goldfinch-controller"))
+            assertEquals("""{"cwd":"/project","sessionFile":"/one"}""", request.body.readUtf8())
+        } finally {
+            connection.disconnect()
+            try {
+                if (reconnected.isCompleted) withTimeout(10_000) { released.await() }
+            } finally {
+                scope.cancel()
+                server.shutdown()
+            }
+        }
+    }
+
+    @Test
+    fun `keeps a retained session on reconnect without reopening it`(): Unit = runBlocking {
+        val claims = AtomicInteger()
+        val opens = AtomicInteger()
+        val resumed = CompletableDeferred<RecordedRequest>()
+        val released = CompletableDeferred<Unit>()
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/controller" -> json("""{"id":"lease${claims.incrementAndGet()}"}""")
+                request.path!!.startsWith("/api/events?") -> {
+                    if (claims.get() >= 2) {
+                        resumed.complete(request)
+                        stream(
+                            discovery.replace("Hello", "Refreshed"),
+                            keepOpen = true,
+                            session = """{"sessionId":"one","cwd":"/project","sessionFile":"/one","status":"ready"}""",
+                        )
+                    } else stream(discovery, keepOpen = false, padding = 8_192)
+                }
+                request.path == "/api/conversation/open" -> {
+                    opens.incrementAndGet()
+                    json("""{"sessionId":"one"}""", 202)
+                }
+                request.path == "/api/controller/release" -> {
+                    if (claims.get() >= 2) released.complete(Unit)
+                    json("""{"ok":true}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val connection = BackendConnection(scope, OkHttpClient()) {}
+        try {
+            connection.connect(server.url("/").toString(), ConversationTarget("/project", "/one"))
+            withTimeout(10_000) { connection.state.first { it.sessionId == "one" } }
+            val request = withTimeout(15_000) { resumed.await() }
+            assertEquals("one", request.requestUrl!!.queryParameter("session"))
+            withTimeout(10_000) {
+                connection.state.first {
+                    it.sessionStatus == "ready" &&
+                        it.directories.firstOrNull()?.sessions?.firstOrNull()?.title == "Refreshed"
+                }
+            }
+            assertEquals(1, opens.get())
+        } finally {
+            connection.disconnect()
+            if (resumed.isCompleted) withTimeout(10_000) { released.await() }
+            scope.cancel()
+            server.shutdown()
+        }
+    }
+
+    private fun json(body: String, status: Int = 200) =
+        MockResponse().setResponseCode(status).setBody(body)
+
+    private fun stream(
+        discovery: String,
+        keepOpen: Boolean,
+        padding: Int = 0,
+        session: String = "null",
+        pathStyle: String = ",\"pathStyle\":\"posix\"",
+    ): MockResponse {
+        val events = "event: foundation-state\ndata: " +
+            """{"type":"foundation-state","appVersion":"1"$pathStyle,"settings":{}}""" +
+            "\n\nevent: conversation-state\ndata: " +
+            """{"type":"conversation-state","session":$session}""" +
+            "\n\nevent: session-discovery\ndata: $discovery\n\n"
+        return MockResponse().setHeader("Content-Type", "text/event-stream")
+            .setBody(events + if (keepOpen) ":" + " ".repeat(1_000_000) else ":" + " ".repeat(padding))
+            .throttleBody(1024, 100, TimeUnit.MILLISECONDS)
+    }
+
+    private val discovery =
+        """{"type":"session-discovery","directories":[{"cwd":"/project","sessions":[{"id":"one","cwd":"/project","path":"/one","firstMessage":"Hello"}]}],"errors":[]}"""
+}
