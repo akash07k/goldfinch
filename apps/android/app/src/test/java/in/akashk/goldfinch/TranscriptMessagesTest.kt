@@ -59,4 +59,16 @@ class TranscriptMessagesTest {
         assertEquals("**Partial**", message.markdown)
         assertEquals(listOf("Response attempt failed: Network error"), message.errors)
     }
+
+    @Test
+    fun `a stopped response is not described as a failed attempt`() {
+        val transcript = Transcript(
+            "one",
+            listOf(entry("response", """{"role":"assistant","content":[{"type":"text","text":"Partial"}],"stopReason":"aborted","errorMessage":"Request was aborted"}""")),
+            null,
+        )
+        val message = conversationMessages(transcript).single()
+        assertEquals("Partial", message.markdown)
+        assertEquals(listOf("Request was aborted"), message.errors)
+    }
 }

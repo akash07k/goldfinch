@@ -139,13 +139,19 @@ class BackendConnectionTest {
                 request.path!!.startsWith("/api/events?") -> stream(
                     discovery,
                     keepOpen = true,
-                    session = """{"sessionId":"one","cwd":"/project","sessionFile":"/one","status":"ready"}""",
+                    session = """{"sessionId":"one","cwd":"/project","sessionFile":"/one","status":"ready","responseOutcome":{"id":"previous","status":"finished"}}""",
                     extraEvents = """
                         event: conversation-event
                         data: {"type":"conversation-event","sessionId":"other","event":{"type":"agent_settled","aborted":false}}
 
                         event: conversation-event
                         data: {"type":"conversation-event","sessionId":"one","event":{"type":"agent_settled","aborted":false}}
+
+                        event: conversation-state
+                        data: {"type":"conversation-state","session":{"sessionId":"one","status":"ready","idle":true,"entries":[],"responseOutcome":{"id":"previous","status":"finished"}}}
+
+                        event: conversation-state
+                        data: {"type":"conversation-state","session":{"sessionId":"one","status":"ready","idle":true,"entries":[],"responseOutcome":{"id":"completed","status":"finished"}}}
 
                     """.trimIndent() + "\n\n",
                 )
@@ -165,11 +171,62 @@ class BackendConnectionTest {
                 connection.state.first { it.conversation?.completionCount == 1L }
             }
             assertEquals(1L, state.conversation?.completionCount)
+            assertEquals("Assistant response complete", state.conversation?.completionMessage)
+            assertEquals("completed", state.conversation?.outcomeId)
         } finally {
             connection.disconnect()
             withTimeout(10_000) { released.await() }
             scope.cancel()
             server.shutdown()
+        }
+    }
+
+    @Test
+    fun `announces stopped and failed responses without calling them complete`(): Unit = runBlocking {
+        for ((aborted, outcome, expected) in listOf(
+            Triple(true, "stopped", "Assistant response stopped"),
+            Triple(false, "failed", "Assistant response failed"),
+        )) {
+            val released = CompletableDeferred<Unit>()
+            val server = MockWebServer()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when {
+                    request.path == "/api/controller" -> json("""{"id":"lease"}""")
+                    request.path!!.startsWith("/api/events?") -> stream(
+                        discovery,
+                        keepOpen = true,
+                        session = """{"sessionId":"one","cwd":"/project","sessionFile":"/one","status":"ready"}""",
+                        extraEvents = """
+                            event: conversation-event
+                            data: {"type":"conversation-event","sessionId":"one","event":{"type":"agent_settled","aborted":$aborted}}
+
+                            event: conversation-state
+                            data: {"type":"conversation-state","session":{"sessionId":"one","status":"ready","idle":true,"entries":[],"responseOutcome":{"id":"outcome","status":"$outcome"}}}
+
+                        """.trimIndent() + "\n\n",
+                    )
+                    request.path == "/api/controller/release" -> {
+                        released.complete(Unit)
+                        json("""{"ok":true}""")
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+            server.start()
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val connection = BackendConnection(scope, OkHttpClient()) {}
+            try {
+                connection.connect(server.url("/").toString(), null)
+                val state = withTimeout(10_000) {
+                    connection.state.first { it.conversation?.completionCount == 1L }
+                }
+                assertEquals(expected, state.conversation?.completionMessage)
+            } finally {
+                connection.disconnect()
+                withTimeout(10_000) { released.await() }
+                scope.cancel()
+                server.shutdown()
+            }
         }
     }
 
