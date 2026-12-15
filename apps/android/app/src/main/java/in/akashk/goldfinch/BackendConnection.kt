@@ -51,6 +51,7 @@ data class ConversationState(
     val steering: List<String>,
     val followUp: List<String>,
     val recalls: List<RecallReceipt>,
+    val completionCount: Long = 0,
 )
 
 data class RecallReceipt(
@@ -313,6 +314,7 @@ class BackendConnection(
                     steering,
                     followUp,
                     recalls,
+                    it.conversation?.takeIf { previous -> previous.transcript.sessionId == id }?.completionCount ?: 0,
                 ),
             )
         }
@@ -323,8 +325,15 @@ class BackendConnection(
         mutableState.update { state ->
             val conversation = state.conversation ?: return@update state
             val transcript = updateTranscript(conversation.transcript, event)
-            if (transcript == conversation.transcript) state
-            else state.copy(conversation = conversation.copy(transcript = requireNotNull(transcript)))
+            val completion = if (
+                event["sessionId"]?.jsonPrimitive?.content == conversation.transcript.sessionId &&
+                event["event"]?.jsonObject?.get("type")?.jsonPrimitive?.content == "agent_settled"
+            ) 1 else 0
+            if (transcript == conversation.transcript && completion == 0) state
+            else state.copy(conversation = conversation.copy(
+                transcript = requireNotNull(transcript),
+                completionCount = conversation.completionCount + completion,
+            ))
         }
     }
 }

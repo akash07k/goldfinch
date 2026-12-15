@@ -129,6 +129,10 @@ private fun ConnectionScreen(
 ) {
     var cwd by remember { mutableStateOf("") }
     var showSessions by remember { mutableStateOf(false) }
+    if (state.sessionId != null && !showSessions) {
+        ConversationScreen(state, onSessions = { showSessions = true })
+        return
+    }
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -147,39 +151,33 @@ private fun ConnectionScreen(
         addressError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         permissionWarning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (state.sessionId != null && !showSessions) {
-            Text("Session: ${state.sessionId}")
-            Text("Status: ${state.sessionStatus.orEmpty()}")
-            TextButton(onClick = { showSessions = true }) { Text("Sessions") }
-        } else {
-            OutlinedTextField(
-                value = cwd,
-                onValueChange = { cwd = it },
-                label = { Text("Backend working directory") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Button(enabled = state.connected && cwd.isNotBlank(), onClick = {
-                showSessions = false
-                onOpen(ConversationTarget(cwd))
-            }) { Text("New session") }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                state.directories.forEach { directory ->
-                    item {
-                        Row {
-                            Text(directory.cwd, modifier = Modifier.weight(1f))
-                            TextButton(enabled = state.connected, onClick = {
-                                showSessions = false
-                                onOpen(ConversationTarget(directory.cwd))
-                            }) { Text("New") }
-                        }
-                    }
-                    items(directory.sessions, key = { it.path }) { session ->
+        OutlinedTextField(
+            value = cwd,
+            onValueChange = { cwd = it },
+            label = { Text("Backend working directory") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Button(enabled = state.connected && cwd.isNotBlank(), onClick = {
+            showSessions = false
+            onOpen(ConversationTarget(cwd))
+        }) { Text("New session") }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            state.directories.forEach { directory ->
+                item {
+                    Row {
+                        Text(directory.cwd, modifier = Modifier.weight(1f))
                         TextButton(enabled = state.connected, onClick = {
                             showSessions = false
-                            onOpen(ConversationTarget(session.cwd, session.path))
-                        }) { Text(session.title) }
+                            onOpen(ConversationTarget(directory.cwd))
+                        }) { Text("New") }
                     }
+                }
+                items(directory.sessions, key = { it.path }) { session ->
+                    TextButton(enabled = state.connected, onClick = {
+                        showSessions = false
+                        onOpen(ConversationTarget(session.cwd, session.path))
+                    }) { Text(session.title) }
                 }
             }
         }

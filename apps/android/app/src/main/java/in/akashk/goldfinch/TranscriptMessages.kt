@@ -15,6 +15,7 @@ data class ConversationMessage(
     val role: MessageRole,
     val markdown: String,
     val tools: List<MessageTool>,
+    val errors: List<String> = emptyList(),
 )
 
 private data class MessageBuilder(
@@ -22,6 +23,7 @@ private data class MessageBuilder(
     val role: MessageRole,
     val parts: MutableList<String> = mutableListOf(),
     val tools: MutableList<MessageTool> = mutableListOf(),
+    val errors: MutableList<String> = mutableListOf(),
 )
 
 fun conversationMessages(transcript: Transcript): List<ConversationMessage> {
@@ -60,7 +62,7 @@ fun conversationMessages(transcript: Transcript): List<ConversationMessage> {
                 }
                 val error = message.optionalText("errorMessage").orEmpty()
                 if (message.optionalText("stopReason") == "error" || error.isNotEmpty()) {
-                    current.parts.add(if (error.isEmpty()) "Response attempt failed." else "Response attempt failed: $error")
+                    current.errors.add(if (error.isEmpty()) "Response attempt failed." else "Response attempt failed: $error")
                 }
             }
             "toolResult" -> {
@@ -105,7 +107,9 @@ fun conversationMessages(transcript: Transcript): List<ConversationMessage> {
     }
     transcript.streaming?.let { addMessage(it.id, it.message) }
     return messages.map { message ->
-        ConversationMessage(message.id, message.role, message.parts.joinToString("\n\n"), message.tools.toList())
+        ConversationMessage(
+            message.id, message.role, message.parts.joinToString("\n\n"), message.tools.toList(), message.errors.toList(),
+        )
     }
 }
 
