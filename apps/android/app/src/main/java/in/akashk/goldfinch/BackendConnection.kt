@@ -38,6 +38,7 @@ data class ConnectionState(
     val status: String = "Disconnected",
     val connected: Boolean = false,
     val error: String? = null,
+    val endpoint: String? = null,
     val directories: List<SessionDirectory> = emptyList(),
     val sessionId: String? = null,
     val sessionStatus: String? = null,
@@ -60,6 +61,8 @@ data class RecallReceipt(
     val followUp: List<String>,
     val uncertain: Boolean,
 )
+
+data class ConversationOwner(val endpoint: String, val sessionId: String)
 
 class BackendConnection(
     private val scope: CoroutineScope,
@@ -90,6 +93,7 @@ class BackendConnection(
         lease = null
         mutableState.value = ConnectionState(
             status = "Connecting",
+            endpoint = backend.endpoint,
             sessionId = previous?.sessionId,
             sessionStatus = previous?.sessionId?.let { "Restoring" },
         )
@@ -140,29 +144,32 @@ class BackendConnection(
         api = null
     }
 
-    suspend fun send(sessionId: String, text: String, mode: SendMode) =
-        action(sessionId) { backend, controller -> backend.send(controller, sessionId, text, mode) }
+    suspend fun send(owner: ConversationOwner, text: String, mode: SendMode) =
+        action(owner) { backend, controller -> backend.send(controller, owner.sessionId, text, mode) }
 
-    suspend fun stop(sessionId: String): String? =
-        action(sessionId) { backend, controller -> backend.stop(controller, sessionId) }
+    suspend fun stop(owner: ConversationOwner): String? =
+        action(owner) { backend, controller -> backend.stop(controller, owner.sessionId) }
 
-    suspend fun recall(sessionId: String): Int =
-        action(sessionId) { backend, controller -> backend.recall(controller, sessionId) }
+    suspend fun recall(owner: ConversationOwner): Int =
+        action(owner) { backend, controller -> backend.recall(controller, owner.sessionId) }
 
-    suspend fun claimRecall(sessionId: String, id: String, review: Boolean): RecallClaim =
-        action(sessionId) { backend, controller -> backend.claimRecall(controller, sessionId, id, review) }
+    suspend fun claimRecall(owner: ConversationOwner, id: String, review: Boolean): RecallClaim =
+        action(owner) { backend, controller -> backend.claimRecall(controller, owner.sessionId, id, review) }
 
-    suspend fun acknowledgeRecall(sessionId: String, id: String) =
-        action(sessionId) { backend, controller -> backend.acknowledgeRecall(controller, sessionId, id) }
+    suspend fun acknowledgeRecall(owner: ConversationOwner, id: String) =
+        action(owner) { backend, controller -> backend.acknowledgeRecall(controller, owner.sessionId, id) }
 
-    private suspend fun <T> action(sessionId: String, request: (BackendApi, String) -> T): T {
+    private suspend fun <T> action(owner: ConversationOwner, request: (BackendApi, String) -> T): T {
         val backend = api
         val controller = lease
-        check(backend != null && controller != null && state.value.connected && state.value.sessionId == sessionId) {
+        check(
+            backend != null && controller != null && state.value.connected &&
+                backend.endpoint == owner.endpoint && state.value.sessionId == owner.sessionId,
+        ) {
             "The conversation is not connected."
         }
         val result = withContext(Dispatchers.IO) { request(backend, controller) }
-        if (api !== backend || lease != controller || state.value.sessionId != sessionId) {
+        if (api !== backend || lease != controller || state.value.sessionId != owner.sessionId) {
             throw IOException("The connection changed while the request was in progress; its outcome may be uncertain.")
         }
         return result

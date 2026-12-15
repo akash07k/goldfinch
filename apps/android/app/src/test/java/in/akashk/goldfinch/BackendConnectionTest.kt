@@ -61,7 +61,7 @@ class BackendConnectionTest {
             withTimeout(10_000) { connection.state.first { it.conversation?.transcript?.sessionId == "one" } }
             val send = async {
                 try {
-                    connection.send("one", "message", SendMode.Steer)
+                    connection.send(ConversationOwner(server.url("/").toString().trimEnd('/'), "one"), "message", SendMode.Steer)
                     null
                 } catch (error: IOException) {
                     error
@@ -110,10 +110,14 @@ class BackendConnectionTest {
         try {
             connection.connect(server.url("/").toString(), null)
             withTimeout(10_000) { connection.state.first { it.conversation?.transcript?.sessionId == "one" } }
+            val owner = ConversationOwner(server.url("/").toString().trimEnd('/'), "one")
             assertThrows(IllegalStateException::class.java) {
-                runBlocking { connection.send("other", "message", SendMode.Steer) }
+                runBlocking { connection.send(owner.copy(sessionId = "other"), "message", SendMode.Steer) }
             }
-            connection.send("one", "message", SendMode.FollowUp)
+            assertThrows(IllegalStateException::class.java) {
+                runBlocking { connection.send(owner.copy(endpoint = "https://other.invalid"), "message", SendMode.Steer) }
+            }
+            connection.send(owner, "message", SendMode.FollowUp)
             val request = withTimeout(10_000) { sent.await() }
             assertEquals("lease", request.getHeader("x-goldfinch-controller"))
             assertEquals("""{"sessionId":"one","text":"message","mode":"followUp"}""", request.body.readUtf8())
