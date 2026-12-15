@@ -1,11 +1,14 @@
 package `in`.akashk.goldfinch
 
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -19,9 +22,109 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BackendConnectionTest {
+    @Test
+    fun `a connection change during a send reports an uncertain outcome`(): Unit = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val released = CompletableDeferred<Unit>()
+        val unblock = CountDownLatch(1)
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/controller" -> json("""{"id":"lease"}""")
+                request.path!!.startsWith("/api/events?") -> stream(
+                    discovery,
+                    keepOpen = true,
+                    session = """{"sessionId":"one","cwd":"/project","sessionFile":"/one","status":"ready"}""",
+                )
+                request.path == "/api/conversation/prompt" -> {
+                    entered.complete(Unit)
+                    check(unblock.await(10, TimeUnit.SECONDS))
+                    json("""{"ok":true}""")
+                }
+                request.path == "/api/controller/release" -> {
+                    released.complete(Unit)
+                    json("""{"ok":true}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val connection = BackendConnection(scope, OkHttpClient()) {}
+        try {
+            connection.connect(server.url("/").toString(), null)
+            withTimeout(10_000) { connection.state.first { it.conversation?.transcript?.sessionId == "one" } }
+            val send = async {
+                try {
+                    connection.send("one", "message", SendMode.Steer)
+                    null
+                } catch (error: IOException) {
+                    error
+                }
+            }
+            withTimeout(10_000) { entered.await() }
+            connection.disconnect()
+            unblock.countDown()
+            assertTrue(withTimeout(10_000) { send.await() }?.message?.contains("uncertain") == true)
+        } finally {
+            unblock.countDown()
+            connection.disconnect()
+            withTimeout(10_000) { released.await() }
+            scope.cancel()
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `conversation actions use the current controller and reject another session`(): Unit = runBlocking {
+        val sent = CompletableDeferred<RecordedRequest>()
+        val released = CompletableDeferred<Unit>()
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/controller" -> json("""{"id":"lease"}""")
+                request.path!!.startsWith("/api/events?") -> stream(
+                    discovery,
+                    keepOpen = true,
+                    session = """{"sessionId":"one","cwd":"/project","sessionFile":"/one","status":"ready"}""",
+                )
+                request.path == "/api/conversation/prompt" -> {
+                    sent.complete(request)
+                    json("""{"ok":true}""")
+                }
+                request.path == "/api/controller/release" -> {
+                    released.complete(Unit)
+                    json("""{"ok":true}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val connection = BackendConnection(scope, OkHttpClient()) {}
+        try {
+            connection.connect(server.url("/").toString(), null)
+            withTimeout(10_000) { connection.state.first { it.conversation?.transcript?.sessionId == "one" } }
+            assertThrows(IllegalStateException::class.java) {
+                runBlocking { connection.send("other", "message", SendMode.Steer) }
+            }
+            connection.send("one", "message", SendMode.FollowUp)
+            val request = withTimeout(10_000) { sent.await() }
+            assertEquals("lease", request.getHeader("x-goldfinch-controller"))
+            assertEquals("""{"sessionId":"one","text":"message","mode":"followUp"}""", request.body.readUtf8())
+        } finally {
+            connection.disconnect()
+            withTimeout(10_000) { released.await() }
+            scope.cancel()
+            server.shutdown()
+        }
+    }
+
     @Test
     fun `counts completed responses from session events rather than initial idle state`(): Unit = runBlocking {
         val released = CompletableDeferred<Unit>()

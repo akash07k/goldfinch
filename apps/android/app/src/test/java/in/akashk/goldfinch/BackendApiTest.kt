@@ -73,7 +73,7 @@ class BackendApiTest {
         server.enqueue(MockResponse().setBody("""{"ok":true}"""))
 
         api.send("lease", "session", "message", SendMode.FollowUp)
-        api.stop("lease", "session")
+        assertEquals("receipt", api.stop("lease", "session"))
         assertEquals(2, api.recall("lease", "session"))
         assertEquals(RecallClaim.Claimed, api.claimRecall("lease", "session", "receipt", true))
         api.acknowledgeRecall("lease", "session", "receipt")
@@ -101,6 +101,8 @@ class BackendApiTest {
         }
         server.enqueue(MockResponse().setBody("""{"ok":true,"count":"2"}"""))
         assertThrows(IllegalArgumentException::class.java) { api.recall("lease", "session") }
+        server.enqueue(MockResponse().setBody("""{"ok":true,"recallId":null}"""))
+        assertThrows(IllegalArgumentException::class.java) { api.stop("lease", "session") }
         server.enqueue(MockResponse().setBody("""{"status":"unexpected"}"""))
         assertThrows(IllegalArgumentException::class.java) {
             api.claimRecall("lease", "session", "receipt", false)
