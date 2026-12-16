@@ -376,7 +376,8 @@ class BackendConnection(
         }
         mutableState.update {
             val previous = it.conversation?.takeIf { previous -> previous.transcript.sessionId == id }
-            val settled = previous?.settlementPending == true && outcome != null && outcome.first != previous.outcomeId
+            val settled = previous != null && outcome != null && outcome.first != previous.outcomeId &&
+                (previous.settlementPending || (!it.conversationSynced && !previous.idle))
             it.copy(
                 sessionId = id,
                 sessionStatus = status,

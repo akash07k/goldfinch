@@ -231,6 +231,72 @@ class BackendConnectionTest {
     }
 
     @Test
+    fun `reconnect announces a new outcome for an active response only once`(): Unit = runBlocking {
+        for (outcomeId in listOf("completed", "previous")) {
+            val claims = AtomicInteger()
+            val released = CompletableDeferred<Unit>()
+            val server = MockWebServer()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when {
+                    request.path == "/api/controller" -> json("""{"id":"lease${claims.incrementAndGet()}"}""")
+                    request.path!!.startsWith("/api/events?") -> {
+                        if (claims.get() == 1) {
+                            stream(
+                                discovery,
+                                keepOpen = false,
+                                padding = 8_192,
+                                session = """{"sessionId":"one","status":"ready","responseOutcome":{"id":"previous","status":"finished"}}""",
+                                extraEvents = """
+                                    event: conversation-state
+                                    data: {"type":"conversation-state","session":{"sessionId":"one","status":"ready","idle":false,"entries":[],"responseOutcome":{"id":"previous","status":"finished"}}}
+
+                                """.trimIndent() + "\n\n",
+                            )
+                        } else {
+                            stream(
+                                discovery,
+                                keepOpen = true,
+                                session = """{"sessionId":"one","status":"ready","responseOutcome":{"id":"$outcomeId","status":"finished"}}""",
+                                extraEvents = """
+                                    event: conversation-state
+                                    data: {"type":"conversation-state","session":{"sessionId":"one","status":"ready","idle":true,"canSend":true,"entries":[],"responseOutcome":{"id":"$outcomeId","status":"finished"}}}
+
+                                """.trimIndent() + "\n\n",
+                            )
+                        }
+                    }
+                    request.path == "/api/controller/release" -> {
+                        if (claims.get() >= 2) released.complete(Unit)
+                        json("""{"ok":true}""")
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+            server.start()
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val connection = BackendConnection(scope, OkHttpClient()) {}
+            try {
+                connection.connect(server.url("/").toString(), null)
+                val active = withTimeout(10_000) {
+                    connection.state.first { it.conversation?.idle == false }
+                }
+                assertEquals(0L, active.conversation?.completionCount)
+                val reconnected = withTimeout(15_000) {
+                    connection.state.first { claims.get() >= 2 && it.conversationSynced && it.conversation?.canSend == true }
+                }
+                val expectedCount = if (outcomeId == "completed") 1L else 0L
+                assertEquals(expectedCount, reconnected.conversation?.completionCount)
+                assertEquals(if (expectedCount == 1L) "Assistant response complete" else "", reconnected.conversation?.completionMessage)
+            } finally {
+                connection.disconnect()
+                if (claims.get() >= 2) withTimeout(10_000) { released.await() }
+                scope.cancel()
+                server.shutdown()
+            }
+        }
+    }
+
+    @Test
     fun `receives snapshots and streaming updates for the selected session`(): Unit = runBlocking {
         val released = CompletableDeferred<Unit>()
         val server = MockWebServer()
