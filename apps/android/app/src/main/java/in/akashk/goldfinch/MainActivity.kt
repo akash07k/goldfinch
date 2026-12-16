@@ -2,9 +2,11 @@ package `in`.akashk.goldfinch
 
 import android.Manifest
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import java.io.IOException
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -136,6 +138,35 @@ private object DraftSessions {
         }
 }
 
+internal suspend fun <T> withActionDiagnostics(
+    details: () -> String,
+    report: (String, Exception) -> Unit,
+    request: suspend () -> T,
+): T {
+    fun record(error: Exception) {
+        val status = if (error is BackendException) " HTTP ${error.status}" else ""
+        report("${details()}$status", error)
+    }
+
+    try {
+        return request()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: IOException) {
+        record(error)
+        throw error
+    } catch (error: BackendException) {
+        record(error)
+        throw error
+    } catch (error: IllegalArgumentException) {
+        record(error)
+        throw error
+    } catch (error: IllegalStateException) {
+        record(error)
+        throw error
+    }
+}
+
 @Composable
 private fun ConnectionScreen(
     address: String,
@@ -165,13 +196,22 @@ private fun ConnectionScreen(
         }
         var controlBusy by remember(owner) { mutableStateOf(false) }
         var controlError by remember(owner) { mutableStateOf<String?>(null) }
+        val reportActionFailure: (String, Exception) -> Unit = { message, error ->
+            if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                Log.e("GoldfinchAction", "$message\n${error.stackTraceToString()}", null)
+            }
+        }
         fun runControl(name: String, action: suspend () -> Unit) {
             if (controlBusy) return
             controlBusy = true
             controlError = null
             DraftSessions.scope.launch {
                 try {
-                    action()
+                    withActionDiagnostics(
+                        { "$name endpoint=${owner.endpoint} session=${owner.sessionId}" },
+                        reportActionFailure,
+                        action,
+                    )
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: IOException) {
@@ -199,7 +239,17 @@ private fun ConnectionScreen(
             controlError = controlError,
             onSend = { mode ->
                 DraftSessions.scope.launch {
-                    val refresh = editor.send(mode) { text, selected -> connection.send(owner, text, selected) }
+                    val refresh = editor.send(mode) { text, selected ->
+                        withActionDiagnostics(
+                            {
+                                "Send endpoint=${owner.endpoint} session=${owner.sessionId}" +
+                                    " mode=${selected.wireValue} text=$text"
+                            },
+                            reportActionFailure,
+                        ) {
+                            connection.send(owner, text, selected)
+                        }
+                    }
                     if (refresh) connection.refresh(owner)
                 }
             },
