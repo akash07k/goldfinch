@@ -65,8 +65,10 @@ Open a message to read its full text. While a response is running, use
 **Steer**, **Follow-up**, or **Stop**. Pending messages provide an action to
 recall all queued steering and follow-up messages into the draft. Open
 **Open requests** to respond to supported question forms, text inputs, and
-editor requests. Other request types, including sign-in and project-trust
-requests, must be handled in the web frontend.
+editor requests. Use the web frontend for other request types, including
+sign-in. Arrange project trust in the web frontend before creating a session
+when needed; a session waiting for trust during startup may not be openable
+there.
 
 Drafts are saved on the Android device separately for each backend and
 conversation; they are not synchronized with the backend. The app excludes
