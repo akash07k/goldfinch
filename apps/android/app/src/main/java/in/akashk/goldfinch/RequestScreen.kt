@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -46,97 +47,97 @@ fun RequestScreen(
     var confirmation by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     BackHandler(onBack = onBack)
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = onBack) { Text("Back to conversation") }
         Text("Requests", style = MaterialTheme.typography.headlineSmall)
-        val key = selected
-        val work = key?.let { requests[it] }
-        if (key == null) {
-            if (requests.isEmpty()) Text("No pending requests.")
-            requests.forEach { (requestKey, item) ->
-                TextButton(onClick = { selected = requestKey; error = null }) {
-                    Text(requestLabel(item.request) + if (item.live) "" else " (submission result)")
-                }
-            }
-        } else if (work == null) {
-            Text("This request is no longer pending.")
-            TextButton(onClick = { selected = null }) { Text("Other requests") }
-        } else {
-            TextButton(onClick = { selected = null; error = null }) { Text("Other requests") }
-            val request = work.request
-            Text(requestLabel(request), style = MaterialTheme.typography.titleLarge)
-            val expires = (request.details["expiresAt"] as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull
-            var now by remember(expires) { mutableLongStateOf(System.currentTimeMillis()) }
-            LaunchedEffect(expires) {
-                if (expires != null) while (true) {
-                    now = System.currentTimeMillis()
-                    delay(1_000)
-                }
-            }
-            if (expires != null) Text("Time remaining: ${((expires - now).coerceAtLeast(0) + 999) / 1000} seconds")
-            val enabled = connected && !work.working && !work.inputSubmitted && work.attempt == null &&
-                (expires == null || expires > now)
-            if (!connected) Text("Reconnect before answering.")
-            if (expires != null && expires <= now) Text("This request has expired.")
-            when {
-                request.method == "question-form" -> {
-                    val form = remember(request.details) {
-                        try {
-                            QuestionForm.parse(request.details.getValue("form") as JsonObject)
-                                .also { it.initialDraft() }
-                        } catch (failure: IllegalArgumentException) {
-                            null
-                        } catch (failure: NoSuchElementException) {
-                            null
-                        } catch (failure: ClassCastException) {
-                            null
-                        }
+        RequestSummary(requests.size)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val key = selected
+            val work = key?.let { requests[it] }
+            if (key == null) {
+                if (requests.isEmpty()) Text("No pending requests.")
+                requests.forEach { (requestKey, item) ->
+                    TextButton(onClick = { selected = requestKey; error = null }) {
+                        Text(requestLabel(item.request) + if (item.live) "" else " (submission result)")
                     }
-                    if (form != null) {
-                        Text(form.message)
-                        val draft = work.draft ?: form.initialDraft()
-                        QuestionFields(form, draft, enabled) { name, entry ->
-                            session.setDraft(key, draft + (name to entry))
-                            error = null
-                        }
-                        Button(enabled = enabled, onClick = {
+                }
+            } else if (work == null) {
+                Text("This request is no longer pending.")
+                TextButton(onClick = { selected = null }) { Text("Other requests") }
+            } else {
+                TextButton(onClick = { selected = null; error = null }) { Text("Other requests") }
+                val request = work.request
+                Text(requestLabel(request), style = MaterialTheme.typography.titleLarge)
+                val expires = (request.details["expiresAt"] as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull
+                var now by remember(expires) { mutableLongStateOf(System.currentTimeMillis()) }
+                LaunchedEffect(expires) {
+                    if (expires != null) while (true) {
+                        now = System.currentTimeMillis()
+                        delay(1_000)
+                    }
+                }
+                if (expires != null) Text("Time remaining: ${((expires - now).coerceAtLeast(0) + 999) / 1000} seconds")
+                val enabled = connected && !work.working && !work.inputSubmitted && work.attempt == null &&
+                    (expires == null || expires > now)
+                if (!connected) Text("Reconnect before answering.")
+                if (expires != null && expires <= now) Text("This request has expired.")
+                when {
+                    request.method == "question-form" -> {
+                        val form = remember(request.details) {
                             try {
-                                session.answerQuestion(key, form.response(draft))
-                                error = null
+                                QuestionForm.parse(request.details.getValue("form") as JsonObject)
+                                    .also { it.initialDraft() }
                             } catch (failure: IllegalArgumentException) {
-                                error = failure.message
+                                null
+                            } catch (failure: NoSuchElementException) {
+                                null
+                            } catch (failure: ClassCastException) {
+                                null
                             }
-                        }) { Text("Submit answers") }
-                        TextButton(enabled = enabled, onClick = { confirmation = "declined" }) { Text("Decline question") }
-                        TextButton(enabled = enabled, onClick = { confirmation = "cancelled" }) { Text("Cancel question") }
-                    } else Text("This question form could not be displayed. Use the web frontend.")
+                        }
+                        if (form != null) {
+                            Text(form.message)
+                            val draft = work.draft ?: form.initialDraft()
+                            QuestionFields(form, draft, enabled) { name, entry ->
+                                session.setDraft(key, draft + (name to entry))
+                                error = null
+                            }
+                            Button(enabled = enabled, onClick = {
+                                try {
+                                    session.answerQuestion(key, form.response(draft))
+                                    error = null
+                                } catch (failure: IllegalArgumentException) {
+                                    error = failure.message
+                                }
+                            }) { Text("Submit answers") }
+                            TextButton(enabled = enabled, onClick = { confirmation = "declined" }) { Text("Decline question") }
+                            TextButton(enabled = enabled, onClick = { confirmation = "cancelled" }) { Text("Cancel question") }
+                        } else Text("This question form could not be displayed. Use the web frontend.")
+                    }
+                    request.method == "editor" || (request.method == "input" && "mcpAuthorizationUrl" !in request.details) -> {
+                        val initial = (request.details["prefill"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull.orEmpty()
+                        val placeholder = (request.details["placeholder"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+                        val text = work.input ?: initial
+                        OutlinedTextField(
+                            value = text,
+                            onValueChange = { session.setInput(key, it) },
+                            label = { Text("Response") },
+                            placeholder = placeholder?.let { hint -> { Text(hint) } },
+                            enabled = enabled,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Button(enabled = enabled, onClick = { session.answerInput(key, text) }) { Text("Submit response") }
+                        TextButton(enabled = enabled, onClick = { confirmation = "input-cancel" }) { Text("Cancel request") }
+                    }
+                    else -> Text("Handle this request in the web frontend. It will not be answered here.")
                 }
-                request.method == "editor" || (request.method == "input" && "mcpAuthorizationUrl" !in request.details) -> {
-                    val initial = (request.details["prefill"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull.orEmpty()
-                    val placeholder = (request.details["placeholder"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
-                    val text = work.input ?: initial
-                    OutlinedTextField(
-                        value = text,
-                        onValueChange = { session.setInput(key, it) },
-                        label = { Text("Response") },
-                        placeholder = placeholder?.let { hint -> { Text(hint) } },
-                        enabled = enabled,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Button(enabled = enabled, onClick = { session.answerInput(key, text) }) { Text("Submit response") }
-                    TextButton(enabled = enabled, onClick = { confirmation = "input-cancel" }) { Text("Cancel request") }
+                error?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error) }
+                work.notice?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                if (work.retry) {
+                    Button(enabled = connected && !work.working, onClick = { session.retryQuestion(key) }) { Text("Retry same submission") }
+                } else if (work.attempt != null && !work.working && work.notice != null) {
+                    TextButton(onClick = { session.dismiss(key); selected = null }) { Text("Done") }
                 }
-                else -> Text("Handle this request in the web frontend. It will not be answered here.")
-            }
-            error?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error) }
-            work.notice?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
-            if (work.retry) {
-                Button(enabled = connected && !work.working, onClick = { session.retryQuestion(key) }) { Text("Retry same submission") }
-            } else if (work.attempt != null && !work.working && work.notice != null) {
-                TextButton(onClick = { session.dismiss(key); selected = null }) { Text("Done") }
             }
         }
     }
@@ -157,6 +158,15 @@ fun RequestScreen(
             dismissButton = { TextButton(onClick = { confirmation = null }) { Text("Keep request") } },
         )
     }
+}
+
+@Composable
+internal fun RequestSummary(count: Int) {
+    val summary = if (count == 0) "" else "$count request(s) or submission result(s)"
+    Text(summary, Modifier.semantics {
+        contentDescription = summary
+        liveRegion = LiveRegionMode.Polite
+    })
 }
 
 private fun requestLabel(request: PendingRequest): String {
