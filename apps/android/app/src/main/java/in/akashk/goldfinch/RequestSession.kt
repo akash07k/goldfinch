@@ -24,23 +24,39 @@ data class RequestWork(
     val retry: Boolean = false,
 )
 
+data class RequestState(
+    val requests: Map<RequestKey, RequestWork> = emptyMap(),
+    val observed: Set<RequestKey> = emptySet(),
+    val arrivals: Long = 0,
+    val latestArrival: PendingRequest? = null,
+)
+
 class RequestSession(
     private val owner: ConversationOwner,
     private val scope: CoroutineScope,
     private val sendInput: suspend (String, String?) -> Unit,
     private val sendQuestion: suspend (QuestionSubmission) -> QuestionResult,
 ) {
-    private val mutable = MutableStateFlow<Map<RequestKey, RequestWork>>(emptyMap())
+    private val mutable = MutableStateFlow(RequestState())
     val state = mutable.asStateFlow()
 
     fun observe(requests: List<PendingRequest>) {
         mutable.update { previous ->
+            val newArrivals = requests.filter { request ->
+                RequestKey(request.method, request.id) !in previous.observed
+            }
             val current = requests.associate { request ->
                 val key = RequestKey(request.method, request.id)
-                key to (previous[key]?.copy(request = request, live = true) ?: RequestWork(request))
+                key to (previous.requests[key]?.copy(request = request, live = true) ?: RequestWork(request))
             }
-            current + previous.filter { (key, work) -> key !in current && work.attempt != null }
+            val retained = previous.requests.filter { (key, work) -> key !in current && work.attempt != null }
                 .mapValues { (_, work) -> work.copy(live = false) }
+            previous.copy(
+                requests = current + retained,
+                observed = current.keys,
+                arrivals = previous.arrivals + newArrivals.size,
+                latestArrival = newArrivals.lastOrNull() ?: previous.latestArrival,
+            )
         }
     }
 
@@ -48,7 +64,7 @@ class RequestSession(
     fun setDraft(key: RequestKey, value: Map<String, QuestionDraft>) = update(key) { it.copy(draft = value) }
 
     fun answerInput(key: RequestKey, value: String?) {
-        val work = mutable.value[key] ?: return
+        val work = mutable.value.requests[key] ?: return
         require(key.method == "editor" || (key.method == "input" && "mcpAuthorizationUrl" !in work.request.details)) {
             "This request must be handled in the web frontend."
         }
@@ -73,7 +89,7 @@ class RequestSession(
     }
 
     fun answerQuestion(key: RequestKey, response: JsonObject) {
-        val work = mutable.value[key] ?: return
+        val work = mutable.value.requests[key] ?: return
         require(key.method == "question-form") { "Invalid question request." }
         if (work.attempt != null || work.working) return
         val submission = QuestionSubmission(owner.sessionId, key.id, UUID.randomUUID().toString(), response)
@@ -82,14 +98,14 @@ class RequestSession(
     }
 
     fun retryQuestion(key: RequestKey) {
-        val work = mutable.value[key] ?: return
+        val work = mutable.value.requests[key] ?: return
         val attempt = work.attempt ?: return
         if (!work.retry || work.working) return
         sendAttempt(key, attempt)
     }
 
     fun dismiss(key: RequestKey) {
-        mutable.update { it - key }
+        mutable.update { it.copy(requests = it.requests - key) }
     }
 
     private fun sendAttempt(key: RequestKey, attempt: QuestionSubmission) {
@@ -130,8 +146,8 @@ class RequestSession(
 
     private fun update(key: RequestKey, change: (RequestWork) -> RequestWork) {
         mutable.update { current ->
-            val work = current[key] ?: return@update current
-            current + (key to change(work))
+            val work = current.requests[key] ?: return@update current
+            current.copy(requests = current.requests + (key to change(work)))
         }
     }
 }

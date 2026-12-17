@@ -30,13 +30,13 @@ class RequestSessionTest {
         session.observe(listOf(question))
         val response = Json.parseToJsonElement("""{"outcome":"declined"}""").jsonObject
         session.answerQuestion(key, response)
-        withTimeout(1_000) { session.state.first { it[key]?.retry == true } }
+        withTimeout(1_000) { session.state.first { it.requests[key]?.retry == true } }
         session.observe(emptyList())
         assertEquals(1, sent.size)
-        assertTrue(session.state.value.containsKey(key))
-        assertEquals(false, session.state.value[key]?.live)
+        assertTrue(session.state.value.requests.containsKey(key))
+        assertEquals(false, session.state.value.requests[key]?.live)
         session.retryQuestion(key)
-        withTimeout(1_000) { session.state.first { it[key]?.notice?.startsWith("The submission was accepted") == true } }
+        withTimeout(1_000) { session.state.first { it.requests[key]?.notice?.startsWith("The submission was accepted") == true } }
         assertEquals(2, sent.size)
         assertTrue(sent[0] === sent[1])
         assertEquals(response, sent[1].response)
@@ -68,9 +68,9 @@ class RequestSessionTest {
         session.observe(listOf(question))
         session.setDraft(key, draft)
         session.observe(listOf(question))
-        assertEquals(draft, session.state.value[key]?.draft)
+        assertEquals(draft, session.state.value.requests[key]?.draft)
         session.observe(emptyList())
-        assertTrue(session.state.value.isEmpty())
+        assertTrue(session.state.value.requests.isEmpty())
     }
 
     @Test
@@ -86,9 +86,29 @@ class RequestSessionTest {
             val key = RequestKey(question.method, question.id)
             session.observe(listOf(question))
             session.answerQuestion(key, Json.parseToJsonElement("""{"outcome":"cancelled"}""").jsonObject)
-            val work = withTimeout(1_000) { session.state.first { it[key]?.notice != null } }.getValue(key)
+            val work = withTimeout(1_000) { session.state.first { it.requests[key]?.notice != null } }.requests.getValue(key)
             assertTrue(work.notice!!.contains(message))
             assertEquals(result == QuestionResult.Unknown, work.retry)
         }
+    }
+
+    @Test
+    fun `arrival tracking notices replacements but not unchanged snapshots`() = runBlocking {
+        val session = RequestSession(ConversationOwner("http://backend", "s"), this, { _, _ -> }, { QuestionResult.Accepted })
+        val first = request("""{"id":"a","method":"editor","title":"Editor"}""")
+        val second = request("""{"id":"b","method":"editor","title":"Editor"}""")
+        val question = request("""{"id":"q","method":"question-form"}""")
+        session.observe(listOf(first, question))
+        assertEquals(2L, session.state.value.arrivals)
+        session.observe(listOf(question, first))
+        assertEquals(2L, session.state.value.arrivals)
+        session.observe(listOf(second, question))
+        assertEquals(3L, session.state.value.arrivals)
+        session.dismiss(RequestKey(second.method, second.id))
+        session.observe(listOf(second, question))
+        assertEquals(3L, session.state.value.arrivals)
+        assertEquals(second, session.state.value.latestArrival)
+        session.observe(listOf(second, question))
+        assertEquals(3L, session.state.value.arrivals)
     }
 }

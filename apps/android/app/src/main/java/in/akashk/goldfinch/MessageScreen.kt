@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.mikepenz.markdown.m3.Markdown
 
 @Composable
-fun MessageScreen(message: ConversationMessage, completion: String, requestCount: Int, error: String? = null, onBack: () -> Unit) {
+fun MessageScreen(message: ConversationMessage, completion: String, requestState: RequestState, error: String? = null, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
@@ -29,7 +29,7 @@ fun MessageScreen(message: ConversationMessage, completion: String, requestCount
     ) {
         TextButton(onClick = onBack) { Text("Back to conversation") }
         Text(completion, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-        RequestSummary(requestCount)
+        RequestSummary(requestState)
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         message.errors.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
         Text(
