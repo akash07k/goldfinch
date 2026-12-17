@@ -34,6 +34,7 @@ class RequestSessionTest {
         session.observe(emptyList())
         assertEquals(1, sent.size)
         assertTrue(session.state.value.containsKey(key))
+        assertEquals(false, session.state.value[key]?.live)
         session.retryQuestion(key)
         withTimeout(1_000) { session.state.first { it[key]?.notice?.startsWith("The submission was accepted") == true } }
         assertEquals(2, sent.size)
@@ -56,5 +57,38 @@ class RequestSessionTest {
             session.answerInput(RequestKey(select.method, select.id), null)
         }
         assertEquals(0, sends)
+    }
+
+    @Test
+    fun `request drafts remain while open and are discarded when removed`() = runBlocking {
+        val session = RequestSession(ConversationOwner("http://backend", "s"), this, { _, _ -> }, { QuestionResult.Settled })
+        val question = request("""{"id":"q","method":"question-form"}""")
+        val key = RequestKey(question.method, question.id)
+        val draft = mapOf("field" to QuestionDraft(QuestionAnswer.Custom("unfinished")))
+        session.observe(listOf(question))
+        session.setDraft(key, draft)
+        session.observe(listOf(question))
+        assertEquals(draft, session.state.value[key]?.draft)
+        session.observe(emptyList())
+        assertTrue(session.state.value.isEmpty())
+    }
+
+    @Test
+    fun `each question result retains its distinct meaning`() = runBlocking {
+        for ((result, message) in listOf(
+            QuestionResult.Accepted to "accepted",
+            QuestionResult.Settled to "already settled",
+            QuestionResult.Interrupted to "interrupted",
+            QuestionResult.Unknown to "unknown",
+        )) {
+            val session = RequestSession(ConversationOwner("http://backend", "s"), this, { _, _ -> }, { result })
+            val question = request("""{"id":"q","method":"question-form"}""")
+            val key = RequestKey(question.method, question.id)
+            session.observe(listOf(question))
+            session.answerQuestion(key, Json.parseToJsonElement("""{"outcome":"cancelled"}""").jsonObject)
+            val work = withTimeout(1_000) { session.state.first { it[key]?.notice != null } }.getValue(key)
+            assertTrue(work.notice!!.contains(message))
+            assertEquals(result == QuestionResult.Unknown, work.retry)
+        }
     }
 }

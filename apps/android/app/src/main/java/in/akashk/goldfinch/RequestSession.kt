@@ -14,10 +14,12 @@ data class RequestKey(val method: String, val id: String)
 
 data class RequestWork(
     val request: PendingRequest,
+    val live: Boolean = true,
     val input: String? = null,
     val draft: Map<String, QuestionDraft>? = null,
     val attempt: QuestionSubmission? = null,
     val working: Boolean = false,
+    val inputSubmitted: Boolean = false,
     val notice: String? = null,
     val retry: Boolean = false,
 )
@@ -35,9 +37,10 @@ class RequestSession(
         mutable.update { previous ->
             val current = requests.associate { request ->
                 val key = RequestKey(request.method, request.id)
-                key to (previous[key]?.copy(request = request) ?: RequestWork(request))
+                key to (previous[key]?.copy(request = request, live = true) ?: RequestWork(request))
             }
             current + previous.filter { (key, work) -> key !in current && work.attempt != null }
+                .mapValues { (_, work) -> work.copy(live = false) }
         }
     }
 
@@ -49,12 +52,12 @@ class RequestSession(
         require(key.method == "editor" || (key.method == "input" && "mcpAuthorizationUrl" !in work.request.details)) {
             "This request must be handled in the web frontend."
         }
-        if (work.working) return
+        if (work.working || work.inputSubmitted) return
         update(key) { it.copy(working = true, notice = null) }
         scope.launch {
             try {
                 sendInput(key.id, value)
-                update(key) { it.copy(working = false, notice = "Response submitted.") }
+                update(key) { it.copy(working = false, inputSubmitted = true, notice = "Response submitted.") }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: IOException) {
