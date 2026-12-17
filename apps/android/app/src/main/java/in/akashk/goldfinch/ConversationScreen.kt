@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
@@ -132,10 +133,11 @@ fun ConversationScreen(
         TextButton(onClick = onSessions) { Text("Sessions") }
         Text(state.status)
         Text(completion, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-        Text(
-            if (requests.isEmpty()) "" else "${requests.size} request(s) or submission result(s)",
-            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        )
+        val requestSummary = if (requests.isEmpty()) "" else "${requests.size} request(s) or submission result(s)"
+        Text(requestSummary, Modifier.semantics {
+            contentDescription = requestSummary
+            liveRegion = LiveRegionMode.Polite
+        })
         if (requests.isNotEmpty()) {
             TextButton(onClick = { showingRequests = true }) { Text("Open requests (${requests.size})") }
         }
