@@ -1,6 +1,10 @@
 package `in`.akashk.goldfinch
 
 import java.io.IOException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -116,6 +120,65 @@ class BackendApiTest {
             api.send("lease", "session", "message", SendMode.Steer)
         }
         assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `request answers use the existing backend contract`() {
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        for (status in listOf("accepted", "settled", "interrupted", "unknown")) {
+            server.enqueue(MockResponse().setBody("""{"status":"$status"}"""))
+        }
+        api.respondInput("lease", "session", "input", "answer")
+        api.respondInput("lease", "session", "editor", null)
+        val response = Json.parseToJsonElement(
+            """{"outcome":"answered","answers":{"field":{"kind":"value","value":""}}}""",
+        ).jsonObject
+        val submission = QuestionSubmission("session", "question", "submission", response)
+        assertEquals(QuestionResult.Accepted, api.respondQuestion("lease", submission))
+        assertEquals(QuestionResult.Settled, api.respondQuestion("lease", submission))
+        assertEquals(QuestionResult.Interrupted, api.respondQuestion("lease", submission))
+        assertEquals(QuestionResult.Unknown, api.respondQuestion("lease", submission))
+
+        val input = server.takeRequest()
+        assertEquals("/backend/api/conversation/input", input.path)
+        assertEquals("lease", input.getHeader("x-goldfinch-controller"))
+        assertEquals("""{"sessionId":"session","id":"input","value":"answer"}""", input.body.readUtf8())
+        assertEquals(
+            """{"sessionId":"session","id":"editor","value":null}""",
+            server.takeRequest().body.readUtf8(),
+        )
+        repeat(4) {
+            val question = server.takeRequest()
+            assertEquals("/backend/api/conversation/question-response", question.path)
+            assertEquals("lease", question.getHeader("x-goldfinch-controller"))
+            assertEquals(
+                """{"sessionId":"session","id":"question","submissionId":"submission","response":{"outcome":"answered","answers":{"field":{"kind":"value","value":""}}}}""",
+                question.body.readUtf8(),
+            )
+        }
+    }
+
+    @Test
+    fun `a lost question response is not retried automatically`() {
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        server.enqueue(MockResponse().setBody("""{"status":"accepted"}"""))
+        val response = mutableMapOf("outcome" to JsonPrimitive("declined"))
+        val submission = QuestionSubmission("session", "question", "submission", JsonObject(response))
+        assertThrows(IOException::class.java) { api.respondQuestion("lease", submission) }
+        assertEquals(1, server.requestCount)
+        response["outcome"] = JsonPrimitive("cancelled")
+        assertEquals(QuestionResult.Accepted, api.respondQuestion("lease", submission))
+        assertEquals(server.takeRequest().body.readUtf8(), server.takeRequest().body.readUtf8())
+    }
+
+    @Test
+    fun `malformed question outcomes are rejected`() {
+        server.enqueue(MockResponse().setBody("""{"status":"unexpected"}"""))
+        val response = Json.parseToJsonElement("""{"outcome":"declined"}""").jsonObject
+        assertThrows(IllegalArgumentException::class.java) {
+            api.respondQuestion("lease", QuestionSubmission("session", "question", "submission", response))
+        }
     }
 
     @Test

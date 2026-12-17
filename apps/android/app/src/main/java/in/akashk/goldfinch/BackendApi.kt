@@ -38,6 +38,22 @@ enum class RecallClaim(val wireValue: String) {
     Gone("gone"),
 }
 
+enum class QuestionResult(val wireValue: String) {
+    Accepted("accepted"),
+    Settled("settled"),
+    Interrupted("interrupted"),
+    Unknown("unknown"),
+}
+
+class QuestionSubmission(
+    val sessionId: String,
+    val id: String,
+    val submissionId: String,
+    response: JsonObject,
+) {
+    val response: JsonObject = Json.parseToJsonElement(response.toString()).jsonObject
+}
+
 class BackendApi(endpoint: String, private val client: OkHttpClient) {
     val endpoint: String
     private val requestClient = client.newBuilder()
@@ -127,6 +143,33 @@ class BackendApi(endpoint: String, private val client: OkHttpClient) {
             put("id", id)
         }
         post("/api/conversation/recall/acknowledge", controller, body).requireOk()
+    }
+
+    fun respondInput(controller: String, sessionId: String, id: String, value: String?) {
+        val body = buildJsonObject {
+            require(sessionId.isNotBlank() && id.isNotBlank()) { "Invalid input request." }
+            put("sessionId", sessionId)
+            put("id", id)
+            put("value", value)
+        }
+        post("/api/conversation/input", controller, body).requireOk()
+    }
+
+    fun respondQuestion(controller: String, submission: QuestionSubmission): QuestionResult {
+        val body = buildJsonObject {
+            require(
+                submission.sessionId.isNotBlank() && submission.id.isNotBlank() &&
+                    submission.submissionId.isNotBlank(),
+            ) { "Invalid question submission." }
+            put("sessionId", submission.sessionId)
+            put("id", submission.id)
+            put("submissionId", submission.submissionId)
+            put("response", submission.response)
+        }
+        val status = post("/api/conversation/question-response", controller, body)
+            .requiredString("status", "Invalid question submission response.")
+        return QuestionResult.entries.find { it.wireValue == status }
+            ?: throw IllegalArgumentException("Invalid question submission response.")
     }
 
     fun eventRequest(controller: String, sessionId: String?): Request {
