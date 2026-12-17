@@ -48,6 +48,33 @@ server operation. Quitting may end observation without stopping the router; if
 the outcome is unknown, check the model list after restarting before retrying.
 An unloaded model may disappear from Pi's catalog until it is loaded again.
 
+## Android feedback app
+
+The Android feedback app requires Android 16 or newer and an existing
+Goldfinch backend. Enter the backend's reachable HTTP or HTTPS address and
+choose **Connect**. On Android 17, grant local-network access when prompted
+if the backend is on your local network. Use **Sessions** to open or create
+a conversation; working directories are paths on the backend machine.
+
+The backend has no Goldfinch authentication, and HTTP is unencrypted. Anyone
+who can reach it can access its data and run tools as the backend user.
+Restrict access to a trusted network or use an appropriately protected
+connection.
+
+Open a message to read its full text. While a response is running, use
+**Steer**, **Follow-up**, or **Stop**. Pending messages provide an action to
+recall all queued steering and follow-up messages into the draft. Open
+**Open requests** to respond to supported question forms, text inputs, and
+editor requests. Other request types, including sign-in and project-trust
+requests, must be handled in the web frontend.
+
+Drafts are saved on the Android device separately for each backend and
+conversation; they are not synchronized with the backend. The app excludes
+drafts from Android-managed cloud backup and device transfer. If a send might
+have succeeded, its text stays in the composer. Review the refreshed
+conversation before choosing **I reviewed the conversation** and deciding
+whether to send again.
+
 ## Remote backends
 
 Goldfinch can run a standalone backend on Windows or Linux, or expose the
