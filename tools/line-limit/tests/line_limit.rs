@@ -232,3 +232,40 @@ fn includes_hidden_source_but_ignores_generated_directories() {
             .any(|v| v.path == PathBuf::from(".agents").join("custom.ts"))
     );
 }
+
+#[test]
+fn ignores_android_build_artifacts_but_counts_source() {
+    let root = test_root();
+    for path in [
+        "apps/android/.gradle/checksums.bin",
+        "apps/android/.kotlin/cache.bin",
+        "apps/android/build/generated.bin",
+        "apps/android/app/build/generated.bin",
+        "apps/android/gradle/wrapper/gradle-wrapper.jar",
+    ] {
+        let path = root.path().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, [0xff]).unwrap();
+    }
+    for path in [
+        "apps/android/app/src/main/source.kt",
+        "tools/build/source.rs",
+    ] {
+        let path = root.path().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "source\n".repeat(601)).unwrap();
+    }
+
+    let violations = check_tree(root.path(), &[]).unwrap();
+    assert_eq!(violations.len(), 2);
+    assert!(
+        violations
+            .iter()
+            .any(|v| v.path == Path::new("apps/android/app/src/main/source.kt"))
+    );
+    assert!(
+        violations
+            .iter()
+            .any(|v| v.path == Path::new("tools/build/source.rs"))
+    );
+}
