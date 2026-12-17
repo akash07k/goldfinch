@@ -69,7 +69,8 @@ fun ConversationScreen(
     val conversation = state.conversation
     val draftState by editor.state.collectAsState()
     val recoveryState by recovery.state.collectAsState()
-    val requests by requestSession.state.collectAsState()
+    val requestState by requestSession.state.collectAsState()
+    val requests = requestState.requests
     var showingRequests by remember(state.sessionId) { mutableStateOf(false) }
     LaunchedEffect(state.conversationSynced, conversation?.requests) {
         if (state.conversationSynced && conversation != null) requestSession.observe(conversation.requests)
@@ -96,7 +97,7 @@ fun ConversationScreen(
         lastCompletion = count
     }
     if (showingRequests) {
-        RequestScreen(requests, requestSession, state.connected && state.conversationSynced) {
+        RequestScreen(requestState, requestSession, state.connected && state.conversationSynced) {
             showingRequests = false
         }
         return
@@ -107,7 +108,7 @@ fun ConversationScreen(
             receipt = reviewed,
             busy = reviewed.id in recoveryState.processing || !state.connected || !state.conversationSynced,
             error = recoveryState.error,
-            requestCount = requests.size,
+            requestState = requestState,
             onRestore = { recovery.recover(reviewed) },
             onBack = { reviewId = null },
         )
@@ -118,11 +119,11 @@ fun ConversationScreen(
             try {
                 conversationMessages(conversation.transcript).find { it.id == message.id } ?: message
             } catch (error: IllegalArgumentException) {
-                MessageScreen(message, completion, requests.size, error.message) { selected = null }
+                MessageScreen(message, completion, requestState, error.message) { selected = null }
                 return
             }
         } else message
-        MessageScreen(latest, completion, requests.size) { selected = null }
+        MessageScreen(latest, completion, requestState) { selected = null }
         return
     }
 
@@ -133,7 +134,7 @@ fun ConversationScreen(
         TextButton(onClick = onSessions) { Text("Sessions") }
         Text(state.status)
         Text(completion, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-        RequestSummary(requests.size)
+        RequestSummary(requestState)
         if (requests.isNotEmpty()) {
             TextButton(onClick = { showingRequests = true }) { Text("Open requests (${requests.size})") }
         }
@@ -278,14 +279,14 @@ private fun RecallReviewScreen(
     receipt: RecallReceipt,
     busy: Boolean,
     error: String?,
-    requestCount: Int,
+    requestState: RequestState,
     onRestore: () -> Unit,
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
         TextButton(onClick = onBack) { Text("Back to conversation") }
-        RequestSummary(requestCount)
+        RequestSummary(requestState)
         Text("Review recalled messages", style = MaterialTheme.typography.headlineSmall)
         if (receipt.uncertain) {
             Text("The queue may not have been cleared. Check the conversation before restoring these messages.")

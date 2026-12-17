@@ -38,11 +38,12 @@ import kotlinx.serialization.json.put
 
 @Composable
 fun RequestScreen(
-    requests: Map<RequestKey, RequestWork>,
+    requestState: RequestState,
     session: RequestSession,
     connected: Boolean,
     onBack: () -> Unit,
 ) {
+    val requests = requestState.requests
     var selected by remember { mutableStateOf<RequestKey?>(null) }
     var confirmation by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -50,7 +51,7 @@ fun RequestScreen(
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = onBack) { Text("Back to conversation") }
         Text("Requests", style = MaterialTheme.typography.headlineSmall)
-        RequestSummary(requests.size)
+        RequestSummary(requestState)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val key = selected
             val work = key?.let { requests[it] }
@@ -161,8 +162,12 @@ fun RequestScreen(
 }
 
 @Composable
-internal fun RequestSummary(count: Int) {
-    val summary = if (count == 0) "" else "$count request(s) or submission result(s)"
+internal fun RequestSummary(state: RequestState) {
+    val count = state.requests.size
+    val summary = if (count == 0) "" else buildString {
+        append("$count request(s) or submission result(s)")
+        state.latestArrival?.let { append(". Latest arrival ${state.arrivals}: ${requestLabel(it).substringBefore(':')}") }
+    }
     Text(summary, Modifier.semantics {
         contentDescription = summary
         liveRegion = LiveRegionMode.Polite
