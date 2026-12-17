@@ -57,7 +57,10 @@ data class ConversationState(
     val completionMessage: String = "",
     val outcomeId: String? = null,
     val settlementPending: Boolean = false,
+    val requests: List<PendingRequest> = emptyList(),
 )
+
+data class PendingRequest(val id: String, val method: String, val details: JsonObject)
 
 data class RecallReceipt(
     val id: String,
@@ -175,6 +178,14 @@ class BackendConnection(
 
     suspend fun acknowledgeRecall(owner: ConversationOwner, id: String) =
         action(owner) { backend, controller -> backend.acknowledgeRecall(controller, owner.sessionId, id) }
+
+    suspend fun respondInput(owner: ConversationOwner, id: String, value: String?) =
+        action(owner) { backend, controller -> backend.respondInput(controller, owner.sessionId, id, value) }
+
+    suspend fun respondQuestion(owner: ConversationOwner, submission: QuestionSubmission): QuestionResult {
+        require(submission.sessionId == owner.sessionId) { "Invalid question session." }
+        return action(owner) { backend, controller -> backend.respondQuestion(controller, submission) }
+    }
 
     private suspend fun <T> action(owner: ConversationOwner, request: (BackendApi, String) -> T): T {
         val backend = api
@@ -353,6 +364,7 @@ class BackendConnection(
         val queues = session["queues"]?.jsonObject
         val steering = queues?.texts("steering") ?: emptyList()
         val followUp = queues?.texts("followUp") ?: emptyList()
+        val requests = session.requests("inputs", id) + session.requests("questions", id)
         val recalls = session["recalls"]?.let { value ->
             require(value is JsonArray) { "Invalid conversation recalls." }
             value.map { entry ->
@@ -393,6 +405,7 @@ class BackendConnection(
                     if (settled) requireNotNull(outcome).second else previous?.completionMessage.orEmpty(),
                     outcome?.first ?: previous?.outcomeId,
                     previous?.settlementPending == true && !settled,
+                    requests,
                 ),
             )
         }
@@ -412,6 +425,24 @@ class BackendConnection(
                 settlementPending = conversation.settlementPending || settled,
             ))
         }
+    }
+}
+
+private fun JsonObject.requests(key: String, sessionId: String): List<PendingRequest> {
+    val value = this[key] ?: return emptyList()
+    require(value is JsonArray) { "Invalid conversation requests." }
+    return value.map { entry ->
+        val request = entry as? JsonObject ?: throw IllegalArgumentException("Invalid conversation request.")
+        fun string(name: String): String {
+            val text = (request[name] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+            require(!text.isNullOrBlank()) { "Invalid conversation request $name." }
+            return text
+        }
+        val id = string("id")
+        val method = string("method")
+        require(string("sessionId") == sessionId) { "Invalid conversation request session." }
+        require(key != "questions" || method == "question-form") { "Invalid question request." }
+        PendingRequest(id, method, request)
     }
 }
 

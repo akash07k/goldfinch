@@ -28,6 +28,45 @@ import org.junit.Test
 
 class BackendConnectionTest {
     @Test
+    fun `session snapshots expose current inputs and structured questions`(): Unit = runBlocking {
+        val released = CompletableDeferred<Unit>()
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/controller" -> json("""{"id":"lease"}""")
+                request.path!!.startsWith("/api/events?") -> stream(
+                    discovery,
+                    keepOpen = true,
+                    session = """{"sessionId":"one","status":"ready","inputs":[{"id":"i","sessionId":"one","method":"input","title":"Text","mcpAuthorizationUrl":"https://example.com"}],"questions":[{"id":"q","sessionId":"one","method":"question-form","toolCallId":"tool","form":{"message":"Choose","requestedSchema":{"fieldOrder":[],"properties":{}}}}]}""",
+                )
+                request.path == "/api/controller/release" -> {
+                    released.complete(Unit)
+                    json("""{"ok":true}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val connection = BackendConnection(scope, OkHttpClient()) {}
+        try {
+            connection.connect(server.url("/").toString(), null)
+            val conversation = withTimeout(10_000) {
+                connection.state.first { it.conversation?.requests?.size == 2 }
+            }.conversation!!
+            assertEquals(listOf("i", "q"), conversation.requests.map { it.id })
+            assertEquals(listOf("input", "question-form"), conversation.requests.map { it.method })
+            assertEquals("https://example.com", conversation.requests[0].details["mcpAuthorizationUrl"]?.jsonPrimitive?.content)
+            assertEquals("Choose", conversation.requests[1].details["form"]?.jsonObject?.get("message")?.jsonPrimitive?.content)
+        } finally {
+            connection.disconnect()
+            withTimeout(10_000) { released.await() }
+            scope.cancel()
+            server.shutdown()
+        }
+    }
+
+    @Test
     fun `a connection change during a send reports an uncertain outcome`(): Unit = runBlocking {
         val entered = CompletableDeferred<Unit>()
         val released = CompletableDeferred<Unit>()
