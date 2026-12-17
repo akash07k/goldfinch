@@ -34,7 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
@@ -108,6 +107,7 @@ fun ConversationScreen(
             receipt = reviewed,
             busy = reviewed.id in recoveryState.processing || !state.connected || !state.conversationSynced,
             error = recoveryState.error,
+            requestCount = requests.size,
             onRestore = { recovery.recover(reviewed) },
             onBack = { reviewId = null },
         )
@@ -118,11 +118,11 @@ fun ConversationScreen(
             try {
                 conversationMessages(conversation.transcript).find { it.id == message.id } ?: message
             } catch (error: IllegalArgumentException) {
-                MessageScreen(message, completion, error.message) { selected = null }
+                MessageScreen(message, completion, requests.size, error.message) { selected = null }
                 return
             }
         } else message
-        MessageScreen(latest, completion) { selected = null }
+        MessageScreen(latest, completion, requests.size) { selected = null }
         return
     }
 
@@ -133,11 +133,7 @@ fun ConversationScreen(
         TextButton(onClick = onSessions) { Text("Sessions") }
         Text(state.status)
         Text(completion, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-        val requestSummary = if (requests.isEmpty()) "" else "${requests.size} request(s) or submission result(s)"
-        Text(requestSummary, Modifier.semantics {
-            contentDescription = requestSummary
-            liveRegion = LiveRegionMode.Polite
-        })
+        RequestSummary(requests.size)
         if (requests.isNotEmpty()) {
             TextButton(onClick = { showingRequests = true }) { Text("Open requests (${requests.size})") }
         }
@@ -282,12 +278,14 @@ private fun RecallReviewScreen(
     receipt: RecallReceipt,
     busy: Boolean,
     error: String?,
+    requestCount: Int,
     onRestore: () -> Unit,
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
         TextButton(onClick = onBack) { Text("Back to conversation") }
+        RequestSummary(requestCount)
         Text("Review recalled messages", style = MaterialTheme.typography.headlineSmall)
         if (receipt.uncertain) {
             Text("The queue may not have been cleared. Check the conversation before restoring these messages.")
