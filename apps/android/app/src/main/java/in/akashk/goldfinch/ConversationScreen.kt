@@ -57,6 +57,7 @@ fun ConversationScreen(
     state: ConnectionState,
     editor: DraftEditor,
     recovery: RecallRecovery,
+    requestSession: RequestSession,
     controlBusy: Boolean,
     controlError: String?,
     onSend: (SendMode) -> Unit,
@@ -68,6 +69,11 @@ fun ConversationScreen(
     val conversation = state.conversation
     val draftState by editor.state.collectAsState()
     val recoveryState by recovery.state.collectAsState()
+    val requests by requestSession.state.collectAsState()
+    var showingRequests by remember(state.sessionId) { mutableStateOf(false) }
+    LaunchedEffect(state.conversationSynced, conversation?.requests) {
+        if (state.conversationSynced && conversation != null) requestSession.observe(conversation.requests)
+    }
     var selected by remember(state.sessionId) { mutableStateOf<ConversationMessage?>(null) }
     var reviewId by remember(state.sessionId) { mutableStateOf<String?>(null) }
     LaunchedEffect(state.conversationSynced, conversation?.recalls) {
@@ -88,6 +94,12 @@ fun ConversationScreen(
         val count = conversation?.completionCount ?: 0
         if (count > lastCompletion) completion = conversation?.completionMessage.orEmpty()
         lastCompletion = count
+    }
+    if (showingRequests) {
+        RequestScreen(requests, requestSession, state.connected && state.conversationSynced) {
+            showingRequests = false
+        }
+        return
     }
     val reviewed = recoveryState.review.find { it.id == reviewId }
     if (reviewed != null) {
@@ -120,6 +132,13 @@ fun ConversationScreen(
         TextButton(onClick = onSessions) { Text("Sessions") }
         Text(state.status)
         Text(completion, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        Text(
+            if (requests.isEmpty()) "" else "${requests.size} request(s) or submission result(s)",
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        if (requests.isNotEmpty()) {
+            TextButton(onClick = { showingRequests = true }) { Text("Open requests (${requests.size})") }
+        }
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         controlError?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         recoveryState.error?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }

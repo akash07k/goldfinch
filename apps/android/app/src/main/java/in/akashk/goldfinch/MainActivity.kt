@@ -138,6 +138,43 @@ private object DraftSessions {
         }
 }
 
+private object RequestSessions {
+    private val sessions = mutableMapOf<ConversationOwner, RequestSession>()
+    private var connection: BackendConnection? = null
+
+    fun session(owner: ConversationOwner, backend: BackendConnection, context: Context): RequestSession {
+        connection = backend
+        val app = context.applicationContext
+        val report: (String, Exception) -> Unit = { message, error ->
+            if (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                Log.e("GoldfinchAction", "$message\n${error.stackTraceToString()}", null)
+            }
+        }
+        return sessions.getOrPut(owner) {
+            RequestSession(
+                owner, DraftSessions.scope,
+                sendInput = { id, value ->
+                    val active = checkNotNull(connection)
+                    withActionDiagnostics(
+                        { "Input response endpoint=${owner.endpoint} session=${owner.sessionId} id=$id value=$value" },
+                        report,
+                    ) { active.respondInput(owner, id, value) }
+                },
+                sendQuestion = { submission ->
+                    val active = checkNotNull(connection)
+                    withActionDiagnostics(
+                        {
+                            "Question response endpoint=${owner.endpoint} session=${owner.sessionId}" +
+                                " id=${submission.id} submissionId=${submission.submissionId} response=${submission.response}"
+                        },
+                        report,
+                    ) { active.respondQuestion(owner, submission) }
+                },
+            )
+        }
+    }
+}
+
 internal suspend fun <T> withActionDiagnostics(
     details: () -> String,
     report: (String, Exception) -> Unit,
@@ -186,6 +223,7 @@ private fun ConnectionScreen(
         val context = androidx.compose.ui.platform.LocalContext.current
         val owner = remember(endpoint, sessionId) { ConversationOwner(endpoint, sessionId) }
         val editor = remember(owner) { DraftSessions.editor(context.applicationContext, owner) }
+        val requestSession = RequestSessions.session(owner, connection, context)
         val recovery = remember(owner, connection) {
             RecallRecovery(
                 DraftSessions.scope,
@@ -235,6 +273,7 @@ private fun ConnectionScreen(
             state = state,
             editor = editor,
             recovery = recovery,
+            requestSession = requestSession,
             controlBusy = controlBusy,
             controlError = controlError,
             onSend = { mode ->
