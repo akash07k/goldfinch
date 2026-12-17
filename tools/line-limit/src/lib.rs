@@ -105,6 +105,7 @@ fn visit(
             .map_err(|error| format!("Cannot inspect {}: {error}", path.display()))?;
         if (kind.is_dir() || kind.is_symlink())
             && (EXCLUDED_DIRS.iter().any(|excluded| name == *excluded)
+                || is_android_generated_directory(relative)
                 || relative
                     == Path::new("apps")
                         .join("desktop")
@@ -119,11 +120,30 @@ fn visit(
         }
         if kind.is_dir() {
             visit(root, &path, exceptions, used, violations)?;
-        } else if kind.is_file() && !is_non_source(&path) {
+        } else if kind.is_file() && !is_android_wrapper_jar(relative) && !is_non_source(&path) {
             check_file(&path, relative, exceptions, used, violations)?;
         }
     }
     Ok(())
+}
+
+fn is_android_generated_directory(relative: &Path) -> bool {
+    let Ok(path) = relative.strip_prefix(Path::new("apps").join("android")) else {
+        return false;
+    };
+    path == Path::new(".gradle")
+        || path == Path::new(".kotlin")
+        || path == Path::new("build")
+        || path == Path::new("app").join("build")
+}
+
+fn is_android_wrapper_jar(relative: &Path) -> bool {
+    relative
+        == Path::new("apps")
+            .join("android")
+            .join("gradle")
+            .join("wrapper")
+            .join("gradle-wrapper.jar")
 }
 
 fn is_non_source(path: &Path) -> bool {
