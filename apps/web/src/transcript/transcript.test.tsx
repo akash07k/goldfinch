@@ -179,6 +179,8 @@ it("labels reasoning and tool regions and closes only the focused disclosure on 
         />,
       ),
     );
+    const activityTrigger = container.querySelector<HTMLButtonElement>("[data-activity-trigger]")!;
+    await act(async () => activityTrigger.click());
     const reasonTrigger = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
       (item) => item.textContent?.includes("Thinking"),
     );
@@ -262,6 +264,13 @@ it("labels reasoning and tool regions and closes only the focused disclosure on 
     expect(toolTrigger.getAttribute("aria-expanded")).toBe("false");
     expect(reasonTrigger.getAttribute("aria-expanded")).toBe("true");
     expect(document.activeElement).toBe(toolTrigger);
+    await act(async () =>
+      toolTrigger.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      ),
+    );
+    expect(activityTrigger.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(activityTrigger);
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -289,6 +298,7 @@ it("renders non-live semantic messages, ordered activity and a whole-message cop
             role: "assistant",
             parts: [
               { id: "a:0", type: "thinking", text: "Plan", streaming: true },
+              { id: "a:extra", type: "thinking", text: "Check", streaming: false },
               { id: "a:1", type: "text", text: "First", streaming: false },
               {
                 id: "a:2",
@@ -331,7 +341,7 @@ it("renders non-live semantic messages, ordered activity and a whole-message cop
   expect(tool?.getAttribute("aria-expanded")).toBe("false");
   await act(async () => tool?.click());
   const copyCode = container.querySelector<HTMLButtonElement>(
-    'button[aria-label="Copy tool input in assistant message 2, part 3"]',
+    'button[aria-label="Copy tool input in assistant message 2, part 4"]',
   );
   if (!copyCode) throw new Error("Tool code copy button not found");
   await act(async () => copyCode.click());
@@ -343,7 +353,7 @@ it("renders non-live semantic messages, ordered activity and a whole-message cop
   );
   if (!copy) throw new Error("Copy button not found");
   await act(async () => copy.click());
-  expect(writeText).toHaveBeenCalledWith("Plan\n\nFirst\n\nread\n{}\n\nAnswer");
+  expect(writeText).toHaveBeenCalledWith("Plan\n\nCheck\n\nFirst\n\nread\n{}\n\nAnswer");
   expect(toastForeground).toHaveBeenCalledWith("Message copied.", "success");
   expect(record).not.toHaveBeenCalled();
   await act(async () => root.unmount());
@@ -525,6 +535,9 @@ it.each([true, false])("uses Pi reasoning visibility when hide is %s", async (hi
     await act(async () =>
       root.render(<Transcript messages={messages(true)} hideThinkingBlock={hidden} />),
     );
+    const group = container.querySelector<HTMLButtonElement>("[data-activity-trigger]")!;
+    expect(group.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => group.click());
     const old = container.querySelector<HTMLButtonElement>('[data-reasoning-trigger="old"]')!;
     const current = container.querySelector<HTMLButtonElement>(
       '[data-reasoning-trigger="current"]',

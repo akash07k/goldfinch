@@ -246,7 +246,9 @@ export function useTranscriptShortcuts({
 
   useEffect(() => {
     if (!pending) return;
+    const jump = pending;
     let refocusTimer: ReturnType<typeof setTimeout> | undefined;
+    let revealFrame: number | undefined;
     const frame = window.requestAnimationFrame(() => {
       if (pendingRef.current !== pending) return;
       if (document.activeElement !== pending.focus || modalOpen()) {
@@ -291,33 +293,52 @@ export function useTranscriptShortcuts({
         announceForeground("Cannot open the selected message.");
         return;
       }
-      if (pending.loading) announceForeground("Older messages loaded.");
-      if (pending.reasoningId && destination.getAttribute("aria-expanded") === "false")
-        destination.click();
-      if (document.activeElement === destination) {
-        destination.blur();
-        // Give the screen reader time to observe the focus loss before refocusing.
-        refocusTimer = setTimeout(() => {
-          if (pendingRef.current !== pending) return;
-          if (
-            document.activeElement === document.body &&
-            document.hasFocus() &&
-            !modalOpen() &&
-            destination.isConnected &&
-            root.current?.contains(destination)
-          )
-            destination.focus();
+      const targetElement = destination;
+      function finishJump() {
+        if (pendingRef.current !== jump) return;
+        if (document.activeElement !== jump.focus || modalOpen() || !targetElement.isConnected) {
           pendingRef.current = undefined;
           setPending(undefined);
-        }, 100);
-        return;
+          return;
+        }
+        if (jump.loading) announceForeground("Older messages loaded.");
+        if (jump.reasoningId && targetElement.getAttribute("aria-expanded") === "false")
+          targetElement.click();
+        if (document.activeElement === targetElement) {
+          targetElement.blur();
+          // Give the screen reader time to observe the focus loss before refocusing.
+          refocusTimer = setTimeout(() => {
+            if (pendingRef.current !== jump) return;
+            if (
+              document.activeElement === document.body &&
+              document.hasFocus() &&
+              !modalOpen() &&
+              targetElement.isConnected &&
+              root.current?.contains(targetElement)
+            )
+              targetElement.focus();
+            pendingRef.current = undefined;
+            setPending(undefined);
+          }, 100);
+          return;
+        }
+        pendingRef.current = undefined;
+        setPending(undefined);
+        targetElement.focus();
       }
-      pendingRef.current = undefined;
-      setPending(undefined);
-      destination.focus();
+      const group = pending.reasoningId
+        ? destination
+            .closest("[data-activity-group]")
+            ?.querySelector<HTMLButtonElement>("[data-activity-trigger]")
+        : undefined;
+      if (group?.getAttribute("aria-expanded") === "false") {
+        group.click();
+        revealFrame = window.requestAnimationFrame(finishJump);
+      } else finishJump();
     });
     return () => {
       window.cancelAnimationFrame(frame);
+      if (revealFrame !== undefined) window.cancelAnimationFrame(revealFrame);
       if (refocusTimer !== undefined) clearTimeout(refocusTimer);
     };
   }, [pending, firstId, root, setFirstId]);
