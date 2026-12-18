@@ -96,6 +96,23 @@ async function addRouting(root: string) {
   git(root, "commit", "-m", "feat: add release routing");
 }
 
+async function routed(root: string, directory: string, tag: string, name: string) {
+  const output = join(directory, `${name}.output`);
+  const child = Bun.spawnSync(["node", join(import.meta.dir, "route.mjs")], {
+    cwd: root,
+    env: {
+      ...process.env,
+      GITHUB_REF: `refs/tags/${tag}`,
+      GITHUB_REF_NAME: tag,
+      GITHUB_OUTPUT: output,
+    },
+    stderr: "pipe",
+  });
+  expect(new TextDecoder().decode(child.stderr)).toBe("");
+  expect(child.exitCode).toBe(0);
+  return readFile(output, "utf8");
+}
+
 it("prepares the first release while preserving unrelated staged changes and declining a push", async () => {
   const { root, remote } = await fixture();
   await writeFile(join(root, "unrelated.txt"), "staged change\n");
@@ -265,6 +282,29 @@ it("refuses a local tag when Linux packaging is not restricted to hosted release
   expect(git(root, "--git-dir", remote, "tag", "--list")).toBe("");
 });
 
+it("refuses a local tag when the route checkout does not fetch tag objects", async () => {
+  const { root, remote } = await fixture();
+  await addRouting(root);
+  const workflow = join(root, ".github", "workflows", "release.yml");
+  const contents = await readFile(workflow, "utf8");
+  expect(contents).toContain("        with:\n          fetch-depth: 0\n");
+  await writeFile(workflow, contents.replace("        with:\n          fetch-depth: 0\n", ""));
+  git(root, "add", ".github");
+  git(root, "commit", "-m", "test: remove full checkout");
+  const prepared = await prepareRelease(
+    root,
+    async () => "",
+    () => {},
+    { local: true },
+  );
+  if (!prepared) throw new Error("Missing prepared release.");
+  await rejects(
+    pushLocalRelease(root, prepared),
+    /does not contain the local-release workflow gate/,
+  );
+  expect(git(root, "--git-dir", remote, "tag", "--list")).toBe("");
+});
+
 it("refuses to resume an ordinary tag or a tag no longer at HEAD", async () => {
   const { root } = await fixture();
   await release(root, ["", "n"]);
@@ -291,27 +331,55 @@ it("routes ordinary and local tags using the hosted workflow entry point", async
     { local: true },
   );
   git(root, "tag", "v0.3.0");
-  const script = join(import.meta.dir, "route.mjs");
   for (const [tag, hosted] of [
     ["v0.1.0", "true"],
     ["v0.2.0", "false"],
     ["v0.3.0", "true"],
-  ]) {
-    const output = join(directory, `${tag}.output`);
-    const child = Bun.spawnSync(["node", script], {
-      cwd: root,
-      env: {
-        ...process.env,
-        GITHUB_REF: `refs/tags/${tag}`,
-        GITHUB_REF_NAME: tag,
-        GITHUB_OUTPUT: output,
-      },
-      stderr: "pipe",
-    });
-    expect(new TextDecoder().decode(child.stderr)).toBe("");
-    expect(child.exitCode).toBe(0);
-    expect(await readFile(output, "utf8")).toBe(`hosted=${hosted}\n`);
+  ] as const) {
+    expect(await routed(root, directory, tag, tag)).toBe(`hosted=${hosted}\n`);
   }
+});
+
+it("routes tags correctly when a full checkout fetches tag objects", async () => {
+  const { root, directory } = await fixture();
+  const prepared = await prepareRelease(
+    root,
+    async () => "",
+    () => {},
+    { local: true },
+  );
+  if (!prepared) throw new Error("Missing prepared release.");
+  git(root, "tag", "-m", "Release v0.2.0", "v0.2.0");
+  git(root, "tag", "v0.3.0");
+  const checkout = join(directory, "checkout");
+  await mkdir(checkout);
+  git(checkout, "init");
+  git(
+    checkout,
+    "fetch",
+    "--no-tags",
+    "--depth=1",
+    root,
+    `+${prepared.commit}:refs/tags/${prepared.tag}`,
+  );
+  expect(git(checkout, "cat-file", "-t", `refs/tags/${prepared.tag}`)).toBe("commit");
+  expect(await routed(checkout, directory, prepared.tag, "shallow")).toBe("hosted=true\n");
+
+  const fullCheckout = join(directory, "full-checkout");
+  await mkdir(fullCheckout);
+  git(fullCheckout, "init");
+  git(
+    fullCheckout,
+    "fetch",
+    "--no-tags",
+    root,
+    "+refs/heads/*:refs/remotes/origin/*",
+    "+refs/tags/*:refs/tags/*",
+  );
+  expect(git(fullCheckout, "cat-file", "-t", `refs/tags/${prepared.tag}`)).toBe("tag");
+  expect(await routed(fullCheckout, directory, prepared.tag, "full-local")).toBe("hosted=false\n");
+  expect(await routed(fullCheckout, directory, "v0.2.0", "full-ordinary")).toBe("hosted=true\n");
+  expect(await routed(fullCheckout, directory, "v0.3.0", "full-lightweight")).toBe("hosted=true\n");
 });
 
 it.each([
