@@ -916,15 +916,25 @@ Open the history tree from the session menu, with `/tree`, or with
 Alt+Shift+Up. Selecting a history point uses Pi's navigation and extension
 hooks. Search and filters can narrow the tree; a filtered-out current position
 is shown separately. The initial filter follows Pi's `treeFilterMode`;
-changing it in the dialog does not change the saved preference. Reasoning in
-the transcript starts collapsed and can be opened or closed independently.
-In Settings under Reading and navigation, **Follow Pi's configured reasoning
-visibility** instead follows Pi's explicit `hideThinkingBlock` setting. If Pi
-does not specify it, reasoning still starts collapsed. Focus an entry and
-choose **Edit label** to add or change a label, or clear the field to remove it.
-Labels require a saved session.
+changing it in the dialog does not change the saved preference. Focus an entry
+and choose **Edit label** to add or change a label, or clear the field to remove
+it. Labels require a saved session.
 Optional branch summarization may send conversation content to the selected
 model provider and can be canceled.
+
+In the transcript, consecutive reasoning and tool entries are grouped under
+**Activity** when there are two or more. Response text and recorded questions
+separate groups; a single entry remains on its own. Groups start collapsed and
+show whether tools are running or have failed. Open a group to access its
+individual entries. If another entry arrives while a single entry is open or
+focused, the new group stays open.
+
+Reasoning entries start collapsed and can be opened or closed independently.
+In Settings under Reading and navigation, **Follow Pi's configured reasoning
+visibility** instead follows Pi's explicit `hideThinkingBlock` setting. If Pi
+does not specify it, reasoning still starts collapsed. The setting does not
+automatically open an existing activity group. Alt+R opens the latest reasoning
+in the latest assistant message, opening its activity group if needed.
 
 Ctrl+Up selects the latest user message on the current branch; Pi moves
 the active context to that message's parent and restores its stored text.
