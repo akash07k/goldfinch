@@ -1,6 +1,6 @@
 [package]
 name = "goldfinch"
-version = "0.1.0"
+version = "0.1.1"
 description = "Modern generation AI companion"
 authors = ["Akash Kakkar"]
 license.workspace = true

@@ -5,6 +5,10 @@ Unreleased describe changes that have not yet been published.
 
 ## Unreleased
 
+## 0.1.1
+
+
+
 ## 0.1.0
 
 - Manage desktop and standalone update checks from the Updates menu.
