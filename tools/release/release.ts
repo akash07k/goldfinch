@@ -248,12 +248,15 @@ export async function requireLocalReleaseRouting(root: string, commit: string) {
       cause: error,
     });
   }
+  const routeJob = workflow.match(/^  route:\n((?: {4}[^\n]*\n|\n)*)/m)?.[1] ?? "";
+  const checkout = "      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 0\n";
   const route = "run: node tools/release/route.mjs";
   const gate = "needs: route\n    if: needs.route.outputs.hosted == 'true'";
   const linuxChecks = "linux:\n    needs: route\n    runs-on: ubuntu-latest";
   const hostedStep = "if: needs.route.outputs.hosted == 'true'";
   if (
-    !workflow.includes(route) ||
+    !routeJob.includes(checkout) ||
+    !routeJob.includes(route) ||
     workflow.split(gate).length !== 2 ||
     !workflow.includes(linuxChecks) ||
     !workflow.includes("publish:\n    needs: [windows, linux]") ||
