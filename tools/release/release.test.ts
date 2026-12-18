@@ -96,18 +96,24 @@ async function addRouting(root: string) {
   git(root, "commit", "-m", "feat: add release routing");
 }
 
-async function routed(root: string, directory: string, tag: string, name: string) {
-  const output = join(directory, `${name}.output`);
-  const child = Bun.spawnSync(["node", join(import.meta.dir, "route.mjs")], {
+function route(root: string, tag: string, output: string, sha: string) {
+  return Bun.spawnSync(["node", join(import.meta.dir, "route.mjs")], {
     cwd: root,
     env: {
       ...process.env,
       GITHUB_REF: `refs/tags/${tag}`,
       GITHUB_REF_NAME: tag,
+      GITHUB_SHA: sha,
       GITHUB_OUTPUT: output,
     },
     stderr: "pipe",
   });
+}
+
+async function routed(root: string, directory: string, tag: string, name: string) {
+  const output = join(directory, `${name}.output`);
+  const sha = git(root, "rev-parse", `refs/tags/${tag}^{commit}`);
+  const child = route(root, tag, output, sha);
   expect(new TextDecoder().decode(child.stderr)).toBe("");
   expect(child.exitCode).toBe(0);
   return readFile(output, "utf8");
@@ -305,6 +311,40 @@ it("refuses a local tag when the route checkout does not fetch tag objects", asy
   expect(git(root, "--git-dir", remote, "tag", "--list")).toBe("");
 });
 
+it.each([
+  {
+    name: "tag restoration",
+    original: 'git("fetch", "--quiet", "--no-tags", "--force", "origin", `+${ref}:${ref}`)',
+    replacement: '""',
+  },
+  {
+    name: "triggering commit verification",
+    original: 'git("rev-parse", "--verify", `${ref}^{commit}`) !== sha',
+    replacement: 'git("rev-parse", "--verify", `${ref}^{commit}`) === sha',
+  },
+])("refuses a local tag when the router lacks $name", async ({ original, replacement }) => {
+  const { root, remote } = await fixture();
+  await addRouting(root);
+  const router = join(root, "tools", "release", "route.mjs");
+  const contents = await readFile(router, "utf8");
+  expect(contents).toContain(original);
+  await writeFile(router, contents.replace(original, replacement));
+  git(root, "add", "tools");
+  git(root, "commit", "-m", "test: remove routing protection");
+  const prepared = await prepareRelease(
+    root,
+    async () => "",
+    () => {},
+    { local: true },
+  );
+  if (!prepared) throw new Error("Missing prepared release.");
+  await rejects(
+    pushLocalRelease(root, prepared),
+    /does not contain the local-release workflow gate/,
+  );
+  expect(git(root, "--git-dir", remote, "tag", "--list")).toBe("");
+});
+
 it("refuses to resume an ordinary tag or a tag no longer at HEAD", async () => {
   const { root } = await fixture();
   await release(root, ["", "n"]);
@@ -331,6 +371,7 @@ it("routes ordinary and local tags using the hosted workflow entry point", async
     { local: true },
   );
   git(root, "tag", "v0.3.0");
+  git(root, "push", "origin", "--tags");
   for (const [tag, hosted] of [
     ["v0.1.0", "true"],
     ["v0.2.0", "false"],
@@ -340,7 +381,7 @@ it("routes ordinary and local tags using the hosted workflow entry point", async
   }
 });
 
-it("routes tags correctly when a full checkout fetches tag objects", async () => {
+it("routes tags correctly after checkout overwrites the tag ref", async () => {
   const { root, directory } = await fixture();
   const prepared = await prepareRelease(
     root,
@@ -354,33 +395,74 @@ it("routes tags correctly when a full checkout fetches tag objects", async () =>
   const checkout = join(directory, "checkout");
   await mkdir(checkout);
   git(checkout, "init");
+  git(checkout, "remote", "add", "origin", root);
   git(
     checkout,
     "fetch",
     "--no-tags",
     "--depth=1",
-    root,
+    "origin",
     `+${prepared.commit}:refs/tags/${prepared.tag}`,
   );
   expect(git(checkout, "cat-file", "-t", `refs/tags/${prepared.tag}`)).toBe("commit");
-  expect(await routed(checkout, directory, prepared.tag, "shallow")).toBe("hosted=true\n");
+  expect(await routed(checkout, directory, prepared.tag, "shallow")).toBe("hosted=false\n");
 
   const fullCheckout = join(directory, "full-checkout");
   await mkdir(fullCheckout);
   git(fullCheckout, "init");
+  git(fullCheckout, "remote", "add", "origin", root);
   git(
     fullCheckout,
     "fetch",
     "--no-tags",
-    root,
+    "origin",
     "+refs/heads/*:refs/remotes/origin/*",
     "+refs/tags/*:refs/tags/*",
   );
   expect(git(fullCheckout, "cat-file", "-t", `refs/tags/${prepared.tag}`)).toBe("tag");
+  git(
+    fullCheckout,
+    "fetch",
+    "--no-tags",
+    "origin",
+    `+${prepared.commit}:refs/tags/${prepared.tag}`,
+  );
+  expect(git(fullCheckout, "cat-file", "-t", `refs/tags/${prepared.tag}`)).toBe("commit");
   expect(await routed(fullCheckout, directory, prepared.tag, "full-local")).toBe("hosted=false\n");
+  git(fullCheckout, "fetch", "--no-tags", "origin", `+${prepared.commit}:refs/tags/v0.2.0`);
+  expect(git(fullCheckout, "cat-file", "-t", "refs/tags/v0.2.0")).toBe("commit");
   expect(await routed(fullCheckout, directory, "v0.2.0", "full-ordinary")).toBe("hosted=true\n");
   expect(await routed(fullCheckout, directory, "v0.3.0", "full-lightweight")).toBe("hosted=true\n");
 });
+
+it.each(["moved", "deleted"] as const)(
+  "refuses to route when the triggering tag was %s",
+  async (change) => {
+    const { root, directory } = await fixture();
+    const tag = "v0.1.1";
+    const sha = git(root, "rev-parse", "HEAD");
+    git(root, "tag", "-m", `Release ${tag} [local]`, tag);
+    const checkout = join(directory, "checkout");
+    await mkdir(checkout);
+    git(checkout, "init");
+    git(checkout, "remote", "add", "origin", root);
+    git(checkout, "fetch", "--no-tags", "origin", `+${sha}:refs/tags/${tag}`);
+    if (change === "moved") {
+      git(root, "commit", "--allow-empty", "-m", "test: move tag");
+      git(root, "tag", "--force", "-m", `Release ${tag} [local]`, tag);
+    } else {
+      git(root, "tag", "-d", tag);
+    }
+
+    const output = join(directory, "route.output");
+    const child = route(checkout, tag, output, sha);
+    expect(child.exitCode).not.toBe(0);
+    const error = new TextDecoder().decode(child.stderr);
+    if (change === "moved") expect(error).toContain("no longer points to the triggering commit");
+    else expect(error).toContain("couldn't find remote ref");
+    expect(await Bun.file(output).exists()).toBe(false);
+  },
+);
 
 it.each([
   { answer: "n", pushed: false },

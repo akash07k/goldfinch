@@ -266,6 +266,10 @@ export async function requireLocalReleaseRouting(root: string, commit: string) {
       "Assemble and inspect Linux asset",
       "Transfer inspected Linux asset",
     ].some((step) => !workflow.includes(`- name: ${step}\n        ${hostedStep}`)) ||
+    !router.includes(
+      'git("fetch", "--quiet", "--no-tags", "--force", "origin", `+${ref}:${ref}`)',
+    ) ||
+    !router.includes('git("rev-parse", "--verify", `${ref}^{commit}`) !== sha') ||
     !router.includes("subject === `Release ${tag} [local]`") ||
     !router.includes("`hosted=${!local}\\n`")
   ) {
