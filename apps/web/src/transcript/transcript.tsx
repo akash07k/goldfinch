@@ -84,22 +84,30 @@ function Reasoning({
   headingLevels,
   label,
   hideThinkingBlock,
+  initialChoice,
+  onOpenChange,
 }: {
   part: ThinkingPart;
   headingLevels: HeadingLevels;
   label: string;
   hideThinkingBlock?: boolean;
+  initialChoice?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [manualOpen, setManualOpen] = useState<boolean>();
+  const [manualOpen, setManualOpen] = useState(initialChoice);
   const open = manualOpen ?? hideThinkingBlock === false;
   const trigger = useRef<HTMLButtonElement>(null);
+  function changeOpen(value: boolean) {
+    setManualOpen(value);
+    onOpenChange?.(value);
+  }
   return (
-    <Trace>
+    <Trace data-activity-entry={part.id}>
       <TraceCollapsible
         open={open}
-        onOpenChange={setManualOpen}
+        onOpenChange={changeOpen}
         onKeyDown={(event) =>
-          closeDisclosureOnEscape(event, open, trigger.current, () => setManualOpen(false))
+          closeDisclosureOnEscape(event, open, trigger.current, () => changeOpen(false))
         }
       >
         <TraceCollapsibleTrigger
@@ -124,9 +132,23 @@ function Reasoning({
   );
 }
 
-function Tool({ part, context }: { part: ToolPart; context: string }) {
-  const [open, setOpen] = useState(false);
+function Tool({
+  part,
+  context,
+  initialChoice,
+  onOpenChange,
+}: {
+  part: ToolPart;
+  context: string;
+  initialChoice?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
+  const [open, setOpen] = useState(initialChoice ?? false);
   const trigger = useRef<HTMLButtonElement>(null);
+  function changeOpen(value: boolean) {
+    setOpen(value);
+    onOpenChange?.(value);
+  }
   const question = readQuestionHistory(
     part.name,
     part.arguments,
@@ -145,12 +167,12 @@ function Tool({ part, context }: { part: ToolPart; context: string }) {
           : "Outcome unknown";
   const args = part.arguments === undefined ? undefined : JSON.stringify(part.arguments, null, 2);
   return (
-    <Trace>
+    <Trace data-activity-entry={part.id}>
       <TraceCollapsible
         open={open}
-        onOpenChange={setOpen}
+        onOpenChange={changeOpen}
         onKeyDown={(event) =>
-          closeDisclosureOnEscape(event, open, trigger.current, () => setOpen(false))
+          closeDisclosureOnEscape(event, open, trigger.current, () => changeOpen(false))
         }
       >
         <TraceCollapsibleTrigger ref={trigger} aria-label={`${label}: ${part.name} in ${context}`}>
@@ -198,6 +220,111 @@ function Tool({ part, context }: { part: ToolPart; context: string }) {
   );
 }
 
+type IndexedPart = { part: Part; index: number };
+type ActivityMemory = { choices: Map<string, boolean>; groups: Map<string, boolean> };
+
+function isActivity(part: Part) {
+  return (
+    part.type === "thinking" ||
+    (part.type === "tool" &&
+      !readQuestionHistory(part.name, part.arguments, part.result, part.outcome, part.callId))
+  );
+}
+
+function ActivityRun({
+  entries,
+  headingLevels,
+  position,
+  hideThinkingBlock,
+  memory,
+}: {
+  entries: IndexedPart[];
+  headingLevels: HeadingLevels;
+  position: number;
+  hideThinkingBlock?: boolean;
+  memory: ActivityMemory;
+}) {
+  const grouped = entries.length > 1;
+  const [wasGrouped, setWasGrouped] = useState(grouped);
+  const [open, setOpen] = useState(() => memory.groups.get(entries[0]!.part.id) ?? false);
+  const [firstChoice, setFirstChoice] = useState(() => memory.choices.get(entries[0]!.part.id));
+  const [focused, setFocused] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const first = entries[0]!;
+  if (grouped !== wasGrouped) {
+    setWasGrouped(grouped);
+    if (grouped)
+      setOpen(
+        focused || (firstChoice ?? (first.part.type === "thinking" && hideThinkingBlock === false)),
+      );
+  }
+  useLayoutEffect(() => {
+    if (grouped) entries.forEach(({ part }) => memory.groups.set(part.id, open));
+  }, [entries, grouped, memory, open]);
+  const running = entries.some(({ part }) => part.type === "tool" && part.outcome === "running");
+  const failed = entries.some(({ part }) => part.type === "tool" && part.outcome === "error");
+  const title = `Activity (${entries.length} entries${running ? ", Running" : ""}${failed ? ", Failed" : ""})`;
+  return (
+    <Trace>
+      <TraceCollapsible
+        data-activity-group
+        open={!grouped || open}
+        onOpenChange={setOpen}
+        onFocusCapture={() => setFocused(true)}
+        onBlurCapture={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+        }}
+        onKeyDown={(event) =>
+          closeDisclosureOnEscape(event, grouped && open, trigger.current, () => setOpen(false))
+        }
+      >
+        {grouped && (
+          <TraceCollapsibleTrigger
+            ref={trigger}
+            data-activity-trigger
+            aria-label={`${title} in assistant message ${position}, parts ${first.index + 1} to ${entries.at(-1)!.index + 1}`}
+          >
+            <TraceLine status={failed ? "error" : running ? "running" : undefined}>
+              <TraceTitle>{title}</TraceTitle>
+            </TraceLine>
+          </TraceCollapsibleTrigger>
+        )}
+        <TraceCollapsibleContent
+          keepMounted
+          className={grouped ? undefined : "mt-0 mb-0 ml-0 border-0 p-0 text-inherit"}
+        >
+          {entries.map(({ part, index }, entryIndex) => {
+            const label = `assistant message ${position}, part ${index + 1}`;
+            function onOpenChange(value: boolean) {
+              memory.choices.set(part.id, value);
+              if (entryIndex === 0) setFirstChoice(value);
+            }
+            return part.type === "thinking" ? (
+              <Reasoning
+                key={part.id}
+                part={part}
+                headingLevels={headingLevels}
+                label={label}
+                hideThinkingBlock={hideThinkingBlock}
+                initialChoice={memory.choices.get(part.id)}
+                onOpenChange={onOpenChange}
+              />
+            ) : part.type === "tool" ? (
+              <Tool
+                key={part.id}
+                part={part}
+                context={label}
+                initialChoice={memory.choices.get(part.id)}
+                onOpenChange={onOpenChange}
+              />
+            ) : null;
+          })}
+        </TraceCollapsibleContent>
+      </TraceCollapsible>
+    </Trace>
+  );
+}
+
 function copyText(message: TranscriptMessage) {
   return message.parts
     .map((part) => {
@@ -228,6 +355,26 @@ function TranscriptRow({
   onCopyError?: (message: string) => void;
 }) {
   const [copyError, setCopyError] = useState("");
+  const [memory] = useState<ActivityMemory>(() => ({ choices: new Map(), groups: new Map() }));
+  const content = useRef<HTMLDivElement>(null);
+  const focused = useRef<{ id: string; element: HTMLElement; index: number } | undefined>(
+    undefined,
+  );
+  useLayoutEffect(() => {
+    const saved = focused.current;
+    if (!saved || saved.element.isConnected || document.activeElement !== document.body) return;
+    const entry = [
+      ...(content.current?.querySelectorAll<HTMLElement>("[data-activity-entry]") ?? []),
+    ].find((element) => element.dataset.activityEntry === saved.id);
+    entry?.querySelectorAll<HTMLElement>("button, a[href], [tabindex]")[saved.index]?.focus();
+  });
+  const runs: IndexedPart[][] = [];
+  message.parts.forEach((part, index) => {
+    const previous = runs.at(-1);
+    if (isActivity(part) && previous && isActivity(previous[0]!.part))
+      previous.push({ part, index });
+    else runs.push([{ part, index }]);
+  });
   async function copy() {
     setCopyError("");
     try {
@@ -246,7 +393,18 @@ function TranscriptRow({
   }
   return (
     <Message align={message.role === "user" ? "end" : "start"}>
-      <MessageContent>
+      <MessageContent
+        ref={content}
+        onFocusCapture={(event) => {
+          const element = event.target as HTMLElement;
+          const entry = element.closest<HTMLElement>("[data-activity-entry]");
+          if (!entry?.dataset.activityEntry) return;
+          const index = [
+            ...entry.querySelectorAll<HTMLElement>("button, a[href], [tabindex]"),
+          ].indexOf(element);
+          if (index >= 0) focused.current = { id: entry.dataset.activityEntry, element, index };
+        }}
+      >
         <MessageHeader>
           <h2 tabIndex={-1} data-message-heading={message.id}>
             {message.role === "user" ? "You" : message.role === "shell" ? "Shell" : "Assistant"}
@@ -260,16 +418,18 @@ function TranscriptRow({
             )}
           </h2>
         </MessageHeader>
-        {message.parts.map((part, index) => {
+        {runs.map((entries) => {
+          const { part, index } = entries[0]!;
           const label = `${message.role} message ${position}, part ${index + 1}`;
-          if (part.type === "thinking")
+          if (isActivity(part))
             return (
-              <Reasoning
+              <ActivityRun
                 key={part.id}
-                part={part}
+                entries={entries}
                 headingLevels={headingLevels}
-                label={label}
+                position={position}
                 hideThinkingBlock={hideThinkingBlock}
+                memory={memory}
               />
             );
           if (part.type === "tool") return <Tool key={part.id} part={part} context={label} />;
