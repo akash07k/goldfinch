@@ -119,9 +119,56 @@ it("retains a group's and its children's choices during later stream updates", a
     await act(async () => group.click());
     await act(async () => group.click());
     expect(first.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => first.focus());
+    const escape = () =>
+      first.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+    await act(async () => escape());
+    expect(first.getAttribute("aria-expanded")).toBe("false");
+    expect(group.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => escape());
+    expect(group.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(group);
   } finally {
     await act(async () => root.unmount());
     container.remove();
+  }
+});
+
+it("opens a collapsed activity group before focusing its latest reasoning", async () => {
+  const container = document.createElement("div");
+  const editor = document.createElement("textarea");
+  editor.id = "conversation-draft";
+  document.body.append(container, editor);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <Transcript
+          messages={message([thinking("first"), tool("read", "success"), thinking("last")])}
+        />,
+      ),
+    );
+    const group = container.querySelector<HTMLButtonElement>("[data-activity-trigger]")!;
+    editor.focus();
+    await act(async () =>
+      editor.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, cancelable: true, altKey: true, key: "r" }),
+      ),
+    );
+    for (let index = 0; index < 5; index++)
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      });
+    const reasoning = container.querySelector<HTMLButtonElement>('[data-reasoning-trigger="last"]');
+    expect(group.getAttribute("aria-expanded")).toBe("true");
+    expect(reasoning?.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(reasoning);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    editor.remove();
   }
 });
 

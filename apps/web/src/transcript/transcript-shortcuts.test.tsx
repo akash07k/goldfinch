@@ -514,38 +514,6 @@ it("opens the latest reasoning in the latest assistant response", async () => {
   }
 });
 
-it("opens a collapsed activity group before focusing its latest reasoning", async () => {
-  const container = document.createElement("div");
-  const editor = document.createElement("textarea");
-  editor.id = "conversation-draft";
-  document.body.append(container, editor);
-  const root = createRoot(container);
-  const assistant = message("a");
-  assistant.parts = [
-    { id: "a:first", type: "thinking", text: "First", streaming: false },
-    { id: "a:tool", type: "tool", callId: "call", name: "read", arguments: {}, outcome: "success" },
-    { id: "a:last", type: "thinking", text: "Latest", streaming: false },
-  ];
-  try {
-    await act(async () => root.render(<Transcript messages={[assistant]} />));
-    const group = container.querySelector<HTMLButtonElement>("[data-activity-trigger]")!;
-    expect(group.getAttribute("aria-expanded")).toBe("false");
-    editor.focus();
-    await act(async () => pressLetter(editor, "r"));
-    await advance();
-    const reasoning = container.querySelector<HTMLButtonElement>(
-      '[data-reasoning-trigger="a:last"]',
-    );
-    expect(group.getAttribute("aria-expanded")).toBe("true");
-    expect(reasoning?.getAttribute("aria-expanded")).toBe("true");
-    expect(document.activeElement).toBe(reasoning);
-  } finally {
-    await act(async () => root.unmount());
-    container.remove();
-    editor.remove();
-  }
-});
-
 it("reports missing navigation targets without moving focus", async () => {
   const container = document.createElement("div");
   const editor = document.createElement("textarea");
