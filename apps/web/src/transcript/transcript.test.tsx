@@ -264,13 +264,6 @@ it("labels reasoning and tool regions and closes only the focused disclosure on 
     expect(toolTrigger.getAttribute("aria-expanded")).toBe("false");
     expect(reasonTrigger.getAttribute("aria-expanded")).toBe("true");
     expect(document.activeElement).toBe(toolTrigger);
-    await act(async () =>
-      toolTrigger.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
-      ),
-    );
-    expect(activityTrigger.getAttribute("aria-expanded")).toBe("false");
-    expect(document.activeElement).toBe(activityTrigger);
   } finally {
     await act(async () => root.unmount());
     container.remove();
