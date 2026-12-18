@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { archiveTar } from "../archive-tar";
 import { parseVersion } from "../release/notes";
 
 type Asset = {
@@ -48,7 +49,7 @@ function packageName(version: string, type: "Full" | "Delta") {
 }
 
 async function metadata(path: string) {
-  const child = Bun.spawn(["tar", "-xOf", path, "Goldfinch.nuspec"], {
+  const child = Bun.spawn([archiveTar(), "-xOf", path, "Goldfinch.nuspec"], {
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",

@@ -1,6 +1,7 @@
 import { copyFile, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { archiveTar } from "../archive-tar";
 import { inspectReleaseFeed } from "../portable/feed";
 import { inspectArchive } from "./archive";
 import { releaseAssetPaths } from "./assets";
@@ -93,16 +94,11 @@ export async function checkLocalReleaseTools(root: string, options: { wslChecks:
   if (process.platform !== "win32" || process.arch !== "x64" || Bun.version !== "1.4.5") {
     throw new Error("Local releases require Windows x64 and Bun 1.4.5.");
   }
-  for (const command of [
-    "git",
-    "gh",
-    "cargo",
-    "vpk",
-    "tar",
-    ...(options.wslChecks ? ["wsl"] : []),
-  ]) {
+  for (const command of ["git", "gh", "cargo", "vpk", ...(options.wslChecks ? ["wsl"] : [])]) {
     if (!Bun.which(command)) throw new Error(`Local releases require ${command} on PATH.`);
   }
+  const tar = archiveTar();
+  if (!Bun.which(tar)) throw new Error(`Local releases require Windows tar at ${tar}.`);
   await gitArchiveTools(root);
   const vpk = Bun.spawn(["vpk", "--skip-updates", "--help"], {
     cwd: root,
@@ -177,7 +173,11 @@ export async function withLocalAssets<T>(
       checkout,
     );
     const standalone = join(windows, "Goldfinch-backend-windows-x64.zip");
-    await run("tar", ["--format=zip", "-cf", standalone, "-C", "dist\\standalone", "."], checkout);
+    await run(
+      archiveTar(),
+      ["--format=zip", "-cf", standalone, "-C", "dist\\standalone", "."],
+      checkout,
+    );
     const linuxStandalone = join(temporary, "linux-standalone");
     const linuxArchive = join(linuxOutput, "Goldfinch-backend-linux-x64.tar.gz");
     await run(

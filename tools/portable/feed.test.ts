@@ -1,8 +1,9 @@
 import { afterEach, expect, it } from "bun:test";
-import { rejects } from "node:assert/strict";
+import { rejects, strictEqual } from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { archiveTar } from "../archive-tar";
 import { testTempRoot } from "../test-temp";
 import { inspectReleaseFeed } from "./feed";
 
@@ -35,7 +36,7 @@ async function packageAsset(
   const name = `Goldfinch-${version.split("+")[0]}-${type.toLowerCase()}.nupkg`;
   const path = join(fixture.directory, name);
   const child = Bun.spawnSync([
-    "tar",
+    archiveTar(),
     "--format=zip",
     "-cf",
     path,
@@ -119,4 +120,28 @@ it("accepts Velopack filenames that omit SemVer build metadata", async () => {
   await feed(data.directory, [full]);
   await writeFile(join(data.directory, "Goldfinch-win-Portable.zip"), "portable");
   expect(await inspectReleaseFeed(data.directory, "0.2.0+build.1", "after")).toBeUndefined();
+});
+
+const windowsTest = process.platform === "win32" ? it : it.skip;
+windowsTest("inspects packages when GNU tar is first on PATH", async () => {
+  const git = Bun.spawnSync(["git", "--exec-path"]);
+  if (git.exitCode !== 0) throw new Error(new TextDecoder().decode(git.stderr));
+  const bin = resolve(new TextDecoder().decode(git.stdout).trim(), "..", "..", "..", "usr", "bin");
+  const gnuTar = join(bin, "tar.exe");
+  if (!(await Bun.file(gnuTar).exists())) throw new Error("Git for Windows GNU tar is required.");
+  const data = await fixture();
+  const full = await packageAsset(data, "0.1.0", "Full");
+  await feed(data.directory, [full]);
+  const script = `
+import { inspectReleaseFeed } from ${JSON.stringify(join(import.meta.dir, "feed.ts"))};
+import { inspectArchive } from ${JSON.stringify(join(import.meta.dir, "..", "release", "archive.ts"))};
+if (Bun.which("tar")?.toLowerCase() !== ${JSON.stringify(gnuTar.toLowerCase())}) throw new Error("GNU tar is not first on PATH");
+if (await inspectReleaseFeed(${JSON.stringify(data.directory)}, "0.2.0", "before") !== "0.1.0") throw new Error("Unexpected predecessor");
+await inspectArchive(${JSON.stringify(join(data.directory, full.FileName))}, ${JSON.stringify(["Z:\\build-root"])});
+`;
+  const child = Bun.spawnSync([process.execPath, "-e", script], {
+    env: { ...process.env, PATH: `${bin};${process.env.PATH ?? ""}` },
+    stderr: "pipe",
+  });
+  strictEqual(child.exitCode, 0, new TextDecoder().decode(child.stderr));
 });

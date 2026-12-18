@@ -3,6 +3,7 @@ import { match, rejects, strictEqual } from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { archiveTar } from "../archive-tar";
 import { isolateTestTemp, testTempRoot } from "../test-temp";
 import { inspectArchive } from "./archive";
 
@@ -30,7 +31,7 @@ it("inspects archive contents and fails for leaks and corrupt archives", async (
   await writeFile(join(content, "app"), "clean");
 
   async function pack() {
-    const process = Bun.spawn(["tar", "-czf", archive, "-C", content, "."], {
+    const process = Bun.spawn([archiveTar(), "-czf", archive, "-C", content, "."], {
       stdout: "ignore",
       stderr: "pipe",
     });
@@ -54,7 +55,7 @@ it("uses the hosted policy only when explicitly selected on a GitHub-hosted runn
   const archive = join(root, "package.tar.gz");
   await mkdir(content);
   await writeFile(join(content, "app"), join(homedir(), "hosted-build"));
-  const pack = Bun.spawn(["tar", "-czf", archive, "-C", content, "."], {
+  const pack = Bun.spawn([archiveTar(), "-czf", archive, "-C", content, "."], {
     stdout: "ignore",
     stderr: "pipe",
   });
@@ -124,7 +125,7 @@ it("uses the hosted policy only when explicitly selected on a GitHub-hosted runn
   await mkdir(checkout);
   await mkdir(temporary);
   await writeFile(join(content, "app"), checkout);
-  const repack = Bun.spawn(["tar", "-czf", archive, "-C", content, "."], {
+  const repack = Bun.spawn([archiveTar(), "-czf", archive, "-C", content, "."], {
     stdout: "ignore",
     stderr: "pipe",
   });
