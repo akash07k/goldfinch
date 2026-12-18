@@ -1,6 +1,7 @@
 import { expect, it } from "bun:test";
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { archiveTar } from "../archive-tar";
 import { testTempRoot } from "../test-temp";
 import { archiveLinux } from "./local-build";
 
@@ -16,7 +17,10 @@ windowsTest(
       await writeFile(join(source, "goldfinch-backend"), "backend");
       await writeFile(join(source, "web", "index.html"), "frontend");
       await archiveLinux(resolve(import.meta.dir, "..", ".."), source, archive);
-      const listing = Bun.spawnSync(["tar", "-tvzf", archive], { stdout: "pipe", stderr: "pipe" });
+      const listing = Bun.spawnSync([archiveTar(), "-tvzf", archive], {
+        stdout: "pipe",
+        stderr: "pipe",
+      });
       expect(listing.exitCode).toBe(0);
       const lines = new TextDecoder().decode(listing.stdout).split(/\r?\n/);
       const backend = lines.filter((line) => /(?:\s|\/)goldfinch-backend$/.test(line));

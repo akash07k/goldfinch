@@ -1,10 +1,14 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { archiveTar } from "../archive-tar";
 import { inspectArtifact } from "./inspect";
 
 async function run(command: string, args: string[], allowDifference = false) {
-  const child = Bun.spawn([command, ...args], { stdout: "pipe", stderr: "pipe" });
+  const child = Bun.spawn([command === "tar" ? archiveTar() : command, ...args], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   const [output, error, status] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),

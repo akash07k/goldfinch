@@ -149,15 +149,15 @@ To build and publish from Windows instead, run:
 vp run release:local
 ```
 
-This requires Windows x64, Bun 1.4.5, Rust and Cargo, Git for Windows with GNU
-tar and gzip, the Velopack CLI above, and an authenticated GitHub CLI (`gh`)
-with access to the branch's single push destination. The command prepares a
-release commit and a local-publication tag, then builds both Windows assets
-and a cross-compiled Linux standalone package from that tagged revision in a
-temporary checkout. It runs the Windows release checks and inspects the
-artifacts before asking whether to push the branch and tag and publish the
-release. It does not force-push. Network access is needed for dependencies,
-GitHub, and, when not cached, the Linux Bun runtime.
+This requires Windows x64, Bun 1.4.5, Rust and Cargo, Windows system tar, Git
+for Windows with GNU tar and gzip, the Velopack CLI above, and an authenticated
+GitHub CLI (`gh`) with access to the branch's single push destination. The
+command prepares a release commit and a local-publication tag, then builds both
+Windows assets and a cross-compiled Linux standalone package from that tagged
+revision in a temporary checkout. It runs the Windows release checks and
+inspects the artifacts before asking whether to push the branch and tag and
+publish the release. It does not force-push. Network access is needed for
+dependencies, GitHub, and, when not cached, the Linux Bun runtime.
 
 WSL is not required by default. To run Linux checks and exercise the generated
 Linux package in WSL before publication, use:
