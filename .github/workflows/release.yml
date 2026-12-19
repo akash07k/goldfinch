@@ -18,7 +18,7 @@ jobs:
     outputs:
       hosted: ${{ steps.route.outputs.hosted }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - id: route
@@ -35,12 +35,12 @@ jobs:
       channel: ${{ steps.metadata.outputs.channel }}
       previous: ${{ steps.predecessor.outputs.previous }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Bun
         run: |
-          npm install --global bun@1.4.5
+          npm install --global bun@1.5.0
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ((bun --version) -ne "1.4.5") { throw "Expected Bun 1.4.5." }
+          if ((bun --version) -ne "1.5.0") { throw "Expected Bun 1.5.0." }
           $bunPath = bun -p "process.execPath"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path -LiteralPath $bunPath -PathType Leaf)) { throw "Bun executable not found." }
@@ -140,7 +140,7 @@ jobs:
           Copy-Item $assets -Destination $transfer
           Copy-Item (Join-Path $feedInspection "releases.win.json") $transfer
       - name: Transfer inspected Windows assets
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-release
           path: ${{ runner.temp }}\goldfinch-release\*
@@ -150,11 +150,11 @@ jobs:
     needs: route
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Bun
         run: |
-          npm install --global bun@1.4.5
-          test "$(bun --version)" = "1.4.5"
+          npm install --global bun@1.5.0
+          test "$(bun --version)" = "1.5.0"
       - name: Validate release metadata
         run: bun --no-install tools/release/metadata-main.ts "$GITHUB_REF_NAME" > /dev/null
       - name: Install locked dependencies
@@ -181,7 +181,7 @@ jobs:
           bun --no-install tools/release/archive-main.ts dist/release-linux/Goldfinch-backend-linux-x64.tar.gz --hosted-runner
       - name: Transfer inspected Linux asset
         if: needs.route.outputs.hosted == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: linux-release
           path: dist/release-linux/Goldfinch-backend-linux-x64.tar.gz
@@ -193,17 +193,17 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Bun
         run: |
-          npm install --global bun@1.4.5
+          npm install --global bun@1.5.0
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ((bun --version) -ne "1.4.5") { throw "Expected Bun 1.4.5." }
-      - uses: actions/download-artifact@v4
+          if ((bun --version) -ne "1.5.0") { throw "Expected Bun 1.5.0." }
+      - uses: actions/download-artifact@v8
         with:
           name: windows-release
           path: release-windows
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: linux-release
           path: release-linux

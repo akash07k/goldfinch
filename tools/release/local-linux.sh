@@ -8,8 +8,8 @@ for command in bun git tar wslpath; do
     exit 1
   fi
 done
-if [[ "$(bun --version)" != "1.4.5" || "$(uname -sm)" != "Linux x86_64" ]]; then
-  echo "WSL requires Linux x64 and Bun 1.4.5." >&2
+if [[ "$(bun --version)" != "1.5.0" || "$(uname -sm)" != "Linux x86_64" ]]; then
+  echo "WSL requires Linux x64 and Bun 1.5.0." >&2
   exit 1
 fi
 if [[ "${1:-}" == "--check" && $# == 1 ]]; then

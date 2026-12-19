@@ -10,7 +10,33 @@ import {
 } from "streamdown";
 import { CopyableCodeBlock } from "@/components/ui/code-block";
 
-const rehypePlugins = [defaultRehypePlugins.sanitize, defaultRehypePlugins.harden];
+type MarkdownNode = {
+  type: string;
+  tagName?: string;
+  position?: { start: { line: number } };
+  properties?: Record<string, unknown>;
+  children?: MarkdownNode[];
+};
+
+function preserveCodeLines() {
+  return (root: MarkdownNode) => {
+    const pending = [root];
+    while (pending.length) {
+      const node = pending.pop()!;
+      if (node.type === "element" && node.tagName === "code" && node.position && node.properties) {
+        node.properties.dataGoldfinchSourceLine = node.position.start.line;
+      }
+      for (const child of node.children ?? []) pending.push(child);
+    }
+  };
+}
+
+// Hardening reconstructs nodes without their source positions.
+const rehypePlugins = [
+  defaultRehypePlugins.sanitize,
+  preserveCodeLines,
+  defaultRehypePlugins.harden,
+];
 const DefaultCode = defaultComponents.code;
 const MessageLabel = createContext("message");
 const StreamBlockIndex = createContext<number | undefined>(undefined);
@@ -44,7 +70,8 @@ function MarkdownCode(props: ComponentProps<typeof DefaultCode>) {
         : undefined;
   if (value === undefined) return <DefaultCode {...props} />;
   const title = className?.match(/(?:^|\s)language-([^\s]+)/)?.[1];
-  const line = node?.position?.start.line;
+  const sourceLine = node?.properties.dataGoldfinchSourceLine;
+  const line = typeof sourceLine === "number" ? sourceLine : undefined;
   const location =
     blockIndex === undefined
       ? line === undefined

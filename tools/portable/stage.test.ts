@@ -82,7 +82,7 @@ it("replaces generated package files without touching portable data", async () =
     license: join(input, "license"),
     credits: join(input, "credits"),
     appVersion: "0.1.0",
-    bunVersion: "1.4.5",
+    bunVersion: "1.5.0",
   };
   await rejects(stagePortable(destination, { ...artifacts, backend: join(input, "missing.exe") }));
   await rejects(
@@ -137,7 +137,7 @@ it("replaces generated package files without touching portable data", async () =
     formatVersion: 1,
     nativeApiVersion: 1,
     appVersion: "0.1.0",
-    bunVersion: "1.4.5",
+    bunVersion: "1.5.0",
   });
 
   const releasePayload = join(root, "release-payload");

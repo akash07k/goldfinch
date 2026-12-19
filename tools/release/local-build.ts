@@ -91,8 +91,8 @@ export async function archiveLinux(root: string, directory: string, archive: str
 }
 
 export async function checkLocalReleaseTools(root: string, options: { wslChecks: boolean }) {
-  if (process.platform !== "win32" || process.arch !== "x64" || Bun.version !== "1.4.5") {
-    throw new Error("Local releases require Windows x64 and Bun 1.4.5.");
+  if (process.platform !== "win32" || process.arch !== "x64" || Bun.version !== "1.5.0") {
+    throw new Error("Local releases require Windows x64 and Bun 1.5.0.");
   }
   for (const command of ["git", "gh", "cargo", "vpk", ...(options.wslChecks ? ["wsl"] : [])]) {
     if (!Bun.which(command)) throw new Error(`Local releases require ${command} on PATH.`);

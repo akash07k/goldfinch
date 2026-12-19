@@ -81,7 +81,7 @@ Local desktop continues to use its native sound player. On direct LAN HTTP,
 Goldfinch attempts a browser-supported copy; if automatic copying fails, it
 opens the selected text for manual copying with Ctrl+C (Command+C on macOS).
 
-To build on each target operating system, use Bun 1.4.5 and a Node.js
+To build on each target operating system, use Bun 1.5.0 and a Node.js
 runtime compatible with the project's Vite+ toolchain. Install the locked
 workspace dependencies from the repository root:
 

@@ -22,7 +22,7 @@ if (target !== undefined && target !== "linux-x64") {
 const crossTarget = target === "linux-x64" ? target : undefined;
 const destination = values.output ?? join(root, "dist", "standalone");
 if (!isAbsolute(destination)) throw new Error("The output path must be absolute.");
-if (Bun.version !== "1.4.5") throw new Error("Standalone builds require Bun 1.4.5.");
+if (Bun.version !== "1.5.0") throw new Error("Standalone builds require Bun 1.5.0.");
 const releaseLock = await acquireBuildLock(join(root, "dist", ".goldfinch-build.lock"));
 try {
   await build();

@@ -9,16 +9,16 @@
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.10.0",
     "@earendil-works/pi-mcp": "1.10.0",
-    "@hono/bun": "1.0.1",
+    "@hono/bun": "1.0.2",
     "@logtape/file": "2.4.3",
     "@logtape/logtape": "2.4.3",
     "contracts": "workspace:*",
-    "hono": "5.0.1",
+    "hono": "5.0.3",
     "jsonc-parser": "^3.3.1",
     "proper-lockfile": "4.1.2"
   },
   "devDependencies": {
-    "@types/bun": "1.4.5",
+    "@types/bun": "1.5.0",
     "@types/proper-lockfile": "4.1.4"
   },
   "peerDependencies": {

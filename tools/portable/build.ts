@@ -10,7 +10,7 @@ import { stageEmbeddedFrontend, stagePortable, stageResources } from "./stage";
 import { readAppVersion, releaseBuildEnvironment, validateWorkspace } from "./workspace";
 
 const root = resolve(import.meta.dir, "..", "..");
-const bunVersion = "1.4.5";
+const bunVersion = "1.5.0";
 const args = Bun.argv.slice(2);
 if (
   args.some((arg) => arg !== "--debug" && arg !== "--velopack") ||

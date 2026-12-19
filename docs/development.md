@@ -14,10 +14,10 @@ Source is grouped by responsibility:
   the package entry point. `tools` contains portable packaging and the
   source line-limit checker.
 
-Use Windows x64 with the WebView2 Runtime, Bun 1.4.5, Rust, Cargo and Clippy 1.100.0
+Use Windows x64 with the WebView2 Runtime, Bun 1.5.0, Rust, Cargo and Clippy 1.100.0
 or newer, and the Visual Studio C++ build tools with the MSVC environment
 initialized.
-The portable builder requires Bun 1.4.5 exactly.
+The portable builder requires Bun 1.5.0 exactly.
 
 The Velopack SDK and CLI are kept together at the latest stable release,
 1.2.161; newer 1.3 builds are prereleases. WebView2 uses `windows` and
@@ -149,7 +149,7 @@ To build and publish from Windows instead, run:
 vp run release:local
 ```
 
-This requires Windows x64, Bun 1.4.5, Rust and Cargo, Windows system tar, Git
+This requires Windows x64, Bun 1.5.0, Rust and Cargo, Windows system tar, Git
 for Windows with GNU tar and gzip, the Velopack CLI above, and an authenticated
 GitHub CLI (`gh`) with access to the branch's single push destination. The
 command prepares a release commit and a local-publication tag, then builds both
@@ -166,7 +166,7 @@ Linux package in WSL before publication, use:
 vp run release:local -- --wsl-checks
 ```
 
-This option requires a Linux x64 WSL environment with Bun 1.4.5, Git, and
+This option requires a Linux x64 WSL environment with Bun 1.5.0, Git, and
 tar. A failed or unavailable requested check stops publication. Local-release
 tags also start Linux source checks on GitHub Actions without starting another
 release build or publisher. Those checks run asynchronously: the local command
