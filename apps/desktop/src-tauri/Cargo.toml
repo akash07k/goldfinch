@@ -20,15 +20,15 @@ name = "app_lib"
 custom-protocol = ["tauri/custom-protocol"]
 
 [build-dependencies]
-tauri-build = { version = "2.7.6" }
+tauri-build = { version = "2.8.1" }
 
 [dependencies]
-serde_json = "1.0"
-serde = { version = "1.0", features = ["derive"] }
-log = "0.4"
-tauri = { version = "2.12.7", features = ["dynamic-acl", "tray-icon"] }
-tauri-plugin-dialog = "2.8.4"
-tauri-plugin-log = "2"
+serde_json = "1.0.157"
+serde = { version = "1.0.230", features = ["derive"] }
+log = "0.4.35"
+tauri = { version = "2.13.1", features = ["dynamic-acl", "tray-icon"] }
+tauri-plugin-dialog = "2.9.0"
+tauri-plugin-log = "2.10.2"
 
 [target.'cfg(windows)'.dependencies]
 prismer = { version = "=0.1.7", features = ["static"] }
@@ -67,4 +67,4 @@ windows-sys = { version = "0.101.0", features = [
 ] }
 
 [dev-dependencies]
-tauri = { version = "2.12.7", features = ["test"] }
+tauri = { version = "2.13.1", features = ["test"] }
