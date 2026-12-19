@@ -48,6 +48,29 @@ function localListener(
   );
 }
 
+it("compresses browser assets served through Local network access", async () => {
+  const { root } = await fixture(false);
+  const frontend = await browserAssets(root);
+  await mkdir(join(frontend, "assets"));
+  const javascript = "console.log('frontend');\n".repeat(100);
+  await writeFile(join(frontend, "assets", "app.js"), javascript);
+  const listener = await localListener(root);
+  try {
+    const endpoint = await listener.enableNetwork({ hostname: "127.0.0.1", port: 0, frontend });
+    allowFixtureOrigin(endpoint);
+    const response = await fetch(`${endpoint}/assets/app.js`, {
+      headers: { "accept-encoding": "gzip" },
+      decompress: false,
+    });
+    expect(response.headers.get("content-encoding")).toBe("gzip");
+    expect(response.headers.get("vary")).toContain("Accept-Encoding");
+    const compressed = new Uint8Array(await response.arrayBuffer());
+    expect(new TextDecoder().decode(Bun.gunzipSync(compressed))).toBe(javascript);
+  } finally {
+    await listener.close();
+  }
+});
+
 it("exposes the running Local backend and disconnects remote clients without stopping it", async () => {
   const { root, cwd, agentDir } = await fixture();
   new ProjectTrustStore(agentDir).set(cwd, true);

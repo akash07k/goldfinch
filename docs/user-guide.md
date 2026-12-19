@@ -55,6 +55,9 @@ Windows desktop app's Local backend, to the desktop app and desktop Chromium
 browsers. Build each backend and frontend from the same source revision. Do
 not run two backend processes against the same data directory.
 
+The backend can serve JavaScript and CSS assets compressed with gzip when the
+browser accepts it.
+
 The backend has no Goldfinch authentication. Anyone who can reach it can
 access its data and run tools as the backend user. Restrict access with your
 network or an authenticated proxy. A Cloudflare Tunnel alone is not

@@ -193,6 +193,64 @@ it("serves the browser bundle only in standalone mode without exposing adjacent 
   }
 });
 
+it("negotiates gzip for standalone JavaScript and CSS without compressing other responses", async () => {
+  await fixture(false);
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-compressed-frontend-"));
+  fixtures.push(root);
+  const frontend = join(root, "frontend");
+  await mkdir(join(frontend, "assets"), { recursive: true });
+  const javascript = "export const message = 'frontend';\n".repeat(100);
+  const css = ".example { color: rebeccapurple; }\n".repeat(100);
+  await writeFile(join(frontend, "index.html"), "<h1>Frontend</h1>");
+  await writeFile(join(frontend, "assets", "app.js"), javascript);
+  await writeFile(join(frontend, "assets", "app.css"), css);
+  const listener = await listen(root, frontend);
+  try {
+    allowFixtureOrigin(listener.endpoint);
+    for (const [path, content, type] of [
+      ["/assets/app.js", javascript, "javascript"],
+      ["/assets/app.css", css, "css"],
+    ] as const) {
+      const response = await fetch(`${listener.endpoint}${path}`, {
+        headers: { "accept-encoding": "gzip" },
+        decompress: false,
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toContain(type);
+      expect(response.headers.get("content-encoding")).toBe("gzip");
+      expect(response.headers.get("vary")).toContain("Accept-Encoding");
+      const compressed = new Uint8Array(await response.arrayBuffer());
+      expect(compressed.length).toBeLessThan(Buffer.byteLength(content));
+      expect(new TextDecoder().decode(Bun.gunzipSync(compressed))).toBe(content);
+    }
+
+    const identity = await fetch(`${listener.endpoint}/assets/app.js`, {
+      headers: { "accept-encoding": "gzip;q=0, *;q=1" },
+      decompress: false,
+    });
+    expect(identity.headers.get("content-encoding")).toBeNull();
+    expect(identity.headers.get("vary")).toContain("Accept-Encoding");
+    expect(await identity.text()).toBe(javascript);
+    const head = await fetch(`${listener.endpoint}/assets/app.js`, {
+      method: "HEAD",
+      headers: { "accept-encoding": "gzip" },
+      decompress: false,
+    });
+    expect(head.status).toBe(200);
+    expect(head.headers.get("content-encoding")).toBe("gzip");
+    expect(await head.text()).toBe("");
+    for (const path of ["/", "/api/unknown", "/assets/missing.js"]) {
+      const response = await fetch(`${listener.endpoint}${path}`, {
+        headers: { "accept-encoding": "gzip" },
+        decompress: false,
+      });
+      expect(response.headers.get("content-encoding")).toBeNull();
+    }
+  } finally {
+    await listener.close();
+  }
+});
+
 it("serves another client while a released client's admitted action settles", async () => {
   await fixture(false);
   const root = await mkdtemp(join(testTempRoot(), "goldfinch-remote-controller-"));

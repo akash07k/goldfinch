@@ -16,6 +16,7 @@ import { networkInterfaces } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { serveStatic } from "@hono/bun";
 import { Hono } from "hono";
+import { compress } from "hono/compress";
 import { createFoundationHandler, type ServerOperation } from "./foundation";
 import { createRemoteApi } from "./connection/remote-api";
 import { createController } from "./connection/controller";
@@ -49,6 +50,13 @@ async function frontendApplication(path: string) {
     throw new Error("Cannot read the configured frontend bundle.", { cause });
   }
   const app = new Hono();
+  app.use(
+    "*",
+    compress({
+      encoding: "gzip",
+      contentTypeFilter: /^text\/(?:javascript|css)(?:;|$)/i,
+    }),
+  );
   app.use("*", serveStatic({ root: path }));
   return app;
 }
