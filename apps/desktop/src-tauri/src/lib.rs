@@ -80,6 +80,9 @@ pub mod frontend;
 #[cfg(windows)]
 #[path = "feedback/global_repeat.rs"]
 pub mod global_repeat;
+#[cfg(windows)]
+#[path = "lifecycle/global_shortcut.rs"]
+mod global_shortcut;
 /// Per-run log directory management.
 #[path = "diagnostics/log_runs.rs"]
 pub mod log_runs;
