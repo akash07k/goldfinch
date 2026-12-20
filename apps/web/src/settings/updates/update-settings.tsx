@@ -30,6 +30,7 @@ export function UpdateSettings({
   children?: (content: ReactNode) => ReactNode;
 }) {
   const [update, setUpdate] = useState<Update>();
+  const [unsupported, setUnsupported] = useState(false);
   const [busy, setBusy] = useState(autoCheck);
   const [message, setMessage] = useState(autoCheck ? "Checking for updates..." : "");
   const [channel, setChannel] = useState<"installed" | "stable" | "prerelease">("installed");
@@ -38,6 +39,10 @@ export function UpdateSettings({
   const initialCheck = useRef<ReturnType<typeof checkUpdates>>(undefined);
 
   function receiveCheck(result: Awaited<ReturnType<typeof checkUpdates>>, automatic: boolean) {
+    if (result.status === "unsupported") {
+      setUnsupported(true);
+      return "Self-updating requires a Velopack package.";
+    }
     if (result.status !== "available") return "Goldfinch is up to date.";
     setUpdate({ version: result.version, notes: result.notes, downloaded: false });
     onAvailable?.(true);
@@ -59,7 +64,7 @@ export function UpdateSettings({
   }
 
   async function run(action: "check" | "download" | "install") {
-    if (running.current) return;
+    if (running.current || unsupported) return;
     running.current = true;
     setBusy(true);
     const progress =
@@ -155,7 +160,7 @@ export function UpdateSettings({
         <NativeSelect
           id="desktop-update-channel"
           value={channel}
-          disabled={!available || busy}
+          disabled={!available || busy || unsupported}
           onChange={(event) => {
             const value = event.currentTarget.value;
             if (value !== "installed" && value !== "stable" && value !== "prerelease") {
@@ -179,7 +184,7 @@ export function UpdateSettings({
       </Field>
       <Button
         type="button"
-        disabled={!available || busy}
+        disabled={!available || busy || unsupported}
         focusableWhenDisabled
         onClick={() => void run("check")}
       >
@@ -188,7 +193,7 @@ export function UpdateSettings({
       <Button
         type="button"
         variant="outline"
-        disabled={!available || busy || !update || update.downloaded}
+        disabled={!available || busy || unsupported || !update || update.downloaded}
         focusableWhenDisabled
         onClick={() => void run("download")}
       >
@@ -200,6 +205,7 @@ export function UpdateSettings({
         disabled={
           !available ||
           busy ||
+          unsupported ||
           !update?.downloaded ||
           unsavedSettings ||
           Boolean(installUnavailableReason)

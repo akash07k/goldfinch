@@ -1,6 +1,6 @@
 use std::{
     fmt,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Mutex, MutexGuard, TryLockError},
 };
 
@@ -41,6 +41,8 @@ impl fmt::Debug for Updates {
 )]
 #[serde(tag = "status", rename_all = "kebab-case")]
 pub enum CheckResult {
+    /// The ordinary portable package does not support self-updating.
+    Unsupported,
     /// No newer version is available.
     NoUpdate,
     /// A newer version can be downloaded.
@@ -82,10 +84,28 @@ impl Updates {
     ///
     /// # Errors
     ///
-    /// Returns an error if another update operation is active, the package is not
-    /// portable, or the update manager or release feed cannot be accessed.
+    /// Returns an error if another update operation is active, package metadata
+    /// cannot be inspected, or the update manager or release feed cannot be accessed.
     pub fn check(&self, include_prerelease: Option<bool>) -> Result<CheckResult, String> {
-        self.check_with(include_prerelease, github_manager)
+        let executable =
+            std::env::current_exe().map_err(|error| format!("Cannot locate Goldfinch: {error}"))?;
+        let directory = executable
+            .parent()
+            .ok_or("Cannot locate the portable package.")?;
+        self.check_in_directory(include_prerelease, directory, github_manager)
+    }
+
+    fn check_in_directory(
+        &self,
+        include_prerelease: Option<bool>,
+        directory: &Path,
+        create_manager: impl Fn(ReleaseEligibility) -> Result<UpdateManager, String>,
+    ) -> Result<CheckResult, String> {
+        if is_unmanaged_portable(directory)? {
+            *self.lock()? = None;
+            return Ok(CheckResult::Unsupported);
+        }
+        self.check_with(include_prerelease, create_manager)
     }
 
     fn check_with(
@@ -191,6 +211,29 @@ impl PreparedUpdate {
             .wait_exit_then_apply_updates(&self.update, false, true, Vec::<String>::new())
             .map_err(|error| format!("Cannot start the update: {error}"))
     }
+}
+
+fn is_unmanaged_portable(directory: &Path) -> Result<bool, String> {
+    let exists = |path: &Path| {
+        path.try_exists()
+            .map_err(|error| format!("Cannot inspect update package {}: {error}", path.display()))
+    };
+    if !exists(&directory.join("portable"))? {
+        return Ok(false);
+    }
+    let parent = directory
+        .parent()
+        .ok_or("Cannot locate the portable package.")?;
+    for marker in [
+        directory.join("sq.version"),
+        parent.join(".portable"),
+        parent.join("Update.exe"),
+    ] {
+        if exists(&marker)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn github_manager(eligibility: ReleaseEligibility) -> Result<UpdateManager, String> {

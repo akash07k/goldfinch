@@ -133,6 +133,16 @@ describe("desktop boundary", () => {
     });
   });
 
+  it("recognizes unsupported desktop updates without hiding native errors", async () => {
+    const invoke = vi
+      .fn()
+      .mockResolvedValueOnce({ status: "unsupported" })
+      .mockRejectedValueOnce(new Error("Broken managed package"));
+    vi.stubGlobal("window", { __TAURI__: { core: { invoke } } });
+    await expect(checkUpdates()).resolves.toEqual({ status: "unsupported" });
+    await expect(checkUpdates()).rejects.toThrow("Broken managed package");
+  });
+
   it("reads the desktop version separately from the connected backend", async () => {
     const invoke = vi.fn().mockResolvedValueOnce("1.2.3-beta.1").mockResolvedValueOnce(null);
     vi.stubGlobal("window", { __TAURI__: { core: { invoke } } });

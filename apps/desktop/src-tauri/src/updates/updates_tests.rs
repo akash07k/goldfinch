@@ -105,6 +105,42 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn ordinary_portable_builds_skip_update_manager_initialization() {
+    let fixture = Fixture::new();
+    let ordinary = fixture.root.join("ordinary").join("package");
+    fs::create_dir_all(&ordinary).unwrap();
+    fs::write(ordinary.join("portable"), []).unwrap();
+    let updates = Updates::default();
+    let result = updates
+        .check_in_directory(None, &ordinary, |_| {
+            panic!("ordinary portable builds must not initialize the update manager")
+        })
+        .unwrap();
+    assert!(matches!(result, CheckResult::Unsupported));
+}
+
+#[test]
+fn damaged_managed_packages_still_report_update_errors() {
+    let fixture = Fixture::new();
+    let current = fixture.root.join("current");
+    fs::write(current.join("portable"), []).unwrap();
+    fs::remove_file(current.join("sq.version")).unwrap();
+    fs::remove_file(fixture.root.join("Update.exe")).unwrap();
+    for marker in [
+        current.join("sq.version"),
+        fixture.root.join(".portable"),
+        fixture.root.join("Update.exe"),
+    ] {
+        fs::write(&marker, []).unwrap();
+        let error = Updates::default()
+            .check_in_directory(None, &current, |_| Err("Broken managed package".into()))
+            .unwrap_err();
+        assert_eq!(error, "Broken managed package");
+        fs::remove_file(marker).unwrap();
+    }
+}
+
+#[test]
 fn public_github_update_check_does_not_send_credentials() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();

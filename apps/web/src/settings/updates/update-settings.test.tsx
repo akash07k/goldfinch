@@ -152,6 +152,27 @@ it("reports an automatic desktop check failure as a local notice", async () => {
   }
 });
 
+it("explains unsupported updates without showing an automatic error", async () => {
+  vi.mocked(checkUpdates).mockResolvedValue({ status: "unsupported" });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(<UpdateSettings available unsavedSettings={false} autoCheck />),
+    );
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain("Self-updating requires a Velopack package."),
+    );
+    expect(button(container, "Check for updates").getAttribute("aria-disabled")).toBe("true");
+    await act(async () => button(container, "Check for updates").click());
+    expect(checkUpdates).toHaveBeenCalledOnce();
+    expect(toastForeground).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 it("does not duplicate the startup check in Strict Mode", async () => {
   vi.mocked(checkUpdates).mockResolvedValue({ status: "no-update" });
   const container = document.body.appendChild(document.createElement("div"));

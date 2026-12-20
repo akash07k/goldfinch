@@ -1024,8 +1024,9 @@ Checks and downloads use GitHub Releases from the public Goldfinch repository
 and do not require GitHub CLI or a GitHub account. Velopack's GitHub source
 considers only the first ten releases, and GitHub may rate-limit
 unauthenticated requests. The regular, non-Velopack portable package does not
-support these updates. Update assets are unsigned, so they do not provide
-independent publisher authentication.
+support these updates; neither does a debug build. Update those builds by
+replacing their application files. Update assets are unsigned, so they do not
+provide independent publisher authentication.
 
 Save or discard Settings changes before installing. Installation follows the
 normal Quit prompts and checks for other processes using the same package.
