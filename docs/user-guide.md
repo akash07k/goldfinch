@@ -902,9 +902,13 @@ deferred action fails.
 The composer offers supported `/` commands, skills and prompt templates, and
 `@` file paths at the caret. Enter, Tab or Ctrl+Q accepts a highlighted
 suggestion; Escape dismisses it. The Send, Steer and Follow-up buttons use the
-text as typed. Unsupported and unknown commands are reported without sending
-them as ordinary messages. If a matching link cannot be inspected, Goldfinch
-reports it while retaining other usable path suggestions.
+text as typed. While extension argument suggestions refresh, selecting a previous
+suggestion waits for the updated results and applies it only if still available.
+Editing or pressing Escape cancels the waiting selection. When initial argument
+suggestions are loading, a previous command suggestion cannot be selected; wait
+for the results and select again. Unsupported and unknown commands are reported
+without sending them as ordinary messages. If a matching link cannot be inspected,
+Goldfinch reports it while retaining other usable path suggestions.
 
 Attach files with the picker or Ctrl+U, or paste supported files and images.
 Attachments are kept in memory and listed with their sizes when available.

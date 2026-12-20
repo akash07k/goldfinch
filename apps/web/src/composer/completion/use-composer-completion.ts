@@ -10,6 +10,7 @@ import {
 import type { DraftWriter } from "../draft/local-draft-writer";
 import { applyCompletion, completionAt, type CompletionContext } from "./composer-completion";
 import { loadCompletion, rankCommands, type CompletionItem } from "./composer-completion-source";
+import { announceForeground } from "../../feedback/foreground-announcement";
 import { toastForeground } from "../../feedback/foreground-toast";
 
 type Snapshot = {
@@ -18,6 +19,8 @@ type Snapshot = {
   context: CompletionContext;
   items: CompletionItem[];
   catalog?: CompletionItem[];
+  pending?: "arguments" | "transition";
+  announcement?: { index: number; message: string };
 };
 
 export function useDraftCompletion({
@@ -85,12 +88,30 @@ export function useComposerCompletion({
   const current = useRef<Snapshot>(undefined);
   const highlighted = useRef<number | undefined>(undefined);
   const serial = useRef(0);
+  const queued = useRef<{ sequence: number; value: string; label: string }>(undefined);
   const composing = useRef(false);
   const last = useRef<{ scope: Snapshot["scope"]; text: string; start: number; end: number }>(
     undefined,
   );
   const scopeKey = useMemo(() => ({ sessionId, enabled }), [sessionId, enabled]);
   const scope = useRef(scopeKey);
+
+  useEffect(() => {
+    if (
+      !snapshot ||
+      snapshot.scope !== scopeKey ||
+      snapshot.pending ||
+      !snapshot.announcement ||
+      current.current !== snapshot ||
+      highlighted.current !== snapshot.announcement.index ||
+      document.activeElement !== editor.current ||
+      editor.current?.value !== snapshot.text ||
+      editor.current.selectionStart !== snapshot.context.end ||
+      editor.current.selectionEnd !== snapshot.context.end
+    )
+      return;
+    announceForeground(snapshot.announcement.message);
+  }, [editor, scopeKey, snapshot]);
 
   useEffect(() => {
     if (!warning || warning.scope !== scopeKey) return;
@@ -113,6 +134,7 @@ export function useComposerCompletion({
 
   const dismiss = useCallback(() => {
     serial.current++;
+    queued.current = undefined;
     current.current = undefined;
     highlight(undefined);
     setSnapshot(undefined);
@@ -126,10 +148,12 @@ export function useComposerCompletion({
     lastWarning.current = "";
     const active = current;
     const requests = serial;
+    const queuedSelection = queued;
     const activeScope = scope;
     const previous = last;
     return () => {
       requests.current++;
+      queuedSelection.current = undefined;
       active.current = undefined;
       activeScope.current = { sessionId: undefined, enabled: false };
       previous.current = undefined;
@@ -152,6 +176,7 @@ export function useComposerCompletion({
     )
       return;
     last.current = { scope: scopeKey, text, start, end };
+    queued.current = undefined;
     const sequence = ++serial.current;
     const context = completionAt(text, start, end);
     const previousSnapshot = current.current;
@@ -166,14 +191,33 @@ export function useComposerCompletion({
       context && matching.length
         ? { scope: scopeKey, text, context, items: matching, catalog: previousSnapshot?.catalog }
         : undefined;
-    current.current = retained;
-    if (!retained) highlight(undefined);
-    else if (previousSnapshot?.text !== text) highlight(0);
+    const pending =
+      context?.kind === "arguments" &&
+      previousSnapshot?.scope === scopeKey &&
+      ((previousSnapshot.context.kind === "arguments" &&
+        previousSnapshot.context.command === context.command &&
+        previousSnapshot.context.start === context.start) ||
+        (previousSnapshot.context.kind === "command" &&
+          previousSnapshot.context.prefix === context.command &&
+          previousSnapshot.text.slice(0, previousSnapshot.context.end) ===
+            text.slice(0, context.start - 1)))
+        ? {
+            ...previousSnapshot,
+            pending:
+              previousSnapshot.context.kind === "arguments"
+                ? ("arguments" as const)
+                : ("transition" as const),
+          }
+        : undefined;
+    current.current = retained ?? pending;
+    if (!retained && !pending) highlight(undefined);
+    else if (retained && previousSnapshot?.text !== text) highlight(0);
     setError(undefined);
     setWarning(undefined);
     setSnapshot(
       (previous) =>
         retained ??
+        pending ??
         (context && previous?.scope === scopeKey
           ? { scope: scopeKey, text, context, items: [] }
           : undefined),
@@ -193,6 +237,7 @@ export function useComposerCompletion({
         node.selectionStart === start &&
         node.selectionEnd === end;
       if (!valid && serial.current === sequence) {
+        queued.current = undefined;
         current.current = undefined;
         highlight(undefined);
         setSnapshot(undefined);
@@ -202,6 +247,8 @@ export function useComposerCompletion({
     void loadCompletion(sessionId, context).then(
       ({ items, catalog, warnings }) => {
         if (!stillCurrent()) return;
+        const selection = queued.current?.sequence === sequence ? queued.current : undefined;
+        queued.current = undefined;
         if (warnings?.length) {
           const message = `Some path suggestions could not be inspected: ${warnings.join(" ")}`;
           setWarning({ scope: scopeKey, message });
@@ -210,19 +257,64 @@ export function useComposerCompletion({
         } else {
           lastWarning.current = "";
         }
+        if (selection) {
+          const item = items.find(
+            (candidate) =>
+              candidate.value === selection.value && candidate.label === selection.label,
+          );
+          if (item) {
+            const result = applyCompletion(text, context, item.value, item.directory);
+            dismiss();
+            last.current = undefined;
+            replace(result.text, result.caret);
+            return;
+          }
+          announceForeground("That suggestion is no longer available.");
+        }
         if (!items.length) {
           current.current = undefined;
           highlight(undefined);
           setSnapshot(undefined);
+          if (pending && !selection) announceForeground("No suggestions.");
           return;
         }
-        const next = { scope: scopeKey, text, context, items, catalog };
+        const next: Snapshot = { scope: scopeKey, text, context, items, catalog };
+        if (pending?.pending === "arguments") {
+          const previousIndex = highlighted.current ?? 0;
+          const previousItem = pending.items[previousIndex];
+          const sameItem = (item: CompletionItem) =>
+            item.value === previousItem?.value && item.label === previousItem?.label;
+          const occurrence = pending.items.slice(0, previousIndex).filter(sameItem).length;
+          let found = 0;
+          const index = items.findIndex((item) => sameItem(item) && found++ === occurrence);
+          const nextIndex = index < 0 ? 0 : index;
+          if (highlighted.current !== nextIndex) highlight(nextIndex);
+          const changed =
+            pending.items.length !== items.length ||
+            items.some((item, itemIndex) => {
+              const previous = pending.items[itemIndex];
+              return (
+                item.value !== previous?.value ||
+                item.label !== previous?.label ||
+                item.description !== previous?.description ||
+                item.accessibleLabel !== previous?.accessibleLabel
+              );
+            });
+          if (index >= 0 && changed) {
+            const item = items[index]!;
+            const label =
+              item.accessibleLabel ??
+              `${item.label}${item.description ? ` — ${item.description}` : ""}`;
+            next.announcement = { index, message: `${label} ${index + 1} of ${items.length}` };
+          }
+        }
         current.current = next;
-        if (!retained) highlight(0);
+        if (!retained && (!pending || pending.pending === "transition")) highlight(0);
         setSnapshot(next);
       },
       (failure: unknown) => {
         if (stillCurrent()) {
+          queued.current = undefined;
           const message = failure instanceof Error ? failure.message : "Cannot load suggestions.";
           current.current = undefined;
           highlight(undefined);
@@ -233,20 +325,34 @@ export function useComposerCompletion({
         }
       },
     );
-  }, [editor, enabled, highlight, scopeKey, sessionId]);
+  }, [dismiss, editor, enabled, highlight, replace, scopeKey, sessionId]);
 
   const accept = useCallback(
     (index = highlighted.current) => {
       const state = current.current;
       const node = editor.current;
       if (
-        index === undefined ||
         !state ||
         !node ||
         composing.current ||
         !scope.current.enabled ||
         scope.current !== state.scope ||
-        document.activeElement !== node ||
+        document.activeElement !== node
+      )
+        return false;
+      if (state.pending) {
+        if (state.pending === "transition") {
+          announceForeground("Waiting for suggestions.");
+          return true;
+        }
+        const item = index === undefined ? undefined : state.items[index];
+        if (item)
+          queued.current = { sequence: serial.current, value: item.value, label: item.label };
+        announceForeground("Waiting for updated suggestions.");
+        return true;
+      }
+      if (
+        index === undefined ||
         node.value !== state.text ||
         node.selectionStart !== state.context.end ||
         node.selectionEnd !== state.context.end
@@ -263,14 +369,19 @@ export function useComposerCompletion({
     [dismiss, editor, replace],
   );
   const isComposing = useCallback(() => composing.current, []);
+  const cancelQueuedSelection = useCallback(() => {
+    queued.current = undefined;
+  }, []);
 
   return {
     items: snapshot?.scope === scopeKey ? snapshot.items : [],
     open: snapshot?.scope === scopeKey,
+    pending: snapshot?.scope === scopeKey && !!snapshot.pending,
     error: error?.scope === scopeKey ? error.message : "",
     warning: warning?.scope === scopeKey ? warning.message : "",
     highlightedIndex: snapshot?.scope === scopeKey ? highlightedIndex : undefined,
     accept,
+    cancelQueuedSelection,
     isComposing,
     dismiss,
     refresh,

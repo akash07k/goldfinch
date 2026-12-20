@@ -174,6 +174,7 @@ export function ConversationDraft({
     writer,
   });
   const acceptCompletion = completion.accept;
+  const cancelQueuedCompletion = completion.cancelQueuedSelection;
   const composingCompletion = completion.isComposing;
   const restoreRecall = useRestoreRecall({
     pendingSend: sendFinished,
@@ -342,6 +343,7 @@ export function ConversationDraft({
 
   const send = useCallback(
     async (mode: "steer" | "followUp" = session && !session.idle ? busySend : "steer") => {
+      cancelQueuedCompletion();
       const message = latest.current;
       const selectedAttachments = attachmentSnapshot();
       const clearText = () => {
@@ -474,6 +476,7 @@ export function ConversationDraft({
     [
       available,
       busySend,
+      cancelQueuedCompletion,
       clearAttachments,
       attachmentsPending,
       attachmentSnapshot,

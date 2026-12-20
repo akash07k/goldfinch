@@ -28,10 +28,6 @@ export function ComposerAutocomplete({
   onSend: () => void;
 }) {
   const id = useId();
-  const itemIds = useMemo(
-    () => completion.items.map((_, index) => String(index)),
-    [completion.items],
-  );
   // Base UI's index-based IDs cannot distinguish a replacement at the same position.
   const optionIds = useMemo(() => {
     const occurrences = new Map<string, number>();
@@ -51,17 +47,22 @@ export function ComposerAutocomplete({
       mode="list"
       filter={null}
       open={completion.open}
-      items={itemIds}
+      items={optionIds}
       autoHighlight="always"
       onOpenChange={(open, details) => {
         if (!open && details.reason === "escape-key" && cancelIgnoredEscape(details)) return;
+        if (!open && completion.pending && details.reason === "item-press") {
+          details.cancel();
+          return;
+        }
         if (!open) completion.dismiss();
       }}
-      onItemHighlighted={(item) =>
-        completion.highlight(item === undefined ? undefined : Number(item))
-      }
+      onItemHighlighted={(item) => {
+        const index = item === undefined ? -1 : optionIds.indexOf(item);
+        completion.highlight(index < 0 ? undefined : index);
+      }}
       onValueChange={(value, details) => {
-        if (details.reason === "item-press") completion.accept(Number(value));
+        if (details.reason === "item-press") completion.accept(optionIds.indexOf(value));
       }}
     >
       <Autocomplete.Input
