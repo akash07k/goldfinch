@@ -8,6 +8,7 @@ async function run(command: string, args: string[], allowDifference = false) {
   const child = Bun.spawn([command === "tar" ? archiveTar() : command, ...args], {
     stdout: "pipe",
     stderr: "pipe",
+    windowsHide: true,
   });
   const [output, error, status] = await Promise.all([
     new Response(child.stdout).text(),

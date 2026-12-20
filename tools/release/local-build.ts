@@ -38,7 +38,12 @@ async function linux(script: string, args: string[], cwd: string) {
 }
 
 async function gitArchiveTools(root: string) {
-  const child = Bun.spawn(["git", "--exec-path"], { cwd: root, stdout: "pipe", stderr: "pipe" });
+  const child = Bun.spawn(["git", "--exec-path"], {
+    cwd: root,
+    stdout: "pipe",
+    stderr: "pipe",
+    windowsHide: true,
+  });
   const [output, error, status] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
@@ -104,6 +109,7 @@ export async function checkLocalReleaseTools(root: string, options: { wslChecks:
     cwd: root,
     stdout: "pipe",
     stderr: "inherit",
+    windowsHide: true,
   });
   const help = await new Response(vpk.stdout).text();
   if ((await vpk.exited) !== 0 || !help.includes("Velopack CLI 1.2.161,")) {

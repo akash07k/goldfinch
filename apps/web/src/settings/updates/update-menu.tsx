@@ -54,7 +54,10 @@ export function UpdateMenu({
           else setBackendOpen(true);
         }}
       >
-        <Menu.Trigger disabled={quitPaused} render={<Toolbar.Button render={<Button />} />}>
+        <Menu.Trigger
+          disabled={quitPaused || (!desktopAvailable && localBackend)}
+          render={<Toolbar.Button render={<Button />} />}
+        >
           Updates{updateAvailable ? " (update available)" : ""}
         </Menu.Trigger>
         <Menu.Portal>

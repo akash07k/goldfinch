@@ -53,6 +53,7 @@ async function metadata(path: string) {
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
+    windowsHide: true,
   });
   const [text, error, status] = await Promise.all([
     new Response(child.stdout).text(),

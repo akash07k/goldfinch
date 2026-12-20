@@ -10,7 +10,7 @@ const {
 if (!tag || ref !== `refs/tags/${tag}` || !sha || !output) {
   throw new Error("A release tag, triggering commit, and GitHub Actions output are required.");
 }
-const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
+const git = (...args) => execFileSync("git", args, { encoding: "utf8", windowsHide: true }).trim();
 git("fetch", "--quiet", "--no-tags", "--force", "origin", `+${ref}:${ref}`);
 if (git("rev-parse", "--verify", `${ref}^{commit}`) !== sha) {
   throw new Error("The release tag no longer points to the triggering commit.");

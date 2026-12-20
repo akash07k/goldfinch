@@ -1,7 +1,11 @@
 import type { ReleaseHost } from "./publish";
 
 export async function gh(...args: string[]) {
-  const child = Bun.spawn(["gh", ...args], { stdout: "pipe", stderr: "pipe" });
+  const child = Bun.spawn(["gh", ...args], {
+    stdout: "pipe",
+    stderr: "pipe",
+    windowsHide: true,
+  });
   const [output, error, status] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
@@ -16,6 +20,7 @@ export async function selectReleaseRepository(root: string, remote: string) {
     cwd: root,
     stdout: "pipe",
     stderr: "pipe",
+    windowsHide: true,
   });
   const [output, error, status] = await Promise.all([
     new Response(child.stdout).text(),

@@ -137,7 +137,8 @@ exists. Confirm or enter the desired version. Prereleases use the cumulative
 section. Release notes must not be empty; an existing version section can
 provide notes for the first stable release. The command updates the version
 files and, for a stable release, the changelog. It commits the release changes
-and creates a `v<version>` tag.
+and creates a `v<version>` tag. For a first release whose files already match,
+the release commit is empty.
 It asks before pushing the branch and tag together to the configured
 upstream; it does not force-push.
 

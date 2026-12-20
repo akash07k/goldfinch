@@ -31,6 +31,7 @@ async function git(root: string, args: string[], allowMissing = false) {
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
+    windowsHide: true,
   });
   const [stdout, stderr, status] = await Promise.all([
     new Response(child.stdout).text(),
@@ -142,7 +143,8 @@ export async function prepareRelease(
     throw new Error("Add release notes to CHANGELOG.md before preparing a release.");
   }
   const updated = [versions.manifest, versions.lock, notes.changelog];
-  if (updated.every((text, index) => text === contents[index])) {
+  const unchanged = updated.every((text, index) => text === contents[index]);
+  if (unchanged && latest) {
     throw new Error("The release has no version or changelog changes to commit.");
   }
   report(`Preparing ${tag} with these release notes:\n${notes.notes}`);
@@ -161,6 +163,7 @@ export async function prepareRelease(
     await gitInteractive(root, [
       "commit",
       "--only",
+      ...(unchanged ? ["--allow-empty"] : []),
       "-m",
       `chore(release): ${tag}`,
       "--",

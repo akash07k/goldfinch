@@ -227,6 +227,38 @@ it("shows only desktop updates for the local backend without checking it separat
   }
 });
 
+it("disables the local updates menu until desktop actions are available", async () => {
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const render = (desktopAvailable: boolean) => (
+    <Toolbar.Root>
+      <UpdateMenu desktopAvailable={desktopAvailable} localBackend available />
+    </Toolbar.Root>
+  );
+  try {
+    await act(async () => root.render(render(false)));
+    const trigger = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Updates",
+    );
+    expect(trigger?.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => trigger?.click());
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await act(async () => root.render(render(true)));
+    expect(trigger?.getAttribute("aria-disabled")).not.toBe("true");
+    await click("Updates");
+    expect(document.body.textContent).toContain("Desktop updates");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("switches backend checks when changing between Local and remote", async () => {
   const fetchMock = vi.fn<typeof fetch>(async (input) =>
     typeof input === "string" && input.endsWith("/check")

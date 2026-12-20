@@ -205,6 +205,68 @@ it("uses the existing initial version notes when Unreleased is empty", async () 
   expect(reports.join("\n")).toContain("- Initial release.");
 });
 
+it("creates an empty first release commit when version and notes already match", async () => {
+  const { root } = await fixture();
+  const changelog = "# Changelog\n\n## Unreleased\n\n## 0.1.0\n\n- Initial release.\n\n";
+  await writeFile(join(root, "CHANGELOG.md"), changelog);
+  git(root, "add", "CHANGELOG.md");
+  git(root, "commit", "-m", "chore: retain initial release notes");
+  const previous = git(root, "rev-parse", "HEAD");
+  await writeFile(join(root, "unrelated.txt"), "staged change\n");
+  git(root, "add", "unrelated.txt");
+
+  const { reports } = await release(root, ["", "n"]);
+
+  expect(git(root, "log", "-1", "--format=%s")).toBe("chore(release): v0.1.0");
+  expect(git(root, "rev-parse", "HEAD^")).toBe(previous);
+  expect(git(root, "rev-parse", "HEAD^{tree}")).toBe(git(root, "rev-parse", `${previous}^{tree}`));
+  expect(git(root, "rev-parse", "v0.1.0^{commit}")).toBe(git(root, "rev-parse", "HEAD"));
+  expect(git(root, "diff", "--cached", "--name-only")).toBe("unrelated.txt");
+  expect(await readFile(join(root, "CHANGELOG.md"), "utf8")).toBe(changelog);
+  expect(reports.join("\n")).toContain("- Initial release.");
+});
+
+it("prepares and resumes an unchanged first release for local publication", async () => {
+  const { root, remote } = await fixture();
+  await writeFile(
+    join(root, "CHANGELOG.md"),
+    "# Changelog\n\n## Unreleased\n\n## 0.1.0\n\n- Initial release.\n\n",
+  );
+  git(root, "add", "CHANGELOG.md");
+  git(root, "commit", "-m", "chore: retain initial release notes");
+
+  const prepared = await prepareRelease(
+    root,
+    async () => "",
+    () => {},
+    { local: true },
+  );
+
+  if (!prepared) throw new Error("Missing prepared release.");
+  expect(git(root, "for-each-ref", "--format=%(contents:subject)", "refs/tags/v0.1.0")).toBe(
+    "Release v0.1.0 [local]",
+  );
+  expect(git(root, "--git-dir", remote, "tag", "--list")).toBe("");
+  expect(await resumeLocalRelease(root, "v0.1.0")).toEqual(prepared);
+});
+
+it("still rejects unchanged release files when an earlier tag exists", async () => {
+  const { root } = await fixture();
+  await writeFile(
+    join(root, "CHANGELOG.md"),
+    "# Changelog\n\n## Unreleased\n\n## 0.1.0\n\n- Initial release.\n\n",
+  );
+  git(root, "add", "CHANGELOG.md");
+  git(root, "commit", "-m", "chore: retain initial release notes");
+  git(root, "tag", "v0.0.9-beta.1");
+  const previous = git(root, "rev-parse", "HEAD");
+
+  await rejects(release(root, ["0.1.0"]), /no version or changelog changes to commit/);
+
+  expect(git(root, "rev-parse", "HEAD")).toBe(previous);
+  expect(git(root, "tag", "--list")).toBe("v0.0.9-beta.1");
+});
+
 it("keeps prerelease notes until the matching stable release", async () => {
   const { root } = await fixture();
   await release(root, ["", "n"]);
