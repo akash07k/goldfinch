@@ -89,8 +89,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             {
                 report_failure(&error.to_string());
                 app.handle().exit(1);
-            } else if let Err(error) = register_show_shortcut(app) {
-                report_failure(&format!("Cannot register Alt+Shift+G: {error}"));
+            } else {
+                register_show_shortcut(app);
             }
             Ok(())
         })
@@ -98,12 +98,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// Registers the desktop-wide shortcut for showing the main window.
-///
-/// # Errors
-///
-/// Returns an error if the window is unavailable or the shortcut cannot be registered.
-pub fn register_show_shortcut(app: &tauri::App) -> Result<(), Box<dyn Error>> {
+/// Registers the desktop-wide show shortcut and reports a registration failure.
+pub fn register_show_shortcut(app: &tauri::App) {
+    if let Err(error) = try_register_show_shortcut(app) {
+        report_failure(&format!("Cannot register Alt+Shift+G: {error}"));
+    }
+}
+
+fn try_register_show_shortcut(app: &tauri::App) -> Result<(), Box<dyn Error>> {
     let window = app
         .get_webview_window("main")
         .ok_or_else(|| io::Error::other("The main window is unavailable"))?;

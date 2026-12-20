@@ -15,11 +15,15 @@ use app_lib::{
 };
 use tauri::{Manager, utils::config::AppDirectoriesOverride};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_MENU, VK_SHIFT,
+    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, MOD_ALT, MOD_NOREPEAT, MOD_SHIFT,
+    RegisterHotKey, SendInput, UnregisterHotKey, VK_MENU, VK_SHIFT,
 };
+use windows_sys::Win32::UI::WindowsAndMessaging::{IsWindowVisible, PostMessageW, WM_CLOSE};
 
 #[path = "common/cleanup.rs"]
 mod cleanup;
+#[path = "common/dialog.rs"]
+mod dialog;
 #[path = "common/isolated.rs"]
 mod isolated;
 
@@ -88,7 +92,37 @@ fn shortcut_restores_and_focuses_the_running_window() {
             .on_window_event(close_to_tray)
             .setup(move |app| {
                 create_owner_window(app, &config, "Goldfinch.ShortcutTest")?;
-                register_show_shortcut(app)?;
+                // SAFETY: A null window registers a shortcut for the current thread.
+                let reserved = unsafe {
+                    RegisterHotKey(
+                        std::ptr::null_mut(),
+                        1,
+                        MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
+                        u32::from(b'G'),
+                    )
+                };
+                assert_ne!(reserved, 0, "reserve the shortcut for the conflict test");
+                let error_dialog = thread::spawn(|| {
+                    let hwnd = dialog::wait_for_text(
+                        "Cannot register Alt+Shift+G",
+                        Instant::now() + Duration::from_secs(5),
+                    );
+                    let hwnd = std::ptr::with_exposed_provenance_mut(hwnd.cast_unsigned());
+                    // SAFETY: hwnd is a window returned by the dialog search.
+                    wait_for(
+                        "visible error dialog",
+                        || unsafe { IsWindowVisible(hwnd) } != 0,
+                    );
+                    // SAFETY: WM_CLOSE has no pointer arguments.
+                    assert_ne!(unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) }, 0);
+                });
+                register_show_shortcut(app);
+                error_dialog
+                    .join()
+                    .expect("observe the shortcut conflict dialog");
+                // SAFETY: This thread registered the shortcut above with the same ID.
+                assert_ne!(unsafe { UnregisterHotKey(std::ptr::null_mut(), 1) }, 0);
+                register_show_shortcut(app);
                 let window = app.get_webview_window("main").unwrap();
                 let handle = app.handle().clone();
                 thread::spawn(move || {
