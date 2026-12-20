@@ -585,6 +585,8 @@ including while editing text:
   to the screen reader.
 - Alt+Ctrl+X quits Goldfinch from its foreground main window, with the same
   checks and warnings as tray Quit.
+- Alt+Shift+G shows the running desktop from another application, including
+  when its window is hidden in the tray.
 - Alt+Shift+Delete opens the WebView2 browser task manager.
 - F4 announces session activity and queues; Shift+F4 announces model, thinking,
   and context usage. F9 repeats the latest foreground announcement or
@@ -981,9 +983,11 @@ portable            selects adjacent portable data
 data\               settings and logs, created on use
 ```
 
-The window close button and Alt+F4 hide the window. Use the tray menu to
-show it or to quit. A second launch in the same Windows session shows the
-existing instance instead of starting another backend.
+The window close button and Alt+F4 hide the window. Use Alt+Shift+G or the
+tray menu to show it, and the tray menu to quit. The shortcut works while
+Goldfinch is running; it does not start a quit application. A second launch
+in the same Windows session shows the existing instance instead of starting
+another backend.
 
 Local Windows processes in the same session and at a compatible integrity
 level can request the same graceful Quit by finding the window marked

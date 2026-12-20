@@ -65,6 +65,9 @@ it("opens the browser task manager only for the chosen shortcut and reports fail
     if (!help) throw new Error("Missing Keyboard shortcuts button");
     await act(async () => help.click());
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "Alt+Shift+G: show the running Goldfinch window.",
+    );
     expect((await press()).defaultPrevented).toBe(false);
     expect(openBrowserTaskManager).toHaveBeenCalledOnce();
     await act(async () =>
@@ -144,6 +147,7 @@ it("opens shortcut help at the top and restores the invoking focus", async () =>
     await act(async () => help.click());
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
     expect(dialog?.textContent).toContain("Keyboard shortcuts");
+    expect(dialog?.textContent).not.toContain("Alt+Shift+G: show the running Goldfinch window.");
     expect(dialog?.textContent).toContain("Alt+Shift+N: open or close notifications.");
     expect(dialog?.textContent).toContain("Alt+Shift+O: open Connections.");
     expect(dialog?.textContent).toContain("Ctrl+K: open session search");

@@ -7,9 +7,12 @@ use tauri::{
     utils::config::WindowConfig,
     webview::PageLoadEvent,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetLastActivePopup, IDNO, IDYES, IsWindowVisible, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONQUESTION,
-    MB_OK, MB_SETFOREGROUND, MB_YESNO, MessageBoxW, SetForegroundWindow,
+use windows_sys::Win32::UI::{
+    Input::KeyboardAndMouse::{MOD_ALT, MOD_NOREPEAT, MOD_SHIFT},
+    WindowsAndMessaging::{
+        GetLastActivePopup, IDNO, IDYES, IsWindowVisible, MB_DEFBUTTON2, MB_ICONERROR,
+        MB_ICONQUESTION, MB_OK, MB_SETFOREGROUND, MB_YESNO, MessageBoxW, SetForegroundWindow,
+    },
 };
 
 use crate::{
@@ -33,6 +36,7 @@ pub use quit_dialog::{
 
 const OWNERSHIP_WAIT: Duration = Duration::from_secs(10);
 const SHOW_WAIT: Duration = Duration::from_secs(2);
+const SHOW_SHORTCUT_ID: u16 = 0x4747;
 
 /// Runs the desktop shell or focuses the existing owner window.
 ///
@@ -85,10 +89,37 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             {
                 report_failure(&error.to_string());
                 app.handle().exit(1);
+            } else if let Err(error) = register_show_shortcut(app) {
+                report_failure(&format!("Cannot register Alt+Shift+G: {error}"));
             }
             Ok(())
         })
         .run(context)?;
+    Ok(())
+}
+
+/// Registers the desktop-wide shortcut for showing the main window.
+///
+/// # Errors
+///
+/// Returns an error if the window is unavailable or the shortcut cannot be registered.
+pub fn register_show_shortcut(app: &tauri::App) -> Result<(), Box<dyn Error>> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| io::Error::other("The main window is unavailable"))?;
+    let hwnd = window.hwnd()?.0.expose_provenance().cast_signed();
+    let handle = app.handle().clone();
+    crate::global_shortcut::register(
+        hwnd,
+        SHOW_SHORTCUT_ID,
+        MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
+        u32::from(b'G'),
+        move || {
+            if let Err(error) = show_main(&handle) {
+                report_failure(&format!("Cannot show Goldfinch: {error}"));
+            }
+        },
+    )?;
     Ok(())
 }
 

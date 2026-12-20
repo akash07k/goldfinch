@@ -152,6 +152,7 @@ export function KeyboardShortcuts({
             <li>F2 or Ctrl+Shift+U: rename the focused session.</li>
             <li>Delete: delete the focused session.</li>
             <li>Shift+Escape: stop active work.</li>
+            {hasDesktop() && <li>Alt+Shift+G: show the running Goldfinch window.</li>}
             {hasDesktop() && <li>Alt+Shift+Delete: open browser task manager.</li>}
             <li>F4: announce session activity and queue counts.</li>
             <li>Shift+F4: announce model, thinking, and context usage.</li>
