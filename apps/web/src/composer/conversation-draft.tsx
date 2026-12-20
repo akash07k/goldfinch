@@ -17,7 +17,6 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { ComposerAutocomplete } from "./completion/composer-autocomplete";
 import { ComposerActions } from "./composer-actions";
 import { ComposerAttachments } from "./attachments/composer-attachments";
-import { recallConversationQueues } from "../conversation/conversation";
 import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
 import { isQuitDraftPaused, subscribeQuitDraft } from "../platform/quit-draft";
@@ -26,7 +25,7 @@ import { SessionHistoryDialog } from "../sessions/history/session-history-dialog
 import * as deletionDraftHooks from "../sessions/recovery/use-deletion-draft";
 import { flushDeletionDraft } from "../sessions/recovery/deletion-draft";
 import { useDraftShortcuts } from "./draft/use-draft-shortcuts";
-import { useQueueRecalls } from "../conversation/use-queue-recalls";
+import { useQueueRecallRequest, useQueueRecalls } from "../conversation/use-queue-recalls";
 import { useSessionHistory } from "../sessions/history/use-session-history";
 import { useDraftCompletion } from "./completion/use-composer-completion";
 import { useComposerAttachments } from "./attachments/use-composer-attachments";
@@ -95,8 +94,6 @@ export function ConversationDraft({
   }, []);
   const [sendError, setSendError] = useState("");
   const [acceptedMessage, setAcceptedMessage] = useState("");
-  const [recalling, setRecalling] = useState(false);
-  const [recallError, setRecallError] = useState("");
   const editor = useRef<HTMLTextAreaElement>(null);
   const latest = useRef("");
   const revision = useRef(0);
@@ -104,7 +101,6 @@ export function ConversationDraft({
   const localDraft = useLocalDraft(selection, editor, latest, revision);
   const { text, setText, writer, status, recovery, reconciling } = localDraft;
   const requested = useRef(false);
-  const recallRequested = useRef(false);
   const sendFinished = useRef<PendingSend>(undefined);
   const mounted = useRef(true);
   const activeRef = useRef(active);
@@ -192,6 +188,15 @@ export function ConversationDraft({
     restoreRecall,
     writer.flush,
   );
+  const { recall, recalling, recallError, recallRequested } = useQueueRecallRequest({
+    active,
+    activeRef,
+    connected,
+    editable,
+    isSwitchPaused,
+    mounted,
+    session,
+  });
   const history = useSessionHistory({
     session,
     active,
@@ -238,7 +243,7 @@ export function ConversationDraft({
     await flushDeletionDraft(writer.flush);
     checkPending();
     return { text: latest.current, attachments: attachmentSnapshot().map((item) => item.label) };
-  }, [attachmentSnapshot, compaction, uncertainSend, waitForAttachments, writer]);
+  }, [attachmentSnapshot, compaction, recallRequested, uncertainSend, waitForAttachments, writer]);
   deletionDraftHooks.useDeletionDraftRegistration(
     selection.sessionFile,
     deletionDraft.pause,
@@ -303,39 +308,6 @@ export function ConversationDraft({
       settleForReplacement,
     );
   }, [active, registerSwitchDraft, selection.sessionFile, settleForReplacement, writer]);
-
-  const recall = useCallback(async () => {
-    if (recallRequested.current) return;
-    if (
-      !active ||
-      !editable ||
-      !connected ||
-      !session ||
-      session.status !== "ready" ||
-      isQuitDraftPaused() ||
-      isSwitchPaused()
-    ) {
-      announceForeground("Queue recall is unavailable.");
-      return;
-    }
-    recallRequested.current = true;
-    setRecalling(true);
-    setRecallError("");
-    try {
-      const count = await recallConversationQueues(session.sessionId);
-      if (count === 0 && activeRef.current) announceForeground("No queued messages to recall.");
-    } catch (failure) {
-      const message = `${
-        failure instanceof Error ? failure.message : "Cannot recall queued messages."
-      } Check the queue and draft before retrying.`;
-      if (!mounted.current) return;
-      setRecallError(message);
-      toastForeground(`Cannot recall: ${message}`, "error");
-    } finally {
-      recallRequested.current = false;
-      if (mounted.current) setRecalling(false);
-    }
-  }, [active, connected, editable, isSwitchPaused, session]);
 
   const paused = quitPaused || switching;
   const { available, unavailable } = sendAvailability(session, connected, editable, paused);

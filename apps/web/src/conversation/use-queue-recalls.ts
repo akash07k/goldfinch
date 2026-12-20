@@ -1,13 +1,71 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { ConversationState } from "contracts";
-import { acknowledgeQueueRecall, claimQueueRecall } from "./conversation";
+import { acknowledgeQueueRecall, claimQueueRecall, recallConversationQueues } from "./conversation";
+import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
 import { captureRequestOwner } from "../platform/http";
+import { isQuitDraftPaused } from "../platform/quit-draft";
 
 type Session = NonNullable<ConversationState["session"]>;
 type Receipt = NonNullable<Session["recalls"]>[number];
 type Pending = { sessionId: string; receipt: Receipt };
 type Waiter = { resolve: () => void; reject: (error: Error) => void };
+
+export function useQueueRecallRequest({
+  active,
+  activeRef,
+  connected,
+  editable,
+  isSwitchPaused,
+  mounted,
+  session,
+}: {
+  active: boolean;
+  activeRef: RefObject<boolean>;
+  connected: boolean;
+  editable: boolean;
+  isSwitchPaused: () => boolean;
+  mounted: RefObject<boolean>;
+  session: ConversationState["session"];
+}) {
+  const [recalling, setRecalling] = useState(false);
+  const [recallError, setRecallError] = useState("");
+  const recallRequested = useRef(false);
+  const recall = useCallback(async () => {
+    if (recallRequested.current) return;
+    if (
+      !active ||
+      !editable ||
+      !connected ||
+      !session ||
+      session.status !== "ready" ||
+      isQuitDraftPaused() ||
+      isSwitchPaused()
+    ) {
+      announceForeground("Queue recall is unavailable.");
+      return;
+    }
+    recallRequested.current = true;
+    setRecalling(true);
+    setRecallError("");
+    try {
+      const count = await recallConversationQueues(session.sessionId);
+      if (count === 0 && activeRef.current) announceForeground("No queued messages to recall.");
+    } catch (failure) {
+      const message = `${
+        failure instanceof Error ? failure.message : "Cannot recall queued messages."
+      } Check the queue and draft before retrying.`;
+      if (!mounted.current) return;
+      setRecallError(message);
+      toastForeground(`Cannot recall: ${message}`, "error");
+    } finally {
+      recallRequested.current = false;
+      if (mounted.current) setRecalling(false);
+    }
+  }, [active, activeRef, connected, editable, isSwitchPaused, mounted, session]);
+
+  return { recall, recalling, recallError, recallRequested };
+}
 
 export function useQueueRecalls(
   session: ConversationState["session"],
