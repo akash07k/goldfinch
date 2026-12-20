@@ -60,6 +60,14 @@ instead, then replace `vp` in the task commands with `bunx --no-install vp`.
 The `--no-cache` flag makes Vite+ execute the tasks instead
 of replaying cached results; Cargo still uses its own build cache.
 
+On Windows, the native test step in `check:native` and local releases first
+prepares the tests. If preparation fails, neither signal plays. Otherwise, it
+plays three high beeps, waits five seconds, and then runs tests that can show
+and focus windows. Three low beeps indicate that the test run has finished,
+including when it fails. An interrupted or forcibly terminated run may not
+play the completion signal. Running `cargo test -p goldfinch` directly bypasses
+these signals.
+
 If native builds fail because Windows build tools cannot create files in a
 long build path, set `CARGO_TARGET_DIR` to a shorter absolute directory and
 rerun the command in the same shell.

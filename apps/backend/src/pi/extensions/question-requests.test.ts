@@ -151,6 +151,7 @@ it("recovers an acknowledged answer after the submitting process exits", async (
     ],
     stdout: "pipe",
     stderr: "pipe",
+    windowsHide: true,
   });
   const [output, stderr, exitCode] = await Promise.all([
     new Response(child.stdout).text(),

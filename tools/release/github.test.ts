@@ -19,6 +19,7 @@ console.log(JSON.stringify({nameWithOwner:"example/project",url:"https://github.
         cwd: root,
         stdout: "pipe",
         stderr: "pipe",
+        windowsHide: true,
       },
     );
     expect(compile.exitCode).toBe(0);
@@ -26,7 +27,12 @@ console.log(JSON.stringify({nameWithOwner:"example/project",url:"https://github.
       ["init"],
       ["remote", "add", "upstream", "https://example-user@github.com/example/project.git"],
     ]) {
-      const result = Bun.spawnSync(["git", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
+      const result = Bun.spawnSync(["git", ...args], {
+        cwd: root,
+        stdout: "pipe",
+        stderr: "pipe",
+        windowsHide: true,
+      });
       expect(result.exitCode).toBe(0);
     }
     const runner = `
@@ -43,6 +49,7 @@ console.log(await selectReleaseRepository(process.cwd(), "upstream"));
         },
         stdout: "pipe",
         stderr: "pipe",
+        windowsHide: true,
       });
     const selected = run();
     expect(new TextDecoder().decode(selected.stderr)).toBe("");
@@ -58,7 +65,7 @@ console.log(await selectReleaseRepository(process.cwd(), "upstream"));
         "upstream",
         "https://github.com/other/project.git",
       ],
-      { cwd: root, stdout: "pipe", stderr: "pipe" },
+      { cwd: root, stdout: "pipe", stderr: "pipe", windowsHide: true },
     );
     expect(addPush.exitCode).toBe(0);
     const addSecondPush = Bun.spawnSync(
@@ -71,7 +78,7 @@ console.log(await selectReleaseRepository(process.cwd(), "upstream"));
         "upstream",
         "https://github.com/third/project.git",
       ],
-      { cwd: root, stdout: "pipe", stderr: "pipe" },
+      { cwd: root, stdout: "pipe", stderr: "pipe", windowsHide: true },
     );
     expect(addSecondPush.exitCode).toBe(0);
     const rejected = run();

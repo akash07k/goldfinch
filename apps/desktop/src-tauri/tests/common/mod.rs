@@ -74,7 +74,6 @@ pub(crate) fn prepare_payload(root: &Path) -> String {
         String::from_utf8_lossy(&output.stderr)
     );
     prepare_pi_assets(&package);
-    compile_payload(&package);
     version
 }
 

@@ -171,6 +171,7 @@ it("releases the journal lock when another process exits", async () => {
     stdin: "pipe",
     stdout: "pipe",
     stderr: "pipe",
+    windowsHide: true,
   });
   let released = false;
   try {

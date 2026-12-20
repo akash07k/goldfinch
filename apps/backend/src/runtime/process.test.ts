@@ -73,6 +73,7 @@ describe.skipIf(process.platform !== "win32")("backend process", () => {
         stdin: "pipe",
         stdout: "pipe",
         stderr: "pipe",
+        windowsHide: true,
       });
       let peer: Socket | undefined;
       try {
@@ -144,7 +145,7 @@ describe.skipIf(process.platform !== "win32")("backend process", () => {
     await once(server, "listening");
     const child = Bun.spawn(
       [process.execPath, join(import.meta.dir, "..", "main.ts"), ownerName, pipe],
-      { stdin: "pipe", stdout: "pipe", stderr: "pipe" },
+      { stdin: "pipe", stdout: "pipe", stderr: "pipe", windowsHide: true },
     );
     let peer: Socket | undefined;
     try {

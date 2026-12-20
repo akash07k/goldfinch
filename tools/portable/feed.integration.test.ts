@@ -42,6 +42,7 @@ it("packages isolated stable and prerelease feeds with usable deltas", async () 
     const child = Bun.spawn([vpkPath, "--skip-updates", ...args], {
       stdout: "pipe",
       stderr: "pipe",
+      windowsHide: true,
     });
     const [stdout, stderr, status] = await Promise.all([
       new Response(child.stdout).text(),
@@ -98,7 +99,9 @@ it("packages isolated stable and prerelease feeds with usable deltas", async () 
       "--output",
       patched,
     );
-    const command = Bun.spawnSync([archiveTar(), "-xOf", patched, "lib/app/Goldfinch.exe"]);
+    const command = Bun.spawnSync([archiveTar(), "-xOf", patched, "lib/app/Goldfinch.exe"], {
+      windowsHide: true,
+    });
     if (command.exitCode !== 0) throw new Error(new TextDecoder().decode(command.stderr));
     expect(new Uint8Array(command.stdout)).toEqual(await Bun.file(executable).bytes());
     await inspectArchive(join(directory, `Goldfinch-${version}-delta.nupkg`), ["Z:\\build-root"], {

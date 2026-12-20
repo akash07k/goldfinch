@@ -43,6 +43,7 @@ describe.skipIf(process.platform !== "win32")("backend session ownership", () =>
         stdin: "pipe",
         stdout: "pipe",
         stderr: "pipe",
+        windowsHide: true,
       },
     );
     try {

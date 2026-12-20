@@ -51,7 +51,12 @@ export function guardFixtureNetwork() {
 export function windowsShortPath(path: string) {
   const command = Bun.spawnSync(
     [process.env.ComSpec ?? "cmd.exe", "/d", "/c", "for %I in (%TRUST_TEST_PATH%) do @echo %~sI"],
-    { env: { ...process.env, TRUST_TEST_PATH: `"${path}"` }, stdout: "pipe", stderr: "pipe" },
+    {
+      env: { ...process.env, TRUST_TEST_PATH: `"${path}"` },
+      stdout: "pipe",
+      stderr: "pipe",
+      windowsHide: true,
+    },
   );
   if (command.exitCode !== 0)
     throw new Error(`Could not resolve a Windows short path: ${command.stderr.toString()}`);

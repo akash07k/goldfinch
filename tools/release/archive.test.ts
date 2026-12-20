@@ -34,6 +34,7 @@ it("inspects archive contents and fails for leaks and corrupt archives", async (
     const process = Bun.spawn([archiveTar(), "-czf", archive, "-C", content, "."], {
       stdout: "ignore",
       stderr: "pipe",
+      windowsHide: true,
     });
     const error = await new Response(process.stderr).text();
     if ((await process.exited) !== 0) throw new Error(error);
@@ -58,6 +59,7 @@ it("uses the hosted policy only when explicitly selected on a GitHub-hosted runn
   const pack = Bun.spawn([archiveTar(), "-czf", archive, "-C", content, "."], {
     stdout: "ignore",
     stderr: "pipe",
+    windowsHide: true,
   });
   const packError = await new Response(pack.stderr).text();
   strictEqual(await pack.exited, 0, packError);
@@ -86,6 +88,7 @@ it("uses the hosted policy only when explicitly selected on a GitHub-hosted runn
         },
         stdout: "ignore",
         stderr: "pipe",
+        windowsHide: true,
       },
     );
     const error = await new Response(process.stderr).text();
@@ -112,6 +115,7 @@ it("uses the hosted policy only when explicitly selected on a GitHub-hosted runn
       },
       stdout: "ignore",
       stderr: "pipe",
+      windowsHide: true,
     },
   );
   const directoryError = await new Response(directoryInspection.stderr).text();
@@ -128,6 +132,7 @@ it("uses the hosted policy only when explicitly selected on a GitHub-hosted runn
   const repack = Bun.spawn([archiveTar(), "-czf", archive, "-C", content, "."], {
     stdout: "ignore",
     stderr: "pipe",
+    windowsHide: true,
   });
   const repackError = await new Response(repack.stderr).text();
   strictEqual(await repack.exited, 0, repackError);

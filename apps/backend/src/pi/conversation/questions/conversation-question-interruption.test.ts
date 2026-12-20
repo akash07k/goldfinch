@@ -38,7 +38,7 @@ it.each(["pending", "answered"] as const)(
         mode,
         root,
       ],
-      { env: process.env, stdout: "pipe", stderr: "pipe" },
+      { env: process.env, stdout: "pipe", stderr: "pipe", windowsHide: true },
     );
     const [stdout, stderr, status] = await Promise.all([
       new Response(child.stdout).text(),

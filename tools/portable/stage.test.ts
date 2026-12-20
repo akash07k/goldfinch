@@ -192,7 +192,7 @@ it("rejects a standalone build while another package build holds the lock", asyn
         "--output",
         join(root, "output"),
       ],
-      { cwd: root, stdout: "pipe", stderr: "pipe" },
+      { cwd: root, stdout: "pipe", stderr: "pipe", windowsHide: true },
     );
     const stderr = new Response(child.stderr).text();
     expect(await child.exited).not.toBe(0);
@@ -214,7 +214,7 @@ it("allows an existing standalone output to reach the build lock without changin
   try {
     const child = Bun.spawn(
       [process.execPath, "--no-install", join(tools, "standalone", "build.ts"), "--output", output],
-      { cwd: root, stdout: "pipe", stderr: "pipe" },
+      { cwd: root, stdout: "pipe", stderr: "pipe", windowsHide: true },
     );
     const stderr = new Response(child.stderr).text();
     expect(await child.exited).not.toBe(0);

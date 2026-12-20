@@ -17,6 +17,7 @@ function git(root: string, ...args: string[]) {
     env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(root, "no-config") },
     stdout: "pipe",
     stderr: "pipe",
+    windowsHide: true,
   });
   if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr));
   return new TextDecoder().decode(result.stdout).trim();
@@ -107,6 +108,7 @@ function route(root: string, tag: string, output: string, sha: string) {
       GITHUB_OUTPUT: output,
     },
     stderr: "pipe",
+    windowsHide: true,
   });
 }
 
@@ -488,6 +490,7 @@ it.each([
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",
+      windowsHide: true,
     });
     let output = "";
     let versionAnswered = false;

@@ -35,15 +35,10 @@ async function packageAsset(
   );
   const name = `Goldfinch-${version.split("+")[0]}-${type.toLowerCase()}.nupkg`;
   const path = join(fixture.directory, name);
-  const child = Bun.spawnSync([
-    archiveTar(),
-    "--format=zip",
-    "-cf",
-    path,
-    "-C",
-    fixture.source,
-    "Goldfinch.nuspec",
-  ]);
+  const child = Bun.spawnSync(
+    [archiveTar(), "--format=zip", "-cf", path, "-C", fixture.source, "Goldfinch.nuspec"],
+    { windowsHide: true },
+  );
   if (child.exitCode !== 0) throw new Error(new TextDecoder().decode(child.stderr));
   const contents = await readFile(path);
   return {
@@ -124,7 +119,7 @@ it("accepts Velopack filenames that omit SemVer build metadata", async () => {
 
 const windowsTest = process.platform === "win32" ? it : it.skip;
 windowsTest("inspects packages when GNU tar is first on PATH", async () => {
-  const git = Bun.spawnSync(["git", "--exec-path"]);
+  const git = Bun.spawnSync(["git", "--exec-path"], { windowsHide: true });
   if (git.exitCode !== 0) throw new Error(new TextDecoder().decode(git.stderr));
   const bin = resolve(new TextDecoder().decode(git.stdout).trim(), "..", "..", "..", "usr", "bin");
   const gnuTar = join(bin, "tar.exe");
@@ -142,6 +137,7 @@ await inspectArchive(${JSON.stringify(join(data.directory, full.FileName))}, ${J
   const child = Bun.spawnSync([process.execPath, "-e", script], {
     env: { ...process.env, PATH: `${bin};${process.env.PATH ?? ""}` },
     stderr: "pipe",
+    windowsHide: true,
   });
   strictEqual(child.exitCode, 0, new TextDecoder().decode(child.stderr));
 });

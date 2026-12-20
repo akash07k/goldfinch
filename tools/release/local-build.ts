@@ -138,7 +138,7 @@ export async function withLocalAssets<T>(
     await run("bun", ["x", "--no-install", "vp", "run", "--no-cache", "contracts#build"], checkout);
     await run("cargo", ["fetch", "--locked"], checkout);
     await run("bun", ["x", "--no-install", "vp", "run", "--no-cache", "test"], checkout);
-    await run("cargo", ["test", "-p", "goldfinch"], checkout);
+    await run("bun", ["--no-install", "tools\\native-test.ts"], checkout);
     await run(
       "bun",
       ["--no-install", "test", "tools\\portable\\feed.integration.test.ts"],

@@ -20,6 +20,7 @@ windowsTest(
       const listing = Bun.spawnSync([archiveTar(), "-tvzf", archive], {
         stdout: "pipe",
         stderr: "pipe",
+        windowsHide: true,
       });
       expect(listing.exitCode).toBe(0);
       const lines = new TextDecoder().decode(listing.stdout).split(/\r?\n/);
@@ -53,7 +54,7 @@ if (name === "wsl.exe") { writeFileSync(process.env.WSL_MARKER, "called"); proce
       );
       const build = Bun.spawnSync(
         [process.execPath, "build", "--compile", source, "--outfile", executable],
-        { cwd: root },
+        { cwd: root, windowsHide: true },
       );
       expect(build.exitCode).toBe(0);
       for (const name of ["gh.exe", "vpk.exe", "cargo.exe", "wsl.exe"]) {
@@ -76,6 +77,7 @@ await checkLocalReleaseTools(process.argv[1], { wslChecks: process.argv[2] === "
           },
           stdout: "pipe",
           stderr: "pipe",
+          windowsHide: true,
         });
       expect(run(false).exitCode).toBe(0);
       expect(await Bun.file(marker).exists()).toBe(false);

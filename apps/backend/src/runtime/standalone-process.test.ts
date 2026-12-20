@@ -41,7 +41,14 @@ await import(${JSON.stringify(join(import.meta.dir, "..", "standalone.ts"))});`,
       "--sounds-dir",
       join(root, "sounds"),
     ],
-    { cwd: root, stdin: "pipe", stdout: "pipe", stderr: "pipe", env: process.env },
+    {
+      cwd: root,
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+      env: process.env,
+      windowsHide: true,
+    },
   );
   try {
     const reader = child.stdout.getReader();

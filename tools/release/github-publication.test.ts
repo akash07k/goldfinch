@@ -46,7 +46,7 @@ await writeFile(path, JSON.stringify(state));
     );
     const compiled = Bun.spawnSync(
       [process.execPath, "build", "--compile", source, "--outfile", executable],
-      { cwd: root, stdout: "pipe", stderr: "pipe" },
+      { cwd: root, stdout: "pipe", stderr: "pipe", windowsHide: true },
     );
     expect(compiled.exitCode).toBe(0);
     const first = join(root, "windows.zip");
@@ -74,6 +74,7 @@ await publishRelease(githubReleaseHost, {tag:"v1.2.3", prerelease:false, notes:"
       },
       stdout: "pipe",
       stderr: "pipe",
+      windowsHide: true,
     });
     expect(new TextDecoder().decode(result.stderr)).toBe("");
     expect(result.exitCode).toBe(0);

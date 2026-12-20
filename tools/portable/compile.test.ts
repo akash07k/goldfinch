@@ -64,6 +64,7 @@ it("compiles the backend and loads the bundled llama provider and client", async
     env: { ...env, BUN_BE_BUN: "1" },
     stdout: "pipe",
     stderr: "pipe",
+    windowsHide: true,
   });
   expect(await version.exited).toBe(0);
   expect((await new Response(version.stdout).text()).trim()).toBe(Bun.version);
@@ -72,6 +73,7 @@ it("compiles the backend and loads the bundled llama provider and client", async
     env,
     stdout: "pipe",
     stderr: "pipe",
+    windowsHide: true,
   });
   expect(await backend.exited).toBe(1);
   expect(await new Response(backend.stderr).text()).toContain(
@@ -161,6 +163,7 @@ console.log("Hugging Face helpers loaded fixture");`,
       env: { ...env, TEST_ROUTER: `http://127.0.0.1:${router.port}` },
       stdout: "pipe",
       stderr: "pipe",
+      windowsHide: true,
     });
     const status = await llama.exited;
     const error = await new Response(llama.stderr).text();
@@ -178,6 +181,7 @@ console.log("Hugging Face helpers loaded fixture");`,
       env: { ...env, GOLDFINCH_PI_RESOURCES: resources },
       stdout: "pipe",
       stderr: "pipe",
+      windowsHide: true,
     });
     expect(await invalid.exited).not.toBe(0);
     expect(await new Response(invalid.stderr).text()).toContain(
@@ -383,6 +387,7 @@ require("node:fs").writeFileSync(${JSON.stringify(guardMarker)}, "active");`,
     stdin: "pipe",
     stdout: "pipe",
     stderr: "pipe",
+    windowsHide: true,
   });
   let peer: Socket | undefined;
   let reader:

@@ -47,7 +47,7 @@ it("reports metadata for the checked-out release through the command entry point
       join(root, "tools", "release", "metadata-main.ts"),
       `v${version}`,
     ],
-    { cwd: root, stdout: "pipe", stderr: "pipe" },
+    { cwd: root, stdout: "pipe", stderr: "pipe", windowsHide: true },
   );
   const [output, error, status] = await Promise.all([
     new Response(child.stdout).text(),
