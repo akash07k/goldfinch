@@ -138,11 +138,14 @@ export async function prepareRelease(
     version,
     !stable && (version === current || version === previewStable),
   );
+  if (!notes.notes.trim()) {
+    throw new Error("Add release notes to CHANGELOG.md before preparing a release.");
+  }
   const updated = [versions.manifest, versions.lock, notes.changelog];
   if (updated.every((text, index) => text === contents[index])) {
     throw new Error("The release has no version or changelog changes to commit.");
   }
-  report(`Preparing ${tag} with these release notes:\n${notes.notes || "(no unreleased notes)"}`);
+  report(`Preparing ${tag} with these release notes:\n${notes.notes}`);
 
   try {
     for (const [index, path] of releasePaths.entries()) {

@@ -152,6 +152,59 @@ it("uses conventional commits to suggest and prepare a later stable release", as
   expect(await readFile(join(root, "Cargo.lock"), "utf8")).toContain('version = "0.2.0"');
 });
 
+it.each(["0.2.0", "0.2.0-beta.1"])(
+  "refuses %s without release notes before changing files, commits, or tags",
+  async (version) => {
+    const { root } = await fixture();
+    const paths = [
+      "CHANGELOG.md",
+      "Cargo.lock",
+      join("apps", "desktop", "src-tauri", "Cargo.toml"),
+    ];
+    await writeFile(
+      join(root, "CHANGELOG.md"),
+      "# Changelog\n\n## Unreleased\n\n \t\n## 0.1.0\n\n- Initial release.\n",
+    );
+    git(root, "add", "CHANGELOG.md");
+    git(root, "commit", "-m", "chore: clear unreleased notes");
+    const before = await Promise.all(paths.map((path) => readFile(join(root, path), "utf8")));
+    const head = git(root, "rev-parse", "HEAD");
+    const reports: string[] = [];
+
+    await rejects(
+      prepareRelease(
+        root,
+        async () => version,
+        (message) => reports.push(message),
+      ),
+      /release notes/i,
+    );
+
+    expect(await Promise.all(paths.map((path) => readFile(join(root, path), "utf8")))).toEqual(
+      before,
+    );
+    expect(git(root, "rev-parse", "HEAD")).toBe(head);
+    expect(git(root, "tag", "--list")).toBe("");
+    expect(git(root, "status", "--porcelain")).toBe("");
+    expect(reports).toEqual([]);
+  },
+);
+
+it("uses the existing initial version notes when Unreleased is empty", async () => {
+  const { root } = await fixture();
+  await writeFile(
+    join(root, "CHANGELOG.md"),
+    "# Changelog\n\n## Unreleased\n\n## 0.1.0\n\n- Initial release.\n",
+  );
+  git(root, "add", "CHANGELOG.md");
+  git(root, "commit", "-m", "chore: retain initial release notes");
+
+  const { reports } = await release(root, ["", "n"]);
+
+  expect(git(root, "tag", "--list")).toBe("v0.1.0");
+  expect(reports.join("\n")).toContain("- Initial release.");
+});
+
 it("keeps prerelease notes until the matching stable release", async () => {
   const { root } = await fixture();
   await release(root, ["", "n"]);

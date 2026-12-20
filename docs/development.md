@@ -134,8 +134,10 @@ The command suggests a version from Conventional Commit messages since the
 release baseline, or the current application version when no release tag
 exists. Confirm or enter the desired version. Prereleases use the cumulative
 `Unreleased` notes; a stable release moves those notes into its versioned
-section. The command updates the version files and, for a stable release,
-the changelog. It commits the release changes and creates a `v<version>` tag.
+section. Release notes must not be empty; an existing version section can
+provide notes for the first stable release. The command updates the version
+files and, for a stable release, the changelog. It commits the release changes
+and creates a `v<version>` tag.
 It asks before pushing the branch and tag together to the configured
 upstream; it does not force-push.
 
