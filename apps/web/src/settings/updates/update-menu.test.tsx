@@ -36,7 +36,7 @@ it.each([
     await act(async () =>
       root.render(
         <Toolbar.Root>
-          <UpdateMenu desktopAvailable available={available} />
+          <UpdateMenu desktopAvailable localBackend={false} available={available} />
         </Toolbar.Root>,
       ),
     );
@@ -76,7 +76,12 @@ it("offers the manual backend path to a browser without desktop actions", async 
     await act(async () =>
       root.render(
         <Toolbar.Root>
-          <UpdateMenu desktopAvailable={false} available backendVersion="1.2.3" />
+          <UpdateMenu
+            desktopAvailable={false}
+            localBackend={false}
+            available
+            backendVersion="1.2.3"
+          />
         </Toolbar.Root>,
       ),
     );
@@ -111,7 +116,7 @@ it("keeps the startup desktop result when its dialog opens and closes", async ()
     await act(async () =>
       root.render(
         <Toolbar.Root>
-          <UpdateMenu desktopAvailable available desktopVersion="1.0.0" />
+          <UpdateMenu desktopAvailable localBackend={false} available desktopVersion="1.0.0" />
         </Toolbar.Root>,
       ),
     );
@@ -150,7 +155,7 @@ it("blocks desktop installation while a guarded Quit is in progress", async () =
     await act(async () =>
       root.render(
         <Toolbar.Root>
-          <UpdateMenu desktopAvailable available />
+          <UpdateMenu desktopAvailable localBackend={false} available />
         </Toolbar.Root>,
       ),
     );
@@ -181,19 +186,27 @@ it("blocks desktop installation while a guarded Quit is in progress", async () =
   }
 });
 
-it("routes desktop updates and identifies its local backend", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ target: "desktop" })));
+it("shows only desktop updates for the local backend without checking it separately", async () => {
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   try {
     await act(async () =>
       root.render(
         <Toolbar.Root>
-          <UpdateMenu desktopAvailable available backendVersion="1.2.3" desktopVersion="1.2.3" />
+          <UpdateMenu
+            desktopAvailable
+            localBackend
+            available
+            backendVersion="1.2.3"
+            desktopVersion="1.2.3"
+          />
         </Toolbar.Root>,
       ),
     );
     await click("Updates");
+    expect(document.body.textContent).not.toContain("Connected backend updates");
     await click("Desktop updates");
     await vi.waitFor(() =>
       expect(document.querySelector('[role="dialog"]:not([hidden])')?.textContent).toContain(
@@ -203,17 +216,45 @@ it("routes desktop updates and identifies its local backend", async () => {
     expect(document.querySelector('[role="dialog"]:not([hidden])')?.textContent).not.toContain(
       "Settings",
     );
-    await click("Close");
-    await click("Updates");
-    await click("Connected backend updates");
-    await vi.waitFor(() =>
-      expect(document.body.textContent).toContain(
-        "This backend is part of a desktop application and updates with that desktop.",
-      ),
+    expect(document.body.textContent).toContain(
+      "The local backend updates with the desktop application.",
     );
+    expect(fetchMock).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
     container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("switches backend checks when changing between Local and remote", async () => {
+  const fetchMock = vi.fn<typeof fetch>(async (input) =>
+    typeof input === "string" && input.endsWith("/check")
+      ? Response.json({ status: "available", version: "2.0.0", notes: "" })
+      : Response.json({ target: "standalone", includePrerelease: false }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const render = (localBackend: boolean) => (
+    <Toolbar.Root>
+      <UpdateMenu desktopAvailable localBackend={localBackend} available />
+    </Toolbar.Root>
+  );
+  try {
+    await act(async () => root.render(render(true)));
+    expect(fetchMock).not.toHaveBeenCalled();
+    await act(async () => root.render(render(false)));
+    await vi.waitFor(() => expect(container.textContent).toContain("Updates (update available)"));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await act(async () => root.render(render(true)));
+    expect(container.textContent).not.toContain("update available");
+    await click("Updates");
+    expect(document.body.textContent).not.toContain("Connected backend updates");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.clearAllMocks();
     vi.unstubAllGlobals();
   }
 });
@@ -240,7 +281,7 @@ it("discards a pending check when the connected backend changes", async () => {
   const root = createRoot(container);
   const render = (available: boolean) => (
     <Toolbar.Root>
-      <UpdateMenu desktopAvailable={false} available={available} />
+      <UpdateMenu desktopAvailable={false} localBackend={false} available={available} />
     </Toolbar.Root>
   );
   try {

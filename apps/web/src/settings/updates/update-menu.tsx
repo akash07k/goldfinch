@@ -16,6 +16,7 @@ import { isQuitDraftPaused, subscribeQuitDraft } from "../../platform/quit-draft
 
 export function UpdateMenu({
   desktopAvailable,
+  localBackend,
   available,
   backendVersion,
   desktopVersion,
@@ -23,6 +24,7 @@ export function UpdateMenu({
   installUnavailableReason,
 }: {
   desktopAvailable: boolean;
+  localBackend: boolean;
   available: boolean;
   backendVersion?: string;
   desktopVersion?: string;
@@ -38,7 +40,8 @@ export function UpdateMenu({
   const [desktopUpdateAvailable, setDesktopUpdateAvailable] = useState(false);
   const quitPaused = useSyncExternalStore(subscribeQuitDraft, isQuitDraftPaused, isQuitDraftPaused);
   const updateAvailable =
-    (desktopAvailable && desktopUpdateAvailable) || (available && backendAvailable);
+    (desktopAvailable && desktopUpdateAvailable) ||
+    (!localBackend && available && backendAvailable);
 
   return (
     <>
@@ -68,13 +71,15 @@ export function UpdateMenu({
                   Desktop updates{desktopUpdateAvailable ? " (update available)" : ""}
                 </Menu.Item>
               )}
-              <Menu.Item
-                className="cursor-default rounded-sm px-3 py-2 outline-none focus:bg-accent focus:text-accent-foreground"
-                onClick={() => (pending.current = "backend")}
-              >
-                Connected backend updates
-                {available && backendAvailable ? " (update available)" : ""}
-              </Menu.Item>
+              {!localBackend && (
+                <Menu.Item
+                  className="cursor-default rounded-sm px-3 py-2 outline-none focus:bg-accent focus:text-accent-foreground"
+                  onClick={() => (pending.current = "backend")}
+                >
+                  Connected backend updates
+                  {available && backendAvailable ? " (update available)" : ""}
+                </Menu.Item>
+              )}
             </Menu.Popup>
           </Menu.Positioner>
         </Menu.Portal>
@@ -92,13 +97,14 @@ export function UpdateMenu({
           {(content) => desktopDialog(content)}
         </UpdateSettings>
       )}
-      {available ? (
-        <BackendUpdateControls autoCheck onAvailable={setBackendAvailable}>
-          {(content) => backendDialog(content)}
-        </BackendUpdateControls>
-      ) : (
-        backendDialog(<p>Reconnect to check for backend updates.</p>)
-      )}
+      {!localBackend &&
+        (available ? (
+          <BackendUpdateControls autoCheck onAvailable={setBackendAvailable}>
+            {(content) => backendDialog(content)}
+          </BackendUpdateControls>
+        ) : (
+          backendDialog(<p>Reconnect to check for backend updates.</p>)
+        ))}
     </>
   );
 
@@ -112,6 +118,7 @@ export function UpdateMenu({
             </DialogTitle>
             <DialogDescription>
               Check and install updates to the desktop application.
+              {localBackend && " The local backend updates with the desktop application."}
             </DialogDescription>
           </DialogHeader>
           {content}

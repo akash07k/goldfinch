@@ -237,7 +237,8 @@ Checks consider the most recent 100 GitHub releases. The stable-only or
 prerelease-inclusive choice is shared by connected clients and resets when the
 backend restarts: a prerelease installation includes prereleases by default,
 while a stable installation does not. A desktop-owned backend updates with its
-desktop instead.
+desktop instead. When connected to Local, use **Desktop updates** to update
+both the desktop and its local backend.
 
 Standalone packages are updated manually. Download the matching Windows x64
 ZIP or Linux x64 tarball from [Goldfinch releases](https://github.com/akash07k/goldfinch/releases).

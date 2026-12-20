@@ -51,6 +51,16 @@ it("restores enabled Local network access and browser assets after restart", asy
   const first = await launch();
   allowFixtureOrigin(first.endpoint);
   try {
+    const updates = await fetch(`${first.endpoint}/api/backend-updates`);
+    expect(updates.status).toBe(200);
+    expect(await updates.json()).toEqual({ target: "desktop" });
+    expect(
+      (
+        await fetch(`${first.endpoint}/api/backend-updates`, {
+          headers: { origin: "https://untrusted.example" },
+        })
+      ).status,
+    ).toBe(403);
     const response = await fetch(`${first.endpoint}/api/local-network`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -73,12 +83,20 @@ it("restores enabled Local network access and browser assets after restart", asy
       preference: { enabled: true, port },
     });
     expect(await (await fetch(networkEndpoint)).text()).toBe("browser frontend");
+    expect((await fetch(`${networkEndpoint}/api/backend-updates`)).status).toBe(409);
     const claim = await fetch(`${networkEndpoint}/api/controller`, { method: "POST" });
     const { id } = (await claim.json()) as { id: string };
     const updates = await fetch(`${networkEndpoint}/api/backend-updates`, {
       headers: { "x-goldfinch-controller": id },
     });
     expect(await updates.json()).toEqual({ target: "desktop" });
+    expect(
+      (
+        await fetch(`${networkEndpoint}/api/backend-updates`, {
+          headers: { "x-goldfinch-controller": id, origin: "https://untrusted.example" },
+        })
+      ).status,
+    ).toBe(403);
   } finally {
     await second.close();
   }

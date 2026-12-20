@@ -106,10 +106,9 @@ export async function startFoundationListener(
     (id) => controller.owns(id, performance.now()),
     onSessionName,
   );
-  handler.remoteBackend.route(
-    "/api/backend-updates",
-    backendUpdates(getState().appVersion, !!remote),
-  );
+  const updates = backendUpdates(getState().appVersion, !!remote);
+  handler.remoteBackend.route("/api/backend-updates", updates);
+  handler.app.route("/api/backend-updates", updates);
   // Bun stops counting a request when its client disconnects, even if its handler is still running.
   const requests = new Map<Promise<Response>, boolean>();
   let stopping = false;

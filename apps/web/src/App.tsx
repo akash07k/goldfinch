@@ -491,6 +491,7 @@ function App() {
         />
         <UpdateMenu
           desktopAvailable={desktop === "available"}
+          localBackend={hasDesktop() && !isRemoteMode()}
           available={Boolean(state) && connection === "connected"}
           backendVersion={state?.appVersion}
           desktopVersion={updates.version}
