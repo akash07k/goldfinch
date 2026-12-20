@@ -191,12 +191,43 @@ fn public_github_update_check_does_not_send_credentials() {
     assert!(!request.to_ascii_lowercase().contains("\r\nauthorization:"));
 }
 
-fn github_release_fixture() -> (String, mpsc::Sender<()>, thread::JoinHandle<()>) {
+fn github_fixture_feed(version: &str) -> String {
+    use std::fmt::Write as _;
+    let asset = |version: &str, kind: &str, contents: &str| {
+        let digest =
+            Sha256::digest(contents.as_bytes())
+                .iter()
+                .fold(String::new(), |mut hex, byte| {
+                    write!(hex, "{byte:02x}").expect("writing to a string cannot fail");
+                    hex
+                });
+        serde_json::json!({
+            "PackageId": "Goldfinch",
+            "Version": version,
+            "Type": kind,
+            "FileName": format!("Goldfinch-{version}-{}.nupkg", kind.to_lowercase()),
+            "NotesMarkdown": format!("Notes for {version}"),
+            "SHA256": digest,
+            "Size": contents.len()
+        })
+    };
+    let mut assets = vec![asset(version, "Full", &format!("full {version}"))];
+    if version == "0.3.0" || version == "0.4.0-beta.1" {
+        assets.push(asset(version, "Delta", &format!("delta {version}")));
+    }
+    if version == "0.4.0-beta.1" {
+        assets.push(asset("0.3.0", "Full", "full 0.3.0"));
+    }
+    serde_json::json!({ "Assets": assets }).to_string()
+}
+
+fn github_release_fixture() -> (String, mpsc::Sender<()>, thread::JoinHandle<Vec<String>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let address = listener.local_addr().unwrap();
     let (stop, stopped) = mpsc::channel();
     let server = thread::spawn(move || {
+        let mut requests = Vec::new();
         let releases = serde_json::json!([
             {
                 "name": "preview",
@@ -205,6 +236,12 @@ fn github_release_fixture() -> (String, mpsc::Sender<()>, thread::JoinHandle<()>
                 "assets": [{
                     "name": "releases.win.json",
                     "browser_download_url": format!("http://{address}/preview")
+                }, {
+                    "name": "Goldfinch-0.4.0-beta.1-full.nupkg",
+                    "browser_download_url": format!("http://{address}/preview-full")
+                }, {
+                    "name": "Goldfinch-0.4.0-beta.1-delta.nupkg",
+                    "browser_download_url": format!("http://{address}/preview-delta")
                 }]
             },
             {
@@ -214,21 +251,15 @@ fn github_release_fixture() -> (String, mpsc::Sender<()>, thread::JoinHandle<()>
                 "assets": [{
                     "name": "releases.win.json",
                     "browser_download_url": format!("http://{address}/stable")
+                }, {
+                    "name": "Goldfinch-0.3.0-full.nupkg",
+                    "browser_download_url": format!("http://{address}/stable-full")
+                }, {
+                    "name": "Goldfinch-0.3.0-delta.nupkg",
+                    "browser_download_url": format!("http://{address}/stable-delta")
                 }]
             }
         ]);
-        let feed = |version: &str| {
-            serde_json::json!({
-                "Assets": [{
-                    "PackageId": "Goldfinch",
-                    "Version": version,
-                    "Type": "Full",
-                    "FileName": format!("Goldfinch-{version}-full.nupkg"),
-                    "NotesMarkdown": format!("Notes for {version}")
-                }]
-            })
-            .to_string()
-        };
         let deadline = Instant::now() + Duration::from_secs(30);
         while stopped.try_recv().is_err() && Instant::now() < deadline {
             let (mut stream, _) = match listener.accept() {
@@ -251,6 +282,7 @@ fn github_release_fixture() -> (String, mpsc::Sender<()>, thread::JoinHandle<()>
                 request.extend_from_slice(&chunk[..count]);
             }
             let request = String::from_utf8(request).unwrap();
+            requests.push(request.lines().next().unwrap().to_owned());
             let body = if request.starts_with("GET /api/v3/repos/owner/repository/releases?") {
                 releases.to_string()
             } else if request.starts_with("GET /api/v3/repos/owner/newer-stable/releases?") {
@@ -259,11 +291,19 @@ fn github_release_fixture() -> (String, mpsc::Sender<()>, thread::JoinHandle<()>
                     format!("http://{address}/newer-stable").into();
                 releases.to_string()
             } else if request.starts_with("GET /preview ") {
-                feed("0.4.0-beta.1")
+                github_fixture_feed("0.4.0-beta.1")
             } else if request.starts_with("GET /stable ") {
-                feed("0.3.0")
+                github_fixture_feed("0.3.0")
             } else if request.starts_with("GET /newer-stable ") {
-                feed("0.5.0")
+                github_fixture_feed("0.5.0")
+            } else if request.starts_with("GET /stable-full ") {
+                "full 0.3.0".to_owned()
+            } else if request.starts_with("GET /stable-delta ") {
+                "delta 0.3.0".to_owned()
+            } else if request.starts_with("GET /preview-full ") {
+                "full 0.4.0-beta.1".to_owned()
+            } else if request.starts_with("GET /preview-delta ") {
+                "delta 0.4.0-beta.1".to_owned()
             } else {
                 panic!("Unexpected fixture request: {request}");
             };
@@ -274,6 +314,7 @@ fn github_release_fixture() -> (String, mpsc::Sender<()>, thread::JoinHandle<()>
             )
             .unwrap();
         }
+        requests
     });
 
     (format!("http://{address}"), stop, server)
@@ -331,6 +372,79 @@ fn prerelease_eligibility_follows_choice_and_installed_version() {
     assert!(matches!(opted_out, CheckResult::NoUpdate));
     assert!(matches!(stable_target, CheckResult::Available { version, .. } if version == "0.3.0"));
     assert!(matches!(stable_install, CheckResult::NoUpdate));
+}
+
+#[test]
+fn github_source_resolves_assets_across_releases_and_falls_back_to_full() {
+    use std::os::windows::process::CommandExt as _;
+    use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+
+    let (base, stop, server) = github_release_fixture();
+    let fixture = Fixture::new();
+    let packages = fixture.root.join("packages");
+    fs::create_dir(&packages).unwrap();
+    fs::write(
+        fixture.root.join("source").join("Goldfinch.nuspec"),
+        "<package><metadata><id>Goldfinch</id><version>0.1.0</version><mainExe>Goldfinch.exe</mainExe><channel>win</channel></metadata></package>",
+    )
+    .unwrap();
+    let tar = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32\\tar.exe");
+    let result = std::process::Command::new(tar)
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(["--format=zip", "-cf"])
+        .arg(packages.join("Goldfinch-0.1.0-full.nupkg"))
+        .arg("-C")
+        .arg(fixture.root.join("source"))
+        .arg("Goldfinch.nuspec")
+        .status()
+        .unwrap();
+    assert!(result.success(), "Cannot create local base package");
+
+    let source = github_source(
+        &format!("{base}/owner/repository"),
+        ReleaseEligibility::IncludePrereleases,
+    );
+    let manager = fixture.manager_with_source(source.clone());
+    let UpdateCheck::UpdateAvailable(update) = manager.check_for_updates().unwrap() else {
+        panic!("Expected an update from the GitHub fixture");
+    };
+    assert!(update.BaseRelease.is_some());
+    assert_eq!(
+        update
+            .DeltasToTarget
+            .iter()
+            .map(|asset| asset.Version.as_str())
+            .collect::<Vec<_>>(),
+        ["0.3.0", "0.4.0-beta.1"]
+    );
+    let mut old_full = update.TargetFullRelease.clone();
+    old_full.FileName = "Goldfinch-0.3.0-full.nupkg".to_owned();
+    let downloaded_old = fixture.root.join("old.nupkg");
+    source
+        .download_release_entry(&old_full, &downloaded_old, None)
+        .unwrap();
+    assert_eq!(fs::read(downloaded_old).unwrap(), b"full 0.3.0");
+
+    manager.download_updates(&update, None).unwrap();
+    assert_eq!(
+        fs::read(packages.join("Goldfinch-0.4.0-beta.1-full.nupkg")).unwrap(),
+        b"full 0.4.0-beta.1"
+    );
+    stop.send(()).unwrap();
+    let requests = server.join().unwrap();
+    for path in [
+        "/stable-full",
+        "/stable-delta",
+        "/preview-delta",
+        "/preview-full",
+    ] {
+        assert!(
+            requests
+                .iter()
+                .any(|request| request.starts_with(&format!("GET {path} "))),
+            "Expected an asset request for {path}"
+        );
+    }
 }
 
 fn downloaded(root: &Path) -> PathBuf {

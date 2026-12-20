@@ -205,6 +205,7 @@ export async function withLocalAssets<T>(
     const old = previous && join(windows, previous.package);
     const delta =
       previous && join(windows, `Goldfinch-${metadata.version.split("+")[0]}-delta.nupkg`);
+    if (old) await inspectArchive(old, inspectionPaths);
     for (const path of paths.slice(1)) {
       await inspectArchive(
         path,

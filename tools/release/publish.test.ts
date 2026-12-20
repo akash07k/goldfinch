@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
-import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { isolateTestTemp, testTempRoot } from "../test-temp";
+import { releaseAssetPaths } from "./assets";
 import { assetDetails } from "./draft";
 import { publishRelease, type ReleaseHost } from "./publish";
 
@@ -110,6 +111,28 @@ it("publishes a newly created draft even when the release list has not refreshed
     data.files,
   );
   expect(data.published()).toBe(1);
+});
+
+it("publishes the new release without uploading the predecessor used for validation", async () => {
+  const data = await fixture();
+  const root = dirname(data.files[0]!);
+  const windows = join(root, "windows");
+  const linux = join(root, "linux");
+  await Promise.all([mkdir(windows), mkdir(linux)]);
+  const paths = releaseAssetPaths(windows, linux, "0.2.0", "0.1.0");
+  await Promise.all(paths.map((path) => writeFile(path, `contents of ${basename(path)}`)));
+  await writeFile(join(windows, "Goldfinch-0.1.0-full.nupkg"), "predecessor");
+
+  await publishRelease(
+    data.host,
+    { tag: "v0.2.0", prerelease: false, notes: "Release notes" },
+    paths,
+  );
+
+  expect(data.published()).toBe(1);
+  expect(data.assets.has("Goldfinch-0.2.0-full.nupkg")).toBe(true);
+  expect(data.assets.has("Goldfinch-0.2.0-delta.nupkg")).toBe(true);
+  expect(data.assets.has("Goldfinch-0.1.0-full.nupkg")).toBe(false);
 });
 
 it("rejects a draft without an ID before uploading assets", async () => {

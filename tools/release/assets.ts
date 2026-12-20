@@ -14,12 +14,7 @@ export function releaseAssetPaths(
     join(windows, "releases.win.json"),
     join(windows, "Goldfinch-win-Portable.zip"),
     join(windows, `Goldfinch-${currentName}-full.nupkg`),
-    ...(previous
-      ? [
-          join(windows, `Goldfinch-${previous.split("+")[0]}-full.nupkg`),
-          join(windows, `Goldfinch-${currentName}-delta.nupkg`),
-        ]
-      : []),
+    ...(previous ? [join(windows, `Goldfinch-${currentName}-delta.nupkg`)] : []),
     join(windows, "Goldfinch-backend-windows-x64.zip"),
     join(linux, "Goldfinch-backend-linux-x64.tar.gz"),
   ];

@@ -32,9 +32,11 @@ it("packages isolated stable and prerelease feeds with usable deltas", async () 
   const payload = join(root, "payload");
   const stable = join(root, "stable");
   const preview = join(root, "preview");
+  const next = join(root, "next");
   await mkdir(payload);
   await mkdir(stable);
   await mkdir(preview);
+  await mkdir(next);
   const executable = join(systemRoot, "System32", "notepad.exe");
   await copyFile(executable, join(payload, "Goldfinch.exe"));
 
@@ -54,6 +56,7 @@ it("packages isolated stable and prerelease feeds with usable deltas", async () 
 
   async function pack(directory: string, version: string) {
     const notes = join(root, "notes.md");
+    await writeFile(join(payload, "release.txt"), version);
     await writeFile(notes, `- Notes for ${version}`);
     await run(...velopackPackArguments(version, payload, directory, notes));
     const feed: unknown = JSON.parse(await readFile(join(directory, "releases.win.json"), "utf8"));
@@ -82,6 +85,14 @@ it("packages isolated stable and prerelease feeds with usable deltas", async () 
   expect(await inspectReleaseFeed(stable, "0.2.0", "before")).toBe("0.1.0");
   await pack(stable, "0.2.0");
   await inspectReleaseFeed(stable, "0.2.0", "after", "0.1.0");
+  await copyFile(
+    join(stable, "Goldfinch-0.2.0-full.nupkg"),
+    join(next, "Goldfinch-0.2.0-full.nupkg"),
+  );
+  await copyFile(join(stable, "releases.win.json"), join(next, "releases.win.json"));
+  expect(await inspectReleaseFeed(next, "0.3.0", "before")).toBe("0.2.0");
+  await pack(next, "0.3.0");
+  await inspectReleaseFeed(next, "0.3.0", "after", "0.2.0");
 
   const deltaCases: [string, string][] = [
     [stable, "0.2.0"],
@@ -109,4 +120,24 @@ it("packages isolated stable and prerelease feeds with usable deltas", async () 
       full: join(directory, `Goldfinch-${version}-full.nupkg`),
     });
   }
+  const skipped = join(root, "patched-skipped.nupkg");
+  await run(
+    "delta",
+    "patch",
+    "--base",
+    join(root, "patched-0.2.0.nupkg"),
+    "--patch",
+    join(next, "Goldfinch-0.3.0-delta.nupkg"),
+    "--output",
+    skipped,
+  );
+  const changed = Bun.spawnSync([archiveTar(), "-xOf", skipped, "lib/app/release.txt"], {
+    windowsHide: true,
+  });
+  if (changed.exitCode !== 0) throw new Error(new TextDecoder().decode(changed.stderr));
+  expect(new TextDecoder().decode(changed.stdout)).toBe("0.3.0");
+  await inspectArchive(join(next, "Goldfinch-0.3.0-delta.nupkg"), ["Z:\\build-root"], {
+    base: join(next, "Goldfinch-0.2.0-full.nupkg"),
+    full: join(next, "Goldfinch-0.3.0-full.nupkg"),
+  });
 }, 60_000);

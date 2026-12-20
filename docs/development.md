@@ -151,7 +151,9 @@ package. It inspects the artifacts, validates the draft and feed, and
 publishes the release only after those steps succeed. Runs for the same tag
 are serialized. Do not edit or publish a draft while its run is active:
 GitHub's checks and mutations are not atomic. A failed draft can be reused by
-rerunning the workflow. Packages are unsigned.
+rerunning the workflow. For a later release, the eligible previous full package
+is downloaded for delta creation and validation, but is not uploaded again.
+Packages are unsigned.
 
 To build and publish from Windows instead, run:
 
