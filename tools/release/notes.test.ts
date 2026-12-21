@@ -1,5 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { parseVersion, prepareChangelog, releaseNotes, suggestVersion } from "./notes";
+import {
+  appendDraftNotes,
+  parseVersion,
+  prepareChangelog,
+  releaseNotes,
+  suggestVersion,
+} from "./notes";
 
 const changelog = `# Changelog
 
@@ -35,6 +41,22 @@ describe("release versions", () => {
 });
 
 describe("release notes", () => {
+  it("appends drafts without changing existing notes or Windows line endings", () => {
+    const windows = changelog.replaceAll("\n", "\r\n");
+    const result = appendDraftNotes(windows, "### Fixes\n\n- fix: repair");
+    expect(result.hasNotes).toBe(true);
+    expect(result.changelog).toBe(
+      windows.replace(
+        "- New feature.\r\n\r\n## 0.1.0",
+        "- New feature.\r\n\r\n### Fixes\r\n\r\n- fix: repair\r\n\r\n## 0.1.0",
+      ),
+    );
+    expect(() => appendDraftNotes("# Changelog\n", "- fix: repair")).toThrow("missing");
+    expect(() => appendDraftNotes("## Unreleased\n\n## Unreleased\n", "- fix: repair")).toThrow(
+      "Duplicate",
+    );
+  });
+
   it("merges the initial release without duplicating its section", () => {
     const result = prepareChangelog(changelog, "0.1.0", true);
     expect(result.notes).toBe("- New feature.\n\n- Initial release.");

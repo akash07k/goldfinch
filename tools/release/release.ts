@@ -2,7 +2,13 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { readAppVersion } from "../portable/workspace";
 import { prepareVersionFiles } from "./files";
-import { parseVersion, prepareChangelog, suggestVersion, versionFromTag } from "./notes";
+import {
+  appendDraftNotes,
+  parseVersion,
+  prepareChangelog,
+  suggestVersion,
+  versionFromTag,
+} from "./notes";
 
 type Prompt = (message: string) => Promise<string>;
 type Report = (message: string) => void;
@@ -65,6 +71,45 @@ async function latestTags(root: string) {
   return { latest: tags[0], stable: tags.find((entry) => !parseVersion(entry.version).prerelease) };
 }
 
+export async function draftReleaseNotes(root: string, ask: Prompt) {
+  const { stable } = await latestTags(root);
+  if (!stable) {
+    return "No merged stable release tag found. Keep the existing Unreleased notes for the first release.";
+  }
+
+  const history = await git(root, ["log", "--reverse", "--format=%s", `${stable.tag}..HEAD`]);
+  const features: string[] = [];
+  const fixes: string[] = [];
+  for (const subject of history.split("\n")) {
+    const type = /^(feat|fix)(?:\([^\r\n)]+\))?!?:\s+\S/i.exec(subject)?.[1]?.toLowerCase();
+    if (type === "feat") features.push(`- ${subject}`);
+    if (type === "fix") fixes.push(`- ${subject}`);
+  }
+  const sections = [
+    features.length ? `### Features\n\n${features.join("\n")}` : "",
+    fixes.length ? `### Fixes\n\n${fixes.join("\n")}` : "",
+  ].filter(Boolean);
+  if (!sections.length) return `No feat or fix commits found since ${stable.tag}.`;
+  const path = join(root, "CHANGELOG.md");
+  const before = await readFile(path, "utf8");
+  const draft = appendDraftNotes(before, sections.join("\n\n"));
+  if (draft.hasNotes) {
+    const answer = (
+      await ask(
+        "Unreleased already has notes. Append the draft? This may duplicate entries. [y/N]: ",
+      )
+    )
+      .trim()
+      .toLowerCase();
+    if (answer !== "y" && answer !== "yes") return "Draft not added; the changelog is unchanged.";
+  }
+  if ((await readFile(path, "utf8")) !== before) {
+    throw new Error("CHANGELOG.md changed while preparing draft notes.");
+  }
+  await writeFile(path, draft.changelog);
+  return `Draft notes since ${stable.tag} added to CHANGELOG.md. Review and edit them before release.`;
+}
+
 async function suggested(root: string, current: string) {
   const { latest, stable } = await latestTags(root);
   if (!latest) return { suggestion: current, latest, stable };
@@ -93,12 +138,31 @@ async function pushDetails(root: string, branch: string) {
   return { remote, target };
 }
 
-async function requireCleanReleaseFiles(root: string) {
+async function releaseFileState(root: string) {
   if (
-    await git(root, ["status", "--porcelain=v1", "--untracked-files=all", "--", ...releasePaths])
+    await git(root, [
+      "status",
+      "--porcelain=v1",
+      "--untracked-files=all",
+      "--",
+      ...releasePaths.slice(0, 2),
+    ])
   ) {
-    throw new Error("Commit or save changes to the release files before preparing a release.");
+    throw new Error("Commit or save changes to the version files before preparing a release.");
   }
+  const [staged, unstaged, status, index] = await Promise.all([
+    git(root, ["diff", "--cached", "--name-only", "--", "CHANGELOG.md"]),
+    git(root, ["diff", "--name-only", "--", "CHANGELOG.md"]),
+    git(root, ["status", "--porcelain=v1", "--untracked-files=all", "--", "CHANGELOG.md"]),
+    git(root, ["ls-files", "--stage", "--", "CHANGELOG.md"]),
+  ]);
+  if (staged && !index) {
+    throw new Error("CHANGELOG.md is staged for deletion; reconcile it before releasing.");
+  }
+  if (staged && unstaged) {
+    throw new Error("CHANGELOG.md has both staged and unstaged changes; reconcile them first.");
+  }
+  return { status, index };
 }
 
 export async function prepareRelease(
@@ -109,7 +173,31 @@ export async function prepareRelease(
 ) {
   const branch = await git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
   if (!branch) throw new Error("A checked-out branch is required to prepare a release.");
-  await requireCleanReleaseFiles(root);
+  const head = await git(root, ["rev-parse", "HEAD"]);
+  const initialState = await releaseFileState(root);
+  const contents = await Promise.all(
+    releasePaths.map((path) => readFile(join(root, path), "utf8")),
+  );
+  const requireUnchanged = async () => {
+    const [currentBranch, currentHead] = await Promise.all([
+      git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"], true),
+      git(root, ["rev-parse", "HEAD"]),
+    ]);
+    if (currentBranch !== branch || currentHead !== head) {
+      throw new Error("Branch or HEAD changed while preparing the release.");
+    }
+    const state = await releaseFileState(root);
+    const current = await Promise.all(
+      releasePaths.map((path) => readFile(join(root, path), "utf8")),
+    );
+    if (
+      state.status !== initialState.status ||
+      state.index !== initialState.index ||
+      current.some((text, index) => text !== contents[index])
+    ) {
+      throw new Error("Release files or the changelog index changed while preparing the release.");
+    }
+  };
 
   const current = await readAppVersion(root);
   parseVersion(current);
@@ -123,10 +211,7 @@ export async function prepareRelease(
   const tag = `v${version}`;
   if (await git(root, ["tag", "--list", tag])) throw new Error(`Tag ${tag} already exists.`);
 
-  await requireCleanReleaseFiles(root);
-  const contents = await Promise.all(
-    releasePaths.map((path) => readFile(join(root, path), "utf8")),
-  );
+  await requireUnchanged();
   const [manifest, lock, changelog] = contents;
   if (manifest === undefined || lock === undefined || changelog === undefined) {
     throw new Error("Cannot read the release files.");
@@ -143,11 +228,22 @@ export async function prepareRelease(
     throw new Error("Add release notes to CHANGELOG.md before preparing a release.");
   }
   const updated = [versions.manifest, versions.lock, notes.changelog];
-  const unchanged = updated.every((text, index) => text === contents[index]);
+  const unchanged =
+    !initialState.status && updated.every((text, index) => text === contents[index]);
   if (unchanged && latest) {
     throw new Error("The release has no version or changelog changes to commit.");
   }
   report(`Preparing ${tag} with these release notes:\n${notes.notes}`);
+  const confirmation = (
+    await ask(`Create the release commit and ${tag}, including changelog changes? [y/N]: `)
+  )
+    .trim()
+    .toLowerCase();
+  if (confirmation !== "y" && confirmation !== "yes") {
+    report("Release preparation cancelled; no release commit or tag was created.");
+    return;
+  }
+  await requireUnchanged();
 
   try {
     for (const [index, path] of releasePaths.entries()) {
@@ -208,10 +304,10 @@ export async function prepareRelease(
     `refs/tags/${tag}`,
   ];
   const recovery = `Release ${tag} is prepared at ${commit}. Inspect the commit and tag before pushing. To push later, run git with these arguments: ${pushArgs.map((arg) => JSON.stringify(arg)).join(" ")}`;
-  const confirmation = (await ask(`Push ${branch} and ${tag} to ${upstream.remote}? [y/N]: `))
+  const pushConfirmation = (await ask(`Push ${branch} and ${tag} to ${upstream.remote}? [y/N]: `))
     .trim()
     .toLowerCase();
-  if (confirmation !== "y" && confirmation !== "yes") {
+  if (pushConfirmation !== "y" && pushConfirmation !== "yes") {
     report(recovery);
     return;
   }

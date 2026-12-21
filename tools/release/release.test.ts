@@ -63,6 +63,7 @@ async function release(root: string, answers: string[]) {
     root,
     async (prompt) => {
       prompts.push(prompt);
+      if (prompt.startsWith("Create the release commit")) return "yes";
       const answer = answers.shift();
       if (answer === undefined) throw new Error(`Unexpected prompt: ${prompt}`);
       return answer;
@@ -71,6 +72,10 @@ async function release(root: string, answers: string[]) {
   );
   expect(answers).toEqual([]);
   return { prompts, reports };
+}
+
+async function acceptRelease(prompt: string) {
+  return prompt.startsWith("Create the release commit") ? "yes" : "";
 }
 
 async function addFeature(root: string) {
@@ -235,12 +240,7 @@ it("prepares and resumes an unchanged first release for local publication", asyn
   git(root, "add", "CHANGELOG.md");
   git(root, "commit", "-m", "chore: retain initial release notes");
 
-  const prepared = await prepareRelease(
-    root,
-    async () => "",
-    () => {},
-    { local: true },
-  );
+  const prepared = await prepareRelease(root, acceptRelease, () => {}, { local: true });
 
   if (!prepared) throw new Error("Missing prepared release.");
   expect(git(root, "for-each-ref", "--format=%(contents:subject)", "refs/tags/v0.1.0")).toBe(
@@ -320,7 +320,7 @@ it("preserves release-file changes made while choosing the version", async () =>
       },
       () => {},
     ),
-    /changes to the release files/,
+    /changed while preparing the release/,
   );
   expect(await readFile(changelogPath, "utf8")).toBe(changed);
   expect(git(root, "tag", "--list")).toBe("");
@@ -346,12 +346,7 @@ it("reports a failed push and leaves the release commit and tag available", asyn
 it("prepares a local-publication tag without pushing and resumes the same commit", async () => {
   const { root, remote } = await fixture();
   await addRouting(root);
-  const prepared = await prepareRelease(
-    root,
-    async () => "",
-    () => {},
-    { local: true },
-  );
+  const prepared = await prepareRelease(root, acceptRelease, () => {}, { local: true });
   if (!prepared) throw new Error("Missing prepared release.");
   expect(git(root, "for-each-ref", "--format=%(contents:subject)", "refs/tags/v0.1.0")).toBe(
     "Release v0.1.0 [local]",
@@ -364,12 +359,7 @@ it("prepares a local-publication tag without pushing and resumes the same commit
 
 it("refuses to push a local tag whose revision lacks the workflow gate", async () => {
   const { root, remote } = await fixture();
-  const prepared = await prepareRelease(
-    root,
-    async () => "",
-    () => {},
-    { local: true },
-  );
+  const prepared = await prepareRelease(root, acceptRelease, () => {}, { local: true });
   if (!prepared) throw new Error("Missing prepared release.");
   await rejects(
     pushLocalRelease(root, prepared),
@@ -391,12 +381,7 @@ it("refuses a local tag when Linux packaging is not restricted to hosted release
   );
   git(root, "add", ".github");
   git(root, "commit", "-m", "test: remove release gate");
-  const prepared = await prepareRelease(
-    root,
-    async () => "",
-    () => {},
-    { local: true },
-  );
+  const prepared = await prepareRelease(root, acceptRelease, () => {}, { local: true });
   if (!prepared) throw new Error("Missing prepared release.");
   await rejects(
     pushLocalRelease(root, prepared),
@@ -414,12 +399,7 @@ it("refuses a local tag when the route checkout does not fetch tag objects", asy
   await writeFile(workflow, contents.replace("        with:\n          fetch-depth: 0\n", ""));
   git(root, "add", ".github");
   git(root, "commit", "-m", "test: remove full checkout");
-  const prepared = await prepareRelease(
-    root,
-    async () => "",
-    () => {},
-    { local: true },
-  );
+  const prepared = await prepareRelease(root, acceptRelease, () => {}, { local: true });
   if (!prepared) throw new Error("Missing prepared release.");
   await rejects(
     pushLocalRelease(root, prepared),
@@ -448,12 +428,7 @@ it.each([
   await writeFile(router, contents.replace(original, replacement));
   git(root, "add", "tools");
   git(root, "commit", "-m", "test: remove routing protection");
-  const prepared = await prepareRelease(
-    root,
-    async () => "",
-    () => {},
-    { local: true },
-  );
+  const prepared = await prepareRelease(root, acceptRelease, () => {}, { local: true });
   if (!prepared) throw new Error("Missing prepared release.");
   await rejects(
     pushLocalRelease(root, prepared),
@@ -467,12 +442,7 @@ it("refuses to resume an ordinary tag or a tag no longer at HEAD", async () => {
   await release(root, ["", "n"]);
   await rejects(resumeLocalRelease(root, "v0.1.0"), /not an annotated local-publication tag/);
   await addFeature(root);
-  await prepareRelease(
-    root,
-    async () => "",
-    () => {},
-    { local: true },
-  );
+  await prepareRelease(root, acceptRelease, () => {}, { local: true });
   await addFeature(root);
   await rejects(resumeLocalRelease(root, "v0.2.0"), /must point to the current branch HEAD/);
 });
@@ -481,12 +451,7 @@ it("routes ordinary and local tags using the hosted workflow entry point", async
   const { root, directory } = await fixture();
   await release(root, ["", "n"]);
   await addFeature(root);
-  await prepareRelease(
-    root,
-    async () => "",
-    () => {},
-    { local: true },
-  );
+  await prepareRelease(root, acceptRelease, () => {}, { local: true });
   git(root, "tag", "v0.3.0");
   git(root, "push", "origin", "--tags");
   for (const [tag, hosted] of [
@@ -500,12 +465,7 @@ it("routes ordinary and local tags using the hosted workflow entry point", async
 
 it("routes tags correctly after checkout overwrites the tag ref", async () => {
   const { root, directory } = await fixture();
-  const prepared = await prepareRelease(
-    root,
-    async () => "",
-    () => {},
-    { local: true },
-  );
+  const prepared = await prepareRelease(root, acceptRelease, () => {}, { local: true });
   if (!prepared) throw new Error("Missing prepared release.");
   git(root, "tag", "-m", "Release v0.2.0", "v0.2.0");
   git(root, "tag", "v0.3.0");
@@ -609,6 +569,7 @@ it.each([
     });
     let output = "";
     let versionAnswered = false;
+    let releaseAnswered = false;
     let pushAnswered = false;
     const read = async (stream: ReadableStream<Uint8Array>) => {
       for await (const chunk of stream) {
@@ -616,6 +577,11 @@ it.each([
         if (!versionAnswered && output.includes("Release version [")) {
           versionAnswered = true;
           await child.stdin.write("\n");
+          await child.stdin.flush();
+        }
+        if (!releaseAnswered && output.includes("including changelog changes? [y/N]:")) {
+          releaseAnswered = true;
+          await child.stdin.write("yes\n");
           await child.stdin.flush();
         }
         if (!pushAnswered && output.includes(" to origin? [y/N]:")) {
@@ -629,9 +595,10 @@ it.each([
     const [status] = await Promise.all([child.exited, read(child.stdout), read(child.stderr)]);
     clearTimeout(timeout);
     await child.stdin.end();
-    expect({ status, versionAnswered, pushAnswered, output }).toMatchObject({
+    expect({ status, versionAnswered, releaseAnswered, pushAnswered, output }).toMatchObject({
       status: 0,
       versionAnswered: true,
+      releaseAnswered: true,
       pushAnswered: true,
     });
     expect(git(root, "tag", "--list")).toBe("v0.1.0");

@@ -121,10 +121,20 @@ then remove that lock file and retry.
 
 ### Preparing a release
 
-Review the curated `Unreleased` entries in `CHANGELOG.md` before preparing a
-release. The changelog, `Cargo.lock`, and desktop `Cargo.toml` must have no
-uncommitted changes. The checked-out branch needs a configured upstream for
-pushing. Run from the repository root:
+To draft notes from `feat` and `fix` commit subjects since the highest merged
+stable release tag, run `vp run release:notes` from the repository root. It
+writes a draft under `Unreleased` in `CHANGELOG.md`. If notes already exist, it
+asks before appending; check for duplicates, especially on reruns. Review and
+edit the draft before releasing: commit subjects may not be suitable for
+publication. If there is no merged stable tag, keep the manually curated notes
+for the first release.
+
+Review the `Unreleased` entries in `CHANGELOG.md` before preparing a release.
+Changelog edits may be uncommitted; if they are staged, the release commit
+includes them. Resolve any mixture of staged and unstaged changelog changes
+first. `Cargo.lock` and desktop `Cargo.toml` must have no uncommitted changes.
+The checked-out branch needs a configured upstream for pushing. Run from the
+repository root:
 
 ```text
 vp run release
@@ -137,8 +147,9 @@ exists. Confirm or enter the desired version. Prereleases use the cumulative
 section. Release notes must not be empty; an existing version section can
 provide notes for the first stable release. The command updates the version
 files and, for a stable release, the changelog. It commits the release changes
-and creates a `v<version>` tag. For a first release whose files already match,
-the release commit is empty.
+and creates a `v<version>` tag only after showing the notes and asking for
+confirmation. Unrelated staged changes are preserved. For a first release
+whose files already match, the release commit is empty.
 It asks before pushing the branch and tag together to the configured
 upstream; it does not force-push.
 

@@ -21,8 +21,7 @@ try {
   const release = tag
     ? await resumeLocalRelease(root, tag)
     : await prepareRelease(root, ask, console.log, { local: true });
-  if (!release) throw new Error("No local release was prepared.");
-  await publishLocalRelease(root, release, ask, console.log, { wslChecks });
+  if (release) await publishLocalRelease(root, release, ask, console.log, { wslChecks });
 } catch (error) {
   console.error(error);
   process.exitCode = 1;

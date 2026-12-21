@@ -24,7 +24,7 @@ export default defineConfig({
       test: [
         "vp test run",
         "bun run --filter backend test",
-        `bun --no-install test --parallel=4 "${join("tools", "native-test.test.ts")}" "${join("tools", "portable", "stage.test.ts")}" "${join("tools", "portable", "compile.test.ts")}" "${join("tools", "portable", "workspace.test.ts")}" "${join("tools", "portable", "feed.test.ts")}" "${join("tools", "standalone", "stage.test.ts")}" "${join("tools", "standalone", "compile.test.ts")}" "${join("tools", "release", "notes.test.ts")}" "${join("tools", "release", "metadata.test.ts")}" "${join("tools", "release", "predecessor.test.ts")}" "${join("tools", "release", "inspect.test.ts")}" "${join("tools", "release", "archive.test.ts")}" "${join("tools", "release", "draft.test.ts")}" "${join("tools", "release", "publish.test.ts")}" "${join("tools", "release", "github.test.ts")}" "${join("tools", "release", "github-publication.test.ts")}" "${join("tools", "release", "assets.test.ts")}" "${join("tools", "release", "files.test.ts")}" "${join("tools", "release", "release.test.ts")}" "${join("tools", "release", "local-build.test.ts")}" "${join("tools", "release", "local.test.ts")}"`,
+        `bun --no-install test --parallel=4 "${join("tools", "native-test.test.ts")}" "${join("tools", "portable", "stage.test.ts")}" "${join("tools", "portable", "compile.test.ts")}" "${join("tools", "portable", "workspace.test.ts")}" "${join("tools", "portable", "feed.test.ts")}" "${join("tools", "standalone", "stage.test.ts")}" "${join("tools", "standalone", "compile.test.ts")}" "${join("tools", "release", "notes.test.ts")}" "${join("tools", "release", "notes-cli.test.ts")}" "${join("tools", "release", "metadata.test.ts")}" "${join("tools", "release", "predecessor.test.ts")}" "${join("tools", "release", "inspect.test.ts")}" "${join("tools", "release", "archive.test.ts")}" "${join("tools", "release", "draft.test.ts")}" "${join("tools", "release", "publish.test.ts")}" "${join("tools", "release", "github.test.ts")}" "${join("tools", "release", "github-publication.test.ts")}" "${join("tools", "release", "assets.test.ts")}" "${join("tools", "release", "files.test.ts")}" "${join("tools", "release", "release.test.ts")}" "${join("tools", "release", "release-changelog.test.ts")}" "${join("tools", "release", "local-build.test.ts")}" "${join("tools", "release", "local.test.ts")}"`,
       ],
       "check:native": [
         "cargo fmt --all --check",
@@ -39,6 +39,10 @@ export default defineConfig({
       },
       release: {
         command: `bun --no-install "${join("tools", "release", "main.ts")}"`,
+        cache: false,
+      },
+      "release:notes": {
+        command: `bun --no-install "${join("tools", "release", "notes-main.ts")}"`,
         cache: false,
       },
       "release:local": {

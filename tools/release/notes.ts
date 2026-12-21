@@ -38,6 +38,25 @@ function sections(text: string) {
   return result;
 }
 
+export function appendDraftNotes(text: string, draft: string) {
+  const unreleased = sections(text).get("Unreleased");
+  if (!unreleased) throw new Error("The changelog is missing its Unreleased section.");
+  const newline = text.includes("\r\n") ? "\r\n" : "\n";
+  const prefix = text.slice(0, unreleased.bodyEnd).replace(/(?:\r?\n)+$/, "");
+  const suffix = text.slice(unreleased.bodyEnd);
+  return {
+    hasNotes: Boolean(unreleased.body),
+    changelog:
+      prefix +
+      newline +
+      newline +
+      draft.replaceAll("\n", newline) +
+      newline +
+      (suffix ? newline : "") +
+      suffix,
+  };
+}
+
 export function releaseNotes(text: string, version: string) {
   const section = parseVersion(version).prerelease ? "Unreleased" : version;
   const found = sections(text).get(section);
