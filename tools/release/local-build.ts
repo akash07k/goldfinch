@@ -143,8 +143,17 @@ export async function withLocalAssets<T>(
     await run("bun", ["install", "--frozen-lockfile"], checkout);
     await run("bun", ["x", "--no-install", "vp", "run", "--no-cache", "contracts#build"], checkout);
     await run("cargo", ["fetch", "--locked"], checkout);
+    await run("bun", ["x", "--no-install", "vp", "run", "--no-cache", "check"], checkout);
+    await run("cargo", ["fmt", "--all", "--check"], checkout);
+    await run("cargo", ["check", "-p", "goldfinch"], checkout);
+    await run(
+      "cargo",
+      ["clippy", "--workspace", "--all-targets", "--all-features", "--", "-D", "warnings"],
+      checkout,
+    );
     await run("bun", ["x", "--no-install", "vp", "run", "--no-cache", "test"], checkout);
     await run("bun", ["--no-install", "tools\\native-test.ts"], checkout);
+    await run("cargo", ["test", "-p", "goldfinch-line-limit"], checkout);
     await run(
       "bun",
       ["--no-install", "test", "tools\\portable\\feed.integration.test.ts"],
@@ -201,12 +210,17 @@ export async function withLocalAssets<T>(
     await archiveLinux(checkout, linuxStandalone, linuxArchive);
     if (!options.wslChecks) {
       console.log(
-        "Linux execution was not checked locally; GitHub Linux source checks run after the tag is pushed.",
+        "Linux package execution was not checked locally; hosted Linux source checks do not execute this package.",
       );
     }
     await inspectReleaseFeed(windows, metadata.version, "after", previous?.version);
     const paths = releaseAssetPaths(windows, linuxOutput, metadata.version, previous?.version);
-    const inspectionPaths = [...inspectionBuildPaths(), temporary, checkout];
+    const inspectionPaths = [
+      ...inspectionBuildPaths(),
+      temporary,
+      checkout,
+      ...(process.env.CARGO_TARGET_DIR ? [resolve(checkout, process.env.CARGO_TARGET_DIR)] : []),
+    ];
     const full = join(windows, `Goldfinch-${metadata.version.split("+")[0]}-full.nupkg`);
     const old = previous && join(windows, previous.package);
     const delta =

@@ -70,7 +70,8 @@ these signals.
 
 If native builds fail because Windows build tools cannot create files in a
 long build path, set `CARGO_TARGET_DIR` to a shorter absolute directory and
-rerun the command in the same shell.
+rerun the command in the same shell. Portable and local release builds use
+that target directory as well.
 
 The portable build compiles the frontend, backend, and release shell and stages
 the package at
@@ -133,8 +134,9 @@ Review the `Unreleased` entries in `CHANGELOG.md` before preparing a release.
 Changelog edits may be uncommitted; if they are staged, the release commit
 includes them. Resolve any mixture of staged and unstaged changelog changes
 first. `Cargo.lock` and desktop `Cargo.toml` must have no uncommitted changes.
-The checked-out branch needs a configured upstream for pushing. Run from the
-repository root:
+The checked-out branch needs a configured upstream for pushing, and the
+authenticated GitHub CLI (`gh`) needs access to its single push destination.
+Run from the repository root:
 
 ```text
 vp run release
@@ -153,13 +155,21 @@ whose files already match, the release commit is empty.
 It asks before pushing the branch and tag together to the configured
 upstream; it does not force-push.
 
+If the selected version already has a local or remote tag or a GitHub
+release, the command displays what exists and asks for explicit confirmation
+before deleting it. A published release and its assets can be deleted this
+way; the release commits are retained. The command stops if the existing
+release or tags change while awaiting confirmation.
+
 If the push is declined or fails, inspect the reported commit and tag before
 using the printed command to push later. If preparation fails earlier, inspect
 the release files, commit, and tag before retrying.
 
 A matching tag push starts the release workflow, which tests and builds
 Windows x64 Velopack and standalone packages and a Linux x64 standalone
-package. It inspects the artifacts, validates the draft and feed, and
+package. CI also runs on branch pushes and pull requests. The release workflow
+waits for its Windows and Linux CI checks before packaging. It inspects the
+artifacts, validates the draft notes, assets, and feed, and
 publishes the release only after those steps succeed. Runs for the same tag
 are serialized. Do not edit or publish a draft while its run is active:
 GitHub's checks and mutations are not atomic. A failed draft can be reused by
@@ -175,12 +185,15 @@ vp run release:local
 
 This requires Windows x64, Bun 1.5.0, Rust and Cargo, Windows system tar, Git
 for Windows with GNU tar and gzip, the Velopack CLI above, and an authenticated
-GitHub CLI (`gh`) with access to the branch's single push destination. The
-command prepares a release commit and a local-publication tag, then builds both
+GitHub CLI (`gh`) with access to the branch's single push destination and
+permission to dispatch Actions workflows. The CI workflow must exist on the
+repository's default branch. The command prepares a release commit and a
+local-publication tag, then builds both
 Windows assets and a cross-compiled Linux standalone package from that tagged
 revision in a temporary checkout. It runs the Windows release checks and
-inspects the artifacts before asking whether to push the branch and tag and
-publish the release. It does not force-push. Network access is needed for
+inspects the artifacts before asking whether to push the branch and tag.
+After the push, it dispatches and waits for hosted checks on the tagged commit
+before publishing. It does not force-push. Network access is needed for
 dependencies, GitHub, and, when not cached, the Linux Bun runtime.
 
 WSL is not required by default. To run Linux checks and exercise the generated
@@ -192,16 +205,18 @@ vp run release:local -- --wsl-checks
 
 This option requires a Linux x64 WSL environment with Bun 1.5.0, Git, and
 tar. A failed or unavailable requested check stops publication. Local-release
-tags also start Linux source checks on GitHub Actions without starting another
-release build or publisher. Those checks run asynchronously: the local command
-does not wait for them, a later failure does not retract a release, and they
-do not test the Windows-built Linux package.
+tags also start Windows and Linux source checks on GitHub Actions without
+starting another release build or publisher. The local command dispatches
+another CI run that it can identify and waits for it to pass. These hosted
+checks do not execute the Windows-built Linux package.
 
 If publication of a prepared release is declined or fails, inspect the
 reported tag and any draft before retrying with
 `vp run release:local -- --resume <tag>`. The tag must still point to the
 current branch's HEAD. The retry rebuilds the assets; add `--wsl-checks` when
-Linux checks are required.
+Linux checks are required. If rebuilt assets differ from assets already in a
+matching draft, the command lists the conflicts and asks before deleting and
+replacing them. Other incompatible drafts are left unchanged.
 
 Run `vp run cleanup` to remove Goldfinch's development build, test, and
 incremental artifacts. The next development build will take longer. Release

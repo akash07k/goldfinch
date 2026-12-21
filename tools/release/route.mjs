@@ -15,7 +15,6 @@ git("fetch", "--quiet", "--no-tags", "--force", "origin", `+${ref}:${ref}`);
 if (git("rev-parse", "--verify", `${ref}^{commit}`) !== sha) {
   throw new Error("The release tag no longer points to the triggering commit.");
 }
-const type = git("cat-file", "-t", ref);
-const subject = git("for-each-ref", "--format=%(contents:subject)", ref);
-const local = type === "tag" && subject === `Release ${tag} [local]`;
+const subject = git("show", "-s", "--format=%s", sha);
+const local = subject === `chore(release): ${tag} [local]`;
 appendFileSync(output, `hosted=${!local}\n`);

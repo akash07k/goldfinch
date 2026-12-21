@@ -287,7 +287,13 @@ fn embedded_context(
             .assets()
             .iter()
             .any(|(path, _)| path == "/index.html"),
-        "staged frontend must be embedded"
+        "staged frontend must be embedded: {:?}, config: {:?}",
+        context
+            .assets()
+            .iter()
+            .map(|(path, _)| path)
+            .collect::<Vec<_>>(),
+        context.config().build
     );
     context.config_mut().app.app_directories_override =
         Some(AppDirectoriesOverride::Root(root.join("tauri")));

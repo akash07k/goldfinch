@@ -1,7 +1,8 @@
 import { githubReleaseHost, selectReleaseRepository } from "./github";
+import { waitForHostedChecks } from "./checks";
 import { withLocalAssets } from "./local-build";
 import { publishRelease } from "./publish";
-import { pushLocalRelease, type PreparedRelease } from "./release";
+import { pushLocalRelease, verifyPushedLocalRelease, type PreparedRelease } from "./release";
 import { parseArgs } from "node:util";
 
 type LocalOptions = { wslChecks: boolean };
@@ -20,6 +21,8 @@ type Operations = {
     options: LocalOptions,
   ) => Promise<void>;
   push: (root: string, release: PreparedRelease) => Promise<void>;
+  checks: typeof waitForHostedChecks;
+  verifyTag: typeof verifyPushedLocalRelease;
   publish: typeof publishRelease;
 };
 
@@ -27,6 +30,8 @@ const operations: Operations = {
   repository: selectReleaseRepository,
   build: withLocalAssets,
   push: pushLocalRelease,
+  checks: waitForHostedChecks,
+  verifyTag: verifyPushedLocalRelease,
   publish: publishRelease,
 };
 
@@ -58,7 +63,7 @@ export async function publishLocalRelease(
       async ({ metadata, paths }) => {
         const answer = (
           await ask(
-            `Push ${release.branch} and ${release.tag} to ${release.remote}, then publish to ${repository}? [y/N]: `,
+            `Push ${release.branch} and ${release.tag} to ${release.remote}, wait for hosted checks, then publish to ${repository}? [y/N]: `,
           )
         )
           .trim()
@@ -71,10 +76,29 @@ export async function publishLocalRelease(
           throw new Error("The GitHub push destination changed during the local build.");
         }
         await actions.push(root, release);
+        await actions.verifyTag(root, release);
+        await actions.checks(release);
+        if ((await actions.repository(root, release.remote)) !== repository) {
+          throw new Error("The GitHub push destination changed while waiting for hosted checks.");
+        }
+        await actions.verifyTag(root, release);
+        const verifyRelease = async () => {
+          if ((await actions.repository(root, release.remote)) !== repository) {
+            throw new Error("The GitHub push destination changed during publication.");
+          }
+          await actions.verifyTag(root, release);
+        };
         await actions.publish(
           githubReleaseHost,
           { tag: release.tag, prerelease: metadata.prerelease, notes: metadata.notes },
           paths,
+          async (conflicts) =>
+            (
+              await ask(
+                `Replace these existing draft assets for ${release.tag}: ${conflicts.join(", ")}? The existing assets will be deleted. Type REPLACE ${release.tag} to confirm: `,
+              )
+            ).trim() === `REPLACE ${release.tag}`,
+          verifyRelease,
         );
         report(`Published ${release.tag} to ${repository}.`);
       },

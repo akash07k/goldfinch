@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Bun
+        run: |
+          npm install --global bun@1.5.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((bun --version) -ne "1.5.0") { throw "Expected Bun 1.5.0." }
+          $bunPath = bun -p "process.execPath"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path -LiteralPath $bunPath -PathType Leaf)) { throw "Bun executable not found." }
+          Split-Path -Parent $bunPath >> $env:GITHUB_PATH
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+      - name: Build contracts
+        run: bun x --no-install vp run --no-cache contracts#build
+      - name: Update Rust stable toolchain
+        run: rustup update stable --no-self-update
+      - name: Fetch locked Cargo dependencies
+        run: cargo fetch --locked
+      - name: Run project checks
+        run: bun x --no-install vp run --no-cache check
+      - name: Check native formatting
+        run: cargo fmt --all --check
+      - name: Check native code
+        run: cargo check -p goldfinch
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - name: Run project tests
+        run: bun x --no-install vp run --no-cache test
+      - name: Run native tests
+        run: cargo test -p goldfinch
+      - name: Run line-limit tests
+        run: cargo test -p goldfinch-line-limit
+      - name: Build frontend
+        run: bun x --no-install vp run --no-cache web#build
+      - name: Test embedded frontend
+        run: bun --no-install tools\embedded-test.ts
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Bun
+        run: |
+          npm install --global bun@1.5.0
+          test "$(bun --version)" = "1.5.0"
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+      - name: Build contracts
+        run: bun x --no-install vp run --no-cache contracts#build
+      - name: Run backend tests
+        run: bun run --filter backend test
+      - name: Run standalone packaging tests
+        working-directory: tools/standalone
+        run: bun --no-install test stage.test.ts
+      - name: Run standalone compilation test
+        working-directory: tools/standalone
+        run: bun --no-install test compile.test.ts

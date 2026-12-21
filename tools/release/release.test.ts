@@ -97,6 +97,10 @@ async function addRouting(root: string) {
     join(import.meta.dir, "..", "..", ".github", "workflows", "release.yml"),
     join(root, ".github", "workflows", "release.yml"),
   );
+  await copyFile(
+    join(import.meta.dir, "..", "..", ".github", "workflows", "ci.yml"),
+    join(root, ".github", "workflows", "ci.yml"),
+  );
   await copyFile(join(import.meta.dir, "route.mjs"), join(root, "tools", "release", "route.mjs"));
   git(root, "add", ".github", "tools");
   git(root, "commit", "-m", "feat: add release routing");
@@ -246,6 +250,7 @@ it("prepares and resumes an unchanged first release for local publication", asyn
   expect(git(root, "for-each-ref", "--format=%(contents:subject)", "refs/tags/v0.1.0")).toBe(
     "Release v0.1.0 [local]",
   );
+  expect(git(root, "log", "-1", "--format=%s")).toBe("chore(release): v0.1.0 [local]");
   expect(git(root, "--git-dir", remote, "tag", "--list")).toBe("");
   expect(await resumeLocalRelease(root, "v0.1.0")).toEqual(prepared);
 });
@@ -375,8 +380,8 @@ it("refuses a local tag when Linux packaging is not restricted to hosted release
   await writeFile(
     workflow,
     (await readFile(workflow, "utf8")).replace(
-      "- name: Build Linux standalone package\n        if: needs.route.outputs.hosted == 'true'",
-      "- name: Build Linux standalone package",
+      "linux:\n    needs: [route, checks]\n    if: needs.route.outputs.hosted == 'true'",
+      "linux:\n    needs: [route, checks]",
     ),
   );
   git(root, "add", ".github");
@@ -547,8 +552,17 @@ it.each([
 ])(
   "accepts interactive input through Vite Plus (push: $pushed)",
   async ({ answer, pushed }) => {
-    const { root, remote } = await fixture();
+    const { root, remote, directory } = await fixture();
     const project = join(import.meta.dir, "..", "..");
+    const fakeBin = join(directory, "bin");
+    const fakeSource = join(import.meta.dir, "interactive-gh.fixture.ts");
+    const fakeGh = join(fakeBin, process.platform === "win32" ? "gh.exe" : "gh");
+    await mkdir(fakeBin);
+    const compiled = Bun.spawnSync(
+      [process.execPath, "build", "--compile", fakeSource, "--outfile", fakeGh],
+      { cwd: root, stdout: "pipe", stderr: "pipe", windowsHide: true },
+    );
+    expect(compiled.exitCode).toBe(0);
     await mkdir(join(root, "node_modules"));
     await symlink(
       join(project, "node_modules", "vite-plus"),
@@ -559,9 +573,31 @@ it.each([
     await copyFile(join(project, "vite.config.ts"), join(root, "vite.config.ts"));
     await writeFile(join(root, "package.json"), '{"name":"release-fixture","private":true}');
 
+    const env = {
+      ...process.env,
+      PATH: `${fakeBin}${process.platform === "win32" ? ";" : ":"}${process.env.PATH ?? ""}`,
+      GH_CONFIG_DIR: fakeBin,
+      GH_HOST: "fixture.invalid",
+      GH_REPO: "fixture.invalid/example/project",
+      GH_TOKEN: "",
+      GITHUB_TOKEN: "",
+      GH_ENTERPRISE_TOKEN: "",
+      GITHUB_ENTERPRISE_TOKEN: "",
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: join(root, "no-config"),
+    };
+    const probeCode = `if (Bun.which("gh") !== ${JSON.stringify(fakeGh)}) process.exit(1)`;
+    const probe = Bun.spawnSync([process.execPath, "-e", probeCode], {
+      cwd: root,
+      env,
+      stdout: "pipe",
+      stderr: "pipe",
+      windowsHide: true,
+    });
+    expect(probe.exitCode).toBe(0);
     const child = Bun.spawn(["vp", "run", "release"], {
       cwd: root,
-      env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(root, "no-config") },
+      env,
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",

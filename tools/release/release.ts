@@ -2,6 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { readAppVersion } from "../portable/workspace";
 import { prepareVersionFiles } from "./files";
+import type { githubDuplicates } from "./duplicates";
 import {
   appendDraftNotes,
   parseVersion,
@@ -169,7 +170,7 @@ export async function prepareRelease(
   root: string,
   ask: Prompt,
   report: Report,
-  options: { local?: boolean } = {},
+  options: { local?: boolean; duplicates?: typeof githubDuplicates } = {},
 ) {
   const branch = await git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
   if (!branch) throw new Error("A checked-out branch is required to prepare a release.");
@@ -205,11 +206,25 @@ export async function prepareRelease(
   const answer = (await ask(`Release version [${suggestion}]: `)).trim();
   const version = answer || suggestion;
   parseVersion(version);
-  if (latest && Bun.semver.order(version, latest.version) <= 0) {
+  const tag = `v${version}`;
+  const upstreamBefore = options.duplicates ? await pushDetails(root, branch) : undefined;
+  const duplicate =
+    upstreamBefore && options.duplicates
+      ? await options.duplicates.inspect(root, upstreamBefore.remote, tag)
+      : undefined;
+  const replacing = Boolean(
+    duplicate && (duplicate.localTag || duplicate.remoteTag || duplicate.release),
+  );
+  if (
+    latest &&
+    (Bun.semver.order(version, latest.version) < 0 ||
+      (Bun.semver.order(version, latest.version) === 0 && !replacing))
+  ) {
     throw new Error(`Version ${version} must be newer than release tag ${latest.tag}.`);
   }
-  const tag = `v${version}`;
-  if (await git(root, ["tag", "--list", tag])) throw new Error(`Tag ${tag} already exists.`);
+  if (!options.duplicates && (await git(root, ["tag", "--list", tag]))) {
+    throw new Error(`Tag ${tag} already exists.`);
+  }
 
   await requireUnchanged();
   const [manifest, lock, changelog] = contents;
@@ -222,7 +237,7 @@ export async function prepareRelease(
   const notes = prepareChangelog(
     changelog,
     version,
-    !stable && (version === current || version === previewStable),
+    replacing || (!stable && (version === current || version === previewStable)),
   );
   if (!notes.notes.trim()) {
     throw new Error("Add release notes to CHANGELOG.md before preparing a release.");
@@ -230,7 +245,7 @@ export async function prepareRelease(
   const updated = [versions.manifest, versions.lock, notes.changelog];
   const unchanged =
     !initialState.status && updated.every((text, index) => text === contents[index]);
-  if (unchanged && latest) {
+  if (unchanged && latest && !replacing) {
     throw new Error("The release has no version or changelog changes to commit.");
   }
   report(`Preparing ${tag} with these release notes:\n${notes.notes}`);
@@ -244,6 +259,28 @@ export async function prepareRelease(
     return;
   }
   await requireUnchanged();
+
+  if (replacing && duplicate && options.duplicates && upstreamBefore) {
+    const removed = await options.duplicates.remove(
+      root,
+      upstreamBefore.remote,
+      duplicate,
+      ask,
+      report,
+      async () => {
+        await requireUnchanged();
+        const upstream = await pushDetails(root, branch);
+        if (
+          upstream.remote !== upstreamBefore.remote ||
+          upstream.target !== upstreamBefore.target
+        ) {
+          throw new Error("The branch upstream changed while preparing the release.");
+        }
+      },
+    );
+    if (!removed) return;
+    await requireUnchanged();
+  }
 
   try {
     for (const [index, path] of releasePaths.entries()) {
@@ -261,7 +298,7 @@ export async function prepareRelease(
       "--only",
       ...(unchanged ? ["--allow-empty"] : []),
       "-m",
-      `chore(release): ${tag}`,
+      `chore(release): ${tag}${options.local ? " [local]" : ""}`,
       "--",
       ...releasePaths,
     ]);
@@ -283,7 +320,7 @@ export async function prepareRelease(
   const commit = await git(root, ["rev-parse", "HEAD"]);
   let upstream: { remote: string; target: string };
   try {
-    upstream = await pushDetails(root, branch);
+    upstream = upstreamBefore ?? (await pushDetails(root, branch));
   } catch (error) {
     throw new Error(
       `Release ${tag} is prepared at ${commit}; configure the branch upstream before pushing.`,
@@ -333,6 +370,11 @@ export async function resumeLocalRelease(root: string, tag: string): Promise<Pre
     throw new Error(`${tag} is not an annotated local-publication tag.`);
   }
   const commit = await git(root, ["rev-parse", `refs/tags/${tag}^{commit}`]);
+  if (
+    (await git(root, ["show", "-s", "--format=%s", commit])) !== `chore(release): ${tag} [local]`
+  ) {
+    throw new Error(`${tag} does not have a local-publication release commit.`);
+  }
   if ((await git(root, ["rev-parse", "HEAD"])) !== commit) {
     throw new Error(`${tag} must point to the current branch HEAD.`);
   }
@@ -342,9 +384,11 @@ export async function resumeLocalRelease(root: string, tag: string): Promise<Pre
 export async function requireLocalReleaseRouting(root: string, commit: string) {
   let workflow: string;
   let router: string;
+  let checks: string;
   try {
     workflow = await git(root, ["show", `${commit}:.github/workflows/release.yml`]);
     router = await git(root, ["show", `${commit}:tools/release/route.mjs`]);
+    checks = await git(root, ["show", `${commit}:.github/workflows/ci.yml`]);
   } catch (error) {
     throw new Error("The tagged revision does not contain the local-release workflow gate.", {
       cause: error,
@@ -353,26 +397,22 @@ export async function requireLocalReleaseRouting(root: string, commit: string) {
   const routeJob = workflow.match(/^  route:\n((?: {4}[^\n]*\n|\n)*)/m)?.[1] ?? "";
   const checkout = "      - uses: actions/checkout@v7\n        with:\n          fetch-depth: 0\n";
   const route = "run: node tools/release/route.mjs";
-  const gate = "needs: route\n    if: needs.route.outputs.hosted == 'true'";
-  const linuxChecks = "linux:\n    needs: route\n    runs-on: ubuntu-latest";
-  const hostedStep = "if: needs.route.outputs.hosted == 'true'";
+  const gate = "needs: [route, checks]\n    if: needs.route.outputs.hosted == 'true'";
   if (
     !routeJob.includes(checkout) ||
     !routeJob.includes(route) ||
-    workflow.split(gate).length !== 2 ||
-    !workflow.includes(linuxChecks) ||
+    workflow.split(gate).length !== 3 ||
+    !workflow.includes("checks:\n    uses: ./.github/workflows/ci.yml") ||
+    !checks.includes("workflow_call:") ||
+    !checks.includes("workflow_dispatch:") ||
+    !checks.includes("run: bun --no-install tools\\embedded-test.ts") ||
     !workflow.includes("publish:\n    needs: [windows, linux]") ||
-    [
-      "Run standalone compilation test",
-      "Build Linux standalone package",
-      "Assemble and inspect Linux asset",
-      "Transfer inspected Linux asset",
-    ].some((step) => !workflow.includes(`- name: ${step}\n        ${hostedStep}`)) ||
     !router.includes(
       'git("fetch", "--quiet", "--no-tags", "--force", "origin", `+${ref}:${ref}`)',
     ) ||
     !router.includes('git("rev-parse", "--verify", `${ref}^{commit}`) !== sha') ||
-    !router.includes("subject === `Release ${tag} [local]`") ||
+    !router.includes('git("show", "-s", "--format=%s", sha)') ||
+    !router.includes("subject === `chore(release): ${tag} [local]`") ||
     !router.includes("`hosted=${!local}\\n`")
   ) {
     throw new Error("The tagged revision does not contain the local-release workflow gate.");
@@ -389,6 +429,16 @@ export async function pushLocalRelease(root: string, prepared: PreparedRelease) 
     throw new Error("The release tag, branch, or upstream changed; inspect it before retrying.");
   }
   await requireLocalReleaseRouting(root, prepared.commit);
+  const localTag = await git(root, ["rev-parse", `refs/tags/${prepared.tag}`]);
+  const remoteTag = await git(root, [
+    "ls-remote",
+    "--refs",
+    prepared.remote,
+    `refs/tags/${prepared.tag}`,
+  ]);
+  if (remoteTag && remoteTag !== `${localTag}\trefs/tags/${prepared.tag}`) {
+    throw new Error("The remote release tag differs from the prepared tag.");
+  }
   await gitInteractive(root, [
     "push",
     "--atomic",
@@ -396,4 +446,25 @@ export async function pushLocalRelease(root: string, prepared: PreparedRelease) 
     `${prepared.commit}:${prepared.target}`,
     `refs/tags/${prepared.tag}`,
   ]);
+}
+
+export async function verifyPushedLocalRelease(root: string, prepared: PreparedRelease) {
+  const current = await resumeLocalRelease(root, prepared.tag);
+  if (
+    Object.keys(current).some(
+      (key) => current[key as keyof PreparedRelease] !== prepared[key as keyof PreparedRelease],
+    )
+  ) {
+    throw new Error("The release tag, branch, or upstream changed; inspect it before publishing.");
+  }
+  const localTag = await git(root, ["rev-parse", `refs/tags/${prepared.tag}`]);
+  const remoteTag = await git(root, [
+    "ls-remote",
+    "--refs",
+    prepared.remote,
+    `refs/tags/${prepared.tag}`,
+  ]);
+  if (remoteTag !== `${localTag}\trefs/tags/${prepared.tag}`) {
+    throw new Error("The remote release tag changed; inspect it before publishing.");
+  }
 }
