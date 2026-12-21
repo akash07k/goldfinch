@@ -8,7 +8,13 @@ function object(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function requireDraft(release: unknown, tag: string, prerelease: boolean) {
+export function requireDraft(
+  release: unknown,
+  tag: string,
+  prerelease: boolean,
+  notes: string,
+  expected: ExpectedAsset[],
+): Record<string, unknown> & { assets: (Record<string, unknown> & { name: string })[] } {
   if (!object(release) || typeof release.draft !== "boolean") {
     throw new Error("Invalid GitHub release response.");
   }
@@ -17,17 +23,37 @@ export function requireDraft(release: unknown, tag: string, prerelease: boolean)
   if (release.prerelease !== prerelease) {
     throw new Error("The draft release prerelease flag does not match.");
   }
-  return release;
+  if (
+    typeof release.body !== "string" ||
+    release.body.replaceAll("\r\n", "\n") !== notes.replaceAll("\r\n", "\n")
+  ) {
+    throw new Error("The draft release notes do not match the tagged changelog.");
+  }
+  if (!Array.isArray(release.assets)) throw new Error("The draft release asset list is invalid.");
+  const assets = release.assets.map((asset: unknown) => {
+    if (!object(asset) || typeof asset.name !== "string") {
+      throw new Error("The draft release asset list is invalid.");
+    }
+    if (!expected.some((item) => item.name === asset.name)) {
+      throw new Error(`Unexpected draft release asset: ${asset.name}`);
+    }
+    return { ...asset, name: asset.name };
+  });
+  if (new Set(assets.map((asset) => asset.name)).size !== assets.length) {
+    throw new Error("The draft release asset names are not unique.");
+  }
+  return { ...release, assets };
 }
 
 export function validateDraft(
   value: unknown,
   tag: string,
   prerelease: boolean,
+  notes: string,
   expected: ExpectedAsset[],
   downloaded: ExpectedAsset[],
 ) {
-  const release = requireDraft(value, tag, prerelease);
+  const release = requireDraft(value, tag, prerelease, notes, expected);
   if (!Array.isArray(release.assets) || expected.length === 0) {
     throw new Error("The draft release asset list is invalid.");
   }

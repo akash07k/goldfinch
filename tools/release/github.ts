@@ -112,11 +112,14 @@ export const githubReleaseHost: ReleaseHost = {
     return JSON.parse(await gh("api", `repos/{owner}/{repo}/releases/${id}`));
   },
   async upload(tag, path) {
-    await gh("release", "upload", tag, path, "--clobber");
+    await gh("release", "upload", tag, path);
   },
   async download(tag, name, directory) {
     if (/[*?[\]]/.test(name)) throw new Error("A release asset name contains a glob character.");
     await gh("release", "download", tag, "--pattern", name, "--dir", directory);
+  },
+  async deleteAsset(id) {
+    await gh("api", `repos/{owner}/{repo}/releases/assets/${id}`, "--method", "DELETE");
   },
   async publish(tag) {
     await gh("release", "edit", tag, "--draft=false", "--verify-tag");

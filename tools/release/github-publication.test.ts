@@ -19,20 +19,23 @@ import { createHash } from "node:crypto";
 const args = Bun.argv.slice(2);
 const path = process.env.FIXTURE_STATE;
 const state = JSON.parse(await readFile(path, "utf8"));
-const draft = { id: 1, tag_name: "v1.2.3", draft: true, prerelease: false, assets: state.assets };
+const draft = { id: 1, tag_name: "v1.2.3", draft: true, prerelease: false, body: "Curated notes", assets: state.assets };
 if (args[0] === "api" && args[1].includes("/releases?")) {
   console.log(JSON.stringify([state.draft ? [draft] : []]));
 } else if (args[0] === "api" && args[1].includes("/git/ref/tags/")) {
   console.log("{}");
+} else if (args[0] === "api" && args[1].endsWith("/releases/assets/123") && args.includes("DELETE")) {
+  state.deletedAsset = 123;
 } else if (args[0] === "api" && args.includes("POST")) {
   state.draft = true;
   console.log(JSON.stringify(draft));
 } else if (args[0] === "api" && args[1].endsWith("/releases/1")) {
   console.log(JSON.stringify(draft));
 } else if (args[0] === "release" && args[1] === "upload") {
+  if (args.includes("--clobber")) throw new Error("must not overwrite draft assets");
   const file = args[3], bytes = await readFile(file), name = basename(file);
   await copyFile(file, join(process.env.FIXTURE_DIRECTORY, name));
-  state.assets.push({name, size:bytes.length, state:"uploaded", digest:"sha256:" + createHash("sha256").update(bytes).digest("hex")});
+  state.assets.push({id:state.assets.length + 1, name, size:bytes.length, state:"uploaded", digest:"sha256:" + createHash("sha256").update(bytes).digest("hex")});
 } else if (args[0] === "release" && args[1] === "download") {
   const name = args[args.indexOf("--pattern") + 1], directory = args[args.indexOf("--dir") + 1];
   await copyFile(join(process.env.FIXTURE_DIRECTORY, name), join(directory, name));
@@ -59,6 +62,7 @@ await writeFile(path, JSON.stringify(state));
 import { githubReleaseHost } from ${JSON.stringify(join(import.meta.dir, "github.ts"))};
 import { publishRelease } from ${JSON.stringify(join(import.meta.dir, "publish.ts"))};
 if (Bun.which("gh") !== ${JSON.stringify(executable)}) throw new Error("Fixture gh is not isolated");
+await githubReleaseHost.deleteAsset(123);
 await publishRelease(githubReleaseHost, {tag:"v1.2.3", prerelease:false, notes:"Curated notes"}, ${JSON.stringify([first, second])});
 `;
     const result = Bun.spawnSync([process.execPath, "-e", runner], {
@@ -80,6 +84,7 @@ await publishRelease(githubReleaseHost, {tag:"v1.2.3", prerelease:false, notes:"
     expect(result.exitCode).toBe(0);
     expect(await Bun.file(state).json()).toMatchObject({
       published: true,
+      deletedAsset: 123,
       assets: [{ name: "windows.zip" }, { name: "linux.tar.gz" }],
     });
   } finally {

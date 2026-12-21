@@ -21,15 +21,31 @@ function draft() {
     tag_name: "v0.2.0",
     draft: true,
     prerelease: false,
-    assets: [
-      ...expected.map((asset) => ({ ...asset, state: "uploaded" })),
-      { name: "operator-notes.txt", state: "uploaded", size: 4, digest: null },
-    ],
+    body: "Release notes",
+    assets: expected.map((asset) => ({ ...asset, state: "uploaded" })),
   };
 }
 
-it("accepts an intact draft while preserving unrelated assets", () => {
-  expect(() => validateDraft(draft(), "v0.2.0", false, expected, expected)).not.toThrow();
+it("accepts an intact draft", () => {
+  expect(() =>
+    validateDraft(draft(), "v0.2.0", false, "Release notes", expected, expected),
+  ).not.toThrow();
+});
+
+it("rejects changed notes and unexpected assets", () => {
+  expect(() =>
+    validateDraft(draft(), "v0.2.0", false, "Different notes", expected, expected),
+  ).toThrow("notes");
+  expect(() =>
+    validateDraft(
+      { ...draft(), assets: [...draft().assets, { name: "operator.txt" }] },
+      "v0.2.0",
+      false,
+      "Release notes",
+      expected,
+      expected,
+    ),
+  ).toThrow("Unexpected draft release asset");
 });
 
 it("computes details from asset bytes and rejects missing files", async () => {
@@ -49,19 +65,41 @@ it("computes details from asset bytes and rejects missing files", async () => {
 
 it("rejects published, mismatched, missing, or incomplete release assets", () => {
   expect(() =>
-    validateDraft({ ...draft(), draft: false }, "v0.2.0", false, expected, expected),
+    validateDraft(
+      { ...draft(), draft: false },
+      "v0.2.0",
+      false,
+      "Release notes",
+      expected,
+      expected,
+    ),
   ).toThrow("published");
   expect(() =>
-    validateDraft({ ...draft(), prerelease: true }, "v0.2.0", false, expected, expected),
+    validateDraft(
+      { ...draft(), prerelease: true },
+      "v0.2.0",
+      false,
+      "Release notes",
+      expected,
+      expected,
+    ),
   ).toThrow("prerelease");
   expect(() =>
-    validateDraft({ ...draft(), tag_name: "v0.1.0" }, "v0.2.0", false, expected, expected),
+    validateDraft(
+      { ...draft(), tag_name: "v0.1.0" },
+      "v0.2.0",
+      false,
+      "Release notes",
+      expected,
+      expected,
+    ),
   ).toThrow("tag");
   expect(() =>
     validateDraft(
       { ...draft(), assets: draft().assets.slice(1) },
       "v0.2.0",
       false,
+      "Release notes",
       expected,
       expected,
     ),
@@ -71,6 +109,7 @@ it("rejects published, mismatched, missing, or incomplete release assets", () =>
       { ...draft(), assets: draft().assets.map((asset) => ({ ...asset, digest: "sha256:wrong" })) },
       "v0.2.0",
       false,
+      "Release notes",
       expected,
       expected,
     ),
@@ -80,18 +119,20 @@ it("rejects published, mismatched, missing, or incomplete release assets", () =>
       { ...draft(), assets: draft().assets.map((asset) => ({ ...asset, state: "starter" })) },
       "v0.2.0",
       false,
+      "Release notes",
       expected,
       expected,
     ),
   ).toThrow("releases.win.json");
-  expect(() => validateDraft(draft(), "v0.2.0", false, expected, expected.slice(1))).toThrow(
-    "Downloaded release asset",
-  );
+  expect(() =>
+    validateDraft(draft(), "v0.2.0", false, "Release notes", expected, expected.slice(1)),
+  ).toThrow("Downloaded release asset");
   expect(() =>
     validateDraft(
       { ...draft(), assets: draft().assets.map((asset) => ({ ...asset, digest: null })) },
       "v0.2.0",
       false,
+      "Release notes",
       expected,
       expected,
     ),
