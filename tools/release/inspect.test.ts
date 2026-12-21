@@ -53,7 +53,13 @@ it("does not mistake an uninspected nested archive or delta for a clean artifact
 it("allows hosted runner paths without allowing checkout, temporary, or local paths", async () => {
   const root = await fixture();
   const artifact = join(root, "app.exe");
-  const names = ["GITHUB_ACTIONS", "RUNNER_ENVIRONMENT", "CARGO_HOME", "RUSTUP_HOME"] as const;
+  const names = [
+    "GITHUB_ACTIONS",
+    "RUNNER_ENVIRONMENT",
+    "CARGO_HOME",
+    "RUSTUP_HOME",
+    "CARGO_TARGET_DIR",
+  ] as const;
   const previous = names.map((name) => process.env[name]);
   const home = homedir();
   try {
@@ -79,6 +85,11 @@ it("allows hosted runner paths without allowing checkout, temporary, or local pa
 
     process.env.CARGO_HOME = join(parse(home).root, "goldfinch-external-cargo");
     await writeFile(artifact, process.env.CARGO_HOME);
+    await rejects(inspectArtifact(root, inspectionBuildPaths(true)), /build path/);
+
+    process.env.CARGO_TARGET_DIR = join(parse(home).root, "goldfinch-external-target");
+    await writeFile(artifact, process.env.CARGO_TARGET_DIR);
+    await rejects(inspectArtifact(root, inspectionBuildPaths()), /build path/);
     await rejects(inspectArtifact(root, inspectionBuildPaths(true)), /build path/);
 
     await writeFile(artifact, "clean");

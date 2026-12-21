@@ -1,7 +1,11 @@
 import { readFile } from "node:fs/promises";
-import { dirname, join, parse } from "node:path";
+import { dirname, join, parse, resolve } from "node:path";
 
 type Package = { name?: string; version?: string; dependencies?: Record<string, string> };
+
+export function cargoTargetDirectory(root: string, env: NodeJS.ProcessEnv) {
+  return resolve(root, env.CARGO_TARGET_DIR || "target");
+}
 
 export function releaseBuildEnvironment(
   env: NodeJS.ProcessEnv,

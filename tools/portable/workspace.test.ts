@@ -1,11 +1,24 @@
 import { afterEach, it } from "bun:test";
 import { rejects, strictEqual, throws } from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { testTempRoot } from "../test-temp";
-import { readAppVersion, releaseBuildEnvironment, validateWorkspace } from "./workspace";
+import {
+  cargoTargetDirectory,
+  readAppVersion,
+  releaseBuildEnvironment,
+  validateWorkspace,
+} from "./workspace";
 
 const fixtures: string[] = [];
+
+it("uses the configured Cargo output directory relative to the workspace", () => {
+  const root = resolve("fixture");
+  strictEqual(cargoTargetDirectory(root, {}), join(root, "target"));
+  strictEqual(cargoTargetDirectory(root, { CARGO_TARGET_DIR: "short" }), join(root, "short"));
+  const absolute = resolve("custom-target");
+  strictEqual(cargoTargetDirectory(root, { CARGO_TARGET_DIR: absolute }), absolute);
+});
 
 afterEach(async () => {
   for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });

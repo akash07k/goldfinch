@@ -23,6 +23,7 @@ export function inspectionBuildPaths(hostedRunner = false) {
     });
   return [
     process.cwd(),
+    ...(process.env.CARGO_TARGET_DIR ? [resolve(process.env.CARGO_TARGET_DIR)] : []),
     ...(!hostedRunner ? [home] : []),
     join(tmpdir(), "goldfinch-"),
     ...toolchainPaths,

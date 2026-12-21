@@ -7,7 +7,12 @@ import { inspectReleaseFeed, velopackPackArguments } from "./feed";
 import { acquireBuildLock } from "./lock";
 import { packageResources } from "./resources";
 import { stageEmbeddedFrontend, stagePortable, stageResources } from "./stage";
-import { readAppVersion, releaseBuildEnvironment, validateWorkspace } from "./workspace";
+import {
+  cargoTargetDirectory,
+  readAppVersion,
+  releaseBuildEnvironment,
+  validateWorkspace,
+} from "./workspace";
 
 const root = resolve(import.meta.dir, "..", "..");
 const bunVersion = "1.5.0";
@@ -112,7 +117,8 @@ async function build() {
   await mkdir(sidecarDirectory, { recursive: true });
   await copyFile(compiled.backend, join(sidecarDirectory, `backend-${target}.exe`));
   const packageConfig = await json("apps\\desktop\\src-tauri\\tauri.package.conf.json");
-  const nativeOutput = join(root, "target", target, debug ? "debug" : "release");
+  const cargoTarget = cargoTargetDirectory(root, process.env);
+  const nativeOutput = join(cargoTarget, target, debug ? "debug" : "release");
   const packageInputs = await mkdtemp(join(root, "target", "goldfinch-package-input-"));
   const embeddedFrontend = join(packageInputs, "frontend");
   const resources = join(packageInputs, "resources");
@@ -141,6 +147,7 @@ async function build() {
             homedir(),
             tmpdir(),
             root,
+            cargoTarget,
             ...(process.env.CARGO_HOME ? [resolve(root, process.env.CARGO_HOME)] : []),
             ...(process.env.RUSTUP_HOME ? [resolve(root, process.env.RUSTUP_HOME)] : []),
           ])
@@ -152,7 +159,7 @@ async function build() {
         "--target",
         target,
         "--target-dir",
-        join(root, "target"),
+        cargoTarget,
         ...(debug ? [] : ["--release"]),
         ...(debug ? [] : ["--features", "custom-protocol"]),
         "--locked",
