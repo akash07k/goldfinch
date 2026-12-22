@@ -3,6 +3,10 @@ use app_lib::feedback_coordinator::{FeedbackKind, SoundOrder};
 use app_lib::feedback_delivery::FeedbackDelivery;
 use tauri::ipc::{Channel, InvokeResponseBody};
 
+/// Startup limit for fixtures whose activation is never acknowledged. It is
+/// the test's duration, and must still allow Bun to reach readiness first.
+const ACTIVATION_TIMEOUT: Duration = Duration::from_secs(15);
+
 fn backend_imports() -> (String, String) {
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
@@ -58,8 +62,8 @@ await channel.close();"#,
 #[test]
 fn observes_feedback_activation_acknowledgment_over_the_control_pipe() {
     let (root, _owner, launch) = activation_fixture(ActivationReply::Acknowledge);
-    let mut attempt = BackendAttempt::spawn(launch, Duration::from_secs(10)).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut attempt = BackendAttempt::spawn(launch, POSITIVE_WAIT).unwrap();
+    let deadline = Instant::now() + POSITIVE_WAIT;
     let mut enabled = false;
     loop {
         assert!(Instant::now() < deadline, "Backend attempt did not settle");
@@ -85,8 +89,8 @@ fn observes_feedback_activation_acknowledgment_over_the_control_pipe() {
 #[test]
 fn activation_without_an_acknowledgment_times_out() {
     let (root, _owner, launch) = activation_fixture(ActivationReply::Withhold);
-    let mut attempt = BackendAttempt::spawn(launch, Duration::from_secs(2)).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut attempt = BackendAttempt::spawn(launch, ACTIVATION_TIMEOUT).unwrap();
+    let deadline = Instant::now() + POSITIVE_WAIT;
     let mut ready = false;
     let mut timed_out = false;
     loop {
@@ -154,7 +158,7 @@ await channel.close();"#,
 #[test]
 fn supervisor_waits_for_activation_before_exposing_readiness() {
     let (root, _owner, launch, waiting, release) = delayed_activation_fixture();
-    let attempt = BackendAttempt::spawn(launch, Duration::from_secs(10)).unwrap();
+    let attempt = BackendAttempt::spawn(launch, POSITIVE_WAIT).unwrap();
     let state = Arc::new(Mutex::new(StartupState::default()));
     state.lock().unwrap().begin().unwrap();
     let (shutdown, receiver) = mpsc::channel();
@@ -165,13 +169,13 @@ fn supervisor_waits_for_activation_before_exposing_readiness() {
             worker_state,
             Arc::new(AtomicBool::new(false)),
             receiver,
-            Duration::from_secs(5),
+            POSITIVE_WAIT,
             |_| {},
             |_| Ok(()),
             |_, _| Ok(()),
         )
     });
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = Instant::now() + POSITIVE_WAIT;
     while !waiting.exists() && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(10));
     }
@@ -197,7 +201,7 @@ fn supervisor_waits_for_activation_before_exposing_readiness() {
 #[test]
 fn shutdown_during_activation_never_exposes_readiness() {
     let (root, _owner, launch, waiting, release) = delayed_activation_fixture();
-    let attempt = BackendAttempt::spawn(launch, Duration::from_secs(10)).unwrap();
+    let attempt = BackendAttempt::spawn(launch, POSITIVE_WAIT).unwrap();
     let state = Arc::new(Mutex::new(StartupState::default()));
     state.lock().unwrap().begin().unwrap();
     let (shutdown, receiver) = mpsc::channel();
@@ -208,13 +212,13 @@ fn shutdown_during_activation_never_exposes_readiness() {
             worker_state,
             Arc::new(AtomicBool::new(false)),
             receiver,
-            Duration::from_secs(5),
+            POSITIVE_WAIT,
             |_| {},
             |_| Ok(()),
             |_, _| Ok(()),
         )
     });
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = Instant::now() + POSITIVE_WAIT;
     while !waiting.exists() && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(10));
     }
@@ -235,7 +239,7 @@ fn shutdown_during_activation_never_exposes_readiness() {
 #[test]
 fn supervisor_does_not_expose_readiness_when_activation_times_out() {
     let (root, _owner, launch) = activation_fixture(ActivationReply::Withhold);
-    let attempt = BackendAttempt::spawn(launch, Duration::from_secs(2)).unwrap();
+    let attempt = BackendAttempt::spawn(launch, ACTIVATION_TIMEOUT).unwrap();
     let state = Arc::new(Mutex::new(StartupState::default()));
     state.lock().unwrap().begin().unwrap();
     let (_shutdown, receiver) = mpsc::channel();
@@ -246,7 +250,7 @@ fn supervisor_does_not_expose_readiness_when_activation_times_out() {
             worker_state,
             Arc::new(AtomicBool::new(false)),
             receiver,
-            Duration::from_secs(5),
+            POSITIVE_WAIT,
             |_| {},
             |_| Ok(()),
             |_, _| Ok(()),
@@ -256,7 +260,11 @@ fn supervisor_does_not_expose_readiness_when_activation_times_out() {
     let snapshot = state.lock().unwrap().snapshot();
     assert_eq!(snapshot.phase, StartupPhase::Error);
     assert!(snapshot.endpoint.is_none());
-    assert!(snapshot.message.unwrap().contains("startup timed out"));
+    let message = snapshot.message.unwrap();
+    assert!(
+        message.contains("startup timed out while waiting for conversation feedback"),
+        "{message}"
+    );
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -295,7 +303,7 @@ fn supervises_feedback_and_reports_delivery_failure_without_stopping() {
     let backend = root.join("feedback.ts");
     write_feedback_fixture(&backend);
     launch.arguments[1] = backend.into_os_string();
-    let attempt = BackendAttempt::spawn(launch, Duration::from_secs(10)).unwrap();
+    let attempt = BackendAttempt::spawn(launch, POSITIVE_WAIT).unwrap();
     let state = Arc::new(Mutex::new(StartupState::default()));
     state.lock().unwrap().begin().unwrap();
     let (shutdown, receiver) = mpsc::channel();
@@ -321,7 +329,7 @@ fn supervises_feedback_and_reports_delivery_failure_without_stopping() {
             worker_state,
             Arc::new(AtomicBool::new(false)),
             receiver,
-            Duration::from_secs(5),
+            POSITIVE_WAIT,
             |_| {},
             move |event| {
                 if event.message == "third" {
@@ -338,12 +346,8 @@ fn supervises_feedback_and_reports_delivery_failure_without_stopping() {
             |_, _| Ok(()),
         )
     });
-    let first = feedback_events
-        .recv_timeout(Duration::from_secs(15))
-        .unwrap();
-    let second = feedback_events
-        .recv_timeout(Duration::from_secs(5))
-        .unwrap();
+    let first = feedback_events.recv_timeout(POSITIVE_WAIT).unwrap();
+    let second = feedback_events.recv_timeout(POSITIVE_WAIT).unwrap();
     assert_eq!(first.message, "first");
     assert_eq!(second.message, "second");
     assert_eq!(second.session_id.as_deref(), Some("session"));
@@ -351,8 +355,7 @@ fn supervises_feedback_and_reports_delivery_failure_without_stopping() {
     assert!(second.completion && second.speech && second.sound);
     assert_eq!(second.sound_order, SoundOrder::SoundFirst);
     assert_eq!(second.sound_theme, "");
-    let InvokeResponseBody::Json(body) = offered.recv_timeout(Duration::from_secs(5)).unwrap()
-    else {
+    let InvokeResponseBody::Json(body) = offered.recv_timeout(POSITIVE_WAIT).unwrap() else {
         panic!("expected foreground offer");
     };
     let offer: serde_json::Value = serde_json::from_str(&body).unwrap();

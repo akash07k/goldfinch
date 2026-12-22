@@ -8,8 +8,8 @@ struct DelayedSupervisor {
 }
 
 fn delayed_ready_supervisor(launch: BackendLaunch) -> DelayedSupervisor {
-    let attempt = BackendAttempt::spawn(launch, Duration::from_secs(10))
-        .expect("spawn delayed backend fixture");
+    let attempt =
+        BackendAttempt::spawn(launch, POSITIVE_WAIT).expect("spawn delayed backend fixture");
     let state = Arc::new(Mutex::new(StartupState::default()));
     state
         .lock()
@@ -24,13 +24,13 @@ fn delayed_ready_supervisor(launch: BackendLaunch) -> DelayedSupervisor {
             worker_state,
             Arc::new(AtomicBool::new(false)),
             receiver,
-            Duration::from_secs(5),
+            POSITIVE_WAIT,
             |_| {},
             |_| Ok(()),
             |_, _| Ok(()),
         )
     });
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = Instant::now() + POSITIVE_WAIT * 2;
     loop {
         let snapshot = state
             .lock()
@@ -89,10 +89,7 @@ fn late_quit_reply_is_canceled_before_another_quit_can_proceed() {
     assert!(canceled.recv_timeout(Duration::from_millis(100)).is_err());
     let (reply, duplicate) = mpsc::channel();
     shutdown.send(RuntimeCommand::CheckQuit(reply)).unwrap();
-    let duplicate_error = duplicate
-        .recv_timeout(Duration::from_secs(2))
-        .unwrap()
-        .unwrap_err();
+    let duplicate_error = duplicate.recv_timeout(POSITIVE_WAIT).unwrap().unwrap_err();
     assert!(try_acquire(&owner_name).unwrap().is_none());
     fs::write(root.join("stall-cancel"), b"stall").unwrap();
     fs::write(&release, b"release").unwrap();
@@ -102,20 +99,14 @@ fn late_quit_reply_is_canceled_before_another_quit_can_proceed() {
     }
     let (reply, duplicate) = mpsc::channel();
     shutdown.send(RuntimeCommand::CheckQuit(reply)).unwrap();
-    let cancellation_error = duplicate
-        .recv_timeout(Duration::from_secs(2))
-        .unwrap()
-        .unwrap_err();
+    let cancellation_error = duplicate.recv_timeout(POSITIVE_WAIT).unwrap().unwrap_err();
     fs::write(root.join("cancel-release"), b"release").unwrap();
-    canceled
-        .recv_timeout(Duration::from_secs(5))
-        .unwrap()
-        .unwrap();
+    canceled.recv_timeout(POSITIVE_WAIT).unwrap().unwrap();
     let (reply, result) = mpsc::channel();
     shutdown.send(RuntimeCommand::CheckQuit(reply)).unwrap();
     assert_eq!(
         result
-            .recv_timeout(Duration::from_secs(5))
+            .recv_timeout(POSITIVE_WAIT)
             .unwrap()
             .unwrap()
             .sessions,
@@ -123,10 +114,7 @@ fn late_quit_reply_is_canceled_before_another_quit_can_proceed() {
     );
     let (reply, result) = mpsc::channel();
     shutdown.send(RuntimeCommand::CancelQuit(reply)).unwrap();
-    result
-        .recv_timeout(Duration::from_secs(5))
-        .unwrap()
-        .unwrap();
+    result.recv_timeout(POSITIVE_WAIT).unwrap().unwrap();
     fs::remove_file(&waiting).unwrap();
     fs::remove_file(&release).unwrap();
     let (reply, unanswered) = mpsc::channel();

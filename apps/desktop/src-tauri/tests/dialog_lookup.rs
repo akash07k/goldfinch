@@ -8,6 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use deadlines::{CHILD_LIMIT, POSITIVE_WAIT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, FindWindowW, GetWindowThreadProcessId, HWND_BOTTOM,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
@@ -15,6 +16,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 #[path = "common/cleanup.rs"]
 mod cleanup;
+#[path = "common/deadlines.rs"]
+mod deadlines;
 #[path = "common/dialog.rs"]
 mod dialog;
 #[path = "common/isolated.rs"]
@@ -66,7 +69,7 @@ fn finds_own_window_when_another_process_has_the_same_title() {
         let root = PathBuf::from(root);
         let _window = TestWindow::new(&title(&root));
         fs::write(root.join("ready"), std::process::id().to_string()).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(15);
+        let deadline = Instant::now() + POSITIVE_WAIT;
         while !root.join("done").exists() {
             assert!(
                 Instant::now() < deadline,
@@ -88,10 +91,10 @@ fn finds_own_window_when_another_process_has_the_same_title() {
             &executable,
             ROOT,
             "finds_own_window_when_another_process_has_the_same_title",
-            Duration::from_secs(20),
+            CHILD_LIMIT,
         )
     });
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + POSITIVE_WAIT;
     let child_id = loop {
         if let Some(id) = fs::read_to_string(root.join("ready"))
             .ok()
@@ -127,8 +130,6 @@ fn finds_own_window_when_another_process_has_the_same_title() {
     });
     let finished = fs::write(root.join("done"), b"done");
     let outcome = child.join();
-    let output = outcome.as_ref().map_or("", |(_, output)| output.as_str());
-    cleanup::cleanup(&root, output);
 
     let (status, output) = outcome.expect("Dialog fixture thread failed");
     assert!(
@@ -141,4 +142,5 @@ fn finds_own_window_when_another_process_has_the_same_title() {
     assert_ne!(positioned, 0);
     assert_eq!(first_process, child_id);
     assert_eq!(found.unwrap(), Some(own.0));
+    cleanup::cleanup(&root, &output);
 }

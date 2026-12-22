@@ -176,6 +176,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::test_deadlines::POSITIVE_WAIT;
 
     #[test]
     fn cancellation_unblocks_the_waiter_without_starting() {
@@ -196,10 +197,7 @@ mod tests {
         let worker = thread::spawn(move || send.send(request.ready()).unwrap());
         assert!(receive.recv_timeout(Duration::from_millis(100)).is_err());
         finished.send(()).unwrap();
-        receive
-            .recv_timeout(Duration::from_secs(5))
-            .unwrap()
-            .unwrap();
+        receive.recv_timeout(POSITIVE_WAIT).unwrap().unwrap();
         worker.join().unwrap();
     }
 
@@ -241,12 +239,7 @@ mod tests {
         assert!(receive.recv_timeout(Duration::from_millis(100)).is_err());
         child.stdin.take().unwrap().write_all(&[1]).unwrap();
         assert!(child.wait().unwrap().success());
-        assert!(
-            receive
-                .recv_timeout(Duration::from_secs(5))
-                .unwrap()
-                .unwrap()
-        );
+        assert!(receive.recv_timeout(POSITIVE_WAIT).unwrap().unwrap());
         worker.join().unwrap();
     }
 

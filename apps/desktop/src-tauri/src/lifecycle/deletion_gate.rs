@@ -230,6 +230,7 @@ impl Drop for QuitGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_deadlines::POSITIVE_WAIT;
     use std::{sync::mpsc, thread, time::Duration};
 
     #[test]
@@ -247,7 +248,7 @@ mod tests {
         });
         assert!(receiver.recv_timeout(Duration::from_millis(100)).is_err());
         drop(deletion);
-        receiver.recv_timeout(Duration::from_secs(2)).unwrap();
+        receiver.recv_timeout(POSITIVE_WAIT).unwrap();
         worker.join().unwrap();
         assert!(gate.begin_deletion().is_ok());
     }
@@ -292,7 +293,7 @@ mod tests {
         assert!(receiver.recv_timeout(Duration::from_millis(100)).is_err());
         assert!(gate.is_deleting().unwrap());
         drop(operation);
-        receiver.recv_timeout(Duration::from_secs(2)).unwrap();
+        receiver.recv_timeout(POSITIVE_WAIT).unwrap();
         worker.join().unwrap();
         assert!(!gate.is_deleting().unwrap());
     }

@@ -1,12 +1,10 @@
-use std::{
-    sync::{Arc, Mutex, mpsc},
-    time::Duration,
-};
+use std::sync::{Arc, Mutex, mpsc};
 
 use super::{
     FeedbackDelivery, SoundThemes, SoundWorker, SpeechWorker, StartupState, speech_tests::feedback,
 };
 use crate::speech_worker::SpeechDelivery;
+use crate::test_deadlines::POSITIVE_WAIT;
 use tauri::ipc::{Channel, InvokeResponseBody};
 
 type FeedbackFixture = (
@@ -53,8 +51,7 @@ fn hold_sound(delivery: &FeedbackDelivery) -> (mpsc::Receiver<()>, mpsc::Sender<
 }
 
 fn offer(received: &mpsc::Receiver<InvokeResponseBody>) -> serde_json::Value {
-    let InvokeResponseBody::Json(body) = received.recv_timeout(Duration::from_secs(2)).unwrap()
-    else {
+    let InvokeResponseBody::Json(body) = received.recv_timeout(POSITIVE_WAIT).unwrap() else {
         panic!("expected foreground offer");
     };
     serde_json::from_str(&body).unwrap()
@@ -78,7 +75,7 @@ fn delayed_local_feedback_uses_latest_name_and_remote_selection_then_native_fall
     event.session_label = Some("Example".into());
     event.sound = true;
     delivery.deliver(event, || Ok(true)).unwrap();
-    playing.recv_timeout(Duration::from_secs(2)).unwrap();
+    playing.recv_timeout(POSITIVE_WAIT).unwrap();
     delivery
         .update_session_name("session".into(), Some("Renamed: session".into()))
         .unwrap();
@@ -97,7 +94,7 @@ fn delayed_local_feedback_uses_latest_name_and_remote_selection_then_native_fall
         .unwrap();
     delivery.acknowledge(connection, 1, false, false).unwrap();
     assert_eq!(
-        speech.recv_timeout(Duration::from_secs(2)).unwrap(),
+        speech.recv_timeout(POSITIVE_WAIT).unwrap(),
         "Session Final: Response finished."
     );
     assert!(speech.try_recv().is_err());
@@ -112,7 +109,7 @@ fn delayed_remote_to_local_and_repeat_reassess_local_identity() {
     event.session_label = Some("Example".into());
     event.sound = true;
     delivery.deliver(event, || Ok(true)).unwrap();
-    playing.recv_timeout(Duration::from_secs(2)).unwrap();
+    playing.recv_timeout(POSITIVE_WAIT).unwrap();
     *remote.lock().unwrap() = None;
     delivery
         .update_session_name("session".into(), Some("Renamed".into()))
@@ -145,7 +142,7 @@ fn delayed_remote_to_local_and_repeat_reassess_local_identity() {
     );
     delivery.repeat_latest().unwrap();
     assert_eq!(
-        speech.recv_timeout(Duration::from_secs(2)).unwrap(),
+        speech.recv_timeout(POSITIVE_WAIT).unwrap(),
         "Local: Session Renamed: Response finished."
     );
     assert_eq!(delivery.latest().unwrap(), before);
@@ -159,7 +156,7 @@ fn removed_session_is_not_shortened_or_rendered_with_its_old_name() {
     event.session_label = Some("Example".into());
     event.sound = true;
     delivery.deliver(event, || Ok(true)).unwrap();
-    playing.recv_timeout(Duration::from_secs(2)).unwrap();
+    playing.recv_timeout(POSITIVE_WAIT).unwrap();
     delivery
         .update_session_name("session".into(), None)
         .unwrap();
@@ -180,7 +177,7 @@ fn old_attempt_never_uses_a_new_attempts_same_id_name_or_replaces_newer_history(
     event.session_label = Some("Example".into());
     event.sound = true;
     delivery.deliver(event, || Ok(true)).unwrap();
-    playing.recv_timeout(Duration::from_secs(2)).unwrap();
+    playing.recv_timeout(POSITIVE_WAIT).unwrap();
     delivery.reset_session_names().unwrap();
     delivery
         .update_session_name("session".into(), Some("Different attempt".into()))

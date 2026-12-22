@@ -15,9 +15,13 @@ use app_lib::{
     startup_owner::{StartupOwner, acquire},
     window_owner::{mark_until_destroyed, request_show},
 };
+use deadlines::POSITIVE_WAIT;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW,
 };
+
+#[path = "common/deadlines.rs"]
+mod deadlines;
 
 fn unique_name() -> String {
     format!(
@@ -35,7 +39,7 @@ fn second_process_discovers_the_owner_without_acquiring_the_mutex() {
     if let Some(name) = std::env::var_os("GOLDFINCH_STARTUP_TEST") {
         let name = name.to_str().unwrap();
         let StartupOwner::Existing(window) =
-            acquire(&format!("Local\\{name}"), name, Duration::from_secs(2)).unwrap()
+            acquire(&format!("Local\\{name}"), name, POSITIVE_WAIT).unwrap()
         else {
             panic!("The second process acquired ownership");
         };
@@ -44,7 +48,7 @@ fn second_process_discovers_the_owner_without_acquiring_the_mutex() {
     }
 
     let name = unique_name();
-    let owner = acquire(&format!("Local\\{name}"), &name, Duration::from_secs(2)).unwrap();
+    let owner = acquire(&format!("Local\\{name}"), &name, POSITIVE_WAIT).unwrap();
     assert!(matches!(owner, StartupOwner::Owner(_)));
     let class: Vec<u16> = "STATIC".encode_utf16().chain([0]).collect();
     // SAFETY: Both strings are null-terminated and the optional handles are null.
@@ -111,7 +115,7 @@ fn second_process_discovers_the_owner_without_acquiring_the_mutex() {
 fn a_held_owner_without_a_window_times_out() {
     let name = unique_name();
     let mutex = format!("Local\\{name}");
-    let _owner = acquire(&mutex, &name, Duration::from_secs(1)).unwrap();
+    let _owner = acquire(&mutex, &name, POSITIVE_WAIT).unwrap();
     let Err(error) = acquire(&mutex, &name, Duration::from_millis(50)) else {
         panic!("a second owner was admitted");
     };
@@ -122,7 +126,7 @@ fn a_held_owner_without_a_window_times_out() {
 fn second_launch_waits_for_a_window_still_being_created() {
     let name = unique_name();
     let mutex = format!("Local\\{name}");
-    let _owner = acquire(&mutex, &name, Duration::from_secs(1)).unwrap();
+    let _owner = acquire(&mutex, &name, POSITIVE_WAIT).unwrap();
     let (release, received) = std::sync::mpsc::channel();
     let marker = name.clone();
     let thread = std::thread::spawn(move || {
@@ -154,13 +158,13 @@ fn second_launch_waits_for_a_window_still_being_created() {
             |_, _| false,
         )
         .unwrap();
-        received.recv_timeout(Duration::from_secs(3)).unwrap();
+        received.recv_timeout(POSITIVE_WAIT).unwrap();
         // SAFETY: The window was created on this thread and has not been destroyed.
         let destroyed = unsafe { DestroyWindow(window) };
         assert_ne!(destroyed, 0);
     });
     assert!(matches!(
-        acquire(&mutex, &name, Duration::from_secs(2)).unwrap(),
+        acquire(&mutex, &name, POSITIVE_WAIT).unwrap(),
         StartupOwner::Existing(_)
     ));
     release.send(()).unwrap();
@@ -171,13 +175,13 @@ fn second_launch_waits_for_a_window_still_being_created() {
 fn ownership_can_be_reacquired_after_the_old_owner_exits() {
     let name = unique_name();
     let mutex = format!("Local\\{name}");
-    let owner = acquire(&mutex, &name, Duration::from_secs(1)).unwrap();
+    let owner = acquire(&mutex, &name, POSITIVE_WAIT).unwrap();
     let thread = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(50));
         drop(owner);
     });
     assert!(matches!(
-        acquire(&mutex, &name, Duration::from_secs(2)).unwrap(),
+        acquire(&mutex, &name, POSITIVE_WAIT).unwrap(),
         StartupOwner::Owner(_)
     ));
     thread.join().unwrap();

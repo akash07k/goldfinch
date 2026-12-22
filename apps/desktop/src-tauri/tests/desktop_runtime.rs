@@ -14,14 +14,17 @@ use app_lib::{
     session_owner::try_acquire,
     startup_state::{StartupPhase, StartupSnapshot},
 };
+use deadlines::{CHILD_LIMIT, ExitOnPanic, POSITIVE_WAIT};
 use tauri::utils::config::AppDirectoriesOverride;
 
 mod common;
+#[path = "common/deadlines.rs"]
+mod deadlines;
 #[path = "common/isolated.rs"]
 mod isolated;
 
 fn wait_for(runtime: &DesktopRuntime, phase: StartupPhase) -> StartupSnapshot {
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + POSITIVE_WAIT;
     loop {
         let snapshot = runtime.snapshot().expect("read desktop startup snapshot");
         if snapshot.phase == phase && (phase != StartupPhase::Error || snapshot.retry_allowed) {
@@ -49,6 +52,7 @@ fn retries_payload_failure_with_same_root_and_real_backend() {
             .setup(move |app| {
                 let handle = app.handle().clone();
                 thread::spawn(move || {
+                    let _exit = ExitOnPanic;
                     let _owner = owner;
                     let paths = StartupPaths {
                         package_root: root.join("package"),
@@ -96,13 +100,13 @@ fn retries_payload_failure_with_same_root_and_real_backend() {
         &std::env::current_exe().unwrap(),
         ROOT,
         "retries_payload_failure_with_same_root_and_real_backend",
-        Duration::from_secs(45),
+        CHILD_LIMIT,
         Some(&environment),
     );
     let finished = root.join("finished").is_file();
-    fs::remove_dir_all(root).unwrap();
     assert!(
         status.is_some_and(|status| status.success()) && finished,
         "isolated startup failed (status {status:?}):\n{output}"
     );
+    fs::remove_dir_all(root).unwrap();
 }

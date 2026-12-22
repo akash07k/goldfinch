@@ -183,7 +183,7 @@ fn run<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
+    use crate::test_deadlines::POSITIVE_WAIT;
 
     #[test]
     fn retries_a_transient_stop_immediately() {
@@ -397,18 +397,12 @@ mod tests {
                 pause_ms: Some(0),
             })
             .unwrap();
+        assert_eq!(received.recv_timeout(POSITIVE_WAIT).unwrap(), "stop");
         assert_eq!(
-            received.recv_timeout(Duration::from_secs(1)).unwrap(),
-            "stop"
-        );
-        assert_eq!(
-            received.recv_timeout(Duration::from_secs(1)).unwrap(),
+            received.recv_timeout(POSITIVE_WAIT).unwrap(),
             "resolved Cannot stop generation sound: temporary failure"
         );
-        assert_eq!(
-            received.recv_timeout(Duration::from_secs(1)).unwrap(),
-            "start 3"
-        );
+        assert_eq!(received.recv_timeout(POSITIVE_WAIT).unwrap(), "start 3");
         drop(sender);
         worker.join().unwrap();
         assert_eq!(received.recv().unwrap(), "stop");

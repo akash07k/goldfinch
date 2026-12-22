@@ -77,6 +77,40 @@ pub(crate) fn prepare_payload(root: &Path) -> String {
     version
 }
 
+pub(crate) fn clone_payload(template: &Path, root: &Path) {
+    fn copy(source: &Path, target: &Path) {
+        fs::create_dir_all(target).expect("create cloned test payload directory");
+        for entry in fs::read_dir(source).expect("read test payload directory") {
+            let entry = entry.expect("read test payload entry");
+            let source = entry.path();
+            let target = target.join(entry.file_name());
+            if entry
+                .file_type()
+                .expect("read test payload entry type")
+                .is_dir()
+            {
+                copy(&source, &target);
+            } else {
+                fs::create_dir_all(target.parent().expect("test payload parent"))
+                    .expect("create test payload entry parent");
+                let link = source.file_name().is_some_and(|name| name == "bun.exe")
+                    || source.file_name().is_some_and(|name| name == "backend.exe");
+                let copied = if link {
+                    fs::hard_link(&source, &target)
+                        .or_else(|_| fs::copy(&source, &target).map(|_| ()))
+                } else {
+                    fs::copy(&source, &target).map(|_| ())
+                };
+                copied.unwrap_or_else(|error| {
+                    panic!("Cannot clone {}: {error}", source.display());
+                });
+            }
+        }
+    }
+
+    copy(&template.join("package"), &root.join("package"));
+}
+
 fn prepare_pi_assets(package: &Path) {
     let pi = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")

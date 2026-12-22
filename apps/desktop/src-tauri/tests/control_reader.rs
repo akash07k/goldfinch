@@ -4,7 +4,6 @@
 use std::{
     fs::OpenOptions,
     io::{self, Write},
-    time::Duration,
 };
 
 use app_lib::{
@@ -12,6 +11,10 @@ use app_lib::{
     control_pipe::{ControlPipe, interrupt_pending_accept},
     control_reader::{ControlEvent, ControlReader},
 };
+use deadlines::POSITIVE_WAIT;
+
+#[path = "common/deadlines.rs"]
+mod deadlines;
 
 fn name(test: &str) -> String {
     format!(
@@ -32,13 +35,13 @@ fn delivers_messages_and_observes_clean_disconnect() {
     client
         .write_all(b"\0\0\0\x15{\"type\":\"owner-held\"}")
         .unwrap();
-    match reader.recv_timeout(Duration::from_secs(5)).unwrap() {
+    match reader.recv_timeout(POSITIVE_WAIT).unwrap() {
         ControlEvent::Message(message) => assert_eq!(message, BackendControl::OwnerHeld {}),
         _ => panic!("Expected an owner-held message"),
     }
     drop(client);
     assert!(matches!(
-        reader.recv_timeout(Duration::from_secs(5)).unwrap(),
+        reader.recv_timeout(POSITIVE_WAIT).unwrap(),
         ControlEvent::Closed
     ));
     reader.finish().unwrap();
@@ -57,12 +60,12 @@ fn reports_a_truncated_frame() {
         .write_all(b"\0\0\0\x15{\"type\":\"owner-held\"}")
         .unwrap();
     assert!(matches!(
-        reader.recv_timeout(Duration::from_secs(5)).unwrap(),
+        reader.recv_timeout(POSITIVE_WAIT).unwrap(),
         ControlEvent::Message(BackendControl::OwnerHeld {})
     ));
     client.write_all(b"\0\0\0\x15{\"type").unwrap();
     drop(client);
-    match reader.recv_timeout(Duration::from_secs(5)).unwrap() {
+    match reader.recv_timeout(POSITIVE_WAIT).unwrap() {
         ControlEvent::Failed { error, connected } => {
             assert!(connected);
             assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
@@ -78,7 +81,7 @@ fn pending_accept_can_be_interrupted_after_child_exit() {
     let reader = ControlReader::start(ControlPipe::create(&name).unwrap(), 0);
     interrupt_pending_accept(&name).unwrap();
     assert!(matches!(
-        reader.recv_timeout(Duration::from_secs(5)).unwrap(),
+        reader.recv_timeout(POSITIVE_WAIT).unwrap(),
         ControlEvent::Failed {
             connected: false,
             ..

@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_deadlines::POSITIVE_WAIT;
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -142,11 +143,33 @@ fn damaged_managed_packages_still_report_update_errors() {
 
 #[test]
 fn public_github_update_check_does_not_send_credentials() {
+    const CHILD: &str = "GOLDFINCH_UPDATE_CREDENTIAL_CHILD";
+    const TOKEN: &str = "planted-update-token";
+    if std::env::var_os(CHILD).is_none() {
+        // A child carries the planted tokens so this process's environment stays untouched.
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "updates::tests::public_github_update_check_does_not_send_credentials",
+            ])
+            .env(CHILD, "1")
+            .env("GITHUB_TOKEN", TOKEN)
+            .env("GH_TOKEN", TOKEN)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("running 1 test"),
+            "{stdout}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let address = listener.local_addr().unwrap();
     let server = thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + POSITIVE_WAIT;
         let (mut stream, _) = loop {
             match listener.accept() {
                 Ok(connection) => break connection,
@@ -161,8 +184,9 @@ fn public_github_update_check_does_not_send_credentials() {
             }
         };
         stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
+            .set_nonblocking(false)
+            .expect("make accepted fixture stream blocking");
+        stream.set_read_timeout(Some(POSITIVE_WAIT)).unwrap();
         let mut request = Vec::new();
         let mut chunk = [0; 1024];
         while !request.ends_with(b"\r\n\r\n") {
@@ -189,6 +213,7 @@ fn public_github_update_check_does_not_send_credentials() {
     };
     assert!(message.contains("No usable update feed"));
     assert!(!request.to_ascii_lowercase().contains("\r\nauthorization:"));
+    assert!(!request.contains(TOKEN));
 }
 
 fn github_fixture_feed(version: &str) -> String {
@@ -260,7 +285,7 @@ fn github_release_fixture() -> (String, mpsc::Sender<()>, thread::JoinHandle<Vec
                 }]
             }
         ]);
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let deadline = Instant::now() + POSITIVE_WAIT;
         while stopped.try_recv().is_err() && Instant::now() < deadline {
             let (mut stream, _) = match listener.accept() {
                 Ok(connection) => connection,
@@ -271,9 +296,7 @@ fn github_release_fixture() -> (String, mpsc::Sender<()>, thread::JoinHandle<Vec
                 Err(error) => panic!("Cannot accept fixture request: {error}"),
             };
             stream.set_nonblocking(false).unwrap();
-            stream
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .unwrap();
+            stream.set_read_timeout(Some(POSITIVE_WAIT)).unwrap();
             let mut request = Vec::new();
             let mut chunk = [0; 1024];
             while !request.ends_with(b"\r\n\r\n") {

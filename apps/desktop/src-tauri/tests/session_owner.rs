@@ -31,8 +31,10 @@ fn owner_blocks_another_process_until_released() {
         .output()
         .unwrap();
     assert!(
-        output.status.success(),
-        "second process failed: {}",
+        output.status.success()
+            && String::from_utf8_lossy(&output.stdout).contains("running 1 test"),
+        "second process failed: {}{}",
+        String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
     drop(owner);

@@ -25,8 +25,12 @@ use app_lib::{
 #[path = "common/cleanup.rs"]
 mod cleanup;
 mod common;
+#[path = "common/deadlines.rs"]
+mod deadlines;
 #[path = "common/isolated.rs"]
 mod isolated;
+
+use deadlines::{CHILD_LIMIT, POSITIVE_WAIT};
 
 fn unique() -> String {
     format!(
@@ -62,7 +66,7 @@ fn startup_timeout_stops_the_child_and_observes_its_exit() {
         Duration::from_millis(100),
     )
     .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + POSITIVE_WAIT;
     let mut timed_out = false;
     loop {
         assert!(Instant::now() < deadline, "Backend timeout did not settle");
@@ -111,7 +115,7 @@ fn bun() -> PathBuf {
 }
 
 fn wait_for_exit(child: &mut BackendChild) -> ExitStatus {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + POSITIVE_WAIT;
     loop {
         if let Some(status) = child.try_wait().expect("poll backend child") {
             return status;
@@ -182,11 +186,11 @@ fn supplies_bundled_resources_without_overriding_configured_pi_path() {
             &std::env::current_exe().unwrap(),
             ISOLATED,
             "supplies_bundled_resources_without_overriding_configured_pi_path",
-            Duration::from_secs(30),
+            CHILD_LIMIT,
             Some(&environment),
         );
-        cleanup::cleanup(&root, &output);
         assert!(status.is_some_and(|status| status.success()), "{output}");
+        cleanup::cleanup(&root, &output);
     }
 }
 
@@ -207,11 +211,11 @@ fn run_real_child_isolated() {
         &std::env::current_exe().expect("locate current test executable"),
         ISOLATED,
         "real_child_uses_authenticated_control_and_shuts_down",
-        Duration::from_secs(30),
+        CHILD_LIMIT,
         Some(&environment),
     );
-    cleanup::cleanup(&root, &output);
     assert!(status.is_some_and(|status| status.success()), "{output}");
+    cleanup::cleanup(&root, &output);
 }
 
 #[test]
@@ -237,7 +241,7 @@ fn real_child_uses_authenticated_control_and_shuts_down() {
     let arguments = vec!["--no-install".into(), wrapper.into_os_string()];
     let mut child = BackendChild::spawn(&bun(), &arguments, &owner_name, &pipe_name, None).unwrap();
     let reader = ControlReader::start(pipe, child.id());
-    let first = match reader.recv_timeout(Duration::from_secs(10)) {
+    let first = match reader.recv_timeout(POSITIVE_WAIT) {
         Ok(ControlEvent::Message(message)) => message,
         Ok(ControlEvent::Failed { error, .. }) => panic!("Control pipe failed: {error}"),
         Ok(ControlEvent::Closed) => panic!("Control pipe closed before startup"),
@@ -270,14 +274,14 @@ fn real_child_uses_authenticated_control_and_shuts_down() {
             app_version: "0.1.0",
         })
         .unwrap();
-    let ControlEvent::Message(level) = reader.recv_timeout(Duration::from_secs(10)).unwrap() else {
+    let ControlEvent::Message(level) = reader.recv_timeout(POSITIVE_WAIT).unwrap() else {
         panic!("Missing log level");
     };
     assert_eq!(
         handshake.accept(level).unwrap(),
         HandshakeAction::SetLogLevel(false)
     );
-    let ControlEvent::Message(ready) = reader.recv_timeout(Duration::from_secs(10)).unwrap() else {
+    let ControlEvent::Message(ready) = reader.recv_timeout(POSITIVE_WAIT).unwrap() else {
         panic!("Missing readiness");
     };
     let HandshakeAction::Ready(endpoint) = handshake.accept(ready).unwrap() else {
@@ -286,9 +290,7 @@ fn real_child_uses_authenticated_control_and_shuts_down() {
     child.discard_startup_tail().unwrap();
     let address = endpoint.strip_prefix("http://").unwrap();
     let mut request = TcpStream::connect(address).unwrap();
-    request
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
+    request.set_read_timeout(Some(POSITIVE_WAIT)).unwrap();
     request
         .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
         .unwrap();
@@ -343,11 +345,11 @@ fn compiled_child_uses_authenticated_control_and_shuts_down() {
             &std::env::current_exe().unwrap(),
             ISOLATED,
             "compiled_child_uses_authenticated_control_and_shuts_down",
-            Duration::from_secs(30),
+            CHILD_LIMIT,
             Some(&environment),
         );
-        cleanup::cleanup(&root, &output);
         assert!(status.is_some_and(|status| status.success()), "{output}");
+        cleanup::cleanup(&root, &output);
         return;
     }
     let id = unique();
@@ -375,7 +377,7 @@ fn compiled_child_uses_authenticated_control_and_shuts_down() {
     )
     .unwrap();
     let reader = ControlReader::start(pipe, child.id());
-    let ControlEvent::Message(first) = reader.recv_timeout(Duration::from_secs(10)).unwrap() else {
+    let ControlEvent::Message(first) = reader.recv_timeout(POSITIVE_WAIT).unwrap() else {
         panic!("Missing owner handshake");
     };
     let mut handshake = StartupHandshake::default();
@@ -390,14 +392,14 @@ fn compiled_child_uses_authenticated_control_and_shuts_down() {
             app_version: "0.1.0",
         })
         .unwrap();
-    let ControlEvent::Message(level) = reader.recv_timeout(Duration::from_secs(10)).unwrap() else {
+    let ControlEvent::Message(level) = reader.recv_timeout(POSITIVE_WAIT).unwrap() else {
         panic!("Missing log level");
     };
     assert_eq!(
         handshake.accept(level).unwrap(),
         HandshakeAction::SetLogLevel(false)
     );
-    let ControlEvent::Message(ready) = reader.recv_timeout(Duration::from_secs(10)).unwrap() else {
+    let ControlEvent::Message(ready) = reader.recv_timeout(POSITIVE_WAIT).unwrap() else {
         panic!("Missing readiness");
     };
     assert!(matches!(

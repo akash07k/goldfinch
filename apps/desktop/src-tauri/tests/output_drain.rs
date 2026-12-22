@@ -1,10 +1,31 @@
 //! Tests for draining backend child output.
 use std::{
     io::{self, Read, Write},
-    process::{Command, Stdio},
+    process::{Child, Command, ExitStatus, Stdio},
+    thread,
+    time::{Duration, Instant},
 };
 
 use app_lib::output_drain::OutputDrains;
+use deadlines::POSITIVE_WAIT;
+
+#[path = "common/deadlines.rs"]
+mod deadlines;
+
+fn wait_for_exit(child: &mut Child) -> ExitStatus {
+    let deadline = Instant::now() + POSITIVE_WAIT;
+    loop {
+        if let Some(status) = child.try_wait().expect("inspect child status") {
+            return status;
+        }
+        if Instant::now() >= deadline {
+            child.kill().expect("kill timed-out output fixture");
+            child.wait().expect("reap timed-out output fixture");
+            panic!("Output drain fixture did not exit");
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+}
 
 #[test]
 fn drains_both_child_streams_and_keeps_only_the_startup_tail() {
@@ -35,7 +56,7 @@ fn drains_both_child_streams_and_keeps_only_the_startup_tail() {
     let mut input = child.stdin.take().unwrap();
     input.write_all(b"still responsive").unwrap();
     drop(input);
-    assert!(child.wait().unwrap().success());
+    assert!(wait_for_exit(&mut child).success());
     let tail = drains.finish().unwrap();
     assert_eq!(tail.len(), 16 * 1024);
     assert!(tail.ends_with(b"end-of-startup"));

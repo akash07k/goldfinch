@@ -20,7 +20,7 @@ fn remote_selection_keeps_local_alive_and_guards_quit() {
             "remote-local-quit",
             "RemoteLocalQuit",
             move |handle| {
-                let deadline = Instant::now() + Duration::from_secs(30);
+                let deadline = Instant::now() + POSITIVE_WAIT;
                 let local = ready_endpoint(&handle, deadline);
                 eprintln!("Remote-switch fixture: local frontend ready");
                 fs::write(worker_root.join("local-endpoint"), &local).unwrap();
@@ -78,7 +78,7 @@ fn remote_selection_keeps_local_alive_and_guards_quit() {
                 wait_for_fragment(&window, "released", deadline);
                 bootstrap::request_quit(handle.clone(), handle.state()).unwrap();
                 answer_dialog(wait_for_dialog(), IDOK);
-                let finish_deadline = Instant::now() + Duration::from_secs(12);
+                let finish_deadline = Instant::now() + POSITIVE_WAIT;
                 while Instant::now() < finish_deadline {
                     thread::sleep(Duration::from_millis(100));
                 }
@@ -122,12 +122,8 @@ fn run_remote_switch_case() {
     let server = thread::spawn(move || {
         while !server_stopping.load(Ordering::SeqCst) {
             match remote.accept() {
-                Ok((mut stream, _)) => {
-                    let mut request = [0; 1024];
-                    let _ = stream.read(&mut request);
-                    let _ = stream.write_all(
-                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
-                    );
+                Ok((stream, _)) => {
+                    thread::spawn(move || answer_remote_request(stream));
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                     thread::sleep(Duration::from_millis(10));
@@ -171,7 +167,7 @@ fn run_remote_switch_case() {
         &executable,
         ROOT,
         "remote_switch::remote_selection_keeps_local_alive_and_guards_quit",
-        Duration::from_secs(60),
+        CHILD_LIMIT,
         Some(&environment),
     );
     let local = fs::read_to_string(root.join("local-endpoint")).ok();
@@ -185,13 +181,34 @@ fn run_remote_switch_case() {
     let remote_alive = get(&endpoint, "/ping").contains("200 OK");
     stopping.store(true, Ordering::SeqCst);
     server.join().expect("join remote fixture server");
-    cleanup::cleanup(&root, &output);
     assert!(
         status.is_some_and(|status| status.success()),
         "Remote-switch child status: {status:?}\n{output}"
     );
     assert!(local_closed, "Local did not shut down: {output}");
     assert!(remote_alive, "The remote backend stopped: {output}");
+    cleanup::cleanup(&root, &output);
+}
+
+// An idle preconnection must not delay other requests, and closing before the
+// request is read would reset the connection.
+fn answer_remote_request(mut stream: TcpStream) {
+    // Windows accepted sockets inherit the listener's nonblocking mode.
+    if stream.set_nonblocking(false).is_err()
+        || stream.set_read_timeout(Some(POSITIVE_WAIT)).is_err()
+    {
+        return;
+    }
+    let mut request = Vec::new();
+    let mut chunk = [0; 1024];
+    while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+        match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => return,
+            Ok(length) => request.extend_from_slice(&chunk[..length]),
+        }
+    }
+    let _ =
+        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
 }
 
 fn write_remote_frontend(package: &Path) {

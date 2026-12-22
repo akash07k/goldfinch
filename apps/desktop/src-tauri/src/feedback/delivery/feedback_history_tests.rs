@@ -1,6 +1,7 @@
 use super::super::{SpeechWorker, speech_tests};
 use super::*;
 use crate::startup_state::StartupState;
+use crate::test_deadlines::POSITIVE_WAIT;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use windows_sys::Win32::{
@@ -30,20 +31,13 @@ fn repeat_checks_the_history_snapshot_and_uses_native_speech() {
     assert!(!delivery.repeat_latest_if_current(document, 1).unwrap());
     assert!(received.try_recv().is_err());
     assert!(delivery.repeat_latest_if_current(document, 2).unwrap());
-    assert_eq!(
-        received
-            .recv_timeout(std::time::Duration::from_secs(2))
-            .unwrap(),
-        "Newer"
-    );
+    assert_eq!(received.recv_timeout(POSITIVE_WAIT).unwrap(), "Newer");
     delivery.reset_sequence_document().unwrap();
     assert!(!delivery.repeat_latest_if_current(document, 2).unwrap());
     assert_eq!(delivery.latest().unwrap().unwrap().message, "Newer");
     delivery.repeat_unavailable().unwrap();
     assert_eq!(
-        received
-            .recv_timeout(std::time::Duration::from_secs(2))
-            .unwrap(),
+        received.recv_timeout(POSITIVE_WAIT).unwrap(),
         "Cannot repeat: announcement history may be incomplete."
     );
     assert_eq!(delivery.latest().unwrap().unwrap().message, "Newer");

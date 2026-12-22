@@ -4,19 +4,38 @@
 use std::{
     fs::OpenOptions,
     io::{self, Read, Write},
-    process::{Command, Stdio},
+    process::{Child, Command, ExitStatus, Stdio},
     sync::mpsc,
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use app_lib::{
     control_frame::read_frame,
     control_pipe::{ControlPipe, interrupt_pending_accept},
 };
+use deadlines::POSITIVE_WAIT;
+
+#[path = "common/deadlines.rs"]
+mod deadlines;
 
 fn name(test: &str) -> String {
     format!(r"\\.\pipe\goldfinch-test-{}-{test}", std::process::id())
+}
+
+fn wait_for_exit(child: &mut Child) -> ExitStatus {
+    let deadline = Instant::now() + POSITIVE_WAIT;
+    loop {
+        if let Some(status) = child.try_wait().expect("inspect child status") {
+            return status;
+        }
+        if Instant::now() >= deadline {
+            child.kill().expect("kill timed-out control pipe child");
+            child.wait().expect("reap timed-out control pipe child");
+            panic!("Control pipe child did not exit");
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
 }
 
 #[test]
@@ -83,23 +102,35 @@ fn accepts_a_real_owned_child() {
     let expected_pid = child.id();
     let (sender, receiver) = mpsc::sync_channel(1);
     let server = thread::spawn(move || sender.send(pipe.accept(expected_pid)));
-    let accepted = match receiver.recv_timeout(Duration::from_secs(10)) {
+    let accepted = match receiver.recv_timeout(POSITIVE_WAIT) {
         Ok(result) => result.unwrap(),
         Err(error) => {
             let _ = OpenOptions::new().read(true).write(true).open(name);
             drop(child.stdin.take());
-            child.wait().unwrap();
+            wait_for_exit(&mut child);
             server.join().unwrap().unwrap();
             panic!("Child did not connect: {error}");
         }
     };
     let mut reader = accepted;
+    let (frame_sender, frame_receiver) = mpsc::sync_channel(1);
+    let frame_reader = thread::spawn(move || {
+        frame_sender.send(read_frame(&mut reader)).unwrap();
+    });
+    let frame = frame_receiver.recv_timeout(POSITIVE_WAIT);
+    if let Err(error) = frame {
+        child.kill().expect("kill timed-out control pipe child");
+        child.wait().expect("reap timed-out control pipe child");
+        frame_reader.join().unwrap();
+        panic!("Control pipe frame was not readable: {error}");
+    }
     assert_eq!(
-        read_frame(&mut reader).unwrap().unwrap(),
+        frame.unwrap().unwrap().unwrap(),
         br#"{"type":"owner-held"}"#
     );
     drop(child.stdin.take());
-    assert!(child.wait().unwrap().success());
+    assert!(wait_for_exit(&mut child).success());
+    frame_reader.join().unwrap();
     server.join().unwrap().unwrap();
 }
 

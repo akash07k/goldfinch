@@ -11,6 +11,7 @@ use tauri::ipc::InvokeResponseBody;
 
 use super::*;
 use crate::feedback_coordinator::{FeedbackKind, SoundOrder};
+use crate::test_deadlines::POSITIVE_WAIT;
 
 fn feedback() -> ConversationFeedback {
     ConversationFeedback {
@@ -128,7 +129,7 @@ fn sound_first_waits_then_routes_to_the_current_connection_even_on_failure() {
             Ok(true)
         })
         .unwrap();
-    playing.recv_timeout(Duration::from_secs(2)).unwrap();
+    playing.recv_timeout(POSITIVE_WAIT).unwrap();
     assert!(
         first_received
             .recv_timeout(Duration::from_millis(50))
@@ -144,10 +145,8 @@ fn sound_first_waits_then_routes_to_the_current_connection_even_on_failure() {
         .unwrap();
     foreground.store(true, Ordering::SeqCst);
     release.send(()).unwrap();
-    assert!(check.recv_timeout(Duration::from_secs(2)).unwrap());
-    let InvokeResponseBody::Json(body) = second_received
-        .recv_timeout(Duration::from_secs(2))
-        .unwrap()
+    assert!(check.recv_timeout(POSITIVE_WAIT).unwrap());
+    let InvokeResponseBody::Json(body) = second_received.recv_timeout(POSITIVE_WAIT).unwrap()
     else {
         panic!("expected JSON offer");
     };
@@ -188,7 +187,7 @@ fn simultaneous_speech_does_not_wait_for_sound() {
     event.sound = true;
     event.sound_order = SoundOrder::Simultaneous;
     delivery.deliver(event, || Ok(true)).unwrap();
-    playing.recv_timeout(Duration::from_secs(2)).unwrap();
-    received.recv_timeout(Duration::from_secs(2)).unwrap();
+    playing.recv_timeout(POSITIVE_WAIT).unwrap();
+    received.recv_timeout(POSITIVE_WAIT).unwrap();
     release.send(()).unwrap();
 }

@@ -19,11 +19,14 @@ use app_lib::{
     session_owner::try_acquire,
     startup_state::StartupPhase,
 };
+use deadlines::{CHILD_LIMIT, ExitOnPanic, POSITIVE_WAIT};
 use tauri::{Manager, WebviewWindowBuilder, utils::config::AppDirectoriesOverride};
 
 #[path = "common/cleanup.rs"]
 mod cleanup;
 mod common;
+#[path = "common/deadlines.rs"]
+mod deadlines;
 #[path = "common/isolated.rs"]
 mod isolated;
 
@@ -31,16 +34,16 @@ const ROOT: &str = "GOLDFINCH_EMBEDDED_BRIDGE_TEST_ROOT";
 
 const EMBEDDED_PROOF_SCRIPT: &str = r##"(async () => {
                                     try {
-                                        for (let i = 0; i < 250 && !window.__TAURI__?.core; i++)
+                                        for (let i = 0; i < 1500 && !window.__TAURI__?.core; i++)
                                             await new Promise(resolve => setTimeout(resolve, 20));
                                         const root = document.getElementById("root");
-                                        for (let i = 0; i < 250 && !root?.childElementCount; i++)
+                                        for (let i = 0; i < 1500 && !root?.childElementCount; i++)
                                             await new Promise(resolve => setTimeout(resolve, 20));
                                         if (!root?.childElementCount) throw new Error("The frontend did not render");
                                         const invoke = window.__TAURI__.core.invoke;
                                         await invoke("plugin:desktop|action", { action: "probe" });
                                         const foreign = new Promise((resolve, reject) => {
-                                            const timer = setTimeout(() => reject(new Error("Foreign-origin probe timed out")), 3000);
+                                            const timer = setTimeout(() => reject(new Error("Foreign-origin probe timed out")), 30000);
                                             window.addEventListener("message", event => {
                                                 if (event.data?.fixture !== "foreign") return;
                                                 clearTimeout(timer);
@@ -77,7 +80,7 @@ const EMBEDDED_PROOF_SCRIPT: &str = r##"(async () => {
                                             const timer = setTimeout(() => {
                                                 source.close();
                                                 reject(new Error("Event stream timed out"));
-                                            }, 5000);
+                                            }, 30000);
                                             source.addEventListener("foundation-state", () => {
                                                 clearTimeout(timer);
                                                 source.close();
@@ -90,7 +93,7 @@ const EMBEDDED_PROOF_SCRIPT: &str = r##"(async () => {
                                             });
                                         });
                                         async function waitFor(condition, message) {
-                                            for (let i = 0; i < 150; i++) {
+                                            for (let i = 0; i < 1500; i++) {
                                                 if (condition()) return;
                                                 await new Promise(resolve => setTimeout(resolve, 20));
                                             }
@@ -123,7 +126,7 @@ const EMBEDDED_PROOF_SCRIPT: &str = r##"(async () => {
                                             await waitFor(() => !saved(), "The success Toast did not close");
                                         }
                                         let latest;
-                                        for (let i = 0; i < 150; i++) {
+                                        for (let i = 0; i < 1500; i++) {
                                             latest = await invoke("plugin:desktop|feedback_latest");
                                             if (latest?.message === "Settings saved.") break;
                                             await new Promise(resolve => setTimeout(resolve, 20));
@@ -135,7 +138,7 @@ const EMBEDDED_PROOF_SCRIPT: &str = r##"(async () => {
                                             const timer = setTimeout(() => {
                                                 window.chrome.webview.removeEventListener("sharedbufferreceived", listener);
                                                 reject(new Error("Shared sequence timed out"));
-                                            }, 5000);
+                                            }, 30000);
                                             function listener(event) {
                                                 if (event.additionalData?.request !== request) return;
                                                 clearTimeout(timer);
@@ -217,7 +220,8 @@ fn embedded_frontend_connects_and_recovers() {
                     })
                     .build()?;
                 thread::spawn(move || {
-                    let deadline = Instant::now() + Duration::from_secs(40);
+                    let _exit = ExitOnPanic;
+                    let deadline = Instant::now() + POSITIVE_WAIT * 2;
                     let snapshot = || handle.state::<Bootstrap>().snapshot().unwrap();
                     let wait = |description: &str, condition: &dyn Fn() -> bool| {
                         wait_for(&window, deadline, description, condition);
@@ -516,13 +520,13 @@ setInterval(() => {{
         &executable,
         ROOT,
         "embedded_frontend_connects_and_recovers",
-        Duration::from_secs(55),
+        CHILD_LIMIT,
         &environment,
     );
     let finished = root.join("finished").is_file();
-    cleanup::cleanup(&root, &output);
     assert!(
         status.is_some_and(|status| status.success()) && finished,
         "{output}"
     );
+    cleanup::cleanup(&root, &output);
 }

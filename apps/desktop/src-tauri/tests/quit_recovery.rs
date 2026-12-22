@@ -4,7 +4,7 @@
 use std::{
     fs,
     net::{SocketAddr, TcpStream},
-    path::PathBuf,
+    path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
 };
@@ -16,12 +16,15 @@ use app_lib::{
     session_owner::try_acquire,
     startup_state::StartupPhase,
 };
+use deadlines::{CHILD_LIMIT, ExitOnPanic, POSITIVE_WAIT};
 use tauri::{Manager, utils::config::AppDirectoriesOverride};
 use windows_sys::Win32::UI::WindowsAndMessaging::{IDNO, IDYES};
 
 #[path = "common/cleanup.rs"]
 mod cleanup;
 mod common;
+#[path = "common/deadlines.rs"]
+mod deadlines;
 #[path = "common/delayed_backend.rs"]
 mod delayed_backend;
 #[path = "common/dialog.rs"]
@@ -69,7 +72,8 @@ fn unanswered_external_quit_offers_keep_open_or_force_quit() {
                 create_owner_window(app, &config, &marker)?;
                 let handle = app.handle().clone();
                 thread::spawn(move || {
-                    let deadline = Instant::now() + Duration::from_secs(30);
+                    let _exit = ExitOnPanic;
+                    let deadline = Instant::now() + POSITIVE_WAIT * 2;
                     let snapshot = loop {
                         let snapshot = handle.state::<Bootstrap>().snapshot().unwrap();
                         let window = handle.get_webview_window("main").unwrap();
@@ -115,7 +119,7 @@ fn unanswered_external_quit_offers_keep_open_or_force_quit() {
                     );
                     let address: SocketAddr =
                         endpoint.trim_start_matches("http://").parse().unwrap();
-                    assert!(TcpStream::connect_timeout(&address, Duration::from_secs(1)).is_ok());
+                    assert!(TcpStream::connect_timeout(&address, POSITIVE_WAIT).is_ok());
                     fs::write(root.join("release"), b"release").unwrap();
                     while !root.join("canceled").exists() {
                         assert!(Instant::now() < deadline, "Late cancellation was not sent");
@@ -131,9 +135,16 @@ fn unanswered_external_quit_offers_keep_open_or_force_quit() {
         return;
     }
 
+    run_recovery_cases();
+}
+
+fn run_recovery_cases() {
+    let template = isolated::root("goldfinch-quit-recovery-template");
+    let version = common::prepare_payload(&template);
     for mode in [RecoveryMode::KeepOpen, RecoveryMode::ForceQuit] {
-        run_recovery_case(mode);
+        run_recovery_case(mode, &template, &version);
     }
+    cleanup::cleanup(&template, "quit recovery template cleanup");
 }
 
 #[derive(Clone, Copy)]
@@ -142,10 +153,10 @@ enum RecoveryMode {
     ForceQuit,
 }
 
-fn run_recovery_case(mode: RecoveryMode) {
+fn run_recovery_case(mode: RecoveryMode, template: &Path, version: &str) {
     let force = matches!(mode, RecoveryMode::ForceQuit);
     let root = isolated::root("goldfinch-quit-recovery");
-    let version = common::prepare_payload(&root);
+    common::clone_payload(template, &root);
     let package = root.join("package");
     if force {
         fs::write(root.join("force"), b"yes").expect("select force quit");
@@ -187,13 +198,13 @@ window.location.hash = "ready";
         &executable,
         ROOT,
         "unanswered_external_quit_offers_keep_open_or_force_quit",
-        Duration::from_secs(45),
+        CHILD_LIMIT,
         Some(&environment),
     );
     let endpoint = fs::read_to_string(root.join("endpoint")).ok();
     let owner = fs::read_to_string(root.join("owner")).ok();
     let kept_open = root.join("kept-open").exists();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + POSITIVE_WAIT;
     while owner
         .as_ref()
         .is_some_and(|name| try_acquire(name).expect("check owner mutex").is_none())
@@ -211,9 +222,9 @@ window.location.hash = "ready";
             .expect("backend endpoint must contain a socket address");
         TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_err()
     });
-    cleanup::cleanup(&root, &output);
     assert!(status.is_some_and(|status| status.success()), "{output}");
     assert!(force || kept_open, "Keep-open recovery was not observed");
     assert!(owner_released, "The backend still holds the owner mutex");
     assert!(listener_closed, "The backend listener is still reachable");
+    cleanup::cleanup(&root, &output);
 }

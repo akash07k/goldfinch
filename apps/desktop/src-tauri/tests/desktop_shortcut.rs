@@ -13,6 +13,7 @@ use app_lib::{
     desktop_startup::{close_to_tray, create_owner_window, register_show_shortcut},
     window_owner,
 };
+use deadlines::{CHILD_LIMIT, ExitOnPanic, POSITIVE_WAIT};
 use tauri::{Manager, utils::config::AppDirectoriesOverride};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, MOD_ALT, MOD_NOREPEAT, MOD_SHIFT,
@@ -22,6 +23,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{IsWindowVisible, PostMessageW,
 
 #[path = "common/cleanup.rs"]
 mod cleanup;
+#[path = "common/deadlines.rs"]
+mod deadlines;
 #[path = "common/dialog.rs"]
 mod dialog;
 #[path = "common/isolated.rs"]
@@ -61,7 +64,7 @@ fn press_shortcut() {
 }
 
 fn wait_for(label: &str, condition: impl Fn() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + POSITIVE_WAIT;
     while !condition() {
         assert!(Instant::now() < deadline, "timed out waiting for {label}");
         thread::sleep(Duration::from_millis(20));
@@ -103,9 +106,10 @@ fn shortcut_restores_and_focuses_the_running_window() {
                 };
                 assert_ne!(reserved, 0, "reserve the shortcut for the conflict test");
                 let error_dialog = thread::spawn(|| {
+                    let _exit = ExitOnPanic;
                     let hwnd = dialog::wait_for_text(
                         "Cannot register Alt+Shift+G",
-                        Instant::now() + Duration::from_secs(5),
+                        Instant::now() + POSITIVE_WAIT,
                     );
                     let hwnd = std::ptr::with_exposed_provenance_mut(hwnd.cast_unsigned());
                     // SAFETY: hwnd is a window returned by the dialog search.
@@ -126,6 +130,7 @@ fn shortcut_restores_and_focuses_the_running_window() {
                 let window = app.get_webview_window("main").unwrap();
                 let handle = app.handle().clone();
                 thread::spawn(move || {
+                    let _exit = ExitOnPanic;
                     for mode in ["hidden", "minimized", "tray"] {
                         match mode {
                             "minimized" => {
@@ -159,13 +164,13 @@ fn shortcut_restores_and_focuses_the_running_window() {
         &std::env::current_exe().unwrap(),
         ROOT,
         "shortcut_restores_and_focuses_the_running_window",
-        Duration::from_secs(30),
+        CHILD_LIMIT,
         &environment,
     );
     let verified = root.join("verified").is_file();
-    cleanup::cleanup(&root, &output);
     assert!(
         status.is_some_and(|status| status.success()) && verified,
         "{output}"
     );
+    cleanup::cleanup(&root, &output);
 }

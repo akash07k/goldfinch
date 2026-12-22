@@ -14,12 +14,15 @@ use app_lib::{
     frontend,
     session_owner::try_acquire,
 };
+use deadlines::{CHILD_LIMIT, ExitOnPanic, POSITIVE_WAIT};
 use tauri::{Manager, WebviewWindowBuilder, utils::config::AppDirectoriesOverride};
 use windows_sys::Win32::UI::WindowsAndMessaging::{IDCANCEL, IDOK};
 
 #[path = "common/cleanup.rs"]
 mod cleanup;
 mod common;
+#[path = "common/deadlines.rs"]
+mod deadlines;
 #[path = "common/dialog.rs"]
 mod dialog;
 #[path = "common/isolated.rs"]
@@ -66,7 +69,8 @@ fn missing_embedded_frontend_reports_error_and_can_quit() {
                     .on_navigation(move |url| allow_navigation(&navigation_handle, url))
                     .build()?;
                 thread::spawn(move || {
-                    let deadline = Instant::now() + Duration::from_secs(30);
+                    let _exit = ExitOnPanic;
+                    let deadline = Instant::now() + POSITIVE_WAIT;
                     loop {
                         window
                             .eval(
@@ -133,13 +137,13 @@ fn verify_missing_frontend() {
         &executable,
         ROOT,
         "missing_embedded_frontend_reports_error_and_can_quit",
-        Duration::from_secs(45),
+        CHILD_LIMIT,
         Some(&environment),
     );
     let finished = root.join("finished").is_file();
-    cleanup::cleanup(&root, &output);
     assert!(
         status.is_some_and(|status| status.success()) && finished,
         "{output}"
     );
+    cleanup::cleanup(&root, &output);
 }

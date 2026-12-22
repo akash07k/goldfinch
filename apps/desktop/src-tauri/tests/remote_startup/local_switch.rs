@@ -23,13 +23,13 @@ fn run_without_local_backend(test: &str, script: &str) -> (Option<String>, Optio
         &executable,
         "GOLDFINCH_REMOTE_STARTUP_TEST",
         test,
-        Duration::from_secs(30),
+        CHILD_LIMIT,
         Some(&environment),
     );
     let observed = fs::read_to_string(root.join("observed.json")).ok();
     let ready = fs::read_to_string(root.join("local-ready.json")).ok();
-    cleanup::cleanup(&root, &output);
     assert!(status.is_some_and(|status| status.success()), "{output}");
+    cleanup::cleanup(&root, &output);
     (observed, ready, output)
 }
 
@@ -170,7 +170,7 @@ fn unreachable_remote_can_switch_to_desktop_owned_local() {
         &executable,
         ROOT,
         "local_switch::unreachable_remote_can_switch_to_desktop_owned_local",
-        Duration::from_secs(45),
+        CHILD_LIMIT,
         Some(&environment),
     );
     let observed = fs::read_to_string(root.join("local-ready.json")).ok();
@@ -181,7 +181,6 @@ fn unreachable_remote_can_switch_to_desktop_owned_local() {
         let address: SocketAddr = endpoint.trim_start_matches("http://").parse().unwrap();
         TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_err()
     });
-    cleanup::cleanup(&root, &output);
     assert!(
         status.is_some_and(|status| status.success()),
         "{output}\n{failure:?}"
@@ -197,4 +196,5 @@ fn unreachable_remote_can_switch_to_desktop_owned_local() {
     .unwrap();
     assert_eq!(snapshot["phase"], "ready");
     assert!(local_closed, "The desktop-owned backend did not stop");
+    cleanup::cleanup(&root, &output);
 }

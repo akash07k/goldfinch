@@ -46,12 +46,21 @@ try {
         }),
       },
       stdin: "inherit",
-      stdout: "inherit",
+      stdout: "pipe",
       stderr: "inherit",
     },
   );
+  const decoder = new TextDecoder();
+  let output = "";
+  for await (const chunk of child.stdout) {
+    process.stdout.write(chunk);
+    output += decoder.decode(chunk, { stream: true });
+  }
   const status = await child.exited;
   if (status !== 0) throw new Error(`The embedded frontend test failed with exit code ${status}.`);
+  // An exact filter that matches no test still exits successfully.
+  if (!/^running 1 test\r?$/m.test(output))
+    throw new Error("The embedded frontend test did not run.");
 } finally {
   await rm(temporary, { recursive: true, force: true });
 }

@@ -19,6 +19,7 @@ use app_lib::{
     startup_state::StartupPhase,
     window_owner,
 };
+use deadlines::{CHILD_LIMIT, ExitOnPanic, POSITIVE_WAIT};
 use tauri::{
     AppHandle, Manager, WebviewWindowBuilder, utils::config::AppDirectoriesOverride,
     webview::PageLoadEvent,
@@ -27,6 +28,8 @@ use tauri::{
 #[path = "common/cleanup.rs"]
 mod cleanup;
 mod common;
+#[path = "common/deadlines.rs"]
+mod deadlines;
 #[path = "common/dialog.rs"]
 mod dialog;
 #[path = "common/embedded_fixture.rs"]
@@ -131,7 +134,8 @@ fn tauri_creates_and_marks_a_hidden_owner_window() {
                 let window = app.get_webview_window("main").unwrap();
                 let handle = app.handle().clone();
                 thread::spawn(move || {
-                    let deadline = Instant::now() + Duration::from_secs(10);
+                    let _exit = ExitOnPanic;
+                    let deadline = Instant::now() + POSITIVE_WAIT;
                     while Instant::now() < deadline {
                         let _ = window.eval("document.title = 'Test — Goldfinch'");
                         if window
@@ -226,10 +230,9 @@ fn embedded_bootstrap_reports_missing_payload_with_actions() {
         &executable,
         ROOT,
         "embedded_bootstrap_reports_missing_payload_with_actions",
-        Duration::from_secs(30),
+        CHILD_LIMIT,
     );
     let observed = fs::read_to_string(root.join("observed.json")).ok();
-    cleanup::cleanup(&root, &output);
     assert!(status.is_some_and(|status| status.success()), "{output}");
     let observed: serde_json::Value =
         serde_json::from_str(&observed.expect("startup was not observed")).unwrap();
@@ -237,6 +240,7 @@ fn embedded_bootstrap_reports_missing_payload_with_actions() {
     assert!(observed["details"].as_str().unwrap().contains("manifest"));
     assert_eq!(observed["retryEnabled"], true);
     assert_eq!(observed["logsEnabled"], true);
+    cleanup::cleanup(&root, &output);
 }
 
 fn finish_owner_test() {
@@ -247,14 +251,14 @@ fn finish_owner_test() {
         &std::env::current_exe().expect("locate current test executable"),
         ROOT,
         "tauri_creates_and_marks_a_hidden_owner_window",
-        Duration::from_secs(30),
+        CHILD_LIMIT,
     );
     let created = root.join("created").is_file();
-    cleanup::cleanup(&root, &output);
     assert!(
         status.is_some_and(|status| status.success()) && created,
         "hidden Tauri owner failed (status {status:?}):\n{output}"
     );
+    cleanup::cleanup(&root, &output);
 }
 
 #[test]
@@ -298,7 +302,8 @@ fn closing_to_tray_keeps_one_backend_until_native_quit() {
                 create_tray(app)?;
                 let handle = app.handle().clone();
                 thread::spawn(move || {
-                    let deadline = Instant::now() + Duration::from_secs(35);
+                    let _exit = ExitOnPanic;
+                    let deadline = Instant::now() + POSITIVE_WAIT * 2;
                     let snapshot = tray_scenario::wait_for(
                         &handle,
                         StartupPhase::Ready,
@@ -314,19 +319,7 @@ fn closing_to_tray_keeps_one_backend_until_native_quit() {
                         tray_scenario::exercise_window(&handle, &window, &endpoint, deadline);
                     fs::write(root.join("endpoint"), endpoint).unwrap();
                     fs::write(root.join("owner"), owner_name).unwrap();
-                    let sender = Command::new(std::env::current_exe().unwrap())
-                        .args([
-                            "--exact",
-                            "closing_to_tray_keeps_one_backend_until_native_quit",
-                        ])
-                        .env(QUIT_MARKER, marker)
-                        .output()
-                        .unwrap();
-                    assert!(
-                        sender.status.success(),
-                        "Quit sender failed: {}",
-                        String::from_utf8_lossy(&sender.stderr)
-                    );
+                    send_external_quit(QUIT_MARKER, &marker);
                     wait_for_draft("draft-quit-waiting");
                     assert_eq!(
                         handle.state::<Bootstrap>().snapshot().unwrap().phase,
@@ -336,7 +329,7 @@ fn closing_to_tray_keeps_one_backend_until_native_quit() {
                     assert_eq!(saved_draft(), "first");
                     window.eval("window.finishDraftSave()").unwrap();
                     tray_scenario::recover_draft_failure(&root, &handle, &window, deadline);
-                    let request_deadline = Instant::now() + Duration::from_secs(5);
+                    let request_deadline = Instant::now() + POSITIVE_WAIT;
                     while handle.state::<Bootstrap>().snapshot().unwrap().phase
                         == StartupPhase::Ready
                     {
@@ -358,4 +351,23 @@ fn closing_to_tray_keeps_one_backend_until_native_quit() {
     }
 
     tray_scenario::run_cases();
+}
+
+fn send_external_quit(marker_variable: &str, marker: &str) {
+    let executable = std::env::current_exe().expect("locate current test executable");
+    let sender = Command::new(executable)
+        .args([
+            "--exact",
+            "closing_to_tray_keeps_one_backend_until_native_quit",
+        ])
+        .env(marker_variable, marker)
+        .output()
+        .expect("run the quit sender");
+    assert!(
+        sender.status.success()
+            && String::from_utf8_lossy(&sender.stdout).contains("running 1 test"),
+        "Quit sender failed: {}{}",
+        String::from_utf8_lossy(&sender.stdout),
+        String::from_utf8_lossy(&sender.stderr)
+    );
 }

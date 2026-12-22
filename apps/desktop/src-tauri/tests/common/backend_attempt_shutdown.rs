@@ -10,8 +10,8 @@ fn reports_invalid_settings_and_preserves_the_file() {
     fs::create_dir(root.join("data")).unwrap();
     let invalid = "schemaVersion = 1\n[logging]\ndebug = \"bad\"\n";
     fs::write(&settings, invalid).unwrap();
-    let mut attempt = BackendAttempt::spawn(launch, Duration::from_secs(10)).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut attempt = BackendAttempt::spawn(launch, POSITIVE_WAIT).unwrap();
+    let deadline = Instant::now() + POSITIVE_WAIT;
     let mut reported = false;
     loop {
         assert!(Instant::now() < deadline, "Backend failure did not settle");
@@ -48,7 +48,7 @@ fn timed_out_shutdown_keeps_the_child_until_retry_cancel_or_force() {
         )
         .unwrap();
         launch.arguments[1] = backend.into_os_string();
-        let attempt = BackendAttempt::spawn(launch, Duration::from_secs(10)).unwrap();
+        let attempt = BackendAttempt::spawn(launch, POSITIVE_WAIT).unwrap();
         let state = Arc::new(Mutex::new(StartupState::default()));
         {
             let mut state = state.lock().unwrap();
@@ -76,7 +76,7 @@ fn timed_out_shutdown_keeps_the_child_until_retry_cancel_or_force() {
             )
         });
         shutdown.send(RuntimeCommand::Shutdown).unwrap();
-        noticed.recv_timeout(Duration::from_secs(5)).unwrap();
+        noticed.recv_timeout(POSITIVE_WAIT).unwrap();
         assert_eq!(
             state.lock().unwrap().snapshot().phase,
             StartupPhase::ShutdownError
@@ -96,7 +96,7 @@ fn timed_out_shutdown_keeps_the_child_until_retry_cancel_or_force() {
         }
 
         if action == "force" {
-            let deadline = Instant::now() + Duration::from_secs(3);
+            let deadline = Instant::now() + POSITIVE_WAIT;
             while !worker.is_finished() && Instant::now() < deadline {
                 thread::sleep(Duration::from_millis(10));
             }
@@ -184,6 +184,9 @@ for await (const control of readParentControls(process.stdin)) {{
 
 #[test]
 fn failed_control_cleanup_can_be_force_quit_after_confirmation() {
+    // Bun must reach readiness within this, and the backend must still be
+    // running after it expires.
+    const STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
     for phase in [FailurePhase::Feedback, FailurePhase::Startup] {
         let (root, _owner, mut launch) = fixture();
         let trigger = root.join("trigger");
@@ -191,7 +194,7 @@ fn failed_control_cleanup_can_be_force_quit_after_confirmation() {
         let backend = write_control_failure_fixture(&root, phase);
         launch.arguments[1] = backend.into_os_string();
         let start = Instant::now();
-        let attempt = BackendAttempt::spawn(launch, Duration::from_secs(2)).unwrap();
+        let attempt = BackendAttempt::spawn(launch, STARTUP_TIMEOUT).unwrap();
         let state = Arc::new(Mutex::new(StartupState::default()));
         state.lock().unwrap().begin().unwrap();
         let (shutdown, receiver) = mpsc::channel();
@@ -202,19 +205,21 @@ fn failed_control_cleanup_can_be_force_quit_after_confirmation() {
                 worker_state,
                 Arc::new(AtomicBool::new(false)),
                 receiver,
-                Duration::from_secs(5),
+                POSITIVE_WAIT,
                 |_| {},
                 |_| Ok(()),
                 |_, _| Ok(()),
             )
         });
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + POSITIVE_WAIT;
+        let mut reached_ready = false;
         if matches!(phase, FailurePhase::Feedback) {
             while state.lock().unwrap().snapshot().phase != StartupPhase::Ready
                 && Instant::now() < deadline
             {
                 thread::sleep(Duration::from_millis(10));
             }
+            reached_ready = state.lock().unwrap().snapshot().phase == StartupPhase::Ready;
             fs::write(trigger, b"fail control").unwrap();
         }
         while state.lock().unwrap().snapshot().phase != StartupPhase::Error
@@ -223,7 +228,7 @@ fn failed_control_cleanup_can_be_force_quit_after_confirmation() {
             thread::sleep(Duration::from_millis(10));
         }
         let snapshot = state.lock().unwrap().snapshot();
-        while Instant::now().duration_since(start) < Duration::from_millis(2300)
+        while Instant::now().duration_since(start) < STARTUP_TIMEOUT + Duration::from_millis(300)
             && !worker.is_finished()
         {
             thread::sleep(Duration::from_millis(10));
@@ -237,7 +242,7 @@ fn failed_control_cleanup_can_be_force_quit_after_confirmation() {
         if force.is_ok() {
             shutdown.send(RuntimeCommand::ForceQuit).unwrap();
         }
-        let deadline = Instant::now() + Duration::from_secs(2);
+        let deadline = Instant::now() + POSITIVE_WAIT;
         while !worker.is_finished() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
         }
@@ -247,6 +252,10 @@ fn failed_control_cleanup_can_be_force_quit_after_confirmation() {
         fs::remove_dir_all(root).unwrap();
         assert_eq!(snapshot.phase, StartupPhase::Error);
         assert!(!snapshot.retry_allowed);
+        assert!(
+            reached_ready || matches!(phase, FailurePhase::Startup),
+            "Backend did not reach readiness before the control failure"
+        );
         assert!(
             held_open,
             "Failed backend was terminated without confirmation"

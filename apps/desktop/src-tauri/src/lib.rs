@@ -4,6 +4,10 @@
 #[path = "../tests/common/temp.rs"]
 mod test_temp;
 
+#[cfg(all(test, windows))]
+#[path = "../tests/common/deadlines.rs"]
+mod test_deadlines;
+
 /// Attachment metadata for frontend file selection.
 #[cfg(windows)]
 #[path = "files/attachment_file.rs"]

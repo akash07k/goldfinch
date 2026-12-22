@@ -1,14 +1,13 @@
-use std::{
-    sync::{Arc, Mutex, mpsc},
-    time::Duration,
-};
+use std::sync::{Arc, Mutex, mpsc};
 
 use tauri::ipc::Channel;
 
 use super::super::{
     ConversationFeedback, FeedbackDelivery, FeedbackKind, SoundOrder, SpeechWorker,
 };
-use crate::{speech_worker::SpeechDelivery, startup_state::StartupState};
+use crate::{
+    speech_worker::SpeechDelivery, startup_state::StartupState, test_deadlines::POSITIVE_WAIT,
+};
 
 fn provider(id: &str) -> ConversationFeedback {
     ConversationFeedback {
@@ -80,7 +79,7 @@ fn speech_success_is_recorded_but_missing_reader_and_failure_are_not() {
     }
     delivery.speak("barrier".into(), None).unwrap();
     for _ in 0..4 {
-        received.recv_timeout(Duration::from_secs(2)).unwrap();
+        received.recv_timeout(POSITIVE_WAIT).unwrap();
     }
     assert!(delivery.provider_presented("success").unwrap());
     assert!(!delivery.provider_presented("missing").unwrap());
@@ -114,13 +113,13 @@ fn successful_speech_clears_failed_speech_warnings_without_clearing_other_warnin
     delivery.speak("failure".into(), None).unwrap();
     delivery.speak("inspect".into(), None).unwrap();
     assert_eq!(
-        received.recv_timeout(Duration::from_secs(2)).unwrap(),
+        received.recv_timeout(POSITIVE_WAIT).unwrap(),
         ["Unrelated warning", "Native speech failed: fixture error"]
     );
     delivery.speak("success".into(), None).unwrap();
     delivery.speak("inspect".into(), None).unwrap();
     assert_eq!(
-        received.recv_timeout(Duration::from_secs(2)).unwrap(),
+        received.recv_timeout(POSITIVE_WAIT).unwrap(),
         ["Unrelated warning"]
     );
 }
@@ -151,13 +150,13 @@ fn delayed_speech_does_not_replace_a_newer_confirmed_toast() {
         .parse()
         .unwrap();
     delivery.deliver(provider("old"), || Ok(false)).unwrap();
-    playing.recv_timeout(Duration::from_secs(2)).unwrap();
+    playing.recv_timeout(POSITIVE_WAIT).unwrap();
     delivery.deliver(provider("new"), || Ok(true)).unwrap();
     assert!(delivery.claim(connection, 2, || Ok(true)).unwrap());
     delivery.acknowledge(connection, 2, true, false).unwrap();
     release.send(()).unwrap();
     delivery.speak("barrier".into(), None).unwrap();
-    finished.recv_timeout(Duration::from_secs(2)).unwrap();
+    finished.recv_timeout(POSITIVE_WAIT).unwrap();
     assert!(delivery.provider_presented("new").unwrap());
     assert!(!delivery.provider_presented("old").unwrap());
 }

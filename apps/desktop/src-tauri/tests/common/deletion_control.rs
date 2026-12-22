@@ -9,7 +9,7 @@ fn post_deletion(endpoint: &str, value: &serde_json::Value) -> (String, serde_js
         .expect("backend endpoint must use HTTP");
     let mut connection = TcpStream::connect(host).expect("connect to backend for deletion");
     connection
-        .set_read_timeout(Some(Duration::from_secs(5)))
+        .set_read_timeout(Some(POSITIVE_WAIT))
         .expect("set deletion response timeout");
     write!(
         connection,
@@ -63,18 +63,10 @@ fn reserves_and_releases_deletion_over_the_real_backend() {
     };
     let (reply, result) = mpsc::channel();
     shutdown.send(begin("first", reply)).unwrap();
-    let token = result
-        .recv_timeout(Duration::from_secs(5))
-        .unwrap()
-        .unwrap();
+    let token = result.recv_timeout(POSITIVE_WAIT).unwrap().unwrap();
     let (reply, result) = mpsc::channel();
     shutdown.send(RuntimeCommand::CheckQuit(reply)).unwrap();
-    assert!(
-        result
-            .recv_timeout(Duration::from_secs(5))
-            .unwrap()
-            .is_err()
-    );
+    assert!(result.recv_timeout(POSITIVE_WAIT).unwrap().is_err());
     let (reply, result) = mpsc::channel();
     shutdown
         .send(RuntimeCommand::FinishDeletion {
@@ -83,12 +75,7 @@ fn reserves_and_releases_deletion_over_the_real_backend() {
             reply,
         })
         .unwrap();
-    assert!(
-        result
-            .recv_timeout(Duration::from_secs(5))
-            .unwrap()
-            .is_err()
-    );
+    assert!(result.recv_timeout(POSITIVE_WAIT).unwrap().is_err());
     let (reply, result) = mpsc::channel();
     shutdown
         .send(RuntimeCommand::FinishDeletion {
@@ -97,10 +84,7 @@ fn reserves_and_releases_deletion_over_the_real_backend() {
             reply,
         })
         .unwrap();
-    result
-        .recv_timeout(Duration::from_secs(5))
-        .unwrap()
-        .unwrap();
+    result.recv_timeout(POSITIVE_WAIT).unwrap().unwrap();
 
     assert_abandoned_deletions_released(&shutdown, &begin);
     state.lock().unwrap().stopping().unwrap();
@@ -126,7 +110,7 @@ fn assert_abandoned_deletions_released(
             drop(result);
         } else {
             result
-                .recv_timeout(Duration::from_secs(5))
+                .recv_timeout(POSITIVE_WAIT)
                 .expect("receive abandoned deletion response")
                 .expect("reserve abandoned deletion");
         }
@@ -136,7 +120,7 @@ fn assert_abandoned_deletions_released(
                 confirmed: false,
             })
             .expect("abandon deletion");
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + POSITIVE_WAIT;
         loop {
             assert!(
                 Instant::now() < deadline,
@@ -147,7 +131,7 @@ fn assert_abandoned_deletions_released(
                 .send(begin("after", reply))
                 .expect("retry deletion after abandonment");
             match result
-                .recv_timeout(Duration::from_secs(5))
+                .recv_timeout(POSITIVE_WAIT)
                 .expect("receive retry response")
             {
                 Ok(token) => {
@@ -160,7 +144,7 @@ fn assert_abandoned_deletions_released(
                         })
                         .expect("finish retry deletion");
                     result
-                        .recv_timeout(Duration::from_secs(5))
+                        .recv_timeout(POSITIVE_WAIT)
                         .expect("receive finish response")
                         .expect("release retry deletion");
                     break;
@@ -213,13 +197,7 @@ fn claims_prepared_deletion_and_reports_native_outcomes() {
                 reply,
             })
             .unwrap();
-        assert_eq!(
-            result
-                .recv_timeout(Duration::from_secs(5))
-                .unwrap()
-                .unwrap(),
-            token
-        );
+        assert_eq!(result.recv_timeout(POSITIVE_WAIT).unwrap().unwrap(), token);
         if deleted {
             fs::remove_file(&session_file).unwrap();
         }
@@ -231,10 +209,7 @@ fn claims_prepared_deletion_and_reports_native_outcomes() {
                 reply,
             })
             .unwrap();
-        result
-            .recv_timeout(Duration::from_secs(5))
-            .unwrap()
-            .unwrap();
+        result.recv_timeout(POSITIVE_WAIT).unwrap().unwrap();
         assert_eq!(session_file.exists(), !deleted);
     }
     state.lock().unwrap().stopping().unwrap();
@@ -290,13 +265,7 @@ fn confirmed_deletion_failure_after_lost_reply_stays_recoverable() {
             reply,
         })
         .unwrap();
-    assert_eq!(
-        result
-            .recv_timeout(Duration::from_secs(5))
-            .unwrap()
-            .unwrap(),
-        token
-    );
+    assert_eq!(result.recv_timeout(POSITIVE_WAIT).unwrap().unwrap(), token);
     fs::remove_file(&session_file).unwrap();
     fs::write(&session_file, format!("{session}\n")).unwrap();
     let (reply, result) = mpsc::channel();
@@ -324,19 +293,12 @@ fn confirmed_deletion_failure_after_lost_reply_stays_recoverable() {
     let (reply, result) = mpsc::channel();
     shutdown.send(RuntimeCommand::CheckQuit(reply)).unwrap();
     assert!(matches!(
-        result
-            .recv_timeout(Duration::from_secs(5))
-            .unwrap()
-            .unwrap()
-            .drafts,
+        result.recv_timeout(POSITIVE_WAIT).unwrap().unwrap().drafts,
         app_lib::control_message::QuitDraftState::Ready { .. }
     ));
     let (reply, result) = mpsc::channel();
     shutdown.send(RuntimeCommand::CancelQuit(reply)).unwrap();
-    result
-        .recv_timeout(Duration::from_secs(5))
-        .unwrap()
-        .unwrap();
+    result.recv_timeout(POSITIVE_WAIT).unwrap().unwrap();
     state.lock().unwrap().stopping().unwrap();
     shutdown.send(RuntimeCommand::Shutdown).unwrap();
     worker.join().unwrap().unwrap();
@@ -348,7 +310,7 @@ fn assert_confirmed_cleanup_failed(
     endpoint: &str,
     token: &str,
 ) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + POSITIVE_WAIT;
     loop {
         assert!(Instant::now() < deadline, "Cleanup failure did not settle");
         let (_, value) = post_deletion(
@@ -370,7 +332,7 @@ fn assert_confirmed_cleanup_failed(
             .send(RuntimeCommand::CheckQuit(reply))
             .expect("check quit after cleanup failure");
         match result
-            .recv_timeout(Duration::from_secs(5))
+            .recv_timeout(POSITIVE_WAIT)
             .expect("receive quit check after cleanup failure")
         {
             Ok(quit) => {
@@ -386,7 +348,7 @@ fn assert_confirmed_cleanup_failed(
                     .send(RuntimeCommand::CancelQuit(reply))
                     .expect("cancel quit after cleanup failure");
                 result
-                    .recv_timeout(Duration::from_secs(5))
+                    .recv_timeout(POSITIVE_WAIT)
                     .expect("receive quit cancellation")
                     .expect("cancel quit");
                 break;

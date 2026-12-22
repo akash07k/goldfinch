@@ -31,12 +31,16 @@ mod backend_exit_logging;
 #[path = "common/cleanup.rs"]
 mod cleanup;
 mod common;
+#[path = "common/deadlines.rs"]
+mod deadlines;
 #[path = "common/delayed_backend.rs"]
 mod delayed_backend;
 #[path = "common/deletion_control.rs"]
 mod deletion_control;
 #[path = "common/isolated.rs"]
 mod isolated;
+
+use deadlines::{CHILD_LIMIT, POSITIVE_WAIT};
 
 fn run_isolated(test: &str) -> bool {
     const ISOLATED: &str = "GOLDFINCH_BACKEND_ATTEMPT_TEST_ROOT";
@@ -58,11 +62,11 @@ fn run_isolated(test: &str) -> bool {
         &std::env::current_exe().expect("locate current test executable"),
         ISOLATED,
         test,
-        Duration::from_secs(30),
+        CHILD_LIMIT,
         Some(&environment),
     );
-    cleanup::cleanup(&root, &output);
     assert!(status.is_some_and(|status| status.success()), "{output}");
+    cleanup::cleanup(&root, &output);
     true
 }
 
@@ -153,8 +157,8 @@ fn launches_the_real_backend_and_observes_graceful_exit() {
         "cwd": root.to_str().unwrap(),
     });
     fs::write(&session_file, format!("{session}\n")).unwrap();
-    let mut attempt = BackendAttempt::spawn(launch, Duration::from_secs(10)).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut attempt = BackendAttempt::spawn(launch, POSITIVE_WAIT).unwrap();
+    let deadline = Instant::now() + POSITIVE_WAIT;
     let mut ready = false;
     let mut network_reported = false;
     loop {
@@ -228,8 +232,8 @@ fn ready_supervisor(
     mpsc::Sender<RuntimeCommand>,
     thread::JoinHandle<std::io::Result<()>>,
 ) {
-    let attempt = BackendAttempt::spawn(launch, Duration::from_secs(10))
-        .expect("spawn backend supervisor fixture");
+    let attempt =
+        BackendAttempt::spawn(launch, POSITIVE_WAIT).expect("spawn backend supervisor fixture");
     let state = Arc::new(Mutex::new(StartupState::default()));
     state
         .lock()
@@ -246,13 +250,13 @@ fn ready_supervisor(
             worker_state,
             worker_debug,
             receiver,
-            Duration::from_secs(5),
+            POSITIVE_WAIT,
             |_| {},
             |_| Ok(()),
             |_, _| Ok(()),
         )
     });
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = Instant::now() + POSITIVE_WAIT;
     loop {
         assert!(Instant::now() < deadline, "Backend did not reach readiness");
         let snapshot = state
@@ -292,7 +296,7 @@ fn supervises_the_real_backend_until_its_confirmed_exit() {
     shutdown.send(RuntimeCommand::CheckQuit(reply)).unwrap();
     assert_eq!(
         result
-            .recv_timeout(Duration::from_secs(5))
+            .recv_timeout(POSITIVE_WAIT)
             .unwrap()
             .unwrap()
             .sessions,
@@ -300,30 +304,21 @@ fn supervises_the_real_backend_until_its_confirmed_exit() {
     );
     let (reply, result) = mpsc::channel();
     shutdown.send(RuntimeCommand::CancelQuit(reply)).unwrap();
-    result
-        .recv_timeout(Duration::from_secs(5))
-        .unwrap()
-        .unwrap();
+    result.recv_timeout(POSITIVE_WAIT).unwrap().unwrap();
     let (reply, abandoned) = mpsc::channel();
     drop(abandoned);
     shutdown.send(RuntimeCommand::CheckQuit(reply)).unwrap();
     let (reply, result) = mpsc::channel();
     shutdown.send(RuntimeCommand::CancelQuit(reply)).unwrap();
-    result
-        .recv_timeout(Duration::from_secs(5))
-        .unwrap()
-        .unwrap();
+    result.recv_timeout(POSITIVE_WAIT).unwrap().unwrap();
     let (reply, result) = mpsc::channel();
     shutdown.send(RuntimeCommand::CancelQuit(reply)).unwrap();
-    result
-        .recv_timeout(Duration::from_secs(5))
-        .unwrap()
-        .unwrap();
+    result.recv_timeout(POSITIVE_WAIT).unwrap().unwrap();
     let (reply, result) = mpsc::channel();
     shutdown.send(RuntimeCommand::CheckQuit(reply)).unwrap();
     assert_eq!(
         result
-            .recv_timeout(Duration::from_secs(5))
+            .recv_timeout(POSITIVE_WAIT)
             .unwrap()
             .unwrap()
             .sessions,
@@ -349,7 +344,7 @@ fn supervisor_preserves_invalid_settings_failure() {
     fs::create_dir(root.join("data")).unwrap();
     let invalid = "schemaVersion = 1\n[logging]\ndebug = \"bad\"\n";
     fs::write(&settings, invalid).unwrap();
-    let attempt = BackendAttempt::spawn(launch, Duration::from_secs(10)).unwrap();
+    let attempt = BackendAttempt::spawn(launch, POSITIVE_WAIT).unwrap();
     let state = Arc::new(Mutex::new(StartupState::default()));
     state.lock().unwrap().begin().unwrap();
     let (_shutdown, receiver) = mpsc::channel();
@@ -358,7 +353,7 @@ fn supervisor_preserves_invalid_settings_failure() {
         Arc::clone(&state),
         Arc::new(AtomicBool::new(false)),
         receiver,
-        Duration::from_secs(5),
+        POSITIVE_WAIT,
         |_| {},
         |_| Ok(()),
         |_, _| Ok(()),
@@ -386,8 +381,8 @@ fn queued_shutdown_does_not_replace_a_reported_startup_failure() {
     let settings = root.join("data").join("settings.toml");
     fs::create_dir(root.join("data")).unwrap();
     fs::write(&settings, "schemaVersion = 1\n[logging]\ndebug = \"bad\"\n").unwrap();
-    let mut attempt = BackendAttempt::spawn(launch, Duration::from_secs(10)).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut attempt = BackendAttempt::spawn(launch, POSITIVE_WAIT).unwrap();
+    let deadline = Instant::now() + POSITIVE_WAIT;
     loop {
         assert!(
             Instant::now() < deadline,
@@ -412,7 +407,7 @@ fn queued_shutdown_does_not_replace_a_reported_startup_failure() {
         Arc::clone(&state),
         Arc::new(AtomicBool::new(false)),
         receiver,
-        Duration::from_secs(5),
+        POSITIVE_WAIT,
         |_| {},
         |_| Ok(()),
         |_, _| Ok(()),
@@ -429,7 +424,7 @@ fn supervisor_reports_early_stderr_and_timeout() {
     for (script, timeout, expected) in [
         (
             "import 'goldfinch-missing-startup-fixture';",
-            Duration::from_secs(10),
+            POSITIVE_WAIT,
             "goldfinch-missing-startup-fixture",
         ),
         (
@@ -451,7 +446,7 @@ fn supervisor_reports_early_stderr_and_timeout() {
             Arc::clone(&state),
             Arc::new(AtomicBool::new(false)),
             receiver,
-            Duration::from_secs(5),
+            POSITIVE_WAIT,
             |_| {},
             |_| Ok(()),
             |_, _| Ok(()),
@@ -469,7 +464,8 @@ fn supervisor_reports_early_stderr_and_timeout() {
 fn failed_attempt_waits_for_explicit_force_after_startup_deadline() {
     let (root, _owner, mut launch) = fixture();
     let backend = root.join("fixture.ts");
-    fs::write(&backend, "await Bun.sleep(2000);").unwrap();
+    // Outlasts every wait here, so only the forced stop can end the child.
+    fs::write(&backend, "await Bun.sleep(600000);").unwrap();
     launch.arguments[1] = backend.into_os_string();
     let mut attempt = BackendAttempt::spawn(launch, Duration::from_millis(300)).unwrap();
     attempt.stop_after_error();
@@ -491,7 +487,7 @@ fn failed_attempt_waits_for_explicit_force_after_startup_deadline() {
             worker_state,
             Arc::new(AtomicBool::new(false)),
             receiver,
-            Duration::from_secs(5),
+            POSITIVE_WAIT,
             |_| {},
             |_| Ok(()),
             |_, _| Ok(()),
@@ -508,10 +504,7 @@ fn failed_attempt_waits_for_explicit_force_after_startup_deadline() {
     assert!(!waiting.retry_allowed);
     state.lock().unwrap().force_stopping().unwrap();
     shutdown.send(RuntimeCommand::ForceQuit).unwrap();
-    finished
-        .recv_timeout(Duration::from_secs(5))
-        .unwrap()
-        .unwrap();
+    finished.recv_timeout(POSITIVE_WAIT).unwrap().unwrap();
     let snapshot = state.lock().unwrap().snapshot();
     assert_eq!(snapshot.phase, StartupPhase::Stopped);
     fs::remove_dir_all(root).unwrap();

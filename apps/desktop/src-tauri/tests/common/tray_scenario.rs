@@ -78,7 +78,7 @@ pub(super) fn exercise_window(
         .expect("backend endpoint must contain a socket address");
     let mut subscriber = TcpStream::connect(address).expect("connect to backend events");
     subscriber
-        .set_read_timeout(Some(Duration::from_secs(5)))
+        .set_read_timeout(Some(POSITIVE_WAIT))
         .expect("set backend event timeout");
     write!(
         subscriber,
@@ -242,9 +242,28 @@ pub(super) fn recover_delayed_shutdown(
 }
 
 pub(super) fn run_cases() {
+    let parent = isolated::parent();
+    let template = isolated::root_in(&parent, "goldfinch-tray-template");
+    let version = common::prepare_payload(&template);
+    let template_package = template.join("package");
+    common::guard_payload(&template_package);
+    fs::create_dir_all(template_package.join("data")).expect("create template data directory");
+    fs::write(template_package.join("portable"), "").expect("mark template package portable");
+    fs::write(
+        template_package.join("app").join("manifest.json"),
+        format!(
+            r#"{{"formatVersion":1,"nativeApiVersion":1,"appVersion":"test","bunVersion":"{version}"}}"#
+        ),
+    )
+    .expect("write template manifest");
+    fs::copy(
+        std::env::current_exe().expect("locate current test executable"),
+        template_package.join("tray-test.exe"),
+    )
+    .expect("copy tray test executable");
     for mode in ["success", "delayed", "failure", "timeout"] {
-        let root = isolated::root("goldfinch-tray-test");
-        let version = common::prepare_payload(&root);
+        let root = isolated::root_in(&parent, "goldfinch-tray-test");
+        common::clone_payload(&template, &root);
         let package = root.join("package");
         if matches!(mode, "failure" | "timeout") {
             fs::write(root.join("draft-failure"), b"fail once").expect("select draft failure");
@@ -252,7 +271,6 @@ pub(super) fn run_cases() {
         if mode == "timeout" {
             fs::write(root.join("draft-timeout"), b"do not reply").expect("select draft timeout");
         }
-        fs::create_dir_all(package.join("data")).expect("create test data directory");
         write_tray_frontend(&package, mode);
         if mode == "delayed" {
             fs::write(root.join("delay-shutdown"), b"delay").expect("select delayed shutdown");
@@ -276,29 +294,18 @@ Bun.serve = (...args) => {{
                 ),
             )
             .expect("write delayed shutdown backend");
+            fs::remove_file(package.join("backend.exe"))
+                .expect("remove shared template backend executable");
+            common::compile_payload(&package);
         }
-        common::guard_payload(&package);
-        fs::write(package.join("portable"), "").expect("mark test package portable");
-        fs::write(
-            package.join("app").join("manifest.json"),
-            format!(
-                r#"{{"formatVersion":1,"nativeApiVersion":1,"appVersion":"test","bunVersion":"{version}"}}"#
-            ),
-        )
-        .expect("write test manifest");
         let executable = package.join("tray-test.exe");
-        fs::copy(
-            std::env::current_exe().expect("locate current test executable"),
-            &executable,
-        )
-        .expect("copy tray test executable");
         let environment = isolated::environment(&root);
         let (status, output) = isolated::run_with_env(
             &root,
             &executable,
             ROOT,
             "closing_to_tray_keeps_one_backend_until_native_quit",
-            Duration::from_secs(60),
+            CHILD_LIMIT,
             Some(&environment),
         );
         let endpoint = fs::read_to_string(root.join("endpoint")).ok();
@@ -314,7 +321,6 @@ Bun.serve = (...args) => {{
                 .expect("backend endpoint must contain a socket address");
             TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_err()
         });
-        cleanup::cleanup(&root, &output);
         assert!(status.is_some_and(|status| status.success()), "{output}");
         assert!(owner_released, "The backend still holds the owner mutex");
         assert!(listener_closed, "The backend listener is still reachable");
@@ -329,7 +335,9 @@ Bun.serve = (...args) => {{
             assert_eq!(ui["retryVisible"], true, "retry must be visible");
             assert_eq!(ui["cancelVisible"], true, "cancel must be visible");
         }
+        cleanup::cleanup(&root, &output);
     }
+    cleanup::cleanup(&template, "tray fixture template cleanup");
 }
 
 fn write_tray_frontend(package: &std::path::Path, mode: &str) {

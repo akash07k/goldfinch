@@ -18,12 +18,15 @@ use app_lib::{
     session_owner::try_acquire,
     startup_state::StartupPhase,
 };
+use deadlines::{CHILD_LIMIT, ExitOnPanic, POSITIVE_WAIT};
 use tauri::{AppHandle, Manager, utils::config::AppDirectoriesOverride};
 use windows_sys::Win32::UI::WindowsAndMessaging::{IDCANCEL, IDOK, PostMessageW, WM_COMMAND};
 
 #[path = "common/cleanup.rs"]
 mod cleanup;
 mod common;
+#[path = "common/deadlines.rs"]
+mod deadlines;
 #[path = "common/dialog.rs"]
 mod dialog;
 #[path = "common/embedded_fixture.rs"]
@@ -44,7 +47,7 @@ fn post(endpoint: &str, path: &str, body: &str) -> String {
         .expect("backend endpoint must contain a socket address");
     let mut stream = TcpStream::connect(address).expect("connect to backend");
     stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
+        .set_read_timeout(Some(POSITIVE_WAIT))
         .expect("set backend response timeout");
     write!(
         stream,
@@ -66,7 +69,7 @@ fn get(endpoint: &str, path: &str) -> String {
         .expect("backend endpoint must contain a socket address");
     let mut stream = TcpStream::connect(address).expect("connect to backend");
     stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
+        .set_read_timeout(Some(POSITIVE_WAIT))
         .expect("set backend response timeout");
     write!(
         stream,
@@ -80,14 +83,14 @@ fn get(endpoint: &str, path: &str) -> String {
     response
 }
 
-fn wait_for_input(endpoint: &str, session_id: &str) {
+fn wait_for_event(endpoint: &str, matches: impl Fn(&serde_json::Value) -> bool) {
     let address: SocketAddr = endpoint
         .trim_start_matches("http://")
         .parse()
         .expect("backend endpoint must contain a socket address");
     let mut stream = TcpStream::connect(address).expect("connect to backend events");
     stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
+        .set_read_timeout(Some(POSITIVE_WAIT))
         .expect("set backend event timeout");
     write!(
         stream,
@@ -98,42 +101,55 @@ fn wait_for_input(endpoint: &str, session_id: &str) {
     let mut chunk = [0; 4096];
     loop {
         let count = stream.read(&mut chunk).expect("read backend events");
-        assert_ne!(count, 0, "The event stream ended before the trust request");
+        assert_ne!(count, 0, "The event stream ended before the expected input");
         data.extend_from_slice(&chunk[..count]);
         let found = String::from_utf8_lossy(&data)
             .lines()
             .filter_map(|line| line.strip_prefix("data: "))
             .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-            .any(|event| {
-                let sessions = event["session"].as_object().into_iter().chain(
-                    event["background"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|session| session.as_object()),
-                );
-                sessions.into_iter().any(|session| {
-                    session.get("sessionId").and_then(|id| id.as_str()) == Some(session_id)
-                        && session
-                            .get("inputs")
-                            .and_then(|inputs| inputs.as_array())
-                            .is_some_and(|inputs| {
-                                inputs
-                                    .iter()
-                                    .any(|input| input["method"] == "project-trust")
-                            })
-                })
-            });
+            .any(|event| matches(&event));
         if found {
             return;
         }
     }
 }
 
+fn wait_for_input(endpoint: &str, session_id: &str) {
+    wait_for_event(endpoint, |event| {
+        let sessions = event["session"].as_object().into_iter().chain(
+            event["background"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|session| session.as_object()),
+        );
+        sessions.into_iter().any(|session| {
+            session.get("sessionId").and_then(|id| id.as_str()) == Some(session_id)
+                && session
+                    .get("inputs")
+                    .and_then(|inputs| inputs.as_array())
+                    .is_some_and(|inputs| {
+                        inputs
+                            .iter()
+                            .any(|input| input["method"] == "project-trust")
+                    })
+        })
+    });
+}
+
+fn wait_for_pending_input(endpoint: &str) {
+    wait_for_event(endpoint, |event| {
+        event["session"]
+            .get("inputs")
+            .and_then(|inputs| inputs.as_array())
+            .is_some_and(|inputs| !inputs.is_empty())
+    });
+}
+
 fn wait_for_dialog() -> isize {
     dialog::wait_for_text(
         "Conversations have work or pending messages",
-        Instant::now() + Duration::from_secs(10),
+        Instant::now() + POSITIVE_WAIT,
     )
 }
 
@@ -200,7 +216,11 @@ fn run_test_desktop(
             create_owner_window(app, &config, &marker)?;
             create_tray(app)?;
             let handle = app.handle().clone();
-            thread::spawn(move || exercise(handle));
+            thread::spawn(move || {
+                // A panic here must end the app instead of waiting out the limit.
+                let _exit_on_panic = ExitOnPanic;
+                exercise(handle);
+            });
             Ok(())
         })
         .run(context)
@@ -242,7 +262,7 @@ fn draft_loss_warning_is_cancelable_from_external_and_visible_quit() {
         let worker_root = root.clone();
         run_test_desktop(&root, "draft-quit", "DraftQuit", move |handle| {
             let root = worker_root;
-            let deadline = Instant::now() + Duration::from_secs(30);
+            let deadline = Instant::now() + POSITIVE_WAIT;
             let endpoint = ready_endpoint(&handle, deadline);
             fs::write(root.join("endpoint"), &endpoint).unwrap();
             let window = handle.get_webview_window("main").unwrap();
@@ -352,7 +372,7 @@ window.location.hash = "ready";
         &executable,
         DRAFT_QUIT_ROOT,
         "draft_loss_warning_is_cancelable_from_external_and_visible_quit",
-        Duration::from_secs(45),
+        CHILD_LIMIT,
         Some(&environment),
     );
     let confirmed = root.join("confirmed").is_file();
@@ -368,11 +388,11 @@ window.location.hash = "ready";
             .expect("backend endpoint must contain a socket address");
         TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_err()
     });
-    cleanup::cleanup(&root, &output);
     assert!(status.is_some_and(|status| status.success()), "{output}");
     assert!(confirmed, "Quit was not confirmed: {output}");
     assert!(owner_released, "The backend still holds the owner mutex");
     assert!(listener_closed, "The backend listener is still reachable");
+    cleanup::cleanup(&root, &output);
 }
 
 const ACTIVE_QUIT_ROOT: &str = "GOLDFINCH_ACTIVE_QUIT_TEST_ROOT";
@@ -384,7 +404,7 @@ fn external_cancel_then_bootstrap_confirm_preserve_pending_input() {
         let worker_root = root.clone();
         run_test_desktop(&root, "active-quit", "ActiveQuit", move |handle| {
             let root = worker_root;
-            let deadline = Instant::now() + Duration::from_secs(20);
+            let deadline = Instant::now() + POSITIVE_WAIT;
             let endpoint = ready_endpoint(&handle, deadline);
             fs::write(root.join("endpoint"), &endpoint).unwrap();
             let body = serde_json::json!({ "cwd": root.join("project") }).to_string();
@@ -409,7 +429,7 @@ fn external_cancel_then_bootstrap_confirm_preserve_pending_input() {
             );
             bootstrap::request_quit(handle.clone(), handle.state()).unwrap();
             answer_dialog(dialog, IDCANCEL);
-            let deadline = Instant::now() + Duration::from_secs(20);
+            let deadline = Instant::now() + POSITIVE_WAIT;
             loop {
                 let response = open();
                 if response.contains("202 Accepted") {
@@ -488,7 +508,7 @@ window.location.hash = "ready";
         &executable,
         ACTIVE_QUIT_ROOT,
         "external_cancel_then_bootstrap_confirm_preserve_pending_input",
-        Duration::from_secs(60),
+        CHILD_LIMIT,
         Some(&environment),
     );
     let canceled = root.join("canceled").is_file();
@@ -504,7 +524,6 @@ window.location.hash = "ready";
             .expect("backend endpoint must contain a socket address");
         TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_err()
     });
-    cleanup::cleanup(&root, &output);
     assert!(
         status.is_some_and(|status| status.success()),
         "canceled={canceled}\n{output}"
@@ -512,4 +531,5 @@ window.location.hash = "ready";
     assert!(canceled, "Cancel was not observed: {output}");
     assert!(owner_released, "The backend still holds the owner mutex");
     assert!(listener_closed, "The backend listener is still reachable");
+    cleanup::cleanup(&root, &output);
 }

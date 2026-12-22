@@ -7,7 +7,11 @@ use std::{
 };
 
 use app_lib::payload::{check_runtime_version, inspect};
+use deadlines::POSITIVE_WAIT;
 
+mod common;
+#[path = "common/deadlines.rs"]
+mod deadlines;
 #[path = "common/temp.rs"]
 mod temp;
 
@@ -82,6 +86,58 @@ fn creates_distinct_fixtures_concurrently() {
     });
     let paths: std::collections::HashSet<_> = fixtures.iter().map(Fixture::path).collect();
     assert_eq!(paths.len(), fixtures.len());
+}
+
+#[test]
+fn cloned_payloads_keep_per_case_mutations_isolated() {
+    let root = temp::root().join(format!(
+        "goldfinch-payload-clone-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock must be after the Unix epoch")
+            .as_nanos()
+    ));
+    let template = root.join("template");
+    let case = root.join("case");
+    for relative in [
+        "package/runtime/bun.exe",
+        "package/backend.exe",
+        "package/app/backend/main.js",
+    ] {
+        let path = template.join(relative);
+        fs::create_dir_all(path.parent().expect("template file parent"))
+            .expect("create template payload directory");
+        fs::write(path, b"template").expect("write template payload file");
+    }
+    common::clone_payload(&template, &case);
+    fs::remove_file(case.join("package").join("backend.exe"))
+        .expect("break cloned backend hard link");
+    fs::write(case.join("package").join("backend.exe"), b"case").expect("replace case backend");
+    fs::write(
+        case.join("package")
+            .join("app")
+            .join("backend")
+            .join("main.js"),
+        b"case",
+    )
+    .expect("replace case backend source");
+    assert_eq!(
+        fs::read(template.join("package").join("backend.exe")).unwrap(),
+        b"template"
+    );
+    assert_eq!(
+        fs::read(
+            template
+                .join("package")
+                .join("app")
+                .join("backend")
+                .join("main.js")
+        )
+        .unwrap(),
+        b"template"
+    );
+    fs::remove_dir_all(root).expect("remove payload clone fixture");
 }
 
 #[test]
@@ -163,14 +219,8 @@ fn verifies_the_actual_bun_executable_version() {
         .unwrap();
     assert!(version.status.success());
     let version = String::from_utf8(version.stdout).unwrap();
-    check_runtime_version(
-        &executable,
-        version.trim(),
-        std::time::Duration::from_secs(5),
-    )
-    .unwrap();
-    let error =
-        check_runtime_version(&executable, "0.0.0", std::time::Duration::from_secs(5)).unwrap_err();
+    check_runtime_version(&executable, version.trim(), POSITIVE_WAIT).unwrap();
+    let error = check_runtime_version(&executable, "0.0.0", POSITIVE_WAIT).unwrap_err();
     assert!(error.to_string().contains("0.0.0"));
     assert!(check_runtime_version(&executable, version.trim(), std::time::Duration::ZERO).is_err());
 }

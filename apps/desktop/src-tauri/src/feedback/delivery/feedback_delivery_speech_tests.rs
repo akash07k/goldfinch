@@ -1,10 +1,7 @@
-use std::{
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-        mpsc,
-    },
-    time::Duration,
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+    mpsc,
 };
 
 use super::{
@@ -13,6 +10,7 @@ use super::{
 };
 use crate::feedback_coordinator::{Acknowledgment, FeedbackCoordinator, Route};
 use crate::speech_worker::SpeechDelivery;
+use crate::test_deadlines::POSITIVE_WAIT;
 use tauri::ipc::{Channel, InvokeResponseBody};
 
 pub(super) fn feedback() -> ConversationFeedback {
@@ -68,10 +66,7 @@ fn failed_channel_send_marks_connection_inactive_without_replaying_claimed_feedb
     second.foreground_message = None;
     assert!(delivery.deliver(second, || Ok(true)).is_err());
     assert!(!delivery.connection_active(connection).unwrap());
-    assert_eq!(
-        received.recv_timeout(Duration::from_secs(2)).unwrap(),
-        "Second"
-    );
+    assert_eq!(received.recv_timeout(POSITIVE_WAIT).unwrap(), "Second");
     assert!(received.try_recv().is_err());
     assert_eq!(delivery.lock().unwrap().coordinator.uncertain().count(), 1);
     let next: u64 = delivery
@@ -235,11 +230,10 @@ fn background_completion_keeps_identity_after_focus_returns_during_sound() {
     delivery
         .deliver(event, move || Ok(current.load(Ordering::SeqCst)))
         .unwrap();
-    playing.recv_timeout(Duration::from_secs(2)).unwrap();
+    playing.recv_timeout(POSITIVE_WAIT).unwrap();
     foreground.store(true, Ordering::SeqCst);
     release.send(()).unwrap();
-    let InvokeResponseBody::Json(body) = received.recv_timeout(Duration::from_secs(2)).unwrap()
-    else {
+    let InvokeResponseBody::Json(body) = received.recv_timeout(POSITIVE_WAIT).unwrap() else {
         panic!("expected foreground offer");
     };
     let offer: serde_json::Value = serde_json::from_str(&body).unwrap();
@@ -330,11 +324,10 @@ fn stopped_response_speech_follows_sound_and_uses_one_delivery_path() {
     event.foreground_message = Some("Response stopped.".into());
     event.sound = true;
     delivery.deliver(event.clone(), || Ok(true)).unwrap();
-    playing.recv_timeout(Duration::from_secs(2)).unwrap();
+    playing.recv_timeout(POSITIVE_WAIT).unwrap();
     assert!(offers.try_recv().is_err());
     release.send(()).unwrap();
-    let InvokeResponseBody::Json(body) = offers.recv_timeout(Duration::from_secs(2)).unwrap()
-    else {
+    let InvokeResponseBody::Json(body) = offers.recv_timeout(POSITIVE_WAIT).unwrap() else {
         panic!("expected foreground offer");
     };
     let offer: serde_json::Value = serde_json::from_str(&body).unwrap();
@@ -344,11 +337,11 @@ fn stopped_response_speech_follows_sound_and_uses_one_delivery_path() {
     assert!(speech.try_recv().is_err());
 
     delivery.deliver(event, || Ok(false)).unwrap();
-    playing.recv_timeout(Duration::from_secs(2)).unwrap();
+    playing.recv_timeout(POSITIVE_WAIT).unwrap();
     assert!(speech.try_recv().is_err());
     release.send(()).unwrap();
     assert_eq!(
-        speech.recv_timeout(Duration::from_secs(2)).unwrap(),
+        speech.recv_timeout(POSITIVE_WAIT).unwrap(),
         "Session Example: Response stopped."
     );
     assert!(offers.try_recv().is_err());
@@ -382,7 +375,7 @@ fn sound_only_does_not_offer_or_record_speech() {
     delivery
         .deliver(event, || panic!("foreground not needed"))
         .unwrap();
-    received.recv_timeout(Duration::from_secs(2)).unwrap();
+    received.recv_timeout(POSITIVE_WAIT).unwrap();
     assert!(offers.try_recv().is_err());
     assert!(delivery.lock().unwrap().coordinator.latest().is_none());
 }
@@ -402,16 +395,13 @@ fn repeating_uses_native_speech_without_replacing_history() {
     );
     delivery.repeat_latest().unwrap();
     assert_eq!(
-        received.recv_timeout(Duration::from_secs(2)).unwrap(),
+        received.recv_timeout(POSITIVE_WAIT).unwrap(),
         "No announcements yet."
     );
     delivery.remember("A notice".into(), None).unwrap();
     let before = delivery.latest().unwrap();
     delivery.repeat_latest().unwrap();
-    assert_eq!(
-        received.recv_timeout(Duration::from_secs(2)).unwrap(),
-        "A notice"
-    );
+    assert_eq!(received.recv_timeout(POSITIVE_WAIT).unwrap(), "A notice");
     assert_eq!(delivery.latest().unwrap(), before);
 }
 
@@ -442,24 +432,15 @@ fn successful_delivery_clears_the_no_reader_warning_only() {
         delivery.repeat_latest().unwrap();
     }
     assert_eq!(
-        received
-            .recv_timeout(Duration::from_secs(2))
-            .unwrap()
-            .as_deref(),
+        received.recv_timeout(POSITIVE_WAIT).unwrap().as_deref(),
         Some("Another warning")
     );
     assert_eq!(
-        received
-            .recv_timeout(Duration::from_secs(2))
-            .unwrap()
-            .as_deref(),
+        received.recv_timeout(POSITIVE_WAIT).unwrap().as_deref(),
         Some("Another warning\nNo supported screen reader is available.")
     );
     assert_eq!(
-        received
-            .recv_timeout(Duration::from_secs(2))
-            .unwrap()
-            .as_deref(),
+        received.recv_timeout(POSITIVE_WAIT).unwrap().as_deref(),
         Some("Another warning")
     );
 }
