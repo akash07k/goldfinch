@@ -10,6 +10,7 @@ import {
   suggestVersion,
   versionFromTag,
 } from "./notes";
+import { releaseGitEnvironment } from "./git-environment";
 
 type Prompt = (message: string) => Promise<string>;
 type Report = (message: string) => void;
@@ -35,6 +36,7 @@ const releasePaths = [
 async function git(root: string, args: string[], allowMissing = false) {
   const child = Bun.spawn(["git", "--no-pager", ...args], {
     cwd: root,
+    env: releaseGitEnvironment(),
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
@@ -54,6 +56,7 @@ async function git(root: string, args: string[], allowMissing = false) {
 async function gitInteractive(root: string, args: string[]) {
   const child = Bun.spawn(["git", "--no-pager", ...args], {
     cwd: root,
+    env: releaseGitEnvironment(),
     stdin: "inherit",
     stdout: "inherit",
     stderr: "inherit",
