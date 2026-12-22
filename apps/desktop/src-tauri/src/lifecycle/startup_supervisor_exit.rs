@@ -70,10 +70,17 @@ pub(super) fn timed_out(
     state: &Mutex<StartupState>,
     notify_failure: &impl Fn(bool),
     termination_error: Option<io::Error>,
+    handshake_stage: &'static str,
 ) -> io::Result<()> {
     let message = match termination_error {
-        Some(error) => format!("Backend startup timed out. Cannot stop it: {error}"),
-        None => "Backend startup timed out. The process was forcibly stopped.".into(),
+        Some(error) => {
+            format!("Backend startup timed out while {handshake_stage}. Cannot stop it: {error}")
+        }
+        None => {
+            format!(
+                "Backend startup timed out while {handshake_stage}. The process was forcibly stopped."
+            )
+        }
     };
     let prior = lock(state)?.snapshot();
     if prior.phase == StartupPhase::Error {

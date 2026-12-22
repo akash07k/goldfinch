@@ -78,6 +78,8 @@ pub enum BackendEvent {
     TimedOut {
         /// Failure to terminate the child, if any.
         termination_error: Option<io::Error>,
+        /// Last completed backend startup handshake stage.
+        stage: &'static str,
     },
     /// Child exited and its control reader and output were collected.
     Exited {
@@ -185,6 +187,7 @@ impl BackendAttempt {
             self.child.close_input();
             return Ok(Some(BackendEvent::TimedOut {
                 termination_error: self.child.terminate().err(),
+                stage: self.handshake.stage(),
             }));
         }
 

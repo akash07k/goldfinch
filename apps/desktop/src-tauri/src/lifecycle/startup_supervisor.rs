@@ -127,9 +127,10 @@ pub fn supervise(
             Ok(Some(BackendEvent::Failure(failure))) => {
                 exit::failure(&mut attempt, &state, &notify_failure, failure)?;
             }
-            Ok(Some(BackendEvent::TimedOut { termination_error })) => {
-                exit::timed_out(&state, &notify_failure, termination_error)?;
-            }
+            Ok(Some(BackendEvent::TimedOut {
+                termination_error,
+                stage,
+            })) => exit::timed_out(&state, &notify_failure, termination_error, stage)?,
             Ok(Some(BackendEvent::Exited {
                 status,
                 stderr_tail,
@@ -171,5 +172,20 @@ mod tests {
         assert!(!snapshot.retry_allowed);
         assert!(!set_failure(&mut state, "Still failing".into()));
         assert_eq!(state.snapshot().phase, StartupPhase::ShutdownError);
+    }
+
+    #[test]
+    fn timeout_reports_the_last_handshake_stage() {
+        let state = Mutex::new(StartupState::default());
+        state.lock().unwrap().begin().unwrap();
+        exit::timed_out(&state, &|_| {}, None, "waiting for readiness").unwrap();
+        let snapshot = state.lock().unwrap().snapshot();
+        assert_eq!(snapshot.phase, StartupPhase::Error);
+        assert_eq!(
+            snapshot.message.as_deref(),
+            Some(
+                "Backend startup timed out while waiting for readiness. The process was forcibly stopped."
+            )
+        );
     }
 }

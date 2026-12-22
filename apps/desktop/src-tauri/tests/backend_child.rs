@@ -67,8 +67,12 @@ fn startup_timeout_stops_the_child_and_observes_its_exit() {
     loop {
         assert!(Instant::now() < deadline, "Backend timeout did not settle");
         match attempt.poll().unwrap() {
-            Some(BackendEvent::TimedOut { termination_error }) => {
+            Some(BackendEvent::TimedOut {
+                termination_error,
+                stage,
+            }) => {
                 assert!(termination_error.is_none());
+                assert_eq!(stage, "waiting for owner");
                 timed_out = true;
             }
             Some(BackendEvent::Exited { status, forced, .. }) => {

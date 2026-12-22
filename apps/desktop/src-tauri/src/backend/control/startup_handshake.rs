@@ -57,6 +57,20 @@ pub struct StartupHandshake {
 }
 
 impl StartupHandshake {
+    pub(crate) fn stage(&self) -> &'static str {
+        if self.phase == Phase::WaitingForOwner {
+            "waiting for owner"
+        } else if self.phase == Phase::Starting && !self.received_log_level {
+            "starting after owner"
+        } else if self.phase == Phase::Starting {
+            "waiting for readiness"
+        } else if self.feedback_requested {
+            "waiting for conversation feedback"
+        } else {
+            "ready"
+        }
+    }
+
     /// Reports whether a readiness message is currently expected.
     pub fn expects_ready(&self) -> bool {
         self.phase == Phase::Starting && self.received_log_level

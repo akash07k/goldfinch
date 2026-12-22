@@ -96,8 +96,12 @@ fn activation_without_an_acknowledgment_times_out() {
                 ready = true;
                 attempt.enable_conversation_feedback().unwrap();
             }
-            Some(BackendEvent::TimedOut { termination_error }) => {
+            Some(BackendEvent::TimedOut {
+                termination_error,
+                stage,
+            }) => {
                 assert!(termination_error.is_none());
+                assert_eq!(stage, "waiting for conversation feedback");
                 timed_out = true;
             }
             Some(BackendEvent::Exited { .. }) => break,
