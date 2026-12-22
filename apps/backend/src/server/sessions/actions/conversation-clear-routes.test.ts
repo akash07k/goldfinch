@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
 import { defaultSettings, validateSessionBranchResult } from "contracts";
 import { cleanupFixtures, fixture } from "../../../pi/test-fixture";
+import { waitFor } from "../../../test-support/wait";
 import { createFoundationHandler } from "../../foundation";
 
 afterEach(cleanupFixtures);
@@ -36,10 +37,10 @@ it("releases a cleared source only after the destination is selected and no othe
     });
   try {
     expect((await post("open", { cwd, sessionFile: sourceFile }, "one")).status).toBe(202);
-    for (let count = 0; count < 200; count++) {
-      if (app.conversation.snapshot().session?.status === "ready") break;
-      await Bun.sleep(5);
-    }
+    await waitFor(
+      () => app.conversation.snapshot().session?.status === "ready",
+      "the source session",
+    );
     expect((await post("open", { cwd, sessionFile: sourceFile }, "two")).status).toBe(202);
     const response = await post(
       "branch",
@@ -64,10 +65,10 @@ it("releases a cleared source only after the destination is selected and no othe
     expect(app.conversation.snapshot(source.getSessionId()).session?.status).toBe("closed");
     expect(await Bun.file(sourceFile).text()).toContain("Keep history");
     expect((await post("open", { cwd, sessionFile: sourceFile }, "one")).status).toBe(202);
-    for (let count = 0; count < 200; count++) {
-      if (app.conversation.snapshot(source.getSessionId()).session?.status === "ready") break;
-      await Bun.sleep(5);
-    }
+    await waitFor(
+      () => app.conversation.snapshot(source.getSessionId()).session?.status === "ready",
+      "the reopened source session",
+    );
     expect(app.conversation.snapshot(source.getSessionId()).session?.status).toBe("ready");
   } finally {
     await app.close();

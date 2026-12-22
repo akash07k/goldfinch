@@ -14,7 +14,9 @@ import {
   fixture as piFixture,
   loadFaux,
 } from "../pi/test-fixture";
+import { eventUntil } from "../test-support/streams";
 import { testTempRoot } from "../test-support/temp";
+import { waitFor, within } from "../test-support/wait";
 import { BackendStartupError, startBackendRuntime } from "./startup";
 import { runOwnedBackend } from "./owned";
 
@@ -118,23 +120,20 @@ describe("backend startup", () => {
       const opened = await post("open", { cwd });
       expect(opened.status).toBe(202);
       const { sessionId } = (await opened.json()) as { sessionId: string };
-      const deadline = Date.now() + 5000;
-      while (true) {
+      await waitFor(async () => {
         const response = await post("prompt", { sessionId, text: "Hello" });
-        if (response.status === 202) break;
+        if (response.status === 202) return true;
         expect(response.status).toBe(409);
-        if (Date.now() > deadline) throw new Error("Timed out waiting for the fixture session");
-        await Bun.sleep(10);
-      }
-      while (
-        !sent.some(
-          (message) =>
-            message.type === "conversation-feedback" && message.feedback.kind === "completion",
-        )
-      ) {
-        if (Date.now() > deadline) throw new Error("Timed out waiting for feedback");
-        await Bun.sleep(10);
-      }
+        return false;
+      }, "the fixture session to accept the prompt");
+      await waitFor(
+        () =>
+          sent.some(
+            (message) =>
+              message.type === "conversation-feedback" && message.feedback.kind === "completion",
+          ),
+        "completion feedback",
+      );
       const events = sent.flatMap((message) =>
         message.type === "conversation-feedback" ? [message.feedback] : [],
       );
@@ -163,7 +162,7 @@ describe("backend startup", () => {
     try {
       const response = await fetch(`${runtime.endpoint}/api/events`);
       const reader = response.body!.getReader();
-      const event = new TextDecoder().decode((await reader.read()).value);
+      const event = await eventUntil(reader, '"appVersion":"0.1.0"');
       expect(event).toContain('"appVersion":"0.1.0"');
       expect(event).toContain('"debug":false');
       expect(runtime.debug).toBe(false);
@@ -193,8 +192,7 @@ describe("backend startup", () => {
     );
     try {
       const reader = (await fetch(`${runtime.endpoint}/api/events`)).body!.getReader();
-      const decoder = new TextDecoder();
-      expect(decoder.decode((await reader.read()).value)).toContain('"debug":false');
+      expect(await eventUntil(reader, '"debug":false')).toContain('"debug":false');
       const post = (debug: boolean) =>
         fetch(`${runtime.endpoint}/api/settings/debug`, {
           method: "POST",
@@ -207,7 +205,7 @@ describe("backend startup", () => {
         settings: { schemaVersion: 1, logging: { debug: true } },
         nativeLogLevel: "failed",
       });
-      expect(decoder.decode((await reader.read()).value)).toContain('"debug":true');
+      expect(await eventUntil(reader, '"debug":true')).toContain('"debug":true');
       const path = join(start.dataRoot, "settings.toml");
       expect(Bun.TOML.parse(await readFile(path, "utf8"))).toEqual({
         schemaVersion: 1,
@@ -421,7 +419,7 @@ describe("backend startup", () => {
       });
       const stream = await fetch(`${runtime.endpoint}/api/events`);
       const reader = stream.body!.getReader();
-      expect(new TextDecoder().decode((await reader.read()).value)).toContain(
+      expect(await eventUntil(reader, '"sendKey":"ctrl-enter"')).toContain(
         '"sendKey":"ctrl-enter"',
       );
       await reader.cancel();
@@ -525,12 +523,7 @@ describe("backend startup", () => {
       });
     const debug = post("debug", { debug: true });
     try {
-      await Promise.race([
-        waiting,
-        Bun.sleep(2000).then(() => {
-          throw new Error("Debug save did not reach native logging");
-        }),
-      ]);
+      await within(waiting, "the debug save to reach native logging");
       const shortcut = await post("composer", { sendKey: "ctrl-enter" });
       expect(shortcut.status).toBe(200);
       expect(await shortcut.json()).toEqual({
@@ -553,7 +546,7 @@ describe("backend startup", () => {
         nativeLogLevel: "sent",
       });
       const reader = (await fetch(`${runtime.endpoint}/api/events`)).body!.getReader();
-      expect(new TextDecoder().decode((await reader.read()).value)).toContain(
+      expect(await eventUntil(reader, '"sendKey":"ctrl-enter"')).toContain(
         '"sendKey":"ctrl-enter"',
       );
       await reader.cancel();

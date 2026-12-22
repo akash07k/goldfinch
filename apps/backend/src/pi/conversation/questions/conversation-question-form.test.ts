@@ -122,7 +122,7 @@ it.each(["answer", "stop", "close"] as const)(
               stopped = true;
             })
           : undefined;
-      await Promise.resolve();
+      await Bun.sleep(20);
       if (stopping) expect(stopped).toBe(false);
       release.resolve();
       expect(await (await pendingResponse).json()).toEqual({ status: "accepted" });
@@ -249,7 +249,6 @@ it.each(["answer", "stop", "close"] as const)(
       }
     }
   },
-  15_000,
 );
 
 it("does not publish a question that finishes initializing after stop", async () => {
@@ -327,4 +326,4 @@ it("does not publish a question that finishes initializing after stop", async ()
       start.mockRestore();
     }
   }
-}, 15_000);
+});

@@ -7,6 +7,7 @@ import type { ConversationEvent } from "contracts";
 import { createConversation } from "../conversation";
 import * as piSession from "../../sessions/session";
 import { cleanupFixtures, fixture, loadFaux } from "../../test-fixture";
+import { waitFor, within } from "../../../test-support/wait";
 
 afterEach(cleanupFixtures);
 
@@ -64,12 +65,7 @@ it("preserves Pi custom-message identities for immediate and queued messages", a
     const second = session.sendCustomMessage(custom);
     await Promise.all([first, second]);
     const run = session.prompt("fixture");
-    await Promise.race([
-      started,
-      Bun.sleep(2000).then(() => {
-        throw new Error("Timed out waiting for streaming");
-      }),
-    ]);
+    await within(started, "streaming");
     await Promise.all([
       session.sendCustomMessage(custom, { triggerTurn: false }),
       session.sendCustomMessage(custom, { triggerTurn: false }),
@@ -228,12 +224,7 @@ it("documents that Stop can miss a composer prompt deferred by agent_settled", a
     conversation.cancelQuit();
     await conversation.stop(manager.getSessionId());
     release();
-    await Promise.race([
-      sent,
-      Bun.sleep(2000).then(() => {
-        throw new Error("Deferred composer prompt was not dispatched");
-      }),
-    ]);
+    await within(sent, "the deferred composer prompt to be dispatched");
     expect(calls).toBe(2);
     expect(errors).toEqual([]);
   } finally {
@@ -274,21 +265,17 @@ it("publishes busy and settled snapshots for work started outside the prompt rou
     expect(await conversation.open(manager)).toBe(true);
     if (!session) throw new Error("Missing session fixture");
     await session.prompt("fixture");
-    const deadline = Date.now() + 2000;
-    while (true) {
+    await waitFor(() => {
       const index = events.findIndex(
         (event) => event.type === "conversation-event" && event.event.type === "agent_settled",
       );
-      if (
+      return (
         index >= 0 &&
         events
           .slice(index + 1)
           .some((event) => event.type === "conversation-state" && event.session?.idle === true)
-      )
-        break;
-      if (Date.now() > deadline) throw new Error("Timed out waiting for a settled snapshot");
-      await Bun.sleep(5);
-    }
+      );
+    }, "a settled snapshot");
     const start = events.findIndex(
       (event) => event.type === "conversation-event" && event.event.type === "agent_start",
     );
@@ -354,11 +341,7 @@ it("observes extension-originated work while startup is still waiting for input"
   );
   try {
     const opening = conversation.open(manager);
-    const deadline = Date.now() + 2000;
-    while (!piEvents.includes("agent_settled")) {
-      if (Date.now() > deadline) throw new Error("Timed out waiting for startup work");
-      await Bun.sleep(5);
-    }
+    await waitFor(() => piEvents.includes("agent_settled"), "startup work");
     expect(conversation.snapshot().session?.status).toBe("starting");
     expect(
       events.some(
@@ -382,16 +365,15 @@ it("observes extension-originated work while startup is still waiting for input"
     provider.setResponses([fauxAssistantMessage("Long startup response that must be interrupted")]);
     const previousEvents = events.length;
     const active = session.prompt("More startup work");
-    while (
-      !events
-        .slice(previousEvents)
-        .some(
-          (event) => event.type === "conversation-event" && event.event.type === "message_update",
-        )
-    ) {
-      if (Date.now() > deadline) throw new Error("Timed out waiting for startup streaming");
-      await Bun.sleep(5);
-    }
+    await waitFor(
+      () =>
+        events
+          .slice(previousEvents)
+          .some(
+            (event) => event.type === "conversation-event" && event.event.type === "message_update",
+          ),
+      "startup streaming",
+    );
     expect(conversation.snapshot().session?.idle).toBe(false);
     await session.steer("Queued startup steering");
     await session.followUp("Queued startup follow-up");

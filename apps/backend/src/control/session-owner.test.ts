@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { pathToFileURL } from "node:url";
+import { readTextUntil } from "../test-support/streams";
 import { holdSessionOwner } from "./session-owner";
 
 describe.skipIf(process.platform !== "win32")("backend session ownership", () => {
@@ -48,7 +49,7 @@ describe.skipIf(process.platform !== "win32")("backend session ownership", () =>
     );
     try {
       const reader = child.stdout.getReader();
-      expect(new TextDecoder().decode((await reader.read()).value)).toContain("ready");
+      expect(await readTextUntil(reader, "ready")).toContain("ready");
       expect(library.symbols.CloseHandle(nativeHandle)).not.toBe(0);
       nativeHandleOpen = false;
       const whileChildLives = create();
@@ -65,7 +66,10 @@ describe.skipIf(process.platform !== "win32")("backend session ownership", () =>
       expect(afterChildError).not.toBe(183);
       if (afterChild !== null) expect(library.symbols.CloseHandle(afterChild)).not.toBe(0);
     } finally {
-      await child.stdin.end();
+      if (child.exitCode === null) child.kill();
+      try {
+        await child.stdin.end();
+      } catch {}
       await child.exited;
       if (nativeHandleOpen) {
         expect(library.symbols.CloseHandle(nativeHandle)).not.toBe(0);

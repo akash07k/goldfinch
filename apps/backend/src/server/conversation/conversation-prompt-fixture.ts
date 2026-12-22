@@ -46,13 +46,3 @@ export function createHandler(root: string, onSessionName?: (id: string, name?: 
     });
   return { handler, errors, operations, post, feedback };
 }
-
-export async function waitFor<T>(read: () => T | undefined) {
-  const deadline = Date.now() + 2000;
-  while (true) {
-    const result = read();
-    if (result !== undefined) return result;
-    if (Date.now() > deadline) throw new Error("Timed out waiting for fixture");
-    await Bun.sleep(5);
-  }
-}

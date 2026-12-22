@@ -3,6 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { defaultSettings, validateLlamaRecoveryState } from "contracts";
 import { allowFixtureOrigin, cleanupFixtures, fixture } from "../../pi/test-fixture";
+import { waitFor } from "../../test-support/wait";
 import { createFoundationHandler } from "../foundation";
 
 afterEach(cleanupFixtures);
@@ -49,15 +50,11 @@ async function setup(endpoint: string, offline = false) {
     expect(response.headers.get("cache-control")).toBe("no-store");
     return validateLlamaRecoveryState(await response.json());
   }
-  async function until(status: string) {
-    const deadline = Date.now() + 5000;
-    while (Date.now() < deadline) {
+  const until = (status: string) =>
+    waitFor(async () => {
       const current = await state();
-      if (current.status === status) return current;
-      await Bun.sleep(5);
-    }
-    throw new Error(`Timed out waiting for recovery status ${status}`);
-  }
+      return current.status === status && current;
+    }, `recovery status ${status}`);
   return { agentDir, handler, request, state, until };
 }
 

@@ -190,4 +190,4 @@ it("uses the SDK question tool over a same-name extension and records the answer
     Reflect.deleteProperty(globalThis, "goldfinchConflictingQuestionRegistered");
     Reflect.deleteProperty(globalThis, "goldfinchConflictingQuestionTool");
   }
-}, 15_000);
+});

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { loadSettings } from "../../../settings/settings";
 import { cleanupFixtures, fixture } from "../../../pi/test-fixture";
+import { eventReader } from "../../../test-support/streams";
 import { createFoundationHandler } from "../../foundation";
 import { navigationRoute } from "./navigation-route";
 
@@ -118,15 +119,16 @@ it("publishes pin changes through the foundation stream", async () => {
   );
   const reader = (await handler.app.request("http://127.0.0.1:1234/api/events")).body!.getReader();
   try {
-    await reader.read();
-    await reader.read();
+    const nextEvent = eventReader(reader);
+    await nextEvent();
+    await nextEvent();
     const response = await handler.app.request("http://127.0.0.1:1234/api/settings/navigation", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ kind: "directory", cwd, pinned: true }),
     });
     expect(response.status).toBe(200);
-    const event = new TextDecoder().decode((await reader.read()).value);
+    const event = await nextEvent();
     expect(event).toContain('"pinnedDirectories"');
     expect(event).toContain(JSON.stringify(cwd).slice(1, -1));
     expect(errors).toEqual([]);

@@ -7,6 +7,7 @@ import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { loadLlamaProvider } from "./builtin/llama";
 import { createProviderSetup } from "./provider-setup";
 import { allowFixtureOrigin, cleanupFixtures, fixture } from "../test-fixture";
+import { waitFor } from "../../test-support/wait";
 
 afterEach(cleanupFixtures);
 
@@ -28,16 +29,6 @@ async function setup(
       settleDeviceId,
     ),
   };
-}
-
-async function waitFor<T>(read: () => T | undefined): Promise<T> {
-  const end = Date.now() + 5000;
-  while (Date.now() < end) {
-    const result = read();
-    if (result !== undefined) return result;
-    await Bun.sleep(5);
-  }
-  throw new Error("Timed out waiting for provider setup");
 }
 
 it("sets and removes an API key through Pi without exposing the secret in state", async () => {
@@ -125,7 +116,7 @@ it("reports a provider failure that settles after cancellation is requested", as
       finished = true;
       return outcome;
     });
-    await Promise.resolve();
+    await Bun.sleep(0);
     expect(finished).toBe(false);
     release();
     const outcome = await cancellation;

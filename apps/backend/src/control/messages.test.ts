@@ -33,12 +33,7 @@ describe("framed native controls", () => {
       encodeFrame(new Uint8Array([0xff])),
       new Uint8Array([0, 0, 0, 5, 1]),
     ]) {
-      const read = async () => {
-        for await (const _message of readParentControls(chunks(bytes))) {
-          throw new Error("Unexpected control");
-        }
-      };
-      await rejects(read());
+      await rejects(Array.fromAsync(readParentControls(chunks(bytes))));
     }
   });
 });

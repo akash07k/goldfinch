@@ -1,6 +1,7 @@
 import { expect, it, spyOn } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { eventReader } from "../../test-support/streams";
 import { testTempRoot } from "../../test-support/temp";
 import { loadSoundThemes, saveAccessibility } from "../../../../web/src/settings/settings-api";
 import { createRemoteSoundPlayer } from "../../../../web/src/feedback/remote-sounds";
@@ -38,8 +39,9 @@ it("saves accessibility settings, publishes changes, and preserves external edit
 
   const reader = (await handler.app.request("http://127.0.0.1:1234/api/events")).body!.getReader();
   try {
-    await reader.read();
-    await reader.read();
+    const nextEvent = eventReader(reader);
+    await nextEvent();
+    await nextEvent();
     expect((await post({ kind: "reading", value: { transcriptLoadSize: 0 } })).status).toBe(400);
     expect((await post({ kind: "feedback", value: { unknown: true } })).status).toBe(400);
     expect(
@@ -52,7 +54,7 @@ it("saves accessibility settings, publishes changes, and preserves external edit
       (await post({ kind: "reading", value: { transcriptLoadSize: 75, previewTime: "clock" } }))
         .status,
     ).toBe(200);
-    const event = new TextDecoder().decode((await reader.read()).value);
+    const event = await nextEvent();
     expect(event).toContain('"transcriptLoadSize":75');
     expect(store.settings.reading).toEqual({ transcriptLoadSize: 75, previewTime: "clock" });
     expect(
@@ -71,7 +73,7 @@ it("saves accessibility settings, publishes changes, and preserves external edit
         })
       ).status,
     ).toBe(200);
-    const feedbackEvent = new TextDecoder().decode((await reader.read()).value);
+    const feedbackEvent = await nextEvent();
     expect(feedbackEvent).toContain('"periodicStatus":false');
     expect((await loadSettings(root)).settings.feedback).toEqual({
       periodicStatus: false,

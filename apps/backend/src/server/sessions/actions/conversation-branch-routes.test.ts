@@ -5,6 +5,7 @@ import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-age
 import { defaultSettings, validateSessionBranchResult } from "contracts";
 import { loadSelection, saveSelection } from "../../../pi/legacy-selection-test-fixture";
 import { cleanupFixtures, fixture } from "../../../pi/test-fixture";
+import { waitFor } from "../../../test-support/wait";
 import { createFoundationHandler } from "../../foundation";
 
 afterEach(cleanupFixtures);
@@ -51,10 +52,7 @@ it("returns fork text without saving it on the backend or changing the source", 
     });
   try {
     expect((await post("open", { cwd, sessionFile: sourceFile })).status).toBe(202);
-    for (let count = 0; count < 200; count++) {
-      if (app.conversation.snapshot().session?.status === "ready") break;
-      await Bun.sleep(5);
-    }
+    await waitFor(() => app.conversation.snapshot().session?.status === "ready", "the Pi session");
     expect(app.conversation.snapshot().session?.status).toBe("ready");
     const request = {
       sessionId: source.getSessionId(),

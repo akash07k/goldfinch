@@ -5,6 +5,7 @@ import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-age
 import { createSessionVisits } from "../../pi/sessions/discovery/session-visits";
 import { cleanupFixtures, fixture } from "../../pi/test-fixture";
 import { loadSettings } from "../../settings/settings";
+import { waitFor } from "../../test-support/wait";
 import { createFoundationHandler } from "../foundation";
 
 afterEach(cleanupFixtures);
@@ -56,12 +57,10 @@ it.each(["selected", "background"] as const)(
       });
     async function open(sessionFile: string) {
       expect((await post("open", { cwd, sessionFile })).status).toBe(202);
-      for (let count = 0; count < 200; count++) {
+      await waitFor(() => {
         const session = app.conversation.snapshot().session;
-        if (session?.sessionFile === sessionFile && session.status === "ready") return;
-        await Bun.sleep(5);
-      }
-      throw new Error("Session did not become ready.");
+        return session?.sessionFile === sessionFile && session.status === "ready";
+      }, "the session to become ready");
     }
     try {
       if (position === "background") {
@@ -75,10 +74,10 @@ it.each(["selected", "background"] as const)(
       const prepared = await post("deletion", { action: "prepare", ...identity });
       expect(prepared.status).toBe(202);
       const { token } = (await prepared.json()) as { token: string };
-      for (let count = 0; count < 200; count++) {
-        if (app.conversation.deletionStatus(token).status !== "pending") break;
-        await Bun.sleep(5);
-      }
+      await waitFor(
+        () => app.conversation.deletionStatus(token).status !== "pending",
+        "the deletion shutdown",
+      );
       expect(app.conversation.deletionStatus(token).status).toBe("ready");
       expect(
         (await post("deletion", { action: "delete-permanently", token, ...identity })).status,

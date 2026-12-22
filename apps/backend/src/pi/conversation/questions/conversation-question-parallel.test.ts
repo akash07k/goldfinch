@@ -126,7 +126,7 @@ it("records an answered question only after parallel tools settle", async () => 
       Reflect.deleteProperty(globalThis, "__goldfinchWaitTool");
     }
   }
-}, 15_000);
+});
 
 it("marks a stopped question tool as interrupted in the conversation event", async () => {
   const { root, cwd, agentDir } = await fixture();
@@ -183,4 +183,4 @@ it("marks a stopped question tool as interrupted in the conversation event", asy
     await conversation.close();
     start.mockRestore();
   }
-}, 15_000);
+});

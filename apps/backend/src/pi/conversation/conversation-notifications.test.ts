@@ -11,6 +11,7 @@ import { createConversationAnnouncements } from "contracts";
 import { createConversation } from "./conversation";
 import * as piSession from "../sessions/session";
 import { cleanupFixtures, fixture, loadFaux } from "../test-fixture";
+import { waitFor } from "../../test-support/wait";
 
 afterEach(cleanupFixtures);
 
@@ -85,11 +86,7 @@ it.each(["failure", "retry", "stop", "missed-failure", "missed-stop", "missed-ov
       }
       const prompt = conversation.prompt(manager.getSessionId(), "Fixture");
       if (scenario === "stop" || scenario === "missed-stop") {
-        const deadline = Date.now() + 3000;
-        while (!session.isRetrying) {
-          if (Date.now() > deadline) throw new Error("Timed out waiting for retry");
-          await Bun.sleep(5);
-        }
+        await waitFor(() => session?.isRetrying, "the retry to start");
         if (scenario === "missed-stop") {
           announcements.disconnect();
           connected = false;

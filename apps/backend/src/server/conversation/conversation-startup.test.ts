@@ -6,6 +6,7 @@ import { type AgentSession, ProjectTrustStore } from "@earendil-works/pi-coding-
 import { defaultSettings, validateConversationEvent } from "contracts";
 import * as piSession from "../../pi/sessions/session";
 import { cleanupFixtures, fixture } from "../../pi/test-fixture";
+import { eventReader } from "../../test-support/streams";
 import { createFoundationHandler } from "../foundation";
 
 afterEach(cleanupFixtures);
@@ -82,12 +83,9 @@ it("streams startup extension work before binding finishes and restores its iden
       throw new Error("Unexpected accessibility action");
     },
   );
-  const decoder = new TextDecoder();
   async function next(reader: Pick<ReadableStreamDefaultReader<Uint8Array>, "read">) {
     while (true) {
-      const result = await reader.read();
-      if (result.done) throw new Error("The event stream ended");
-      const event = decoder.decode(result.value);
+      const event = await eventReader(reader)();
       if (event.startsWith("event: notification-")) continue;
       const data = event.split("\n").find((line) => line.startsWith("data: "));
       if (!data) throw new Error("Missing SSE data");

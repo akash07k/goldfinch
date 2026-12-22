@@ -12,6 +12,7 @@ import { createConversation } from "../conversation";
 import { createSessionDeletion } from "./conversation-deletion";
 import * as piSession from "../../sessions/session";
 import { cleanupFixtures, fixture } from "../../test-fixture";
+import { waitFor } from "../../../test-support/wait";
 
 afterEach(cleanupFixtures);
 
@@ -181,10 +182,10 @@ it("blocks reopening after an uncertain release failure", async () => {
       f.target.getSessionFile()!,
       f.target.getSessionId(),
     );
-    for (let count = 0; count < 200; count++) {
-      if (f.conversation.deletionStatus(token).status !== "pending") break;
-      await Bun.sleep(5);
-    }
+    await waitFor(
+      () => f.conversation.deletionStatus(token).status !== "pending",
+      "the deletion to be prepared",
+    );
     expect(f.conversation.deletionStatus(token)).toMatchObject({
       status: "failed",
       message: expect.stringContaining("Cannot stop"),

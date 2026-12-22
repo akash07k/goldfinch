@@ -222,4 +222,4 @@ it("streams a background question and accepts its answer through the conversatio
       start.mockRestore();
     }
   }
-}, 15_000);
+});

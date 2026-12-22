@@ -6,6 +6,7 @@ import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-age
 import { defaultSettings, validateSelectionResponse } from "contracts";
 import { loadSelection, saveSelection } from "../../pi/legacy-selection-test-fixture";
 import { cleanupFixtures, fixture } from "../../pi/test-fixture";
+import { waitFor } from "../../test-support/wait";
 import { createFoundationHandler } from "../foundation";
 
 afterEach(cleanupFixtures);
@@ -42,14 +43,12 @@ function handler(dataRoot: string) {
   return { instance, errors, open };
 }
 
-async function waitReady(instance: ReturnType<typeof createFoundationHandler>) {
-  for (let count = 0; count < 200; count++) {
+function waitReady(instance: ReturnType<typeof createFoundationHandler>) {
+  return waitFor(() => {
     const session = instance.conversation.snapshot().session;
-    if (session?.status === "ready") return session;
     if (session?.status === "failed") throw new Error(JSON.stringify(session.diagnostics));
-    await Bun.sleep(5);
-  }
-  throw new Error("Timed out waiting for the Pi session");
+    return session?.status === "ready" ? session : undefined;
+  }, "the Pi session");
 }
 
 it("opens a named new session without changing the retained source", async () => {
@@ -85,10 +84,10 @@ it.each(["dismiss", "windows-cancel"] as const)(
       expect((await app.open(cwd, sessionFile)).status).toBe(202);
       await waitReady(app.instance);
       const token = app.instance.conversation.prepareDeletion(sessionFile, manager.getSessionId());
-      for (let count = 0; count < 200; count++) {
-        if (app.instance.conversation.deletionStatus(token).status !== "pending") break;
-        await Bun.sleep(5);
-      }
+      await waitFor(
+        () => app.instance.conversation.deletionStatus(token).status !== "pending",
+        "the deletion shutdown",
+      );
       expect(app.instance.conversation.deletionStatus(token)).toEqual({ status: "ready" });
       expect(app.instance.conversation.snapshot().session?.status).toBe("closed");
       if (outcome === "dismiss") {
@@ -171,10 +170,16 @@ it("reports a removed session during shutdown instead of recording it as empty",
   const sessionFile = manager.getSessionFile()!;
   await saveSelection(root, { cwd, sessionFile, persistence: "persisted", draft: "keep me" });
   const app = handler(root);
-  expect((await app.open(cwd, sessionFile)).status).toBe(202);
-  await waitReady(app.instance);
-  await Bun.file(sessionFile).delete();
-  await rejects(app.instance.close(), /session/i);
+  let closing: Promise<void> | undefined;
+  try {
+    expect((await app.open(cwd, sessionFile)).status).toBe(202);
+    await waitReady(app.instance);
+    await Bun.file(sessionFile).delete();
+    closing = app.instance.close();
+    await rejects(closing, /session/i);
+  } finally {
+    if (!closing) await app.instance.close();
+  }
   const saved = (await loadSelection(root))!;
   expect(saved.persistence).toBe("persisted");
   expect(saved.draft).toBe("keep me");
@@ -343,12 +348,10 @@ it("keeps a canceled startup selected and preserves the previous session", async
     expect((await app.open(cwd, first.getSessionFile()!)).status).toBe(202);
     await waitReady(app.instance);
     expect((await app.open(otherCwd, second.getSessionFile()!)).status).toBe(202);
-    let input = app.instance.conversation.snapshot().session?.inputs[0];
-    for (let count = 0; !input && count < 200; count++) {
-      await Bun.sleep(5);
-      input = app.instance.conversation.snapshot().session?.inputs[0];
-    }
-    if (!input) throw new Error("Missing trust request");
+    const input = await waitFor(
+      () => app.instance.conversation.snapshot().session?.inputs[0],
+      "the trust request",
+    );
     const response = await app.instance.app.request(
       "http://127.0.0.1:1234/api/conversation/input",
       {
@@ -358,10 +361,10 @@ it("keeps a canceled startup selected and preserves the previous session", async
       },
     );
     expect(response.status).toBe(200);
-    for (let count = 0; count < 200; count++) {
-      if (app.instance.conversation.snapshot().session?.status === "failed") break;
-      await Bun.sleep(5);
-    }
+    await waitFor(
+      () => app.instance.conversation.snapshot().session?.status === "failed",
+      "the canceled startup",
+    );
     expect(app.instance.conversation.snapshot().session).toMatchObject({
       sessionId: second.getSessionId(),
       status: "failed",
@@ -405,12 +408,10 @@ it("keeps background startup cancellation with its own session", async () => {
     expect((await app.open(cwd, first.getSessionFile()!)).status).toBe(202);
     await waitReady(app.instance);
     expect((await app.open(otherCwd, second.getSessionFile()!)).status).toBe(202);
-    let input = app.instance.conversation.snapshot().session?.inputs[0];
-    for (let count = 0; !input && count < 200; count++) {
-      await Bun.sleep(5);
-      input = app.instance.conversation.snapshot().session?.inputs[0];
-    }
-    if (!input) throw new Error("Missing trust request");
+    const input = await waitFor(
+      () => app.instance.conversation.snapshot().session?.inputs[0],
+      "the trust request",
+    );
     expect((await app.open(cwd, first.getSessionFile()!)).status).toBe(202);
     const response = await app.instance.app.request(
       "http://127.0.0.1:1234/api/conversation/input",
@@ -421,10 +422,10 @@ it("keeps background startup cancellation with its own session", async () => {
       },
     );
     expect(response.status).toBe(200);
-    for (let count = 0; count < 200; count++) {
-      if (app.instance.conversation.snapshot().background?.[0]?.status === "failed") break;
-      await Bun.sleep(5);
-    }
+    await waitFor(
+      () => app.instance.conversation.snapshot().background?.[0]?.status === "failed",
+      "the background startup cancellation",
+    );
     const state = app.instance.conversation.snapshot();
     expect(state.session?.sessionId).toBe(first.getSessionId());
     expect(state.background).toContainEqual(

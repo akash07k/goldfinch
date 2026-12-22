@@ -3,6 +3,7 @@ import { ProjectTrustStore } from "@earendil-works/pi-coding-agent";
 import { defaultSettings, validateConversationEvent } from "contracts";
 import * as piSession from "../../pi/sessions/session";
 import { cleanupFixtures, fixture, loadFaux } from "../../pi/test-fixture";
+import { eventReader } from "../../test-support/streams";
 import { createFoundationHandler } from "../foundation";
 
 afterEach(cleanupFixtures);
@@ -48,11 +49,8 @@ it("broadcasts saved-answer changes without including answers on the event strea
     unused,
   );
   const reader = (await handler.app.request("http://127.0.0.1:1234/api/events")).body!.getReader();
-  const decoder = new TextDecoder();
   async function next() {
-    const event = await reader.read();
-    if (event.done) throw new Error("Event stream ended.");
-    return decoder.decode(event.value);
+    return eventReader(reader)();
   }
   async function change() {
     while (true) {
@@ -130,4 +128,4 @@ it("broadcasts saved-answer changes without including answers on the event strea
     await handler.close();
     start.mockRestore();
   }
-}, 15_000);
+});

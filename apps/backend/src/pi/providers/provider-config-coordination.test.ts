@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { createProviderSetup } from "./provider-setup";
 import { cleanupFixtures, fixture } from "../test-fixture";
+import { waitFor } from "../../test-support/wait";
 
 afterEach(cleanupFixtures);
 
@@ -28,16 +29,6 @@ async function setup(settleDeviceId: () => Promise<void> = async () => {}) {
       settleDeviceId,
     ),
   };
-}
-
-async function waitFor<T>(read: () => T | undefined): Promise<T> {
-  const end = Date.now() + 5000;
-  while (Date.now() < end) {
-    const result = read();
-    if (result !== undefined) return result;
-    await Bun.sleep(5);
-  }
-  throw new Error("Timed out waiting for provider setup");
 }
 
 it("blocks configuration edits until canceled authentication settles", async () => {

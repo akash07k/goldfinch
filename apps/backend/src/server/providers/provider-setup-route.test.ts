@@ -10,6 +10,7 @@ import {
 } from "contracts";
 import { CredentialSettlementError } from "../../pi/conversation/lifecycle/conversation-runtime";
 import { cleanupFixtures, fixture } from "../../pi/test-fixture";
+import { waitFor } from "../../test-support/wait";
 import { createFoundationHandler } from "../foundation";
 
 afterEach(cleanupFixtures);
@@ -45,15 +46,11 @@ async function setup(settings: Settings = defaultSettings) {
     expect(response.headers.get("cache-control")).toBe("no-store");
     return validateProviderSetupState(await response.json());
   }
-  async function until(predicate: (value: Awaited<ReturnType<typeof state>>) => boolean) {
-    const deadline = Date.now() + 5000;
-    while (Date.now() < deadline) {
+  const until = (predicate: (value: Awaited<ReturnType<typeof state>>) => boolean) =>
+    waitFor(async () => {
       const value = await state();
-      if (predicate(value)) return value;
-      await Bun.sleep(5);
-    }
-    throw new Error("Timed out waiting for provider setup");
-  }
+      return predicate(value) && value;
+    }, "provider setup");
   return { agentDir, errors, feedback, handler, request, state, until };
 }
 

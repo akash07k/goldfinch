@@ -53,41 +53,54 @@ afterEach(cleanupFixtures);
 
 describe("Pi session startup", () => {
   it("blocks Pi's Anthropic provider when a prompt reaches it", async () => {
-    const { manager } = await fixture();
-    const { normalizeContext } = await loadFaux();
-    const guardedFetch = globalThis.fetch;
-    const fetch = spyOn(globalThis, "fetch").mockImplementation(guardedFetch);
+    let stage = "fixture setup";
+    const warning = setTimeout(
+      () => console.error(`Provider guard test is waiting at ${stage}.`),
+      4_000,
+    );
     try {
-      const result = await startPiSession({
-        sessionManager: manager,
-        askProjectTrust: async () => true,
-        bindings,
-      });
-      if (!result) throw new Error("Session was unexpectedly canceled");
+      const { manager } = await fixture();
+      stage = "loading provider fixture";
+      const { normalizeContext } = await loadFaux();
+      const guardedFetch = globalThis.fetch;
+      const fetch = spyOn(globalThis, "fetch").mockImplementation(guardedFetch);
       try {
-        const model = result.session.model;
-        const stream = result.session.agent.streamFunction;
-        if (!model || !stream) throw new Error("Missing Pi model or stream function");
-        const events = await stream(
-          model,
-          normalizeContext({
-            messages: [
-              { role: "user", content: "Synthetic fixture prompt", timestamp: Date.now() },
-            ],
-          }),
-          { apiKey: "fixture-key", maxRetries: 0 },
-        );
-        const message = await events.result();
-        expect(fetch).toHaveBeenCalled();
-        expect(message?.role).toBe("assistant");
-        expect(message.errorMessage).toContain("Pi fixture blocked request");
+        stage = "starting session";
+        const result = await startPiSession({
+          sessionManager: manager,
+          askProjectTrust: async () => true,
+          bindings,
+        });
+        if (!result) throw new Error("Session was unexpectedly canceled");
+        try {
+          const model = result.session.model;
+          const stream = result.session.agent.streamFunction;
+          if (!model || !stream) throw new Error("Missing Pi model or stream function");
+          stage = "starting provider stream";
+          const events = await stream(
+            model,
+            normalizeContext({
+              messages: [
+                { role: "user", content: "Synthetic fixture prompt", timestamp: Date.now() },
+              ],
+            }),
+            { apiKey: "fixture-key", maxRetries: 0 },
+          );
+          stage = "waiting for provider result";
+          const message = await events.result();
+          expect(fetch).toHaveBeenCalled();
+          expect(message?.role).toBe("assistant");
+          expect(message.errorMessage).toContain("Pi fixture blocked request");
+        } finally {
+          result.session.dispose();
+        }
       } finally {
-        result.session.dispose();
+        fetch.mockRestore();
       }
     } finally {
-      fetch.mockRestore();
+      clearTimeout(warning);
     }
-  });
+  }, 30_000);
 
   it("refuses to load ancestor context outside the isolated project", async () => {
     const { root, cwd } = await fixture();

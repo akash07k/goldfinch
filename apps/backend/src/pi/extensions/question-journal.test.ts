@@ -5,6 +5,8 @@ import { mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { validateQuestionForm, validateQuestionFormResponse } from "contracts";
 import { testTempRoot } from "../../test-support/temp";
+import { readTextUntil } from "../../test-support/streams";
+import { within } from "../../test-support/wait";
 import { createQuestionJournal } from "./question-journal";
 
 const roots: string[] = [];
@@ -175,8 +177,12 @@ it("releases the journal lock when another process exits", async () => {
   });
   let released = false;
   try {
-    const ready = await child.stdout.getReader().read();
-    expect(new TextDecoder().decode(ready.value)).toBe(join(root, "question-journal-lock.sqlite"));
+    const lockPath = join(root, "question-journal-lock.sqlite");
+    const ready = await within(
+      readTextUntil(child.stdout.getReader(), lockPath),
+      "the child to lock the journal",
+    );
+    expect(ready).toBe(lockPath);
     expect(child.exitCode).toBeNull();
     const probe = new Database(join(root, "question-journal-lock.sqlite"));
     try {
@@ -203,8 +209,10 @@ it("releases the journal lock when another process exits", async () => {
     expect(await persistence).toEqual({});
     expect((await journal.list()).records).toEqual([record()]);
   } finally {
-    if (!released) await child.stdin.write("exit");
-    await child.stdin.end();
+    if (!released && child.exitCode === null) child.kill();
+    try {
+      await child.stdin.end();
+    } catch {}
     await child.exited;
   }
 });

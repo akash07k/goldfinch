@@ -4,6 +4,7 @@ import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-age
 import { createConversation } from "./conversation";
 import * as piSession from "../sessions/session";
 import { cleanupFixtures, fixture, loadFaux } from "../test-fixture";
+import { within } from "../../test-support/wait";
 
 afterEach(cleanupFixtures);
 
@@ -49,12 +50,7 @@ it("routes concurrent prompts to their retained sessions", async () => {
     expect(await conversation.open(first)).toBe(true);
     expect(await conversation.open(second)).toBe(true);
     const firstPrompt = conversation.prompt(first.getSessionId(), "First question");
-    await Promise.race([
-      entered.promise,
-      Bun.sleep(2000).then(() => {
-        throw new Error("Timed out waiting for the first provider");
-      }),
-    ]);
+    await within(entered.promise, "the first provider");
     await conversation.prompt(second.getSessionId(), "Second question");
     expect(firstProvider.state.callCount).toBe(1);
     expect(secondProvider.state.callCount).toBe(1);

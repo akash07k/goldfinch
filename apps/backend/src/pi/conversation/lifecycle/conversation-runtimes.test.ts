@@ -13,6 +13,7 @@ import { encodeFrame } from "../../../control/frame";
 import { createConversation } from "../conversation";
 import * as piSession from "../../sessions/session";
 import { cleanupFixtures, fixture, loadFaux } from "../../test-fixture";
+import { within } from "../../../test-support/wait";
 
 afterEach(cleanupFixtures);
 
@@ -214,12 +215,7 @@ it("switches during an active response without stopping it and reuses the saved 
   try {
     expect(await conversation.open(first)).toBe(true);
     const prompt = conversation.prompt(first.getSessionId(), "fixture");
-    await Promise.race([
-      streaming,
-      Bun.sleep(2000).then(() => {
-        throw new Error("Timed out waiting for streaming");
-      }),
-    ]);
+    await within(streaming, "streaming");
     expect(await conversation.open(second)).toBe(true);
     expect(conversation.snapshot().background).toContainEqual(
       expect.objectContaining({ sessionId: first.getSessionId(), idle: false }),
@@ -289,12 +285,7 @@ it("publishes and restores Pi queue snapshots without losing duplicate messages"
   try {
     expect(await conversation.open(manager)).toBe(true);
     const running = conversation.prompt(manager.getSessionId(), "initial");
-    await Promise.race([
-      streaming,
-      Bun.sleep(2000).then(() => {
-        throw new Error("Timed out waiting for streaming");
-      }),
-    ]);
+    await within(streaming, "streaming");
     if (!session) throw new Error("Missing runtime");
     await conversation.prompt(manager.getSessionId(), "duplicate");
     await conversation.prompt(manager.getSessionId(), "duplicate");

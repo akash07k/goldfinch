@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { ProjectTrustStore } from "@earendil-works/pi-coding-agent";
 import { createConversation } from "../../conversation";
 import { cleanupFixtures, fixture } from "../../../test-fixture";
+import { waitFor } from "../../../../test-support/wait";
 
 afterEach(cleanupFixtures);
 
@@ -82,8 +83,7 @@ it("stops a running shell in its retained session without changing the selected 
     expect(await conversation.open(manager)).toBe(true);
     const command = conversation.prompt(id, "! wait");
     const rejected = rejects(command, /canceled/i);
-    for (let tries = 0; !existsSync(marker) && tries < 200; tries++)
-      await new Promise((resolve) => setTimeout(resolve, 10));
+    await waitFor(() => existsSync(marker), "the shell command to start");
     expect(existsSync(marker)).toBe(true);
     expect(conversation.snapshot().session?.idle).toBe(false);
     expect(() => conversation.prompt(id, "! another")).toThrow(/busy/i);
@@ -120,8 +120,10 @@ it("does not start local execution after Stop cancels a pending extension prompt
     expect(await conversation.open(manager)).toBe(true);
     const command = conversation.prompt(id, "! touch should-not-exist");
     const rejected = rejects(command, /stopped before execution/i);
-    for (let tries = 0; !conversation.snapshot().session?.inputs.length && tries < 200; tries++)
-      await new Promise((resolve) => setTimeout(resolve, 10));
+    await waitFor(
+      () => !!conversation.snapshot().session?.inputs.length,
+      "the extension shell prompt",
+    );
     expect(conversation.snapshot().session?.inputs).toHaveLength(1);
     await conversation.stop(id);
     await rejected;

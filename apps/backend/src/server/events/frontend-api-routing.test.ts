@@ -8,6 +8,7 @@ import {
 } from "../../../../web/src/conversation/conversation";
 import { setRemoteController, setRemoteMode } from "../../../../web/src/platform/http";
 import { cleanupFixtures, fixture } from "../../pi/test-fixture";
+import { eventReader } from "../../test-support/streams";
 import { createController } from "../connection/controller";
 import { createRemoteApi } from "../connection/remote-api";
 import { createFoundationHandler } from "../foundation";
@@ -87,7 +88,7 @@ it("routes frontend client requests to each remote controller's selected session
   } finally {
     await handler.close();
   }
-}, 10_000);
+});
 
 it("keeps the Local desktop selection when a remote frontend opens another conversation", async () => {
   const { root, cwd, agentDir } = await fixture();
@@ -127,9 +128,7 @@ it("keeps the Local desktop selection when a remote frontend opens another conve
   const reader = (await handler.app.request("/api/events")).body!.getReader();
   const nextState = async () => {
     while (true) {
-      const event = await reader.read();
-      if (event.done) throw new Error("Local event stream ended");
-      const text = new TextDecoder().decode(event.value);
+      const text = await eventReader(reader)();
       if (!text.includes("event: conversation-state\n")) continue;
       const data = text.split("\n").find((line) => line.startsWith("data: "));
       if (!data) throw new Error("Missing conversation state");
@@ -215,4 +214,4 @@ it("keeps the Local desktop selection when a remote frontend opens another conve
     await reader.cancel();
     await handler.close();
   }
-}, 10_000);
+});

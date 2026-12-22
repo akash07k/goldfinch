@@ -44,7 +44,7 @@ it.each(["ready", "cancelled", "failed"] as const)(
           settled = true;
         },
       );
-      await Promise.resolve();
+      await Bun.sleep(20);
       expect(settled).toBe(false);
       expect(start).toHaveBeenCalledTimes(1);
       gate.resolve();

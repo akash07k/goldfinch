@@ -14,7 +14,9 @@ import {
   type Settings,
 } from "contracts";
 import { allowFixtureOrigin, cleanupFixtures, fixture } from "../pi/test-fixture";
+import { eventReader } from "../test-support/streams";
 import { testTempRoot } from "../test-support/temp";
+import { within } from "../test-support/wait";
 import { startFoundationListener as startListener } from "./listener";
 
 const fixtures: string[] = [];
@@ -60,22 +62,6 @@ async function frontendFixture() {
   await writeFile(join(frontend, "api", "unknown"), "not an API response");
   await writeFile(join(root, "secret.txt"), "not frontend");
   return frontend;
-}
-
-function eventReader(reader: Pick<ReadableStreamDefaultReader<Uint8Array>, "read">) {
-  const decoder = new TextDecoder();
-  let buffer = "";
-  return async () => {
-    while (!buffer.includes("\n\n")) {
-      const result = await reader.read();
-      if (result.done) throw new Error("Expected an event, but the stream ended");
-      buffer += decoder.decode(result.value, { stream: true });
-    }
-    const end = buffer.indexOf("\n\n") + 2;
-    const event = buffer.slice(0, end);
-    buffer = buffer.slice(end);
-    return event;
-  };
 }
 
 afterEach(async () => {
@@ -260,11 +246,8 @@ describe("foundation listener", () => {
     try {
       await once(socket, "connect");
       closing = listener.close();
-      const closed = await Promise.race([
-        closing.then(() => true),
-        Bun.sleep(4_000).then(() => false),
-      ]);
-      expect(closed).toBe(true);
+      // Below Bun's 10 s default idle timeout, so a listener that waits for the socket still fails.
+      await within(closing, "closing with an idle connection", 8_000);
     } finally {
       socket.destroy();
       await (closing ?? listener.close());
@@ -564,7 +547,7 @@ describe("foundation listener", () => {
     } finally {
       await listener.close();
     }
-  }, 20_000);
+  });
 
   it("rejects a spoofed host and origin over the real listener", async () => {
     const listener = await startFoundationListener(

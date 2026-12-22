@@ -33,9 +33,13 @@ it("rejects duplicate entries, missing parents, and missing current positions", 
     entries: [first, child],
   };
   expect(validateSessionHistory(history)).toEqual(history);
-  expect(() => validateSessionHistory({ ...history, entries: [first, first] })).toThrow();
+  expect(() =>
+    validateSessionHistory({ ...history, leafId: "first", entries: [first, first] }),
+  ).toThrow();
   expect(() => validateSessionHistory({ ...history, entries: [child, first] })).toThrow();
-  expect(() => validateSessionHistory({ ...history, leafId: "missing" })).toThrow();
+  expect(() =>
+    validateSessionHistory({ ...history, leafId: "missing", latestUserMessageId: null }),
+  ).toThrow();
   expect(() => validateSessionHistory({ ...history, latestUserMessageId: "missing" })).toThrow();
   expect(() => validateSessionHistory({ ...history, latestUserMessageId: "child" })).toThrow();
   expect(() => validateSessionHistory({ ...history, leafId: null })).toThrow();

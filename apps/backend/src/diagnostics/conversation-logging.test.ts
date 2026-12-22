@@ -8,6 +8,7 @@ import { createConversation } from "../pi/conversation/conversation";
 import * as piSession from "../pi/sessions/session";
 import { cleanupFixtures, fixture, loadFaux } from "../pi/test-fixture";
 import { startBackendLogging } from "./logging";
+import { within } from "../test-support/wait";
 
 afterEach(async () => {
   await cleanupFixtures();
@@ -72,12 +73,7 @@ it.each([true, false])("logs content-free outcomes with debug=%s", async (debug)
     ]);
     observeStreaming = true;
     const first = conversation.prompt(manager.getSessionId(), "private second prompt");
-    await Promise.race([
-      started,
-      Bun.sleep(3000).then(() => {
-        throw new Error("Timed out waiting for fixture streaming");
-      }),
-    ]);
+    await within(started, "fixture streaming");
     await conversation.prompt(
       manager.getSessionId(),
       "private queued prompt",

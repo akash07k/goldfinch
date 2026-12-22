@@ -8,6 +8,8 @@ import {
 import { defaultSettings, validateConversationEvent, validatePiSettingsState } from "contracts";
 import { cleanupFixtures, fixture, loadFaux } from "../../pi/test-fixture";
 import * as piSession from "../../pi/sessions/session";
+import { eventReader } from "../../test-support/streams";
+import { waitFor } from "../../test-support/wait";
 import { createController } from "../connection/controller";
 import { createRemoteApi } from "../connection/remote-api";
 import { createFoundationHandler } from "../foundation";
@@ -15,11 +17,8 @@ import { createConversationViews } from "./conversation-views";
 
 afterEach(cleanupFixtures);
 
-const decoder = new TextDecoder();
 async function next(reader: Pick<ReadableStreamDefaultReader<Uint8Array>, "read">) {
-  const result = await reader.read();
-  if (result.done) throw new Error("Event stream ended");
-  const text = decoder.decode(result.value);
+  const text = await eventReader(reader)();
   const name = text
     .split("\n")
     .find((line) => line.startsWith("event: "))
@@ -234,7 +233,7 @@ it("keeps each frontend's conversation snapshots on its own selection", async ()
       start.mockRestore();
     }
   }
-}, 10_000);
+});
 
 it("keeps real remote connections independent across a release and reconnect", async () => {
   const { root, cwd, agentDir } = await fixture();
@@ -249,8 +248,14 @@ it("keeps real remote connections independent across a release and reconnect", a
   const firstReply = "First response. ".repeat(10);
   const secondReply = "Second response. ".repeat(10);
   const sharedReply = "Both frontends see this response.";
-  firstProvider.setResponses([fauxAssistantMessage(firstReply), fauxAssistantMessage(sharedReply)]);
-  secondProvider.setResponses([fauxAssistantMessage(secondReply)]);
+  // Holding both first responses keeps the two conversations streaming at the same time.
+  const release = Promise.withResolvers<void>();
+  const held = (reply: string) => async () => {
+    await release.promise;
+    return fauxAssistantMessage(reply);
+  };
+  firstProvider.setResponses([held(firstReply), fauxAssistantMessage(sharedReply)]);
+  secondProvider.setResponses([held(secondReply)]);
   const runtimes = new Map<string, AgentSession>();
   const startSession = piSession.startPiSession;
   const start = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
@@ -383,14 +388,13 @@ it("keeps real remote connections independent across a release and reconnect", a
       throughSettlement(reader, manager.getSessionId()),
       throughSettlement(secondReader, otherManager.getSessionId()),
     ]);
-    const deadline = Date.now() + 10_000;
-    while (
-      !runtimes.get(manager.getSessionId())?.isStreaming ||
-      !runtimes.get(otherManager.getSessionId())?.isStreaming
-    ) {
-      if (Date.now() >= deadline) throw new Error("Both conversations did not stream concurrently");
-      await Bun.sleep(5);
-    }
+    await waitFor(
+      () =>
+        runtimes.get(manager.getSessionId())?.isStreaming &&
+        runtimes.get(otherManager.getSessionId())?.isStreaming,
+      "both conversations to stream concurrently",
+    );
+    release.resolve();
     const [firstEvents, secondEvents] = await streams;
     expect(JSON.stringify(firstEvents)).toContain(firstReply);
     expect(JSON.stringify(firstEvents)).not.toContain(secondReply);
@@ -470,13 +474,14 @@ it("keeps real remote connections independent across a release and reconnect", a
     await resumed.cancel();
     await secondReader.cancel();
   } finally {
+    release.resolve();
     try {
       await handler.close();
     } finally {
       start.mockRestore();
     }
   }
-}, 20_000);
+});
 
 it("preserves a failed startup selection and its reconnect snapshot", async () => {
   const { root, cwd, agentDir } = await fixture();
@@ -590,4 +595,4 @@ it("preserves a failed startup selection and its reconnect snapshot", async () =
       start.mockRestore();
     }
   }
-}, 10_000);
+});

@@ -4,20 +4,33 @@ import { join } from "node:path";
 import type { NotificationDraft } from "contracts";
 import { cleanupFixtures, fixture } from "../test-fixture";
 import { createPackageContext } from "./package-context";
-import { createPackageService } from "./package-service";
+import { createPackageService as createUntrackedService } from "./package-service";
+import { waitFor, within } from "../../test-support/wait";
 
-afterEach(cleanupFixtures);
+const services: ReturnType<typeof createUntrackedService>[] = [];
+const releases: Array<() => void> = [];
+afterEach(async () => {
+  // Release blocked operations first; close waits for them.
+  for (const release of releases.splice(0)) release();
+  await Promise.all(services.splice(0).map((service) => service.close()));
+  await cleanupFixtures();
+});
 const target = { scope: "global" } as const;
 const selected = () => {};
 const noTrust = () => undefined;
 
-async function settled(service: ReturnType<typeof createPackageService>) {
-  for (let count = 0; count < 100; count++) {
+// Registers the service so it is closed even when an assertion fails.
+function createPackageService(...args: Parameters<typeof createUntrackedService>) {
+  const service = createUntrackedService(...args);
+  services.push(service);
+  return service;
+}
+
+function settled(service: ReturnType<typeof createPackageService>) {
+  return waitFor(() => {
     const state = service.snapshot();
-    if (state && state.status !== "running") return state;
-    await Bun.sleep(10);
-  }
-  throw new Error("Package operation did not settle");
+    return state && state.status !== "running" ? state : undefined;
+  }, "the package operation to settle");
 }
 
 it("adds and removes a local package while preserving other resource selections", async () => {
@@ -204,6 +217,7 @@ it("blocks subsequent operations when an update fails before another update sett
   const remaining = new Promise<void>((resolve) => (release = resolve)).then(() => {
     remainingFinished = true;
   });
+  releases.push(release);
   const open: typeof createPackageContext = async (...args) => {
     const context = await createPackageContext(...args);
     context.manager.update = async () => {
@@ -241,6 +255,7 @@ it("does not start a second operation or save stale declarations after an interr
   let started!: () => void;
   const entered = new Promise<void>((resolve) => (started = resolve));
   const blocker = new Promise<void>((resolve) => (release = resolve));
+  releases.push(release);
   const open: typeof createPackageContext = async (...args) => {
     const context = await createPackageContext(...args);
     context.manager.install = async () => {
@@ -253,7 +268,7 @@ it("does not start a second operation or save stale declarations after an interr
   const state = await service.inspect(target, cwd);
   const action = { action: "install", target, revision: state.revision, source: path } as const;
   service.start(action, cwd, noTrust, selected);
-  await entered;
+  await within(entered, "the install to start");
   expect(() => service.start(action, cwd, noTrust, selected)).toThrow("already running");
   await writeFile(join(agentDir, "settings.json"), JSON.stringify({ packages: ["./external"] }));
   release();

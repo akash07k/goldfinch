@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from "bun:test";
 import { defaultSettings, validateNotificationHistory } from "contracts";
 import { cleanupFixtures, fixture } from "../../pi/test-fixture";
+import { eventReader } from "../../test-support/streams";
 import { createFoundationHandler } from "../foundation";
 
 afterEach(cleanupFixtures);
@@ -30,9 +31,7 @@ it("shares persisted changes and clearing with connected frontends", async () =>
         : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
     });
   const next = async (reader: Pick<ReadableStreamDefaultReader<Uint8Array>, "read">) => {
-    const result = await reader.read();
-    if (result.done) throw new Error("Event stream ended");
-    return new TextDecoder().decode(result.value);
+    return eventReader(reader)();
   };
   try {
     const first = (await handler.app.request("http://127.0.0.1:1234/api/events")).body!.getReader();

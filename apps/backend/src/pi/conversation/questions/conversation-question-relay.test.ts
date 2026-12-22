@@ -195,4 +195,4 @@ it("relays a question between sessions only after both approvals", async () => {
       start.mockRestore();
     }
   }
-}, 15_000);
+});

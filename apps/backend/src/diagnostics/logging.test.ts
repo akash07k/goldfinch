@@ -14,6 +14,7 @@ import { startBackendRuntime } from "../runtime/startup";
 import { loadSettings } from "../settings/settings";
 import * as atomicFile from "../storage/atomic-file";
 import { testTempRoot } from "../test-support/temp";
+import { waitFor } from "../test-support/wait";
 import { startBackendLogging } from "./logging";
 
 const fixtures: string[] = [];
@@ -226,13 +227,10 @@ describe("backend diagnostics", () => {
       });
       expect(response.status).toBe(202);
       const path = join(root, "backend.log");
-      const deadline = Date.now() + 5000;
-      let log = "";
-      do {
-        log = await readFile(path, "utf8");
-        if (log.includes("no-model-available")) break;
-        await Bun.sleep(10);
-      } while (Date.now() < deadline);
+      const log = await waitFor(async () => {
+        const text = await readFile(path, "utf8");
+        return text.includes("no-model-available") && text;
+      }, "the no-model failure in the backend log");
       expect(log).toContain('"operation":"conversation"');
       expect(log).toContain('"reason":"no-model-available"');
       expect(log).toContain("Session startup started");
@@ -292,8 +290,8 @@ describe("backend diagnostics", () => {
     const logging = await startBackendLogging(directory, "run-id", false, (error) =>
       errors.push(error),
     );
-    const message = "x".repeat(900);
-    for (let index = 0; index < 4000; index++) {
+    const message = "x".repeat(900_000);
+    for (let index = 0; index < 8; index++) {
       logging.logger.info("entry {index}: {message}", { index, message });
     }
     await logging.close();

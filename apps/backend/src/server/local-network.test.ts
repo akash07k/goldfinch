@@ -183,7 +183,7 @@ it("exposes the running Local backend and disconnects remote clients without sto
   } finally {
     await listener.close();
   }
-}, 15_000);
+});
 
 it("notifies an active remote event stream before closing the Local backend", async () => {
   const { root } = await fixture();
@@ -256,13 +256,14 @@ it("lets an admitted remote action finish after network access is disabled", asy
     expect(listener.connectedFrontends()).toBe(0);
     release.resolve();
     await finished.promise;
-    await result;
+    // Disabling the network cuts the remote connection; the client never receives a response.
+    expect(await result).toBeInstanceOf(Error);
     expect(updates).toBe(1);
   } finally {
     release.resolve();
     await listener.close();
   }
-}, 15_000);
+});
 
 it("does not start a network listener while the Local backend is closing", async () => {
   const { root } = await fixture();

@@ -5,6 +5,7 @@ import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-age
 import { defaultSettings } from "contracts";
 import { loadSelection, saveSelection } from "../../../pi/legacy-selection-test-fixture";
 import { cleanupFixtures, fixture } from "../../../pi/test-fixture";
+import { waitFor } from "../../../test-support/wait";
 import { createFoundationHandler } from "../../foundation";
 
 afterEach(cleanupFixtures);
@@ -43,10 +44,7 @@ it("makes a failed branch's extension editor action available to the frontend", 
     });
   try {
     expect((await post("open", { cwd, sessionFile: sourceFile })).status).toBe(202);
-    for (let count = 0; count < 200; count++) {
-      if (app.conversation.snapshot().session?.status === "ready") break;
-      await Bun.sleep(5);
-    }
+    await waitFor(() => app.conversation.snapshot().session?.status === "ready", "the Pi session");
     const active = app.conversation.snapshot().session;
     if (!active?.thinkingLevel) throw new Error("Missing fixture thinking level");
     const alternate = active.thinkingLevel === "off" ? "medium" : "off";

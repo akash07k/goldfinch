@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
 import { defaultSettings, validateProviderSetupState, validateSelectionResponse } from "contracts";
 import { cleanupFixtures, fixture } from "../../pi/test-fixture";
+import { waitFor } from "../../test-support/wait";
 import { createFoundationHandler } from "../foundation";
 
 afterEach(cleanupFixtures);
@@ -37,31 +38,23 @@ it.each(["unsent", "persisted"] as const)(
         headers: { "content-type": "application/json" },
         body: JSON.stringify(value),
       });
-    async function waitForSession(status: "failed" | "ready") {
-      const deadline = Date.now() + 5000;
-      while (Date.now() < deadline) {
+    const waitForSession = (status: "failed" | "ready") =>
+      waitFor(() => {
         const session = handler.conversation.snapshot().session;
-        if (session?.status === status) return session;
-        await Bun.sleep(5);
-      }
-      throw new Error(`Timed out waiting for ${status} session`);
-    }
+        return session?.status === status && session;
+      }, `${status} session`);
     async function providerState() {
       const response = await handler.app.request("http://127.0.0.1:1234/api/providers");
       expect(response.status).toBe(200);
       return validateProviderSetupState(await response.json());
     }
-    async function waitForProvider(
+    const waitForProvider = (
       predicate: (state: Awaited<ReturnType<typeof providerState>>) => boolean,
-    ) {
-      const deadline = Date.now() + 5000;
-      while (Date.now() < deadline) {
+    ) =>
+      waitFor(async () => {
         const state = await providerState();
-        if (predicate(state)) return state;
-        await Bun.sleep(5);
-      }
-      throw new Error("Timed out waiting for provider setup");
-    }
+        return predicate(state) && state;
+      }, "provider setup");
     try {
       expect(
         (await post("conversation/open", { cwd, sessionFile: existing?.getSessionFile() })).status,

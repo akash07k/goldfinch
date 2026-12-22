@@ -13,6 +13,7 @@ import { conversationRoutes } from "../../../server/conversation/conversation-ro
 import { createConversation } from "../conversation";
 import * as piSession from "../../sessions/session";
 import { cleanupFixtures, fixture, loadFaux } from "../../test-fixture";
+import { waitFor } from "../../../test-support/wait";
 
 afterEach(cleanupFixtures);
 
@@ -550,11 +551,7 @@ it("executes extension commands and expands hidden skills and prompt templates",
       await conversation.prompt(manager.getSessionId(), " /fixture argument ");
       expect(Reflect.get(globalThis, "__goldfinchCommand")).toBe("argument");
       const running = conversation.prompt(manager.getSessionId(), "start response");
-      const deadline = Date.now() + 5000;
-      while (!runtime.isStreaming) {
-        if (Date.now() > deadline) throw new Error("Streaming did not start");
-        await Bun.sleep(5);
-      }
+      await waitFor(() => runtime?.isStreaming, "streaming to start");
       await rejects(conversation.compact(manager.getSessionId()), /settle before compacting/i);
       await rejects(conversation.reload(manager.getSessionId()), /activity to finish/i);
       expect(runtime.isStreaming).toBe(true);

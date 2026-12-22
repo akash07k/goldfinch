@@ -7,6 +7,7 @@ import { transcriptMessages } from "../../../../../../web/src/transcript/data/tr
 import { createConversation } from "../../conversation";
 import * as piSession from "../../../sessions/session";
 import { cleanupFixtures, fixture, loadFaux } from "../../../test-fixture";
+import { waitFor } from "../../../../test-support/wait";
 
 afterEach(cleanupFixtures);
 
@@ -19,14 +20,6 @@ const blue = {
   ...red,
   data: "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEElEQVR4nGNgYPj/H4KhDAA/0gf5tBJPzQAAAABJRU5ErkJggg==",
 } as const;
-
-async function waitFor(predicate: () => boolean) {
-  const deadline = Date.now() + 5000;
-  while (!predicate()) {
-    if (Date.now() > deadline) throw new Error("Timed out waiting for attachment queue");
-    await Bun.sleep(5);
-  }
-}
 
 async function setup(compaction = false) {
   const { cwd, agentDir, manager } = await fixture();
@@ -60,63 +53,70 @@ async function setup(compaction = false) {
         timestamp: index,
       });
     }
-    Reflect.set(globalThis, "__goldfinchAttachmentCompaction", { gate, markStarted });
-    await writeFile(
-      join(cwd, ".pi", "extensions", "attachment-queue.js"),
-      `export default (pi) => {
-        pi.on("session_before_compact", async (event) => {
-          globalThis.__goldfinchAttachmentCompaction.markStarted();
-          await globalThis.__goldfinchAttachmentCompaction.gate;
-          return { compaction: {
-            summary: "Fixture summary",
-            firstKeptEntryId: event.preparation.firstKeptEntryId,
-            tokensBefore: event.preparation.tokensBefore
-          } };
-        });
-      };`,
-    );
   }
-  const { fauxProvider, fauxAssistantMessage } = await loadFaux();
-  const provider = fauxProvider({ tokensPerSecond: 50, tokenSize: { min: 1, max: 1 } });
-  provider.setResponses([
-    fauxAssistantMessage("Long initial response with enough content to remain active"),
-    fauxAssistantMessage("Long queued response with enough content to remain active"),
-    fauxAssistantMessage("Final response"),
-  ]);
-  let runtime: AgentSession | undefined;
-  const original = piSession.startPiSession;
-  const start = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
-    const result = await original(options);
-    if (result) {
-      runtime = result.session;
-      runtime.agent.streamFunction = provider.provider.streamSimple;
+  let conversation: ReturnType<typeof createConversation> | undefined;
+  let restoreStart = () => {};
+  const close = async () => {
+    release();
+    try {
+      await conversation?.close();
+    } finally {
+      restoreStart();
+      Reflect.deleteProperty(globalThis, "__goldfinchAttachmentCompaction");
     }
-    return result;
-  });
-  const errors: Error[] = [];
-  const conversation = createConversation(
-    () => {},
-    (error) => errors.push(error),
-  );
-  expect(await conversation.open(manager)).toBe(true);
-  if (!runtime) throw new Error("Missing runtime");
-  return {
-    manager,
-    conversation,
-    runtime,
-    started,
-    release,
-    errors,
-    async close() {
-      release();
-      try {
-        await conversation.close();
-      } finally {
-        start.mockRestore();
-        Reflect.deleteProperty(globalThis, "__goldfinchAttachmentCompaction");
-      }
-    },
   };
+  try {
+    if (compaction) {
+      Reflect.set(globalThis, "__goldfinchAttachmentCompaction", { gate, markStarted });
+      await writeFile(
+        join(cwd, ".pi", "extensions", "attachment-queue.js"),
+        `export default (pi) => {
+          pi.on("session_before_compact", async (event) => {
+            globalThis.__goldfinchAttachmentCompaction.markStarted();
+            await globalThis.__goldfinchAttachmentCompaction.gate;
+            return { compaction: {
+              summary: "Fixture summary",
+              firstKeptEntryId: event.preparation.firstKeptEntryId,
+              tokensBefore: event.preparation.tokensBefore
+            } };
+          });
+        };`,
+      );
+    }
+    const { fauxProvider, fauxAssistantMessage } = await loadFaux();
+    const provider = fauxProvider({ tokensPerSecond: 50, tokenSize: { min: 1, max: 1 } });
+    provider.setResponses([
+      fauxAssistantMessage("Long initial response with enough content to remain active"),
+      fauxAssistantMessage("Long queued response with enough content to remain active"),
+      fauxAssistantMessage("Final response"),
+    ]);
+    let runtime: AgentSession | undefined;
+    const original = piSession.startPiSession;
+    const start = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
+      const result = await original(options);
+      if (result) {
+        runtime = result.session;
+        runtime.agent.streamFunction = provider.provider.streamSimple;
+      }
+      return result;
+    });
+    restoreStart = () => start.mockRestore();
+    const errors: Error[] = [];
+    conversation = createConversation(
+      () => {},
+      (error) => errors.push(error),
+    );
+    expect(await conversation.open(manager)).toBe(true);
+    if (!runtime) throw new Error("Missing runtime");
+    return { manager, conversation, runtime, started, release, errors, close };
+  } catch (error) {
+    try {
+      await close();
+    } catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], "Cannot clean up attachment queue fixture");
+    }
+    throw error;
+  }
 }
 
 it("recalls duplicate queued text and image-only messages after one image is delivered", async () => {

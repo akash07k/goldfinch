@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
 import { defaultSettings, validateSelectionResponse, validateSessionVisits } from "contracts";
 import { cleanupFixtures, fixture } from "../../../pi/test-fixture";
+import { waitFor } from "../../../test-support/wait";
 import { createFoundationHandler } from "../../foundation";
 
 afterEach(cleanupFixtures);
@@ -26,13 +27,11 @@ function handler(root: string, errors: Error[]) {
 }
 
 async function waitReady(instance: ReturnType<typeof handler>) {
-  for (let count = 0; count < 200; count++) {
+  await waitFor(() => {
     const session = instance.conversation.snapshot().session;
-    if (session?.status === "ready") return;
     if (session?.status === "failed") throw new Error(JSON.stringify(session.diagnostics));
-    await Bun.sleep(5);
-  }
-  throw new Error("Timed out waiting for the session");
+    return session?.status === "ready";
+  }, "the session");
 }
 
 it("records selected sessions in visit order and reloads them after restart", async () => {

@@ -4,10 +4,10 @@ import { join } from "node:path";
 import { ProjectTrustStore } from "@earendil-works/pi-coding-agent";
 import { defaultSettings } from "contracts";
 import { cleanupFixtures, fixture } from "../../pi/test-fixture";
+import { waitFor } from "../../test-support/wait";
 import { createController } from "../connection/controller";
 import { createRemoteApi } from "../connection/remote-api";
 import { createFoundationHandler } from "../foundation";
-import { waitFor } from "./conversation-prompt-fixture";
 
 afterEach(cleanupFixtures);
 
@@ -102,4 +102,4 @@ it("routes startup and command editor changes to their frontend and reviews late
       Reflect.deleteProperty(globalThis, "goldfinchLaterEditor");
     }
   }
-}, 15_000);
+});

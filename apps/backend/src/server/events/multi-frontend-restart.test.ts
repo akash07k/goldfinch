@@ -7,6 +7,7 @@ import { cleanupFixtures, fixture } from "../../pi/test-fixture";
 import { createController } from "../connection/controller";
 import { createRemoteApi } from "../connection/remote-api";
 import { createFoundationHandler } from "../foundation";
+import { eventReader } from "../../test-support/streams";
 
 afterEach(cleanupFixtures);
 
@@ -63,11 +64,8 @@ it("reopens a frontend's session after restart even when another session was sav
     });
     expect(open.status).toBe(202);
     expect(await open.json()).toEqual({ sessionId: first.getSessionId() });
-    const decoder = new TextDecoder();
     while (true) {
-      const event = await reader.read();
-      if (event.done) throw new Error("Event stream ended");
-      const text = decoder.decode(event.value);
+      const text = await eventReader(reader)();
       if (!text.includes("event: conversation-state\n")) continue;
       const data = text
         .split("\n")
@@ -123,4 +121,4 @@ it("reopens a frontend's session after restart even when another session was sav
   } finally {
     await handler.close();
   }
-}, 10_000);
+});

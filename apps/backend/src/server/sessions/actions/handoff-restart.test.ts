@@ -5,6 +5,7 @@ import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-age
 import { defaultSettings, validateSessionBranchResult } from "contracts";
 import { loadSelection, saveSelection } from "../../../pi/legacy-selection-test-fixture";
 import { cleanupFixtures, fixture } from "../../../pi/test-fixture";
+import { waitFor } from "../../../test-support/wait";
 import { createFoundationHandler } from "../../foundation";
 
 afterEach(cleanupFixtures);
@@ -34,14 +35,12 @@ function handler(dataRoot: string) {
   return { instance, errors, post };
 }
 
-async function waitReady(instance: ReturnType<typeof createFoundationHandler>) {
-  for (let count = 0; count < 200; count++) {
+function waitReady(instance: ReturnType<typeof createFoundationHandler>) {
+  return waitFor(() => {
     const session = instance.conversation.snapshot().session;
-    if (session?.status === "ready") return session;
     if (session?.status === "failed") throw new Error(JSON.stringify(session.diagnostics));
-    await Bun.sleep(5);
-  }
-  throw new Error("Timed out waiting for the Pi session");
+    return session?.status === "ready" ? session : undefined;
+  }, "the Pi session");
 }
 
 it("does not recover a handoff draft from the backend after a normal quit", async () => {

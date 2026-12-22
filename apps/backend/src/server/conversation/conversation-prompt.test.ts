@@ -6,7 +6,9 @@ import { type AgentSession, ProjectTrustStore } from "@earendil-works/pi-coding-
 import { validateQueueRecallResult } from "contracts";
 import * as piSession from "../../pi/sessions/session";
 import { cleanupFixtures, fixture, loadFaux } from "../../pi/test-fixture";
-import { createHandler, waitFor } from "./conversation-prompt-fixture";
+import { eventReader } from "../../test-support/streams";
+import { waitFor } from "../../test-support/wait";
+import { createHandler } from "./conversation-prompt-fixture";
 import { transcriptMessages } from "../../../../web/src/transcript/data/transcript-messages";
 
 afterEach(cleanupFixtures);
@@ -199,7 +201,9 @@ it("routes steering and follow-up through the prompt endpoint while Pi is stream
   );
   const { fauxProvider, fauxAssistantMessage } = await loadFaux();
   const provider = fauxProvider({ tokensPerSecond: 5, tokenSize: { min: 1, max: 1 } });
-  provider.setResponses([fauxAssistantMessage("Long enough to keep the stream active")]);
+  provider.setResponses([
+    fauxAssistantMessage("Long enough to keep the stream active. ".repeat(10)),
+  ]);
   const original = piSession.startPiSession;
   let runtime: AgentSession | undefined;
   const spy = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
@@ -357,23 +361,22 @@ it("reconnects to live Pi queues without replay and groups output at delivered u
   new ProjectTrustStore(agentDir).set(cwd, true);
   const { fauxProvider, fauxAssistantMessage } = await loadFaux();
   const provider = fauxProvider({ tokensPerSecond: 100, tokenSize: { min: 1, max: 1 } });
+  const release = Promise.withResolvers<void>();
   provider.setResponses([
-    fauxAssistantMessage("First response long enough to queue the next two messages."),
+    async () => {
+      await release.promise;
+      return fauxAssistantMessage("First response long enough to queue the next two messages.");
+    },
     fauxAssistantMessage("Steering response"),
     fauxAssistantMessage("Follow-up response"),
   ]);
   const original = piSession.startPiSession;
   let runtime: AgentSession | undefined;
-  let markStreaming!: () => void;
-  const streaming = new Promise<void>((resolve) => (markStreaming = resolve));
   const start = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
     const result = await original(options);
     if (result) {
       runtime = result.session;
       runtime.agent.streamFunction = provider.provider.streamSimple;
-      runtime.subscribe((event) => {
-        if (event.type === "message_update") markStreaming();
-      });
     }
     return result;
   });
@@ -386,7 +389,10 @@ it("reconnects to live Pi queues without replay and groups output at delivered u
     });
     const sessionId = session.sessionId;
     expect((await post("prompt", { sessionId, text: "initial" })).status).toBe(202);
-    await streaming;
+    await waitFor(
+      () => provider.state.callCount === 1 && runtime?.isStreaming,
+      "the first response to start",
+    );
     expect((await post("prompt", { sessionId, text: "steering" })).status).toBe(202);
     expect((await post("prompt", { sessionId, text: "later", mode: "followUp" })).status).toBe(202);
     const before = handler.conversation.snapshot().session!;
@@ -409,6 +415,7 @@ it("reconnects to live Pi queues without replay and groups output at delivered u
     const restored = JSON.parse(data.slice(6));
     expect(restored.session.queues).toEqual(before.queues);
     await stream.cancel();
+    release.resolve();
     const completed = await waitFor(() => {
       const current = handler.conversation.snapshot().session;
       return current?.idle && current.entries.length >= 6 ? current : undefined;
@@ -432,6 +439,7 @@ it("reconnects to live Pi queues without replay and groups output at delivered u
     expect(completed.queues).toEqual({ steering: [], followUp: [] });
     expect(errors).toEqual([]);
   } finally {
+    release.resolve();
     try {
       await handler.close();
     } finally {
@@ -554,9 +562,9 @@ it("retains a post-acceptance failure in the reconnect snapshot", async () => {
     const reader = (
       await handler.app.request("http://127.0.0.1:1234/api/events")
     ).body!.getReader();
-    await reader.read();
-    const event = await reader.read();
-    expect(new TextDecoder().decode(event.value)).toContain("Fixture accepted prompt failure");
+    const nextEvent = eventReader(reader);
+    await nextEvent();
+    expect(await nextEvent()).toContain("Fixture accepted prompt failure");
     await reader.cancel();
   } finally {
     try {

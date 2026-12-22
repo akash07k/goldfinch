@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
 import { defaultSettings } from "contracts";
 import { cleanupFixtures, fixture } from "../../../pi/test-fixture";
+import { waitFor } from "../../../test-support/wait";
 import { createFoundationHandler } from "../../foundation";
 
 afterEach(cleanupFixtures);
@@ -41,15 +42,12 @@ it("delivers a background extension editor action without backend draft persiste
       headers: { "content-type": "application/json" },
       body: JSON.stringify(value),
     });
-  const waitReady = async (handler: ReturnType<typeof createHandler>) => {
-    for (let count = 0; count < 200; count++) {
+  const waitReady = (handler: ReturnType<typeof createHandler>) =>
+    waitFor(() => {
       const session = handler.conversation.snapshot().session;
-      if (session?.status === "ready") return session;
       if (session?.status === "failed") throw new Error(JSON.stringify(session.diagnostics));
-      await Bun.sleep(5);
-    }
-    throw new Error("Timed out waiting for the Pi session");
-  };
+      return session?.status === "ready" ? session : undefined;
+    }, "the Pi session");
   const first = createHandler();
   let originalFile!: string;
   try {

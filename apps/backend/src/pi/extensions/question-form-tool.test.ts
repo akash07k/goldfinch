@@ -142,4 +142,4 @@ it("records the request, submission, and Pi tool call with the accepted answer",
     await session.abort();
     session.dispose();
   }
-}, 15_000);
+});

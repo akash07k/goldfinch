@@ -11,6 +11,7 @@ import { createConversationAnnouncements } from "contracts";
 import { createConversation } from "../conversation";
 import * as piSession from "../../sessions/session";
 import { cleanupFixtures, fixture, loadFaux } from "../../test-fixture";
+import { waitFor, within } from "../../../test-support/wait";
 
 afterEach(cleanupFixtures);
 
@@ -111,12 +112,7 @@ describe("conversation quit coordination", () => {
       closing = conversation.close().then(() => {
         finished = true;
       });
-      await Promise.race([
-        entered,
-        Bun.sleep(2000).then(() => {
-          throw new Error("Quit did not wait for both credential stores");
-        }),
-      ]);
+      await within(entered, "Quit to wait for both credential stores");
       expect(settled).toHaveLength(2);
       expect(finished).toBe(false);
       release();
@@ -194,10 +190,10 @@ describe("conversation quit coordination", () => {
       );
       const id = manager.getSessionId();
       const token = conversation.prepareDeletion(sessionFile, id);
-      for (let count = 0; count < 200; count++) {
-        if (conversation.deletionStatus(token).status !== "pending") break;
-        await Bun.sleep(5);
-      }
+      await waitFor(
+        () => conversation.deletionStatus(token).status !== "pending",
+        "the deletion to be prepared",
+      );
       expect(conversation.deletionStatus(token).status).toBe("ready");
       conversation.claimDeletion(token, sessionFile, id);
       await unlink(sessionFile);
@@ -208,12 +204,7 @@ describe("conversation quit coordination", () => {
       closing = conversation.close().then(() => {
         finished = true;
       });
-      await Promise.race([
-        entered.promise,
-        Bun.sleep(2000).then(() => {
-          throw new Error("Quit did not wait for the deleted session's credential store");
-        }),
-      ]);
+      await within(entered.promise, "Quit to wait for the deleted session's credential store");
       expect(settle).toHaveBeenCalledTimes(1);
       expect(finished).toBe(false);
       release.resolve();
@@ -262,7 +253,10 @@ describe("conversation quit coordination", () => {
         },
       ]);
       conversation.cancelQuit();
-      while (!conversation.snapshot().session?.inputs.length) await Bun.sleep(5);
+      await waitFor(
+        () => !!conversation.snapshot().session?.inputs.length,
+        "the project trust prompt",
+      );
       expect(conversation.prepareQuit()).toEqual([
         {
           sessionId: manager.getSessionId(),
@@ -287,7 +281,10 @@ describe("conversation quit coordination", () => {
     );
     try {
       const opening = conversation.open(manager);
-      while (!conversation.snapshot().session?.inputs.length) await Bun.sleep(5);
+      await waitFor(
+        () => !!conversation.snapshot().session?.inputs.length,
+        "the project trust prompt",
+      );
       await conversation.stop(manager.getSessionId());
       expect(await opening).toBe(false);
       expect(new ProjectTrustStore(agentDir).get(cwd)).toBeNull();
@@ -348,12 +345,7 @@ describe("conversation quit coordination", () => {
       expect(await conversation.open(manager)).toBe(true);
       if (!session) throw new Error("Pi session was not captured");
       const prompting = conversation.prompt(manager.getSessionId(), "hello");
-      await Promise.race([
-        streaming,
-        Bun.sleep(4000).then(() => {
-          throw new Error("Pi did not start streaming");
-        }),
-      ]);
+      await within(streaming, "Pi to start streaming");
       expect(conversation.prepareQuit()).toEqual([
         { sessionId: manager.getSessionId(), cwd, name: "hello" },
       ]);
@@ -417,15 +409,15 @@ describe("conversation quit coordination", () => {
         return toolProvider.provider.streamSimple(model, context, options);
       };
       const toolPrompt = conversation.prompt(manager.getSessionId(), "run tools");
-      await Promise.race([
-        toolRunning,
-        toolPrompt.then(() => {
-          throw new Error(`Pi finished before starting the tool: ${JSON.stringify(toolEnds)}`);
-        }),
-        Bun.sleep(2000).then(() => {
-          throw new Error("Pi did not start the tool");
-        }),
-      ]);
+      await within(
+        Promise.race([
+          toolRunning,
+          toolPrompt.then(() => {
+            throw new Error(`Pi finished before starting the tool: ${JSON.stringify(toolEnds)}`);
+          }),
+        ]),
+        "Pi to start the tool",
+      );
       await conversation.stop(manager.getSessionId());
       await toolPrompt;
       expect(toolEnds).toEqual([

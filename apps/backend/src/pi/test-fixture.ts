@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -189,5 +189,23 @@ export async function cleanupFixtures() {
   }
   globalThis.fetch = originalFetch;
   allowedOrigins.clear();
-  for (const root of fixtures.splice(0)) await rm(root, { recursive: true });
+  for (const root of fixtures.splice(0)) {
+    try {
+      await rm(root, { recursive: true });
+    } catch (error) {
+      let remaining: string[];
+      try {
+        remaining = await readdir(root, { recursive: true });
+      } catch (inspectionError) {
+        throw new AggregateError(
+          [error, inspectionError],
+          `Could not remove or inspect Pi fixture ${root}`,
+        );
+      }
+      throw new Error(
+        `Could not remove Pi fixture ${root}; remaining paths: ${JSON.stringify(remaining)}`,
+        { cause: error },
+      );
+    }
+  }
 }

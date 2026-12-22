@@ -10,6 +10,7 @@ import {
 import { defaultSettings, validateSelectionResponse } from "contracts";
 import { assertRetainedHistory } from "../../pi/sessions/manager";
 import { cleanupFixtures, fixture } from "../../pi/test-fixture";
+import { waitFor, within } from "../../test-support/wait";
 import { createFoundationHandler } from "../foundation";
 import { beginSessionDeletion } from "./session-routes";
 
@@ -52,10 +53,10 @@ async function deletePrepared(
   const prepared = await post({ action: "prepare", ...identity });
   if (prepared.status !== 202) return prepared;
   const { token } = (await prepared.json()) as { token: string };
-  for (let count = 0; count < 200; count++) {
-    if (app.conversation.deletionStatus(token).status !== "pending") break;
-    await Bun.sleep(5);
-  }
+  await waitFor(
+    () => app.conversation.deletionStatus(token).status !== "pending",
+    "the deletion shutdown",
+  );
   expect(app.conversation.deletionStatus(token).status).toBe("ready");
   return post({ action: "delete-permanently", ...identity, token });
 }
@@ -99,17 +100,11 @@ it("manages session history without deleting retained runtimes", async () => {
     expect(validateSelectionResponse(await blockedSelection.json()).selection).toBeNull();
     app.conversation.finishDeletion(openingGuard);
     expect((await post("open", { cwd, sessionFile: firstFile })).status).toBe(202);
-    let ready = false;
-    for (let count = 0; count < 200; count++) {
+    await waitFor(() => {
       const session = app.conversation.snapshot().session;
-      if (session?.status === "ready") {
-        ready = true;
-        break;
-      }
       if (session?.status === "failed") throw new Error(JSON.stringify(session.diagnostics));
-      await Bun.sleep(5);
-    }
-    if (!ready) throw new Error("Timed out waiting for Pi");
+      return session?.status === "ready";
+    }, "Pi");
     const sessionId = app.conversation.snapshot().session!.sessionId;
     const firstDelete = { cwd, sessionFile: firstFile, sessionId };
     expect((await post("delete", firstDelete)).status).toBe(404);
@@ -291,10 +286,7 @@ it("allows a pending retained-session shutdown to be dismissed without deleting"
     });
   try {
     expect((await post("open", { cwd, sessionFile })).status).toBe(202);
-    for (let count = 0; count < 200; count++) {
-      if (app.conversation.snapshot().session?.status === "ready") break;
-      await Bun.sleep(5);
-    }
+    await waitFor(() => app.conversation.snapshot().session?.status === "ready", "the Pi session");
     expect(app.conversation.snapshot().session?.status).toBe("ready");
     const identity = { cwd, sessionFile, sessionId: target.getSessionId() };
     expect(
@@ -318,10 +310,10 @@ it("allows a pending retained-session shutdown to be dismissed without deleting"
     expect((await post("deletion", { action: "status", token })).status).toBe(422);
     expect(app.conversation.hasPendingDeletionShutdown()).toBe(true);
     release.resolve();
-    for (let count = 0; count < 200; count++) {
-      if (app.conversation.snapshot().background?.some((entry) => entry.status === "closed")) break;
-      await Bun.sleep(5);
-    }
+    await waitFor(
+      () => app.conversation.snapshot().background?.some((entry) => entry.status === "closed"),
+      "the background session to close",
+    );
     expect(app.conversation.snapshot().background).toContainEqual(
       expect.objectContaining({ sessionId: target.getSessionId(), status: "closed" }),
     );
@@ -384,12 +376,7 @@ it("begins other session shutdowns while a dismissed deletion handler is pending
     closing = app.close().then(() => {
       finished = true;
     });
-    await Promise.race([
-      otherShutdown.promise,
-      Bun.sleep(2000).then(() => {
-        throw new Error("The other session did not begin shutdown.");
-      }),
-    ]);
+    await within(otherShutdown.promise, "the other session to begin shutdown");
     expect(probe.calls).toBe(1);
     expect(finished).toBe(false);
     release.resolve();
@@ -455,16 +442,13 @@ it("rechecks retained history after the deletion shutdown", async () => {
       body: JSON.stringify({ cwd, sessionFile }),
     });
     expect(response.status).toBe(202);
-    for (let count = 0; count < 200; count++) {
-      if (app.conversation.snapshot().session?.status === "ready") break;
-      await Bun.sleep(5);
-    }
+    await waitFor(() => app.conversation.snapshot().session?.status === "ready", "the Pi session");
     expect(app.conversation.snapshot().session?.status).toBe("ready");
     const token = app.conversation.prepareDeletion(sessionFile, identity.sessionId);
-    for (let count = 0; count < 200; count++) {
-      if (app.conversation.deletionStatus(token).status !== "pending") break;
-      await Bun.sleep(5);
-    }
+    await waitFor(
+      () => app.conversation.deletionStatus(token).status !== "pending",
+      "the deletion shutdown",
+    );
     expect(app.conversation.deletionStatus(token).status).toBe("ready");
     SessionManager.open(sessionFile, undefined, cwd).appendSessionInfo("Changed externally");
     const changed = await readFile(sessionFile);

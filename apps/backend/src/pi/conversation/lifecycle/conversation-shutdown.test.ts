@@ -20,6 +20,7 @@ import { conversationModels } from "../models/conversation-models";
 import { createProviderDefaults } from "../../providers/settings/defaults/provider-defaults";
 import type { ConversationRuntime } from "./conversation-runtime";
 import { cleanupFixtures, fixture } from "../../test-fixture";
+import { within } from "../../../test-support/wait";
 
 afterEach(cleanupFixtures);
 
@@ -222,7 +223,7 @@ it("keeps a defaults model check alive through quit and blocks concurrent reload
     await entered.promise;
     await rejects(commands.reload(manager.getSessionId()), /activity/);
     release = releaseConversationRuntime(record);
-    await Promise.resolve();
+    await Bun.sleep(20);
     expect(disposed).not.toHaveBeenCalled();
     finish.resolve();
     expect(await outcome).toBeInstanceOf(Error);
@@ -266,12 +267,7 @@ it("shares an in-flight shutdown and captures Pi's reported handler errors", asy
   const record = runtime(manager, result.session);
   const first = releaseConversationRuntime(record);
   try {
-    await Promise.race([
-      entered.promise,
-      Bun.sleep(2000).then(() => {
-        throw new Error("Shutdown handler did not start");
-      }),
-    ]);
+    await within(entered.promise, "the shutdown handler to start");
     const second = releaseConversationRuntime(record);
     expect(second).toBe(first);
     expect(calls).toBe(1);
@@ -524,11 +520,12 @@ it("shares runtime release and waits for observed work before disposal", async (
     expect(() => commands.commands(id)).toThrow(/no longer selected or ready/i);
     expect(() => models.cycleThinking(id)).toThrow(/no longer selected or ready/i);
     expect(() => history.history(id)).toThrow(/no longer selected or ready/i);
-    await Promise.resolve();
+    await Bun.sleep(20);
     expect(dispose).not.toHaveBeenCalled();
     work.resolve();
     await stop;
     expect(record.stopping).toBe(true);
+    await Bun.sleep(20);
     expect(dispose).not.toHaveBeenCalled();
     expect(() =>
       stopConversationRuntime(

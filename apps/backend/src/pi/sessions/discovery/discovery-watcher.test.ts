@@ -5,6 +5,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { discoverSessions } from "./discovery";
 import { watchSessionDiscovery } from "./discovery-watcher";
 import { cleanupFixtures, fixture } from "../../test-fixture";
+import { within } from "../../../test-support/wait";
 
 afterEach(cleanupFixtures);
 
@@ -34,12 +35,7 @@ it("refreshes when a session file is created externally", async () => {
     await initial.promise;
     const external = SessionManager.create(cwd, sessions);
     external.appendMessage({ role: "user", content: "external", timestamp: Date.now() });
-    await Promise.race([
-      changed.promise,
-      Bun.sleep(5000).then(() => {
-        throw new Error("Session watcher did not refresh");
-      }),
-    ]);
+    await within(changed.promise, "the session watcher to refresh");
     expect(errors).toEqual([]);
   } finally {
     await watcher.close();
@@ -61,13 +57,11 @@ it("rescans periodically even without a watchable root and stops after close", a
     (error) => errors.push(error),
     30,
   );
-  await Promise.race([
-    rescanned.promise,
-    Bun.sleep(3000).then(() => {
-      throw new Error("Fallback scan did not run");
-    }),
-  ]);
-  await watcher.close();
+  try {
+    await within(rescanned.promise, "the fallback scan");
+  } finally {
+    await watcher.close();
+  }
   const stoppedAt = count;
   await Bun.sleep(80);
   expect(count).toBe(stoppedAt);

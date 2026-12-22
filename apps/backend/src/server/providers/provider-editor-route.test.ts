@@ -3,6 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { validateProviderEditorState, validateProviderSetupState } from "contracts";
 import { cleanupFixtures, fixture } from "../../pi/test-fixture";
+import { waitFor } from "../../test-support/wait";
 import { providerSetupRoute } from "./provider-setup-route";
 import { createProviderSetupService } from "./provider-setup-service";
 
@@ -41,10 +42,8 @@ it("makes a malformed provider definition discoverable when Pi cannot register i
       body: JSON.stringify({ type: "logout", provider: "broken" }),
     });
     expect(logout.status).toBe(200);
-    const deadline = Date.now() + 5000;
     const runningSetup = await service.get();
-    while (runningSetup.snapshot()?.status === "working" && Date.now() < deadline)
-      await Bun.sleep(5);
+    await waitFor(() => runningSetup.snapshot()?.status !== "working", "the logout to settle");
     expect(runningSetup.snapshot()?.status).not.toBe("working");
     expect(JSON.parse(await readFile(join(agentDir, "auth.json"), "utf8")).broken).toBeUndefined();
   } finally {
@@ -73,8 +72,7 @@ it("shows and removes an externally added credential even before Pi's status ref
       body: JSON.stringify({ type: "logout", provider: "orphan" }),
     });
     expect(response.status).toBe(200);
-    const deadline = Date.now() + 5000;
-    while (setup.snapshot()?.status === "working" && Date.now() < deadline) await Bun.sleep(5);
+    await waitFor(() => setup.snapshot()?.status !== "working", "the logout to settle");
     expect(setup.snapshot()?.status).toBe("complete");
     expect(JSON.parse(await readFile(join(agentDir, "auth.json"), "utf8"))).toEqual({});
   } finally {
@@ -193,9 +191,7 @@ it("removes a malformed definition while preserving other definitions and its se
     });
     expect(logout.status).toBe(200);
     const runningSetup = await service.get();
-    const deadline = Date.now() + 5000;
-    while (runningSetup.snapshot()?.status === "working" && Date.now() < deadline)
-      await Bun.sleep(5);
+    await waitFor(() => runningSetup.snapshot()?.status !== "working", "the logout to settle");
     expect(runningSetup.snapshot()?.status).toBe("complete");
     expect(JSON.parse(await readFile(join(agentDir, "auth.json"), "utf8"))).toEqual({});
     const after = validateProviderSetupState(await (await app.request("/")).json());

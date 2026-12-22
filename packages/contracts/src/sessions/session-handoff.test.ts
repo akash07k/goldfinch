@@ -12,6 +12,9 @@ it("validates the separate writer and continuation choices", () => {
     instructions: "Continue",
   };
   expect(validateHandoffRequest(request)).toEqual(request);
+  expect(
+    validateHandoffRequest({ sessionId: "source", writer: { kind: "live" }, instructions: "" }),
+  ).toEqual({ sessionId: "source", writer: { kind: "live" }, instructions: "" });
   expect(() =>
     validateHandoffRequest({ ...request, writer: { kind: "fresh", id: "writer-model" } }),
   ).toThrow();

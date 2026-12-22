@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
 import { defaultSettings, validateImportSessionResult, validateSelectionResponse } from "contracts";
 import { cleanupFixtures, fixture } from "../../pi/test-fixture";
+import { waitFor } from "../../test-support/wait";
 import { createFoundationHandler } from "../foundation";
 
 afterEach(cleanupFixtures);
@@ -39,16 +40,13 @@ it("imports a session and returns to the original retained runtime", async () =>
       headers: { "content-type": "application/json" },
       body: JSON.stringify(value),
     });
-  const waitReady = async (id: string) => {
-    for (let count = 0; count < 200; count++) {
+  const waitReady = (id: string) =>
+    waitFor(() => {
       const state = app.conversation.snapshot().session;
-      if (state?.sessionId === id && state.status === "ready") return state;
       if (state?.sessionId === id && state.status === "failed")
         throw new Error(JSON.stringify(state.diagnostics));
-      await Bun.sleep(5);
-    }
-    throw new Error("Timed out waiting for the selected session");
-  };
+      return state?.sessionId === id && state.status === "ready" ? state : undefined;
+    }, "the selected session");
   try {
     expect((await post("open", { cwd, sessionFile: firstFile })).status).toBe(202);
     await waitReady(first.getSessionId());

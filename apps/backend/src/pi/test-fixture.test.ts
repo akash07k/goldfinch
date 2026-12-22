@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
-import { realpath } from "node:fs/promises";
+import { mkdir, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { testTempRoot } from "../test-support/temp";
@@ -64,3 +64,30 @@ it("rejects a fixture parent outside the Goldfinch fixture root", async () => {
     /must be inside the Goldfinch fixture root/,
   );
 });
+
+it.skipIf(process.platform !== "win32")(
+  "reports remaining paths and the original error when fixture cleanup fails",
+  async () => {
+    const { root } = await fixture(false);
+    const held = join(root, "held");
+    await mkdir(held);
+    const child = Bun.spawn(
+      [process.execPath, "-e", "process.stdout.write('ready'); process.stdin.resume()"],
+      { cwd: held, stdin: "pipe", stdout: "pipe", stderr: "pipe" },
+    );
+    try {
+      await child.stdout.getReader().read();
+      await rejects(cleanupFixtures(), (error: unknown) => {
+        expect(error).toBeInstanceOf(Error);
+        if (!(error instanceof Error)) return false;
+        expect(error.message).toContain('"held"');
+        expect(error.cause).toMatchObject({ code: "EBUSY" });
+        return true;
+      });
+    } finally {
+      await child.stdin.end();
+      await child.exited;
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);

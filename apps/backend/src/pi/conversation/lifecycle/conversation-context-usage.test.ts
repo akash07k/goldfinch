@@ -6,6 +6,7 @@ import { createQuestionRequests } from "../../extensions/question-requests";
 import * as piSession from "../../sessions/session";
 import { cleanupFixtures, fixture, loadFaux } from "../../test-fixture";
 import { createConversation } from "../conversation";
+import { within } from "../../../test-support/wait";
 
 afterEach(cleanupFixtures);
 
@@ -82,12 +83,7 @@ it("publishes the latest Pi context estimate while a tool is waiting", async () 
         throw new Error("Pi finished without asking.");
       }),
     ]);
-    const { event, usage } = await Promise.race([
-      changed.promise,
-      Bun.sleep(2000).then(() => {
-        throw new Error("Missing context usage update.");
-      }),
-    ]);
+    const { event, usage } = await within(changed.promise, "the context usage update");
     expect(event).toEqual({
       type: "conversation-context-usage",
       sessionId: manager.getSessionId(),

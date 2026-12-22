@@ -260,7 +260,7 @@ it("does not start a router request if setup closes while obtaining credentials"
     router: "http://127.0.0.1:1234",
     endpoint: "fixture",
   });
-  await Promise.resolve();
+  await Bun.sleep(0);
   expect(requests).toBe(0);
   expect(recovery.snapshot().status).toBe("failed");
 });

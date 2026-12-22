@@ -52,20 +52,23 @@ it("returns the persisted question outcome and permits an identical retry", asyn
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     });
-  const accepted = await post(submission);
-  expect(accepted.status).toBe(200);
-  expect(await accepted.json()).toEqual({ status: "accepted" });
-  expect((await result).response).toEqual(submission.response);
-  expect((await journal.list()).records[0]).toMatchObject({
-    requestId: request.id,
-    toolCallId: "tool-call",
-    response: submission.response,
-  });
-  expect(await (await post(submission)).json()).toEqual({ status: "accepted" });
-  expect((await post({ ...submission, response: { outcome: "declined" } })).status).toBe(409);
-  expect((await post({ ...submission, submissionId: "" })).status).toBe(400);
-  expect(failures).toHaveLength(1);
-  await conversation.close();
+  try {
+    const accepted = await post(submission);
+    expect(accepted.status).toBe(200);
+    expect(await accepted.json()).toEqual({ status: "accepted" });
+    expect((await result).response).toEqual(submission.response);
+    expect((await journal.list()).records[0]).toMatchObject({
+      requestId: request.id,
+      toolCallId: "tool-call",
+      response: submission.response,
+    });
+    expect(await (await post(submission)).json()).toEqual({ status: "accepted" });
+    expect((await post({ ...submission, response: { outcome: "declined" } })).status).toBe(409);
+    expect((await post({ ...submission, submissionId: "" })).status).toBe(400);
+    expect(failures).toHaveLength(1);
+  } finally {
+    await conversation.close();
+  }
 });
 
 it("lists and explicitly dismisses saved answers, including unavailable sessions", async () => {
@@ -107,29 +110,32 @@ it("lists and explicitly dismisses saved answers, including unavailable sessions
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     });
-  expect(await (await routes.request("/question-recovery")).json()).toEqual({
-    records: [record],
-    unreadable: 1,
-  });
-  expect((await post({ ...record, toolCallId: "another-call" })).status).toBe(409);
-  expect(await (await routes.request("/question-recovery")).json()).toEqual({
-    records: [record],
-    unreadable: 1,
-  });
-  expect(await (await post(record)).json()).toEqual({ status: "removed" });
-  expect(await (await post(record)).json()).toEqual({ status: "unknown" });
-  expect((await post({ ...record, submissionId: "" })).status).toBe(400);
-  expect(
-    await requests.submit(
-      {
-        sessionId: record.sessionId,
-        id: record.requestId,
-        submissionId: record.submissionId,
-        response: record.response,
-      },
-      record.provenance,
-    ),
-  ).toEqual({ status: "accepted" });
-  expect(failures.length).toBeGreaterThan(0);
-  await conversation.close();
+  try {
+    expect(await (await routes.request("/question-recovery")).json()).toEqual({
+      records: [record],
+      unreadable: 1,
+    });
+    expect((await post({ ...record, toolCallId: "another-call" })).status).toBe(409);
+    expect(await (await routes.request("/question-recovery")).json()).toEqual({
+      records: [record],
+      unreadable: 1,
+    });
+    expect(await (await post(record)).json()).toEqual({ status: "removed" });
+    expect(await (await post(record)).json()).toEqual({ status: "unknown" });
+    expect((await post({ ...record, submissionId: "" })).status).toBe(400);
+    expect(
+      await requests.submit(
+        {
+          sessionId: record.sessionId,
+          id: record.requestId,
+          submissionId: record.submissionId,
+          response: record.response,
+        },
+        record.provenance,
+      ),
+    ).toEqual({ status: "accepted" });
+    expect(failures.length).toBeGreaterThan(0);
+  } finally {
+    await conversation.close();
+  }
 });

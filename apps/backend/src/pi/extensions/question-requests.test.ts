@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { validateQuestionForm } from "contracts";
 import { testTempRoot } from "../../test-support/temp";
+import { within } from "../../test-support/wait";
 import { createQuestionJournal } from "./question-journal";
 import { createQuestionRequests } from "./question-requests";
 
@@ -153,18 +154,26 @@ it("recovers an acknowledged answer after the submitting process exits", async (
     stderr: "pipe",
     windowsHide: true,
   });
-  const [output, stderr, exitCode] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  expect({ exitCode, stderr }).toEqual({ exitCode: 17, stderr: "" });
-  const submission: unknown = JSON.parse(output);
-  const reopened = createQuestionRequests(createQuestionJournal(root), (error) => {
-    throw error;
-  });
-  expect(await reopened.submit(submission, user)).toEqual({ status: "accepted" });
-  expect((await reopened.recovery()).records).toHaveLength(1);
+  try {
+    const [output, stderr, exitCode] = await within(
+      Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]),
+      "the submitting process to exit",
+    );
+    expect({ exitCode, stderr }).toEqual({ exitCode: 17, stderr: "" });
+    const submission: unknown = JSON.parse(output);
+    const reopened = createQuestionRequests(createQuestionJournal(root), (error) => {
+      throw error;
+    });
+    expect(await reopened.submit(submission, user)).toEqual({ status: "accepted" });
+    expect((await reopened.recovery()).records).toHaveLength(1);
+  } finally {
+    if (child.exitCode === null) child.kill();
+    await child.exited;
+  }
 });
 
 it("can retry recovery after a journal read failure", async () => {
@@ -291,7 +300,7 @@ it("waits for settling answers when interrupting one session", async () => {
   const interruption = service.interruptSession("session").then(() => {
     stopped = true;
   });
-  await Promise.resolve();
+  await Bun.sleep(0);
   expect(stopped).toBe(false);
   release.resolve();
   expect(await submission).toEqual({ status: "accepted" });

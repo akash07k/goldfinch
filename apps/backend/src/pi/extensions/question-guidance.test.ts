@@ -119,4 +119,4 @@ it("reports invalid field shapes without opening a question", async () => {
     await requests.interruptSession(manager.getSessionId());
     session.dispose();
   }
-}, 15_000);
+});

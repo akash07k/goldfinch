@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { type BackendControl, validateBackendControl } from "contracts";
 import { encodeFrame, FrameDecoder } from "../control/frame";
 import { testTempRoot } from "../test-support/temp";
+import { within } from "../test-support/wait";
 
 async function* controls(socket: Socket): AsyncGenerator<BackendControl> {
   const decoder = new FrameDecoder();
@@ -17,6 +18,12 @@ async function* controls(socket: Socket): AsyncGenerator<BackendControl> {
     }
   }
   decoder.finish();
+}
+
+// Kills a child that a broken disconnect path would otherwise leave running.
+async function exited(child: { exited: Promise<number>; kill(): void }) {
+  await within(child.exited, "the backend to exit during cleanup", 5_000).catch(() => child.kill());
+  await child.exited;
 }
 
 describe.skipIf(process.platform !== "win32")("backend process", () => {
@@ -112,7 +119,9 @@ describe.skipIf(process.platform !== "win32")("backend process", () => {
         expect((await fetch(`${ready.endpoint}/api/settings/sound-themes`)).status).toBe(200);
         if (disconnected === "stdin") await child.stdin.end();
         else peer.destroy();
-        expect(await child.exited).toBe(disconnected === "stdin" ? 0 : 1);
+        expect(
+          await within(child.exited, `the backend to exit after ${disconnected} disconnect`),
+        ).toBe(disconnected === "stdin" ? 0 : 1);
         await rejects(fetch(ready.endpoint));
         const markerAfterExit = library.symbols.CreateMutexW(null, 0, ptr(wideName));
         const afterExit = library.symbols.GetLastError();
@@ -125,7 +134,7 @@ describe.skipIf(process.platform !== "win32")("backend process", () => {
         );
       } finally {
         await child.stdin.end();
-        await child.exited;
+        await exited(child);
         peer?.destroy();
         server.close();
         if (ownerOpen) library.symbols.CloseHandle(owner);
@@ -160,10 +169,10 @@ describe.skipIf(process.platform !== "win32")("backend process", () => {
         kind: "control",
         message: "Cannot hold the Windows session owner.",
       });
-      expect(await child.exited).toBe(1);
+      expect(await within(child.exited, "the unowned backend to exit")).toBe(1);
     } finally {
       await child.stdin.end();
-      await child.exited;
+      await exited(child);
       peer?.destroy();
       server.close();
     }

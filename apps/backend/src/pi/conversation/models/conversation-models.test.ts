@@ -11,6 +11,7 @@ import { conversationRoutes } from "../../../server/conversation/conversation-ro
 import { createConversation } from "../conversation";
 import * as piSession from "../../sessions/session";
 import { cleanupFixtures, fixture, loadFaux } from "../../test-fixture";
+import { within } from "../../../test-support/wait";
 
 afterEach(cleanupFixtures);
 
@@ -54,11 +55,24 @@ it("refreshes retained session catalogs without interrupting an active response"
   const { fauxProvider, fauxAssistantMessage } = await loadFaux();
   const provider = fauxProvider({ tokensPerSecond: 50, tokenSize: { min: 1, max: 1 } });
   provider.setResponses([fauxAssistantMessage("Long enough to remain streaming")]);
+  let releaseStream!: () => void;
+  const streamGate = new Promise<void>((resolve) => (releaseStream = resolve));
   const original = piSession.startPiSession;
   const start = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
     const result = await original(options);
-    if (result && options.sessionManager.getSessionId() === first.getSessionId())
-      result.session.agent.streamFunction = provider.provider.streamSimple;
+    if (result && options.sessionManager.getSessionId() === first.getSessionId()) {
+      result.session.agent.streamFunction = (...args) => {
+        const stream = provider.provider.streamSimple(...args);
+        const iterate = stream[Symbol.asyncIterator].bind(stream);
+        stream[Symbol.asyncIterator] = async function* () {
+          for await (const event of { [Symbol.asyncIterator]: iterate }) {
+            yield event;
+            if (event.type === "text_delta") await streamGate;
+          }
+        };
+        return stream;
+      };
+    }
     return result;
   });
   let markStreaming!: () => void;
@@ -73,12 +87,7 @@ it("refreshes retained session catalogs without interrupting an active response"
   try {
     expect(await conversation.open(first)).toBe(true);
     const running = conversation.prompt(first.getSessionId(), "hello");
-    await Promise.race([
-      streaming,
-      Bun.sleep(2000).then(() => {
-        throw new Error("Timed out waiting for streaming");
-      }),
-    ]);
+    await within(streaming, "streaming");
     expect(await conversation.open(second)).toBe(true);
     expect(
       (await conversation.catalog(second.getSessionId())).all.some((m) => m.provider === "openai"),
@@ -98,12 +107,14 @@ it("refreshes retained session catalogs without interrupting an active response"
       conversation.snapshot().background?.find((item) => item.sessionId === first.getSessionId())
         ?.idle,
     ).toBe(false);
+    releaseStream();
     await running;
     expect(await conversation.open(first)).toBe(true);
     expect(
       (await conversation.catalog(first.getSessionId())).all.some((m) => m.provider === "openai"),
     ).toBe(true);
   } finally {
+    releaseStream();
     await conversation.close();
     start.mockRestore();
   }
@@ -138,12 +149,7 @@ it("refreshes a session whose model runtime was created before credentials chang
   try {
     expect(await conversation.open(first)).toBe(true);
     opening = conversation.open(second);
-    await Promise.race([
-      created,
-      Bun.sleep(2000).then(() => {
-        throw new Error("Timed out waiting for the starting runtime");
-      }),
-    ]);
+    await within(created, "the starting runtime");
     await writeFile(
       join(agentDir, "auth.json"),
       JSON.stringify({
@@ -389,12 +395,7 @@ it("uses the current Pi model and thinking settings for queued work without chan
     });
     conversation.selectThinking({ sessionId: id, level: "low" });
     const running = conversation.prompt(id, "initial");
-    await Promise.race([
-      streaming,
-      Bun.sleep(2000).then(() => {
-        throw new Error("Timed out waiting for streaming");
-      }),
-    ]);
+    await within(streaming, "streaming");
     await conversation.prompt(id, "follow-up", undefined, "followUp");
     await conversation.selectModel({ sessionId: id, provider: "anthropic", id: "claude-opus-4-6" });
     conversation.selectThinking({ sessionId: id, level: "high" });

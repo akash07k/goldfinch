@@ -101,5 +101,4 @@ it.each(["before", "after"] as const)(
       }
     }
   },
-  15_000,
 );

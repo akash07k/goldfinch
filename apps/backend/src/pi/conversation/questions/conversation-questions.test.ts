@@ -147,7 +147,7 @@ it("routes native questions to their owning sessions and continues after answers
       start.mockRestore();
     }
   }
-}, 15_000);
+});
 
 it.each(["stop", "quit"] as const)(
   "keeps the tool after reload and does not resume a question after %s",
@@ -257,5 +257,4 @@ it.each(["stop", "quit"] as const)(
       }
     }
   },
-  15_000,
 );

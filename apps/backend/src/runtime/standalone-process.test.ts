@@ -2,6 +2,7 @@ import { expect, it } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { allowFixtureOrigin, cleanupFixtures, fixture } from "../pi/test-fixture";
+import { readTextUntil } from "../test-support/streams";
 import { testTempRoot } from "../test-support/temp";
 
 it("runs the standalone entry point until an explicit shutdown signal", async () => {
@@ -52,8 +53,9 @@ await import(${JSON.stringify(join(import.meta.dir, "..", "standalone.ts"))});`,
   );
   try {
     const reader = child.stdout.getReader();
-    const first = await reader.read();
-    expect(new TextDecoder().decode(first.value)).toContain(`listening at ${endpoint}`);
+    expect(await readTextUntil(reader, `listening at ${endpoint}`)).toContain(
+      `listening at ${endpoint}`,
+    );
     allowFixtureOrigin(endpoint);
     expect(await (await fetch(endpoint)).text()).toBe("standalone process");
     await child.stdin.write("stop\n");
@@ -62,8 +64,10 @@ await import(${JSON.stringify(join(import.meta.dir, "..", "standalone.ts"))});`,
     expect(await new Response(child.stderr).text()).toContain("no authentication");
   } finally {
     if (child.exitCode === null) {
-      await child.stdin.write("stop\n");
-      await child.stdin.end();
+      child.kill();
+      try {
+        await child.stdin.end();
+      } catch {}
       await child.exited;
     }
     await cleanupFixtures();

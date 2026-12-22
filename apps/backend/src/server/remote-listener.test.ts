@@ -7,7 +7,9 @@ import { defaultSettings, type DebugActionResult } from "contracts";
 import { type AgentSession, ProjectTrustStore } from "@earendil-works/pi-coding-agent";
 import * as piSession from "../pi/sessions/session";
 import { allowFixtureOrigin, cleanupFixtures, fixture, loadFaux } from "../pi/test-fixture";
+import { eventReader } from "../test-support/streams";
 import { testTempRoot } from "../test-support/temp";
+import { waitFor, waitLimitMs } from "../test-support/wait";
 import { startFoundationListener } from "./listener";
 
 const fixtures: string[] = [];
@@ -71,8 +73,7 @@ it("allows only configured browser origins over HTTP", async () => {
     expect(events.status).toBe(200);
     expect(events.headers.get("access-control-allow-origin")).toBe(origin);
     const reader = events.body!.getReader();
-    const first = await reader.read();
-    expect(new TextDecoder().decode(first.value)).toContain(
+    expect(await eventReader(reader)()).toContain(
       `"pathStyle":"${process.platform === "win32" ? "windows" : "posix"}"`,
     );
     await reader.cancel();
@@ -143,22 +144,18 @@ it("removes a partial upload after the client disconnects mid-stream", async () 
       `POST /api/uploads?id=${uploadId}&name=interrupted.txt HTTP/1.1\r\nHost: ${address.host}\r\nx-goldfinch-controller: ${id}\r\nContent-Type: application/octet-stream\r\nContent-Length: 100000\r\n\r\npartial`,
     );
     const partial = join(root, "data", "uploads", uploadId, ".partial");
-    const deadline = Date.now() + 5000;
-    while (!(await Bun.file(partial).exists())) {
-      if (Date.now() >= deadline) throw new Error("The upload did not begin streaming");
-      await Bun.sleep(10);
-    }
+    await waitFor(() => Bun.file(partial).exists(), "the upload to begin streaming");
     socket.destroy();
-    while ((await Bun.file(partial).exists()) || errors.length === 0) {
-      if (Date.now() >= deadline) throw new Error("The interrupted upload was not cleaned");
-      await Bun.sleep(10);
-    }
+    await waitFor(
+      async () => !(await Bun.file(partial).exists()) && errors.length > 0,
+      "the interrupted upload to be cleaned",
+    );
     expect(await Bun.file(partial).exists()).toBe(false);
   } finally {
     socket?.destroy();
     await listener.close();
   }
-}, 10_000);
+});
 
 it("serves the browser bundle only in standalone mode without exposing adjacent files", async () => {
   await fixture(false);
@@ -323,7 +320,14 @@ it("keeps a Pi response running across controller release and reconnect", async 
   const provider = fauxProvider({ tokensPerSecond: 60, tokenSize: { min: 1, max: 1 } });
   const response = "A fake provider response continues after the first controller leaves.";
   const followUp = "The queued response also completes.";
-  provider.setResponses([fauxAssistantMessage(response.repeat(3)), fauxAssistantMessage(followUp)]);
+  const releaseResponse = Promise.withResolvers<void>();
+  provider.setResponses([
+    async () => {
+      await releaseResponse.promise;
+      return fauxAssistantMessage(response.repeat(3));
+    },
+    fauxAssistantMessage(followUp),
+  ]);
   const start = piSession.startPiSession;
   let runtime: AgentSession | undefined;
   const spy = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
@@ -368,26 +372,18 @@ it("keeps a Pi response running across controller release and reconnect", async 
     );
     expect(uploaded.status).toBe(200);
     const { path } = (await uploaded.json()) as { path: string };
-    const deadline = Date.now() + 10_000;
-    while (!runtime) {
-      if (Date.now() >= deadline) throw new Error("Pi session did not start");
-      await Bun.sleep(10);
-    }
+    const session = await waitFor(() => runtime, "the Pi session to start");
     const promptBody = {
       sessionId,
       text: "Continue running",
       attachments: [{ type: "file", path }],
     };
-    let prompt = await action(first, "prompt", promptBody);
-    while (prompt.status === 409 && Date.now() < deadline) {
-      await Bun.sleep(10);
-      prompt = await action(first, "prompt", promptBody);
-    }
+    const prompt = await waitFor(async () => {
+      const result = await action(first, "prompt", promptBody);
+      return result.status !== 409 && result;
+    }, "the session to accept the prompt");
     expect(prompt.status).toBe(202);
-    while (!runtime.isStreaming) {
-      if (Date.now() >= deadline) throw new Error("Pi response did not start");
-      await Bun.sleep(10);
-    }
+    await waitFor(() => session.isStreaming, "the Pi response to start");
     expect(
       (
         await action(first, "prompt", {
@@ -410,11 +406,13 @@ it("keeps a Pi response running across controller release and reconnect", async 
     const second = await claim();
     expect(second).not.toBe(first);
     const events = await request(`/api/events?controller=${second}&session=${sessionId}`, {
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(waitLimitMs),
     });
     expect(events.status).toBe(200);
     const activeReader = events.body!.getReader();
     reader = activeReader;
+    expect(session.isStreaming).toBe(true);
+    releaseResponse.resolve();
     const decoder = new TextDecoder();
     let received = "";
     while (!received.includes(followUp)) {
@@ -428,6 +426,7 @@ it("keeps a Pi response running across controller release and reconnect", async 
     expect(provider.state.callCount).toBe(2);
     expect(await readFile(path, "utf8")).toBe("sent attachment");
   } finally {
+    releaseResponse.resolve();
     await reader?.cancel();
     try {
       await listener.close();
@@ -435,7 +434,7 @@ it("keeps a Pi response running across controller release and reconnect", async 
       spy.mockRestore();
     }
   }
-}, 20_000);
+});
 
 it("sends heartbeats on a remote event stream", async () => {
   await fixture(false);
@@ -456,7 +455,7 @@ it("sends heartbeats on a remote event stream", async () => {
     const claim = await fetch(`${listener.endpoint}/api/controller`, { method: "POST" });
     const { id } = (await claim.json()) as { id: string };
     const response = await fetch(`${listener.endpoint}/api/events?controller=${id}`, {
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(waitLimitMs),
     });
     const activeReader = response.body!.getReader();
     reader = activeReader;
@@ -472,7 +471,7 @@ it("sends heartbeats on a remote event stream", async () => {
     await reader?.cancel();
     await listener.close();
   }
-}, 20_000);
+});
 
 it("stops a released controller from receiving later state events", async () => {
   await fixture(false);
@@ -498,7 +497,7 @@ it("stops a released controller from receiving later state events", async () => 
     const claim = () => request("/api/controller", { method: "POST" });
     const first = (await (await claim()).json()) as { id: string };
     const response = await request(`/api/events?controller=${first.id}`, {
-      signal: AbortSignal.timeout(5_000),
+      signal: AbortSignal.timeout(waitLimitMs),
     });
     const activeReader = response.body!.getReader();
     reader = activeReader;

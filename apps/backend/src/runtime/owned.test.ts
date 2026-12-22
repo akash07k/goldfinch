@@ -3,6 +3,7 @@ import { rejects } from "node:assert/strict";
 import type { BackendControl } from "contracts";
 import { encodeBackendControl } from "../control/messages";
 import { CredentialSettlementError } from "../pi/conversation/lifecycle/conversation-runtime";
+import { waitFor } from "../test-support/wait";
 import { BackendRuntimeError, BackendStartupError } from "./startup";
 import { boundedQuitState } from "./quit-state";
 import { feedback, feedbackFixture, fixture, frame, idleQuit, start } from "./owned-test-fixture";
@@ -413,7 +414,7 @@ describe("owned backend lifecycle", () => {
     test.input.write(frame(start));
     await test.ready;
     test.input.write(frame({ type: "prepare-quit" }));
-    while (!test.sent.some((message) => message.type === "quit-state")) await Bun.sleep(5);
+    await waitFor(() => test.sent.some((message) => message.type === "quit-state"), "quit-state");
     expect(paused).toBe(true);
     expect(test.sent.at(-1)).toEqual({
       type: "quit-state",
@@ -425,7 +426,10 @@ describe("owned backend lifecycle", () => {
       pendingDeletionShutdown: true,
     });
     test.input.write(frame({ type: "cancel-quit" }));
-    while (!test.sent.some((message) => message.type === "quit-canceled")) await Bun.sleep(5);
+    await waitFor(
+      () => test.sent.some((message) => message.type === "quit-canceled"),
+      "quit-canceled",
+    );
     expect(paused).toBe(false);
     test.input.end();
     await test.running;
@@ -467,8 +471,10 @@ describe("owned backend lifecycle", () => {
         token: "prepared",
       }),
     );
-    while (!test.sent.some((message) => message.type === "session-deletion-begun"))
-      await Bun.sleep(5);
+    await waitFor(
+      () => test.sent.some((message) => message.type === "session-deletion-begun"),
+      "session-deletion-begun",
+    );
     expect(active).toBe(true);
     expect(test.sent.at(-1)).toEqual({
       type: "session-deletion-begun",
@@ -476,8 +482,10 @@ describe("owned backend lifecycle", () => {
       result: { status: "ready", token: "reservation" },
     });
     test.input.write(frame({ type: "finish-session-deletion", requestId: "bad", token: "bad" }));
-    while (!test.sent.some((message) => message.type === "session-deletion-finished"))
-      await Bun.sleep(5);
+    await waitFor(
+      () => test.sent.some((message) => message.type === "session-deletion-finished"),
+      "session-deletion-finished",
+    );
     expect(test.sent.at(-1)).toEqual({
       type: "session-deletion-finished",
       requestId: "bad",
@@ -492,8 +500,10 @@ describe("owned backend lifecycle", () => {
         deleted: true,
       }),
     );
-    while (!test.sent.some((message) => "requestId" in message && message.requestId === "done"))
-      await Bun.sleep(5);
+    await waitFor(
+      () => test.sent.some((message) => "requestId" in message && message.requestId === "done"),
+      "the accepted deletion to finish",
+    );
     expect(test.sent.at(-1)).toEqual({
       type: "session-deletion-finished",
       requestId: "done",

@@ -6,6 +6,7 @@ import { type AgentSession, ProjectTrustStore } from "@earendil-works/pi-coding-
 import { createConversation } from "../conversation";
 import * as piSession from "../../sessions/session";
 import { cleanupFixtures, fixture, loadFaux } from "../../test-fixture";
+import { waitFor } from "../../../test-support/wait";
 
 afterEach(cleanupFixtures);
 
@@ -19,14 +20,6 @@ function deferred() {
     resolve = done;
   });
   return { promise, resolve };
-}
-
-async function waitFor(predicate: () => boolean) {
-  const deadline = Date.now() + 5000;
-  while (!predicate()) {
-    if (Date.now() > deadline) throw new Error("Timed out waiting for fixture");
-    await Bun.sleep(5);
-  }
 }
 
 async function setup(

@@ -7,6 +7,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { defaultSettings, validateConversationEvent } from "contracts";
 import { cleanupFixtures, fixture } from "../../pi/test-fixture";
+import { eventReader } from "../../test-support/streams";
 import * as piSession from "../../pi/sessions/session";
 import { createController } from "../connection/controller";
 import { createRemoteApi } from "../connection/remote-api";
@@ -56,15 +57,10 @@ it("fences queue recovery across frontend requests and preserves it after discon
       headers: { "content-type": "application/json", "x-goldfinch-controller": owner },
       body: JSON.stringify(value),
     });
-  const decoder = new TextDecoder();
   async function waitForRecall(reader: Reader, present: boolean) {
     while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) throw new Error("Frontend event stream ended");
-      const data = decoder
-        .decode(chunk.value)
-        .split("\n")
-        .find((line) => line.startsWith("data: "));
+      const chunk = await eventReader(reader)();
+      const data = chunk.split("\n").find((line) => line.startsWith("data: "));
       if (!data) continue;
       const event = JSON.parse(data.slice(6)) as { type?: string };
       if (event.type !== "conversation-state") continue;
@@ -168,4 +164,4 @@ it("fences queue recovery across frontend requests and preserves it after discon
       start.mockRestore();
     }
   }
-}, 15_000);
+});

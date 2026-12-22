@@ -5,6 +5,7 @@ import { ModelRuntime, ProjectTrustStore, SessionManager } from "@earendil-works
 import type { ConversationEvent } from "contracts";
 import { createConversation } from "../conversation";
 import { cleanupFixtures, fixture } from "../../test-fixture";
+import { within } from "../../../test-support/wait";
 
 afterEach(cleanupFixtures);
 
@@ -351,15 +352,33 @@ it("reports a 15-second timeout without blocking a usable session", async () => 
     },
     () => {},
   );
+  // Hold back the refresh deadline so that the test can expire it without waiting.
+  const schedule = globalThis.setTimeout;
+  const expiries: Array<() => void> = [];
+  const timers = spyOn(globalThis, "setTimeout").mockImplementation(((
+    handler: () => void,
+    delay?: number,
+  ) => {
+    // Pi's file locks also schedule 15-second timers, which must keep running.
+    if (delay !== 15_000 || !new Error().stack?.includes("conversation-provider-refresh"))
+      return schedule(handler, delay);
+    expiries.push(handler);
+    return schedule(() => {}, delay);
+  }) as typeof setTimeout);
   try {
     expect(await conversation.open(manager)).toBe(true);
     expect((await conversation.catalog(manager.getSessionId())).all.length).toBeGreaterThan(0);
-    expect(await notice.promise).toBe("Automatic provider catalog refresh timed out.");
+    expect(expiries).toHaveLength(1);
+    expiries[0]!();
+    expect(await within(notice.promise, "the timeout notice")).toBe(
+      "Automatic provider catalog refresh timed out.",
+    );
   } finally {
+    timers.mockRestore();
     await conversation.close();
     refresh.mockRestore();
   }
-}, 20_000);
+});
 
 it("reports refresh failures without discarding the usable session", async () => {
   const { cwd, agentDir, manager } = await fixture();
@@ -430,4 +449,4 @@ it("keeps local models when Pi's actual remote catalog refresh fails", async () 
     await conversation.close();
     globalThis.fetch = guardedFetch;
   }
-}, 20_000);
+});

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { reset } from "@logtape/logtape";
 import { validateDebugActionResult } from "contracts";
 import { allowFixtureOrigin, cleanupFixtures, fixture } from "../pi/test-fixture";
+import { eventReader } from "../test-support/streams";
 import { testTempRoot } from "../test-support/temp";
 import { startBackendRuntime } from "./startup";
 
@@ -44,9 +45,7 @@ it("starts a configured remote listener with the shared runtime", async () => {
       expect(await updates.json()).toEqual({ target: "standalone", includePrerelease: false });
       const response = await fetch(`${runtime.endpoint}/api/events?controller=${id}`);
       const reader = response.body!.getReader();
-      expect(new TextDecoder().decode((await reader.read()).value)).toContain(
-        '"appVersion":"0.1.0"',
-      );
+      expect(await eventReader(reader)()).toContain('"appVersion":"0.1.0"');
       await reader.cancel();
       const saved = await fetch(`${runtime.endpoint}/api/settings/debug`, {
         method: "POST",

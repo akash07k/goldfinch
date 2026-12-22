@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
 import { defaultSettings } from "contracts";
 import { cleanupFixtures, fixture } from "../../pi/test-fixture";
+import { waitFor } from "../../test-support/wait";
 import { createFoundationHandler } from "../foundation";
 
 afterEach(cleanupFixtures);
@@ -96,10 +97,10 @@ it("deletes history and permits Quit without processing legacy draft records", a
     const prepared = await post({ action: "prepare", ...identity });
     expect(prepared.status).toBe(202);
     const { token } = (await prepared.json()) as { token: string };
-    for (let count = 0; count < 200; count++) {
-      if (app.conversation.deletionStatus(token).status !== "pending") break;
-      await Bun.sleep(5);
-    }
+    await waitFor(
+      () => app.conversation.deletionStatus(token).status !== "pending",
+      "the deletion shutdown",
+    );
     expect((await post({ action: "delete-permanently", ...identity, token })).status).toBe(200);
     expect(await Bun.file(sessionFile).exists()).toBe(false);
     app.conversation.prepareQuit();
@@ -128,10 +129,7 @@ it("blocks Quit when an originally persisted empty session disappears", async ()
       body: JSON.stringify({ cwd, sessionFile }),
     });
     expect(response.status).toBe(202);
-    for (let count = 0; count < 200; count++) {
-      if (app.conversation.snapshot().session?.status === "ready") break;
-      await Bun.sleep(5);
-    }
+    await waitFor(() => app.conversation.snapshot().session?.status === "ready", "the Pi session");
     expect(app.conversation.snapshot().session?.status).toBe("ready");
     await unlink(sessionFile);
     try {

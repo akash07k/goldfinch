@@ -1,6 +1,7 @@
 import { afterEach, expect, it, spyOn } from "bun:test";
 import { cleanupFixtures, fixture } from "../../pi/test-fixture";
-import { createHandler, waitFor } from "./conversation-prompt-fixture";
+import { waitFor } from "../../test-support/wait";
+import { createHandler } from "./conversation-prompt-fixture";
 
 afterEach(cleanupFixtures);
 

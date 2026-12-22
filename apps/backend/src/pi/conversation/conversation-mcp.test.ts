@@ -55,55 +55,58 @@ it("runs codemode while an MCP namespace connects and waits for its requested to
       return Response.json({ jsonrpc: "2.0", id: body.id, result });
     },
   });
-  allowFixtureOrigin(server.url);
-  await writeFile(
-    join(agentDir, "mcp.json"),
-    JSON.stringify({ mcpServers: { fixture: { url: `${server.url.href}mcp` } } }),
-  );
-  const { fauxProvider, fauxAssistantMessage } = await loadFaux();
-  const provider = fauxProvider();
-  provider.setResponses([
-    fauxAssistantMessage(
-      [
-        {
-          type: "toolCall",
-          id: "script",
-          name: "codemode",
-          arguments: { code: "return await tools.mcp__fixture__ping({});" },
-        },
-      ],
-      { stopReason: "toolUse" },
-    ),
-    fauxAssistantMessage("Finished."),
-  ]);
-  const original = piSession.startPiSession;
-  const start = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
-    const result = await original(options);
-    if (result) {
-      result.session.agent.streamFunction = provider.provider.streamSimple;
-      result.session.subscribe((event) => {
-        if (event.type === "tool_execution_update" && event.toolName === "codemode") {
-          const details = event.partialResult.details as {
-            calls?: { name: string; status: string }[];
-          };
-          if (
-            details.calls?.some(
-              (call) => call.name === "mcp__fixture__ping" && call.status === "running",
-            )
-          )
-            toolWaiting.resolve();
-        }
-      });
-    }
-    return result;
-  });
-  const errors: Error[] = [];
-  const conversation = createConversation(
-    () => {},
-    (error) => errors.push(error),
-  );
   let prompt: Promise<unknown> | undefined;
+  let conversation: ReturnType<typeof createConversation> | undefined;
+  let restoreStart = () => {};
   try {
+    allowFixtureOrigin(server.url);
+    await writeFile(
+      join(agentDir, "mcp.json"),
+      JSON.stringify({ mcpServers: { fixture: { url: `${server.url.href}mcp` } } }),
+    );
+    const { fauxProvider, fauxAssistantMessage } = await loadFaux();
+    const provider = fauxProvider();
+    provider.setResponses([
+      fauxAssistantMessage(
+        [
+          {
+            type: "toolCall",
+            id: "script",
+            name: "codemode",
+            arguments: { code: "return await tools.mcp__fixture__ping({});" },
+          },
+        ],
+        { stopReason: "toolUse" },
+      ),
+      fauxAssistantMessage("Finished."),
+    ]);
+    const original = piSession.startPiSession;
+    const start = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
+      const result = await original(options);
+      if (result) {
+        result.session.agent.streamFunction = provider.provider.streamSimple;
+        result.session.subscribe((event) => {
+          if (event.type === "tool_execution_update" && event.toolName === "codemode") {
+            const details = event.partialResult.details as {
+              calls?: { name: string; status: string }[];
+            };
+            if (
+              details.calls?.some(
+                (call) => call.name === "mcp__fixture__ping" && call.status === "running",
+              )
+            )
+              toolWaiting.resolve();
+          }
+        });
+      }
+      return result;
+    });
+    restoreStart = () => start.mockRestore();
+    const errors: Error[] = [];
+    conversation = createConversation(
+      () => {},
+      (error) => errors.push(error),
+    );
     expect(await conversation.open(manager)).toBe(true);
     await initializeStarted.promise;
     prompt = conversation.prompt(manager.getSessionId(), "Call the fixture tool.");
@@ -139,14 +142,14 @@ it("runs codemode while an MCP namespace connects and waits for its requested to
       try {
         await prompt;
       } finally {
-        await conversation.close();
+        await conversation?.close();
       }
     } finally {
-      start.mockRestore();
+      restoreStart();
       await server.stop(true);
     }
   }
-}, 15000);
+});
 
 it("runs Pi's non-terminal MCP status and reports unsupported server actions", async () => {
   const { cwd, agentDir, manager } = await fixture();
@@ -503,7 +506,7 @@ it("signs in to a loopback MCP server through Pi's non-terminal command", async 
       await server.stop(true);
     }
   }
-}, 15_000);
+});
 
 it("reports an unavailable built-in MCP command without prompting the model", async () => {
   const { cwd, agentDir, manager } = await fixture();

@@ -6,6 +6,7 @@ import { validateProviderSetupState } from "contracts";
 import { createConversation } from "../../pi/conversation/conversation";
 import * as piSession from "../../pi/sessions/session";
 import { allowFixtureOrigin, cleanupFixtures, fixture, loadFaux } from "../../pi/test-fixture";
+import { waitFor, within } from "../../test-support/wait";
 import { providerSetupRoute } from "./provider-setup-route";
 import { createProviderSetupService } from "./provider-setup-service";
 
@@ -127,15 +128,8 @@ it("refreshes retained llama.cpp catalogs and preserves selection after unload",
     });
     expect(conversation.snapshot().session?.contextUsage?.contextWindow).toBe(8192);
     const recovery = (await setup.get()).llamaRecovery;
-    async function untilRecovery(status: string) {
-      const deadline = Date.now() + 5000;
-      while (Date.now() < deadline) {
-        const state = recovery.snapshot();
-        if (state.status === status) return state;
-        await Bun.sleep(5);
-      }
-      throw new Error(`Timed out waiting for recovery status ${status}`);
-    }
+    const untilRecovery = (status: string) =>
+      waitFor(() => recovery.snapshot().status === status, `recovery status ${status}`);
     recovery.start({ type: "list" });
     await untilRecovery("ready");
     recovery.start({ type: "unload", modelId: "fixture-local" });
@@ -203,19 +197,13 @@ it.each(["immediate", "queued"])(
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       });
-    async function until(
-      predicate: (state: ReturnType<typeof validateProviderSetupState>) => boolean,
-    ) {
-      const deadline = Date.now() + 5000;
-      while (Date.now() < deadline) {
+    const until = (predicate: (state: ReturnType<typeof validateProviderSetupState>) => boolean) =>
+      waitFor(async () => {
         const state = validateProviderSetupState(
           await (await app.request("http://127.0.0.1/")).json(),
         );
-        if (predicate(state)) return state;
-        await Bun.sleep(5);
-      }
-      throw new Error("Timed out waiting for provider setup");
-    }
+        return predicate(state) && state;
+      }, "provider setup");
     let opening: Promise<boolean> | undefined;
     try {
       expect(await conversation.open(first)).toBe(true);
@@ -233,12 +221,7 @@ it.each(["immediate", "queued"])(
         if (!flowId) throw new Error("Missing provider flow");
       }
       opening = conversation.open(third);
-      await Promise.race([
-        starting,
-        Bun.sleep(2000).then(() => {
-          throw new Error("Timed out waiting for the starting runtime");
-        }),
-      ]);
+      await within(starting, "the starting runtime");
       await writeFile(
         join(agentDir, "auth.json"),
         JSON.stringify({
@@ -287,11 +270,17 @@ it("refreshes retained and starting sessions after an HTTP provider login withou
   const third = SessionManager.create(cwd, join(root, "third"));
   const { fauxProvider, fauxAssistantMessage } = await loadFaux();
   const provider = fauxProvider({ tokensPerSecond: 50, tokenSize: { min: 1, max: 1 } });
+  const responseStarted = Promise.withResolvers<void>();
+  const releaseResponse = Promise.withResolvers<void>();
   provider.setResponses([
-    fauxAssistantMessage("Long enough to remain streaming through the login"),
+    async () => {
+      responseStarted.resolve();
+      await releaseResponse.promise;
+      return fauxAssistantMessage("Response held through the login");
+    },
   ]);
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => (release = resolve));
+  let releaseRuntime!: () => void;
+  const runtimeGate = new Promise<void>((resolve) => (releaseRuntime = resolve));
   let created!: () => void;
   const starting = new Promise<void>((resolve) => (created = resolve));
   const original = piSession.startPiSession;
@@ -301,7 +290,7 @@ it("refreshes retained and starting sessions after an HTTP provider login withou
         ...options,
         onModelRuntime: async (runtime) => {
           created();
-          await gate;
+          await runtimeGate;
           await options.onModelRuntime?.(runtime);
         },
       });
@@ -310,13 +299,9 @@ it("refreshes retained and starting sessions after an HTTP provider login withou
       result.session.agent.streamFunction = provider.provider.streamSimple;
     return result;
   });
-  let streaming!: () => void;
-  const active = new Promise<void>((resolve) => (streaming = resolve));
   const errors: Error[] = [];
   const conversation = createConversation(
-    (event) => {
-      if (event.type === "conversation-event" && event.event.type === "message_update") streaming();
-    },
+    () => {},
     (error) => errors.push(error),
   );
   const setup = createProviderSetupService(root, conversation.refreshProviderModels);
@@ -327,30 +312,19 @@ it("refreshes retained and starting sessions after an HTTP provider login withou
       headers: body ? { "content-type": "application/json" } : undefined,
       body: body ? JSON.stringify(body) : undefined,
     });
-  async function until(
-    predicate: (state: ReturnType<typeof validateProviderSetupState>) => boolean,
-  ) {
-    const deadline = Date.now() + 5000;
-    while (Date.now() < deadline) {
+  const until = (predicate: (state: ReturnType<typeof validateProviderSetupState>) => boolean) =>
+    waitFor(async () => {
       const response = await request("GET");
       expect(response.status).toBe(200);
       const state = validateProviderSetupState(await response.json());
-      if (predicate(state)) return state;
-      await Bun.sleep(5);
-    }
-    throw new Error("Timed out waiting for provider setup");
-  }
+      return predicate(state) && state;
+    }, "provider setup");
   let opening: Promise<boolean> | undefined;
   let running: Promise<unknown> | undefined;
   try {
     expect(await conversation.open(first)).toBe(true);
     running = conversation.prompt(first.getSessionId(), "hello");
-    await Promise.race([
-      active,
-      Bun.sleep(2000).then(() => {
-        throw new Error("Timed out waiting for streaming");
-      }),
-    ]);
+    await within(responseStarted.promise, "streaming");
     expect(await conversation.open(second)).toBe(true);
     expect(
       (await conversation.catalog(second.getSessionId())).all.some(
@@ -358,12 +332,7 @@ it("refreshes retained and starting sessions after an HTTP provider login withou
       ),
     ).toBe(false);
     opening = conversation.open(third);
-    await Promise.race([
-      starting,
-      Bun.sleep(2000).then(() => {
-        throw new Error("Timed out waiting for the starting runtime");
-      }),
-    ]);
+    await within(starting, "the starting runtime");
     expect(
       (await request("POST", { type: "login", provider: "openai", method: "api_key" })).status,
     ).toBe(200);
@@ -384,7 +353,7 @@ it("refreshes retained and starting sessions after an HTTP provider login withou
       conversation.snapshot().background?.find((item) => item.sessionId === first.getSessionId())
         ?.idle,
     ).toBe(false);
-    release();
+    releaseRuntime();
     expect(await opening).toBe(true);
     for (const session of [first, second, third]) {
       expect(await conversation.open(session)).toBe(true);
@@ -394,10 +363,12 @@ it("refreshes retained and starting sessions after an HTTP provider login withou
         ),
       ).toBe(true);
     }
+    releaseResponse.resolve();
     await running;
     expect(errors).toEqual([]);
   } finally {
-    release();
+    releaseRuntime();
+    releaseResponse.resolve();
     await opening?.catch(() => {});
     await running?.catch(() => {});
     await setup.close();

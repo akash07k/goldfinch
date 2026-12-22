@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
 import { defaultSettings, validateConversationEvent, validateSessionDiscovery } from "contracts";
 import { allowFixtureOrigin, cleanupFixtures, fixture } from "../../../pi/test-fixture";
+import { waitFor, within } from "../../../test-support/wait";
 import { createFoundationHandler } from "../../foundation";
 import { startFoundationListener } from "../../listener";
 import { createSessionDiscovery } from "./session-discovery";
@@ -41,13 +42,8 @@ function events(reader: Pick<ReadableStreamDefaultReader<Uint8Array>, "read">) {
   };
 }
 
-async function beforeTimeout<T>(promise: Promise<T>): Promise<T> {
-  return Promise.race([
-    promise,
-    Bun.sleep(5_000).then(() => {
-      throw new Error("Timed out waiting for discovery");
-    }),
-  ]);
+function beforeTimeout<T>(promise: Promise<T>): Promise<T> {
+  return within(promise, "discovery");
 }
 
 it("streams configured sessions, external changes, added roots, and reconnect state", async () => {
@@ -290,11 +286,12 @@ it("ignores invalid legacy selection data when discovering sessions", async () =
     const next = events(response.body!.getReader());
     expect(await beforeTimeout(next())).toMatchObject({ type: "session-discovery" });
     expect(errors).toEqual([]);
-    await fetch(`${listener.endpoint}/api/settings/session-roots`, {
+    const emptied = await fetch(`${listener.endpoint}/api/settings/session-roots`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ roots: [] }),
     });
+    expect(emptied.status).toBe(200);
     expect((await beforeTimeout(next())).type).toBe("session-discovery");
     expect(await readFile(join(dataRoot, "conversation.json"), "utf8")).toBe("invalid");
   } finally {
@@ -318,21 +315,17 @@ it("reports a failed discovery scan and recovers after a refresh", async () => {
     (error) => errors.push(error),
     (event) => events.push(event),
   );
-  async function waitFor(count: number) {
-    const deadline = Date.now() + 5000;
-    while (events.length < count) {
-      if (Date.now() >= deadline) throw new Error("Timed out waiting for discovery");
-      await Bun.sleep(5);
-    }
+  async function discoveryAt(count: number) {
+    await waitFor(() => events.length >= count, `${count} discovery events`);
     return validateSessionDiscovery(JSON.parse(events[count - 1]!) as unknown);
   }
   try {
     discovery.start();
-    expect((await waitFor(1)).type).toBe("session-discovery-error");
+    expect((await discoveryAt(1)).type).toBe("session-discovery-error");
     expect(errors[0]?.message).toContain("Cannot determine working directory");
     fail = false;
     await discovery.refresh();
-    expect((await waitFor(2)).type).toBe("session-discovery");
+    expect((await discoveryAt(2)).type).toBe("session-discovery");
   } finally {
     await discovery.close();
   }

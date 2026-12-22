@@ -4,7 +4,8 @@ import { readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
 import { cleanupFixtures, fixture } from "../../pi/test-fixture";
-import { createHandler, waitFor } from "../conversation/conversation-prompt-fixture";
+import { waitFor } from "../../test-support/wait";
+import { createHandler } from "../conversation/conversation-prompt-fixture";
 
 afterEach(cleanupFixtures);
 
@@ -117,17 +118,23 @@ it("records successful retained usage even if another session fails to close", a
       if (current?.status === "failed") throw new Error(JSON.stringify(current.diagnostics));
       return current?.status === "ready" ? current : undefined;
     });
-  expect((await app.post("open", { cwd })).status).toBe(202);
-  const current = await ready();
-  if (!current.sessionFile) throw new Error("Missing session file");
-  const backgroundFile = current.sessionFile;
-  expect((await app.post("open", { cwd, sessionFile: other.getSessionFile() })).status).toBe(202);
-  await ready();
-  await unlink(other.getSessionFile()!);
-  await rejects(app.handler.close());
-  expect(
-    SessionManager.open(backgroundFile, undefined, cwd)
-      .getEntries()
-      .filter((entry) => entry.type === "usage"),
-  ).toHaveLength(1);
+  let closing: Promise<void> | undefined;
+  try {
+    expect((await app.post("open", { cwd })).status).toBe(202);
+    const current = await ready();
+    if (!current.sessionFile) throw new Error("Missing session file");
+    const backgroundFile = current.sessionFile;
+    expect((await app.post("open", { cwd, sessionFile: other.getSessionFile() })).status).toBe(202);
+    await ready();
+    await unlink(other.getSessionFile()!);
+    closing = app.handler.close();
+    await rejects(closing);
+    expect(
+      SessionManager.open(backgroundFile, undefined, cwd)
+        .getEntries()
+        .filter((entry) => entry.type === "usage"),
+    ).toHaveLength(1);
+  } finally {
+    if (!closing) await app.handler.close();
+  }
 });

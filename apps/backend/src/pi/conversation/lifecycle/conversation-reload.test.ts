@@ -159,7 +159,7 @@ it("blocks conflicting session work and waits for a pending reload before closin
     canceled.abort();
     await rejects(interrupted, /cannot refresh/i);
     const providerChange = conversation.refreshProviderModels("anthropic");
-    await Promise.resolve();
+    await Bun.sleep(20);
     expect(refresh).not.toHaveBeenCalled();
     expect(conversation.prepareQuit()).toEqual([{ sessionId: manager.getSessionId(), cwd }]);
     conversation.cancelQuit();
