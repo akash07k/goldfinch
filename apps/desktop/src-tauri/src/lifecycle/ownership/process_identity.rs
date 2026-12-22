@@ -9,11 +9,20 @@ use std::{
 };
 
 use windows_sys::Win32::{
+    Foundation::{ERROR_GEN_FAILURE, ERROR_INVALID_PARAMETER},
     Globalization::{CSTR_EQUAL, CompareStringOrdinal},
     System::Threading::{
         OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
     },
 };
+
+pub(crate) fn process_disappeared(error: &io::Error) -> bool {
+    matches!(
+        error.raw_os_error(),
+        Some(code) if code == ERROR_GEN_FAILURE.cast_signed()
+            || code == ERROR_INVALID_PARAMETER.cast_signed()
+    )
+}
 
 pub(crate) fn same_path(left: &Path, right: &Path) -> io::Result<bool> {
     let left: Vec<u16> = left.as_os_str().encode_wide().collect();
@@ -56,4 +65,20 @@ pub(crate) fn process_path_for_handle(handle: &OwnedHandle) -> io::Result<PathBu
     }
     let len = usize::try_from(len).map_err(|_| io::Error::other("Process path is too long"))?;
     Ok(PathBuf::from(OsString::from_wide(&buffer[..len])))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_only_transient_process_disappearance_errors() {
+        assert!(process_disappeared(&io::Error::from_raw_os_error(
+            ERROR_GEN_FAILURE.cast_signed()
+        )));
+        assert!(process_disappeared(&io::Error::from_raw_os_error(
+            ERROR_INVALID_PARAMETER.cast_signed()
+        )));
+        assert!(!process_disappeared(&io::Error::from_raw_os_error(5)));
+    }
 }

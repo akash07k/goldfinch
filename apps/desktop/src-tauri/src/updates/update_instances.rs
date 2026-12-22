@@ -17,7 +17,7 @@ use windows_sys::Win32::{
     },
 };
 
-use crate::process_identity::{process_path, same_path};
+use crate::process_identity::{process_disappeared, process_path, same_path};
 
 /// Checks whether another process is using this portable installation.
 ///
@@ -40,6 +40,14 @@ pub fn ensure_no_other_instance(package_root: &Path) -> io::Result<()> {
 }
 
 fn find_process(paths: &[PathBuf], exclude_pid: u32) -> io::Result<Option<u32>> {
+    find_process_with(paths, exclude_pid, process_path)
+}
+
+fn find_process_with(
+    paths: &[PathBuf],
+    exclude_pid: u32,
+    mut image_path: impl FnMut(u32) -> io::Result<PathBuf>,
+) -> io::Result<Option<u32>> {
     let paths = paths
         .iter()
         .map(|path| {
@@ -94,11 +102,18 @@ fn find_process(paths: &[PathBuf], exclude_pid: u32) -> io::Result<Option<u32>> 
                 })
             })
         {
-            let image = fs::canonicalize(process_path(entry.th32ProcessID)?)?;
-            for path in &paths {
-                if same_path(&image, path)? {
-                    return Ok(Some(entry.th32ProcessID));
+            match image_path(entry.th32ProcessID) {
+                Ok(image) => {
+                    let image = fs::canonicalize(image)?;
+                    for path in &paths {
+                        if same_path(&image, path)? {
+                            return Ok(Some(entry.th32ProcessID));
+                        }
+                    }
                 }
+                // An exited process is not using the package; move to the next entry.
+                Err(error) if process_disappeared(&error) => {}
+                Err(error) => return Err(error),
             }
         }
         // SAFETY: The live snapshot and initialized entry remain valid throughout enumeration.
@@ -241,6 +256,25 @@ mod tests {
                 .is_some()
         );
         assert_ne!(find_process(&[executable], current).unwrap(), Some(current));
+    }
+
+    #[test]
+    fn moves_past_a_process_that_exits_during_the_check() {
+        let executable = std::env::current_exe().unwrap();
+        let mut inspected = Vec::new();
+        let found = find_process_with(std::slice::from_ref(&executable), 0, |pid| {
+            assert!(
+                !inspected.contains(&pid),
+                "process {pid} was inspected twice"
+            );
+            inspected.push(pid);
+            Err(io::Error::from_raw_os_error(
+                windows_sys::Win32::Foundation::ERROR_INVALID_PARAMETER.cast_signed(),
+            ))
+        })
+        .unwrap();
+        assert_eq!(found, None);
+        assert!(inspected.contains(&std::process::id()));
     }
 
     #[test]
