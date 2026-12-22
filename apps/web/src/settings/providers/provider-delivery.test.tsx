@@ -210,11 +210,8 @@ it("does not acknowledge a delivery check that finishes after the dialog closes"
   const pending = new Promise<boolean>((done) => {
     resolve = done;
   });
-  window.__TAURI__ = {
-    core: {
-      invoke: vi.fn().mockReturnValue(pending),
-    },
-  };
+  const invoke = vi.fn().mockReturnValue(pending);
+  window.__TAURI__ = { core: { invoke } };
   vi.mocked(loadProviderSetup).mockResolvedValue(fixture());
   vi.mocked(sendProviderAction).mockResolvedValue(undefined);
   const container = document.createElement("div");
@@ -225,6 +222,9 @@ it("does not acknowledge a delivery check that finishes after the dialog closes"
     const trigger = container.querySelector("button");
     if (!trigger) throw new Error("Missing provider setup");
     await act(async () => trigger.click());
+    expect(invoke).toHaveBeenCalledWith("plugin:desktop|feedback_provider_presented", {
+      operation: "finished",
+    });
     const close = [...document.querySelectorAll("button")].find(
       (item) => item.textContent === "Close",
     );
@@ -246,7 +246,8 @@ it("does not clear a newer operation when a delivery check finishes late", async
   const pending = new Promise<boolean>((done) => {
     resolve = done;
   });
-  window.__TAURI__ = { core: { invoke: vi.fn().mockReturnValueOnce(pending) } };
+  const invoke = vi.fn().mockReturnValueOnce(pending);
+  window.__TAURI__ = { core: { invoke } };
   vi.mocked(loadProviderSetup).mockImplementation(async () => structuredClone(state));
   vi.mocked(sendProviderAction).mockImplementation(async (action) => {
     if (action.type === "acknowledge" && state.flow?.id === action.id) state.flow = null;
@@ -260,6 +261,9 @@ it("does not clear a newer operation when a delivery check finishes late", async
     const trigger = container.querySelector("button");
     if (!trigger) throw new Error("Missing provider setup");
     await act(async () => trigger.click());
+    expect(invoke).toHaveBeenCalledWith("plugin:desktop|feedback_provider_presented", {
+      operation: "finished",
+    });
     state.flow = {
       id: "newer",
       provider: "one",

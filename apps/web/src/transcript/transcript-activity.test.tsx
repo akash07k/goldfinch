@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { Transcript } from "./transcript";
 import type { TranscriptMessage } from "./data/transcript-messages";
 
@@ -137,6 +137,7 @@ it("retains a group's and its children's choices during later stream updates", a
 });
 
 it("opens a collapsed activity group before focusing its latest reasoning", async () => {
+  vi.useFakeTimers();
   const container = document.createElement("div");
   const editor = document.createElement("textarea");
   editor.id = "conversation-draft";
@@ -157,10 +158,7 @@ it("opens a collapsed activity group before focusing its latest reasoning", asyn
         new KeyboardEvent("keydown", { bubbles: true, cancelable: true, altKey: true, key: "r" }),
       ),
     );
-    for (let index = 0; index < 5; index++)
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      });
+    for (let index = 0; index < 5; index++) await act(async () => vi.advanceTimersByTimeAsync(25));
     const reasoning = container.querySelector<HTMLButtonElement>('[data-reasoning-trigger="last"]');
     expect(group.getAttribute("aria-expanded")).toBe("true");
     expect(reasoning?.getAttribute("aria-expanded")).toBe("true");
@@ -169,6 +167,7 @@ it("opens a collapsed activity group before focusing its latest reasoning", asyn
     await act(async () => root.unmount());
     container.remove();
     editor.remove();
+    vi.useRealTimers();
   }
 });
 

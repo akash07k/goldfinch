@@ -156,6 +156,7 @@ it.each(["input", "editor", "select"] as const)(
 );
 
 it("does not submit an input during IME composition or keyCode 229", async () => {
+  vi.mocked(respondToInput).mockResolvedValue();
   await render(
     <InputDialog
       connected
@@ -172,6 +173,14 @@ it("does not submit an input during IME composition or keyCode 229", async () =>
     );
   }
   expect(respondToInput).not.toHaveBeenCalled();
+  await act(async () =>
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+  );
+  expect(respondToInput).toHaveBeenCalledExactlyOnceWith({
+    id: "request",
+    sessionId: "session",
+    value: "",
+  });
 });
 
 it("returns the selected option, including an empty string option", async () => {

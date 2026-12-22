@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { setRemoteMode } from "../../platform/http";
-import { beginDeletionDecision } from "../../platform/platform";
+import { beginDeletionDecision, recycleSession } from "../../platform/platform";
 import { SessionDelete } from "./session-delete";
 
 vi.mock("../../platform/platform", () => ({
@@ -38,6 +38,7 @@ it("identifies remote deletion as unavailable without using the local Recycle Bi
     expect(document.body.textContent).toContain("Backend session file: /srv/session.jsonl");
     expect(document.body.textContent).not.toContain("Move to Recycle Bin");
     expect(beginDeletionDecision).not.toHaveBeenCalled();
+    expect(recycleSession).not.toHaveBeenCalled();
     const button = [...document.querySelectorAll("button")].find(
       (item) => item.textContent === "Close",
     )!;

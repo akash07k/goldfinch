@@ -31,6 +31,22 @@ it("loads and saves MCP configuration through validated requests", async () => {
     "/api/settings/mcp-config",
     "/api/settings/mcp-config",
   ]);
+  expect(fetch.mock.calls[0]?.[1]).toEqual({
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "load", target }),
+  });
+  expect(fetch.mock.calls[1]?.[1]).toEqual({
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      action: "save",
+      target,
+      revisions: state.revisions,
+      projectTrusted: null,
+      changes: [{ action: "set", server: "fixture", path: [], value: { command: "run" } }],
+    }),
+  });
 });
 
 it("rejects unconfirmed saves and action results for a different session", async () => {

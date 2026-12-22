@@ -31,6 +31,23 @@ it("validates inspection and package operation responses", async () => {
     "one",
   );
   expect((await readPackageOperation())?.status).toBe("uncertain");
+  expect(fetch.mock.calls[0]).toEqual([
+    "/api/settings/packages",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "inspect", target }),
+    },
+  ]);
+  expect(fetch.mock.calls[1]).toEqual([
+    "/api/settings/packages",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "update", target, revision: "revision" }),
+    },
+  ]);
+  expect(fetch.mock.calls[2]).toEqual(["/api/settings/package-operation", undefined]);
 });
 
 it("rejects a mismatched or malformed operation response", async () => {

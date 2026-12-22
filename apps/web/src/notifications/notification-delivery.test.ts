@@ -6,21 +6,32 @@ const draft = { source: "frontend", kind: "success", message: "Copied." } as con
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 it("queues known-unsent items, reports overflow, and sends after reconnect", async () => {
-  const send = vi.fn(async () => {});
+  const first = { ...draft, message: "First" };
+  const second = { ...draft, message: "Second" };
+  const third = { ...draft, message: "Third" };
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  type Notification = Parameters<Parameters<typeof createNotificationDelivery>[2]>[0];
+  const send = vi.fn(async (notification: Notification) => {
+    if (notification.message === "First") await gate;
+  });
   const delivery = createNotificationDelivery(
     () => "one",
     () => true,
     send,
     2,
   );
-  delivery.record(draft);
-  delivery.record(draft);
-  delivery.record(draft);
+  delivery.record(first);
+  delivery.record(second);
+  delivery.record(third);
   expect(delivery.snapshot()).toMatchObject({ queued: 2, overflow: 1 });
   expect(send).not.toHaveBeenCalled();
   delivery.setConnected(true);
   await settle();
-  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledExactlyOnceWith(first);
+  release();
+  await settle();
+  expect(send.mock.calls.map(([notification]) => notification)).toEqual([first, second]);
   expect(delivery.snapshot()).toMatchObject({ queued: 0, sending: false, overflow: 1 });
 });
 

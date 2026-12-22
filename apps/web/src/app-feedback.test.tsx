@@ -293,6 +293,7 @@ it("offers an explicit retry after desktop feedback disconnects", async () => {
     await act(async () => root.unmount());
     container.remove();
     focused.mockRestore();
+    vi.mocked(connectFeedback).mockReset();
     vi.mocked(hasDesktop).mockReturnValue(false);
     vi.clearAllMocks();
   }
@@ -343,31 +344,6 @@ it("reports only the current history failure when focus returns", async () => {
     await act(async () => root.unmount());
     container.remove();
     vi.mocked(toastForeground).mockImplementation(() => true);
-    vi.clearAllMocks();
-  }
-});
-
-it("does not flood Toasts when desktop status polling repeatedly fails", async () => {
-  vi.useFakeTimers();
-  vi.mocked(hasDesktop).mockReturnValue(true);
-  vi.mocked(desktopAction).mockResolvedValue();
-  vi.mocked(desktopStatus).mockRejectedValue(new Error("Desktop unavailable."));
-  vi.mocked(connectFeedback).mockReturnValue(() => {});
-  vi.mocked(subscribeFoundation).mockReturnValue(() => {});
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  try {
-    await act(async () => root.render(<App />));
-    await act(async () => vi.advanceTimersByTimeAsync(1000));
-    expect(desktopStatus).toHaveBeenCalledTimes(5);
-    expect(toastForeground).toHaveBeenCalledExactlyOnceWith("Desktop unavailable.", "error");
-  } finally {
-    await act(async () => root.unmount());
-    container.remove();
-    vi.useRealTimers();
-    vi.mocked(desktopStatus).mockReset().mockResolvedValue([]);
-    vi.mocked(hasDesktop).mockReturnValue(false);
     vi.clearAllMocks();
   }
 });
@@ -467,6 +443,7 @@ it("reports only new desktop warnings and allows a warning after it clears", asy
     vi.useRealTimers();
     setRemoteMode(false);
     vi.mocked(desktopStatus).mockReset().mockResolvedValue([]);
+    vi.mocked(loadLocalNetwork).mockReset();
     vi.mocked(hasDesktop).mockReturnValue(false);
     vi.clearAllMocks();
   }
@@ -500,6 +477,7 @@ it("presents a current warning when the app returns to the foreground", async ()
     container.remove();
     vi.useRealTimers();
     vi.mocked(desktopStatus).mockReset().mockResolvedValue([]);
+    vi.mocked(toastForeground).mockReset();
     vi.mocked(hasDesktop).mockReturnValue(false);
     vi.clearAllMocks();
   }

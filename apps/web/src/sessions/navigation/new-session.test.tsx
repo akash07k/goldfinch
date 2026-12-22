@@ -59,6 +59,7 @@ let container: HTMLDivElement | undefined;
 afterEach(async () => {
   await act(async () => root?.unmount());
   container?.remove();
+  document.body.removeAttribute("tabindex");
   root = undefined;
   container = undefined;
   setRemoteMode(false);

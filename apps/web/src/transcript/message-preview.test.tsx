@@ -23,6 +23,7 @@ function press(target: HTMLElement, digit: string) {
 }
 
 it("announces Markdown structure without its formatting or link destination", async () => {
+  vi.useFakeTimers();
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -46,14 +47,13 @@ it("announces Markdown structure without its formatting or link destination", as
     expect(announcement).not.toMatch(/###|\*\*|```|https:\/\/example\.com/);
     await act(async () => press(container, "1"));
     for (let index = 0; index < 5; index++) {
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      });
+      await act(async () => vi.advanceTimersByTimeAsync(25));
     }
     expect((document.activeElement as HTMLElement).dataset.messageHeading).toBe("markdown");
   } finally {
     await act(async () => root.unmount());
     container.remove();
+    vi.useRealTimers();
   }
 });
 

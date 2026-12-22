@@ -82,7 +82,7 @@ it("summarizes bulk additions and keeps warning details available", async () => 
   vi.mocked(chooseAttachments).mockResolvedValue(
     Array.from({ length: 20 }, (_, index) => ({
       path: `C:\\project\\${index}.txt`,
-      size: null,
+      size: index === 0 ? null : 1,
       sizeError: index === 0 ? "Access denied" : null,
     })),
   );

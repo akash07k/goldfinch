@@ -61,6 +61,7 @@ function recoveryFixture() {
 }
 
 it("offers recovery from startup, preserves the active load across dismissal, and announces the result", async () => {
+  vi.useFakeTimers();
   const fixture = recoveryFixture();
   const container = document.createElement("div");
   document.body.append(container);
@@ -106,7 +107,7 @@ it("offers recovery from startup, preserves the active load across dismissal, an
     await act(async () => opener.click());
     expect(document.body.textContent).toContain("Closing this dialog does not stop");
     fixture.complete();
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 1100)));
+    await act(async () => vi.advanceTimersByTimeAsync(1100));
     expect(document.body.textContent).toContain(
       "Model loaded and Pi's llama.cpp model catalog refreshed.",
     );
@@ -124,6 +125,7 @@ it("offers recovery from startup, preserves the active load across dismissal, an
   } finally {
     await act(async () => root.unmount());
     container.remove();
+    vi.useRealTimers();
     vi.clearAllMocks();
   }
 });
@@ -172,6 +174,7 @@ it("opens the same recovery interface from llama.cpp provider setup", async () =
 });
 
 it("ignores an older poll after a recovery action", async () => {
+  vi.useFakeTimers();
   let resolveDelayed!: (state: LlamaRecoveryState) => void;
   const delayed = new Promise<LlamaRecoveryState>((resolve) => {
     resolveDelayed = resolve;
@@ -193,7 +196,7 @@ it("ignores an older poll after a recovery action", async () => {
   try {
     await act(async () => root.render(<LlamaRecoveryDialog />));
     await act(async () => button("Manage llama.cpp models").click());
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 1100)));
+    await act(async () => vi.advanceTimersByTimeAsync(1100));
     await act(async () => button("Check router models").click());
     await act(async () => resolveDelayed(idle));
     expect(document.querySelector<HTMLSelectElement>("#llama-recovery-model")).not.toBeNull();
@@ -201,6 +204,7 @@ it("ignores an older poll after a recovery action", async () => {
   } finally {
     await act(async () => root.unmount());
     container.remove();
+    vi.useRealTimers();
     vi.resetAllMocks();
   }
 });

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { announceForeground } from "../feedback/foreground-announcement";
 import { messageTime } from "../message-time";
 import { Transcript } from "./transcript";
@@ -9,7 +9,11 @@ import { transcriptMessages, type TranscriptMessage } from "./data/transcript-me
 
 vi.mock("../feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-afterEach(() => vi.clearAllMocks());
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.clearAllMocks();
+});
 
 function message(id: string): TranscriptMessage {
   return {
@@ -66,8 +70,10 @@ it("navigates separate response groups after a queued user message is delivered"
     await act(async () => root.render(<Transcript messages={messages} />));
     editor.focus();
     await act(async () => pressLetter(editor, "u"));
+    await advance();
     expect((document.activeElement as HTMLElement).dataset.messageHeading).toBe("user-queued");
     await act(async () => pressLetter(editor, "a"));
+    await advance();
     expect((document.activeElement as HTMLElement).dataset.messageHeading).toBe("assistant-two");
     await act(async () => {
       press(editor, "3");
@@ -84,9 +90,7 @@ it("navigates separate response groups after a queued user message is delivered"
 
 async function advance() {
   for (let index = 0; index < 5; index++) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    });
+    await act(async () => vi.advanceTimersByTimeAsync(25));
   }
 }
 
@@ -227,7 +231,6 @@ it.each(["focus", "dialog", "background", "removed", "superseded"] as const)(
       other.remove();
       dialog.remove();
       foreground.mockRestore();
-      vi.useRealTimers();
     }
   },
 );

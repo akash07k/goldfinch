@@ -6,12 +6,39 @@ import { expect, it, vi } from "vite-plus/test";
 import { defaultSettings, type ConversationEvent } from "contracts";
 import App from "./App";
 import { subscribeFoundation, type Connection } from "./platform/foundation";
+import { connectFeedback } from "./feedback/feedback-connection";
 import { toastForeground } from "./feedback/foreground-toast";
+import { desktopAction, desktopStatus, hasDesktop } from "./platform/platform";
 
 vi.mock("./settings/providers/provider-api", () => ({
   loadProviderSetup: vi.fn().mockResolvedValue({ providers: [], flow: null }),
   sendProviderAction: vi.fn(),
 }));
+
+it("does not flood Toasts when desktop status polling repeatedly fails", async () => {
+  vi.useFakeTimers();
+  vi.mocked(hasDesktop).mockReturnValue(true);
+  vi.mocked(desktopAction).mockResolvedValue();
+  vi.mocked(desktopStatus).mockRejectedValue(new Error("Desktop unavailable."));
+  vi.mocked(connectFeedback).mockReturnValue(() => {});
+  vi.mocked(subscribeFoundation).mockReturnValue(() => {});
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<App />));
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(desktopStatus).toHaveBeenCalledTimes(5);
+    expect(toastForeground).toHaveBeenCalledExactlyOnceWith("Desktop unavailable.", "error");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.useRealTimers();
+    vi.mocked(desktopStatus).mockReset().mockResolvedValue([]);
+    vi.mocked(hasDesktop).mockReturnValue(false);
+    vi.clearAllMocks();
+  }
+});
 
 it("places Notifications before draft recovery and the main toolbar", async () => {
   vi.mocked(subscribeFoundation).mockReturnValue(() => {});

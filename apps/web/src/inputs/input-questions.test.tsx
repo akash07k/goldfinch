@@ -315,6 +315,7 @@ it("does not restore inline-question focus after the user moves elsewhere", asyn
     );
     transcript.querySelector<HTMLTextAreaElement>("textarea")?.focus();
     await act(async () => root.render(<InputRequests session={session("first")} connected />));
+    expect(callbacks).not.toHaveLength(0);
     other.focus();
     for (const callback of callbacks) callback();
     expect(document.activeElement).toBe(other);
@@ -377,7 +378,19 @@ it.each(["modal", "inline"] as const)(
       await act(async () => answer.click());
       await act(async () => button("Second question").click());
       if (presentation === "inline") {
-        expect(document.activeElement?.textContent).toBe("Second question");
+        const secondForm = transcript.querySelector<HTMLElement>('[data-inline-question-id="two"]');
+        const field = secondForm?.querySelector<HTMLTextAreaElement>("textarea");
+        if (!field) throw new Error("Missing inline question field");
+        await act(async () => {
+          Reflect.set(HTMLTextAreaElement.prototype, "value", "Draft", field);
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        await act(async () => answer.click());
+        await act(async () => button("First question").click());
+        expect(document.activeElement?.textContent).toBe("First question");
+        await act(async () => answer.click());
+        await act(async () => button("Second question").click());
+        expect(secondForm?.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("Draft");
         return;
       }
       const field = document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea');

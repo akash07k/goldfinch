@@ -102,6 +102,7 @@ it("discards stale results and reports path errors", async () => {
   vi.mocked(loadSessionPaths).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
   const editor = await render();
   await input(editor, "first @a");
+  expect(loadSessionPaths).toHaveBeenCalledOnce();
   await input(editor, "new text");
   await act(async () => finish(pathResult("old.txt")));
   expect(document.body.textContent).not.toContain("old.txt");
@@ -404,6 +405,7 @@ it("discards a pending response after changing sessions or caret", async () => {
   vi.mocked(loadSessionPaths).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
   const editor = await render();
   await input(editor, "@old");
+  expect(loadSessionPaths).toHaveBeenCalledOnce();
   await render("enter", { ...session, sessionId: "other" });
   editor.setSelectionRange(1, 1);
   await act(async () => finish(pathResult("old.txt")));
@@ -505,6 +507,7 @@ it("dismisses a pending suggestion request on Escape", async () => {
   vi.mocked(loadSessionPaths).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
   const editor = await render();
   await input(editor, "@old");
+  expect(loadSessionPaths).toHaveBeenCalledOnce();
   await key(editor, "Escape");
   await act(async () => finish(pathResult("old.txt")));
   expect(document.body.textContent).not.toContain("old.txt");
@@ -516,6 +519,7 @@ it("discards suggestions after a caret-only change", async () => {
   vi.mocked(loadSessionPaths).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
   const editor = await render();
   await input(editor, "@old");
+  expect(loadSessionPaths).toHaveBeenCalledOnce();
   await act(async () => editor.setSelectionRange(1, 1));
   await act(async () => finish(pathResult("old.txt")));
   expect(document.body.textContent).not.toContain("old.txt");

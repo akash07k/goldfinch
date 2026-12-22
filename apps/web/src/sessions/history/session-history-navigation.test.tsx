@@ -414,6 +414,7 @@ it("does not stop work when the session changes during draft confirmation", asyn
   await render({ ...session, activity: "streaming", idle: false });
   await click("Open");
   await select("question");
+  expect(document.body.textContent).toContain("Replace your unsent text with historical text?");
   await render({ ...session, sessionId: "other", sessionFile: "C:\\other.jsonl" });
   expect(stopConversationForHistory).not.toHaveBeenCalled();
   expect(navigateSessionHistory).not.toHaveBeenCalled();

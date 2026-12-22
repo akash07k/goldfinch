@@ -33,12 +33,12 @@ vi.mock("../settings/settings-api", () => ({
   saveAccessibility: vi.fn(),
 }));
 vi.mock("../settings/local-network/local-network-api", () => ({
-  loadLocalNetwork: vi.fn().mockResolvedValue({
+  loadLocalNetwork: vi.fn(async () => ({
     preference: { enabled: false, port: 4771 },
     active: false,
     urls: [],
     connected: 0,
-  }),
+  })),
   saveLocalNetwork: vi.fn(),
 }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

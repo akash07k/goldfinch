@@ -131,6 +131,7 @@ it("does not apply an update if its composer unmounts while the claim is in flig
   vi.mocked(claimEditorAction).mockReturnValue(new Promise<"claimed">((done) => (resolve = done)));
   const action: EditorAction = { id: "a", method: "paste", text: "new", status: "pending" };
   await render([action]);
+  expect(claimEditorAction).toHaveBeenCalledWith("one", "a", false);
   await act(async () => root?.unmount());
   root = undefined;
   await act(async () => resolve("claimed"));

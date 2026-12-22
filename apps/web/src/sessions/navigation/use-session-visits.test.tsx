@@ -72,6 +72,7 @@ it("does not report a failure from a superseded request", async () => {
   try {
     await act(async () => root.render(<Display enabled sessionFile="old" />));
     await act(async () => root.render(<Display enabled sessionFile="new" />));
+    expect(loadSessionVisits).toHaveBeenCalledTimes(2);
     await act(async () => reject(new Error("Stale failure")));
     expect(container.textContent).not.toContain("Stale failure");
     expect(toastForeground).not.toHaveBeenCalled();

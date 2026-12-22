@@ -170,6 +170,7 @@ it("waits for the saved selection before announcing a shortcut switch", async ()
 it("does not announce success when the saved selection is a different session", async () => {
   const { editor } = await setup();
   await press(editor, { key: "2", code: "Digit2", ctrlKey: true });
+  expect(openConversation).toHaveBeenCalledWith(pins[1]);
   expect(announceForeground).not.toHaveBeenCalledWith("Session 2 opened.");
 });
 

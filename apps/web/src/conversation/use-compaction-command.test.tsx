@@ -110,9 +110,15 @@ it("waits for compaction when switching without stopping the conversation", asyn
   try {
     await act(async () => root.render(<Fixture />));
     await act(async () => button("Compact").click());
+    expect(compactConversation).toHaveBeenCalledWith("session", "details");
     transition = startBackendSwitch();
     await transition.prepare();
-    const settled = transition.settle(false);
+    let switched = false;
+    const settled = transition.settle(false).then(() => {
+      switched = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(switched).toBe(false);
     expect(stopConversation).not.toHaveBeenCalled();
     await act(async () => finish());
     await settled;

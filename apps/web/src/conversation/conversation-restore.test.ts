@@ -71,7 +71,7 @@ it.each([true, false])(
         diagnostics: [],
       }),
     });
-    await vi.waitFor(() => expect(release).toBeDefined());
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
     release(Response.json({ visits: hasVisit ? [visit] : [] }));
     await restoration;
     expect(fetch).toHaveBeenCalledTimes(3);
