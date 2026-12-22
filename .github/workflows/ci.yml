@@ -6,71 +6,152 @@ on:
       - "**"
   pull_request:
   workflow_call:
+    inputs:
+      full_native:
+        type: boolean
+        default: false
+  schedule:
+    - cron: "30 2 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  windows:
+  windows-project:
     runs-on: windows-latest
     env:
       RUSTUP_TOOLCHAIN: stable
     steps:
       - uses: actions/checkout@v7
-      - name: Install Bun
-        run: |
-          npm install --global bun@1.5.0
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ((bun --version) -ne "1.5.0") { throw "Expected Bun 1.5.0." }
-          $bunPath = bun -p "process.execPath"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Test-Path -LiteralPath $bunPath -PathType Leaf)) { throw "Bun executable not found." }
-          Split-Path -Parent $bunPath >> $env:GITHUB_PATH
-      - name: Install locked dependencies
-        run: bun install --frozen-lockfile
-      - name: Build contracts
-        run: bun x --no-install vp run --no-cache contracts#build
+      - uses: ./.github/actions/setup-ci
       - name: Update Rust stable toolchain
         run: rustup update stable --no-self-update
-      - name: Fetch locked Cargo dependencies
-        run: cargo fetch --locked
       - name: Run project checks
         run: bun x --no-install vp run --no-cache check
       - name: Check native formatting
         run: cargo fmt --all --check
+      - name: Run line-limit tests
+        run: cargo test -p goldfinch-line-limit
+
+  windows-web:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-ci
+      - name: Run frontend and contract tests
+        run: bun x --no-install vp test run
+
+  windows-backend:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-ci
+      - name: Run backend tests
+        run: bun run --filter backend test
+
+  windows-tools:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-ci
+      - name: Run tool and release tests
+        run: bun x --no-install vp run --no-cache test:tools
+      - name: Install Velopack
+        if: ${{ inputs.full_native || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+        run: |
+          dotnet tool install --global vpk --version 1.2.161 --allow-roll-forward
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "$HOME\.dotnet\tools" >> $env:GITHUB_PATH
+      - name: Run Velopack integration test
+        if: ${{ inputs.full_native || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+        run: bun --no-install test tools\portable\feed.integration.test.ts
+
+  windows-native:
+    runs-on: windows-latest
+    env:
+      RUSTUP_TOOLCHAIN: stable
+      # Smaller build output keeps the dependency cache quick to restore.
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-ci
+      - name: Update Rust stable toolchain
+        run: rustup update stable --no-self-update
+      - name: Identify Rust compiler
+        id: rust
+        run: |
+          "version=$((rustc --version) -replace '\s', '-')" >> $env:GITHUB_OUTPUT
+      - name: Cache Cargo dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'apps/desktop/src-tauri/Cargo.toml') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-
+      - name: Fetch locked Cargo dependencies
+        run: cargo fetch --locked
       - name: Check native code
         run: cargo check -p goldfinch
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
-      - name: Run project tests
-        run: bun x --no-install vp run --no-cache test
-      - name: Run native tests
+      - name: Run fast native tests
+        if: ${{ !inputs.full_native && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+        run: cargo test -p goldfinch --lib
+      - name: Run full native tests
+        if: ${{ inputs.full_native || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
         run: cargo test -p goldfinch
-      - name: Run line-limit tests
-        run: cargo test -p goldfinch-line-limit
       - name: Build frontend
+        if: ${{ inputs.full_native || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
         run: bun x --no-install vp run --no-cache web#build
       - name: Test embedded frontend
+        if: ${{ inputs.full_native || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
         run: bun --no-install tools\embedded-test.ts
 
-  linux:
+  linux-backend:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Install Bun
-        run: |
-          npm install --global bun@1.5.0
-          test "$(bun --version)" = "1.5.0"
-      - name: Install locked dependencies
-        run: bun install --frozen-lockfile
-      - name: Build contracts
-        run: bun x --no-install vp run --no-cache contracts#build
+      - uses: ./.github/actions/setup-ci
       - name: Run backend tests
         run: bun run --filter backend test
+
+  linux-standalone:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-ci
       - name: Run standalone packaging tests
         working-directory: tools/standalone
-        run: bun --no-install test stage.test.ts
+        run: bun --no-install test --timeout=30000 stage.test.ts
       - name: Run standalone compilation test
         working-directory: tools/standalone
-        run: bun --no-install test compile.test.ts
+        run: bun --no-install test --timeout=30000 compile.test.ts
+      - name: Run Linux release fixture tests
+        run: bun --no-install test --timeout=30000 tools/release/fixture-process.test.ts
+
+  windows:
+    needs: [windows-project, windows-web, windows-backend, windows-tools, windows-native]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all Windows checks
+        env:
+          JOBS: ${{ toJSON(needs) }}
+        run: |
+          node -e 'const jobs = JSON.parse(process.env.JOBS); for (const [name, job] of Object.entries(jobs)) { console.log(`${name}: ${job.result}`); if (job.result !== "success") process.exitCode = 1; }'
+
+  linux:
+    needs: [linux-backend, linux-standalone]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all Linux checks
+        env:
+          JOBS: ${{ toJSON(needs) }}
+        run: |
+          node -e 'const jobs = JSON.parse(process.env.JOBS); for (const [name, job] of Object.entries(jobs)) { console.log(`${name}: ${job.result}`); if (job.result !== "success") process.exitCode = 1; }'

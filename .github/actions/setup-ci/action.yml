@@ -1,0 +1,35 @@
+name: Set up CI
+description: Install the locked workspace dependencies
+runs:
+  using: composite
+  steps:
+    - name: Install Bun on Windows
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        npm install --global bun@1.5.0
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        if ((bun --version) -ne "1.5.0") { throw "Expected Bun 1.5.0." }
+        $bunPath = bun -p "process.execPath"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        if (-not (Test-Path -LiteralPath $bunPath -PathType Leaf)) { throw "Bun executable not found." }
+        Split-Path -Parent $bunPath >> $env:GITHUB_PATH
+    - name: Install Bun on Linux
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        npm install --global bun@1.5.0
+        test "$(bun --version)" = "1.5.0"
+    - name: Install locked dependencies and build contracts on Windows
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        bun install --frozen-lockfile
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        bun x --no-install vp run --no-cache contracts#build
+    - name: Install locked dependencies and build contracts on Linux
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        bun install --frozen-lockfile
+        bun x --no-install vp run --no-cache contracts#build

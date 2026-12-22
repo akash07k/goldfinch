@@ -167,8 +167,9 @@ the release files, commit, and tag before retrying.
 
 A matching tag push starts the release workflow, which tests and builds
 Windows x64 Velopack and standalone packages and a Linux x64 standalone
-package. CI also runs on branch pushes and pull requests. The release workflow
-waits for its Windows and Linux CI checks before packaging. It inspects the
+package. CI also runs on branch pushes and pull requests, with independent
+Windows and Linux checks running in parallel. The release workflow waits for
+all Windows and Linux CI checks before packaging. It inspects the
 artifacts, validates the draft notes, assets, and feed, and
 publishes the release only after those steps succeed. Runs for the same tag
 are serialized. Do not edit or publish a draft while its run is active:
@@ -204,10 +205,10 @@ vp run release:local -- --wsl-checks
 ```
 
 This option requires a Linux x64 WSL environment with Bun 1.5.0, Git, and
-tar. A failed or unavailable requested check stops publication. Local-release
-tags also start Windows and Linux source checks on GitHub Actions without
-starting another release build or publisher. The local command dispatches
-another CI run that it can identify and waits for it to pass. These hosted
+tar. A failed or unavailable requested check stops publication. A
+local-release tag does not start a release build, publisher, or checks on
+GitHub Actions by itself. The local command dispatches a CI run for the
+tagged commit that it can identify and waits for it to pass. These hosted
 checks do not execute the Windows-built Linux package.
 
 If publication of a prepared release is declined or fails, inspect the
@@ -217,7 +218,6 @@ current branch's HEAD. The retry rebuilds the assets; add `--wsl-checks` when
 Linux checks are required. If rebuilt assets differ from assets already in a
 matching draft, the command lists the conflicts and asks before deleting and
 replacing them. Other incompatible drafts are left unchanged.
-
 Run `vp run cleanup` to remove Goldfinch's development build, test, and
 incremental artifacts. The next development build will take longer. Release
 builds and the portable package are not removed.

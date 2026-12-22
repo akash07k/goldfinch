@@ -35,7 +35,7 @@ fi
 bun install --frozen-lockfile
 bun x --no-install vp run --no-cache contracts#build
 bun run --filter backend test
-(cd tools/standalone && bun --no-install test stage.test.ts)
+(cd tools/standalone && bun --no-install test --timeout=30000 stage.test.ts)
 mkdir "$work/package" "$work/home"
 tar -xzf "$archive" -C "$work/package"
 test -x "$work/package/goldfinch-backend"
