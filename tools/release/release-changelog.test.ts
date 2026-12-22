@@ -1,8 +1,9 @@
 import { afterEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { testTempRoot } from "../test-temp";
+import { releaseGitEnvironment } from "./git-environment";
 import { prepareRelease } from "./release";
 
 const fixtures: string[] = [];
@@ -14,7 +15,10 @@ afterEach(async () => {
 function git(root: string, ...args: string[]) {
   const result = Bun.spawnSync(["git", "--no-pager", ...args], {
     cwd: root,
-    env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(root, "no-config") },
+    env: releaseGitEnvironment(process.env, {
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: join(root, "no-config"),
+    }),
     stdout: "pipe",
     stderr: "pipe",
     windowsHide: true,
@@ -27,14 +31,11 @@ async function fixture() {
   const root = await mkdtemp(join(testTempRoot(), "goldfinch-release-changelog-"));
   fixtures.push(root);
   git(root, "init", "--initial-branch=main");
-  git(root, "config", "user.name", "Release Test");
-  git(root, "config", "user.email", "release-test@example.invalid");
-  git(root, "config", "commit.gpgsign", "false");
-  git(root, "config", "tag.gpgsign", "false");
-  git(root, "config", "core.hooksPath", join(root, "no-hooks"));
-  git(root, "config", "core.autocrlf", "false");
-  git(root, "config", "branch.main.remote", "origin");
-  git(root, "config", "branch.main.merge", "refs/heads/main");
+  const hooks = join(root, "no-hooks").replaceAll("\\", "/");
+  await appendFile(
+    join(root, ".git", "config"),
+    `\n[user]\n\tname = Release Test\n\temail = release-test@example.invalid\n[commit]\n\tgpgsign = false\n[tag]\n\tgpgsign = false\n[core]\n\thooksPath = ${hooks}\n\tautocrlf = false\n[branch "main"]\n\tremote = origin\n\tmerge = refs/heads/main\n`,
+  );
   await mkdir(join(root, "apps", "desktop", "src-tauri"), { recursive: true });
   await writeFile(
     join(root, "apps", "desktop", "src-tauri", "Cargo.toml"),

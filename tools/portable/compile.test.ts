@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { once } from "node:events";
@@ -14,6 +14,18 @@ import { compileBackend } from "./compile";
 
 const fixtures: string[] = [];
 let restoreTemp: () => void;
+let sharedOutput: string | undefined;
+let sharedCompile: ReturnType<typeof compileBackend> | undefined;
+
+// Compiling takes seconds, so the tests that need a real backend share one.
+async function compiledBackend() {
+  sharedOutput ??= await mkdtemp(join(testTempRoot(), "goldfinch-compile-test-"));
+  const output = sharedOutput;
+  sharedCompile ??= inTestDirectory(output, () =>
+    compileBackend(resolve(import.meta.dir, "..", ".."), output),
+  );
+  return { output, result: await sharedCompile };
+}
 
 beforeEach(() => {
   restoreTemp = isolateTestTemp();
@@ -25,6 +37,9 @@ afterEach(async () => {
     restoreTemp();
   }
 });
+afterAll(async () => {
+  if (sharedOutput) await rm(sharedOutput, { recursive: true, force: true });
+});
 
 it("reports an unavailable Pi installation without installing it", async () => {
   const root = await mkdtemp(join(testTempRoot(), "goldfinch-compile-test-"));
@@ -33,11 +48,7 @@ it("reports an unavailable Pi installation without installing it", async () => {
 });
 
 it("compiles the backend and loads the bundled llama provider and client", async () => {
-  const output = await mkdtemp(join(testTempRoot(), "goldfinch-compile-test-"));
-  fixtures.push(output);
-  const result = await inTestDirectory(output, () =>
-    compileBackend(resolve(import.meta.dir, "..", ".."), output),
-  );
+  const { output, result } = await compiledBackend();
   await inspectArtifact(output, inspectionBuildPaths());
   expect(await Bun.file(result.backend).exists()).toBe(true);
   expect(await Bun.file(result.llama).exists()).toBe(true);
@@ -193,12 +204,8 @@ console.log("Hugging Face helpers loaded fixture");`,
 it.skipIf(process.platform !== "win32")(
   "starts an isolated compiled Pi session",
   async () => {
-    const output = await mkdtemp(join(testTempRoot(), "goldfinch-compile-test-"));
-    fixtures.push(output);
-    const result = await inTestDirectory(output, () =>
-      compileBackend(resolve(import.meta.dir, "..", ".."), output),
-    );
-    await mkdir(join(output, "pi"));
+    const { output, result } = await compiledBackend();
+    await mkdir(join(output, "pi"), { recursive: true });
     await copyFile(result.llama, join(output, "pi", "llama-provider.js"));
     await exerciseCompiledSession(result, output);
   },

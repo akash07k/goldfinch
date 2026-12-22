@@ -39,7 +39,7 @@ function workflowRun(value: unknown): WorkflowRun {
   return { id, head_branch, head_sha, event, status, conclusion };
 }
 
-export async function waitForHostedChecks(release: PreparedRelease) {
+export async function waitForHostedChecks(release: PreparedRelease, pollMs = 5_000) {
   console.log(`Starting hosted checks for ${release.tag} at ${release.commit}.`);
   const response: unknown = JSON.parse(
     await gh(
@@ -80,6 +80,6 @@ export async function waitForHostedChecks(release: PreparedRelease) {
       }
       return;
     }
-    await Bun.sleep(5_000);
+    await Bun.sleep(pollMs);
   }
 }

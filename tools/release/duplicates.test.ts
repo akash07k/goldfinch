@@ -80,9 +80,21 @@ if (basename(process.execPath).toLowerCase().startsWith("git")) {
         active: false,
       }),
     );
+    const environment = {
+      ...process.env,
+      PATH: `${root}${process.platform === "win32" ? ";" : ":"}${process.env.PATH ?? ""}`,
+      FIXTURE_STATE: state,
+      FIXTURE_GH: executable,
+      FIXTURE_GIT: git,
+    };
+    for (const name of ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GH_HOST", "GH_REPO"])
+      delete environment[name as keyof typeof environment];
     const runner = `
 import { inspectDuplicate, removeDuplicate } from ${JSON.stringify(join(import.meta.dir, "duplicates.ts"))};
 import { readFile, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+if (!Bun.which("gh") || resolve(Bun.which("gh")) !== resolve(process.env.FIXTURE_GH)) throw Error("fixture gh was not selected");
+if (!Bun.which("git") || resolve(Bun.which("git")) !== resolve(process.env.FIXTURE_GIT)) throw Error("fixture git was not selected");
 const read = async () => JSON.parse(await readFile(process.env.FIXTURE_STATE, "utf8"));
 const write = async (value) => writeFile(process.env.FIXTURE_STATE, JSON.stringify(value));
 const inspect = () => inspectDuplicate(process.cwd(), "origin", "v1.2.3");
@@ -154,11 +166,7 @@ if (s.release !== null || s.remoteTag !== null || s.localTag !== null) throw Err
 `;
     const result = Bun.spawnSync([process.execPath, "-e", runner], {
       cwd: root,
-      env: {
-        ...process.env,
-        PATH: `${root}${process.platform === "win32" ? ";" : ":"}${process.env.PATH ?? ""}`,
-        FIXTURE_STATE: state,
-      },
+      env: environment,
       stdout: "pipe",
       stderr: "pipe",
       windowsHide: true,

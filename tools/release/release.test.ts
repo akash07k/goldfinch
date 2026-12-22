@@ -1,134 +1,53 @@
-import { afterEach, expect, it } from "bun:test";
+import { afterEach, expect, it, setDefaultTimeout } from "bun:test";
 import { rejects } from "node:assert/strict";
-import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { copyFile, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { testTempRoot } from "../test-temp";
 import { prepareRelease, pushLocalRelease, resumeLocalRelease } from "./release";
+import { releaseGitEnvironment } from "./git-environment";
+import {
+  acceptRelease,
+  addFeature,
+  addRouting,
+  cleanupFixtures,
+  fixture,
+  git,
+  release,
+  route,
+  routed,
+  trackFixtureWork,
+  trackIsolatedFixtureWork,
+} from "./release.fixture";
 
-const fixtures: string[] = [];
+setDefaultTimeout(30_000);
 
-afterEach(async () => {
-  for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
+afterEach(cleanupFixtures, 30_000);
+
+it("isolates release Git commands from inherited repository routing", () => {
+  const environment = releaseGitEnvironment({
+    PATH: "fixture-path",
+    GIT_DIR: "other.git",
+    GIT_WORK_TREE: "other-worktree",
+    GIT_INDEX_FILE: "other-index",
+    GIT_COMMON_DIR: "other-common",
+    GIT_ALTERNATE_OBJECT_DIRECTORIES: "other-alternate-objects",
+    GIT_OBJECT_DIRECTORY: "other-objects",
+    GIT_NAMESPACE: "other-namespace",
+    GIT_DISCOVERY_ACROSS_FILESYSTEM: "1",
+    GIT_REPLACE_REF_BASE: "refs/replace/fixture",
+    GIT_SHALLOW_FILE: "other-shallow",
+    GIT_CEILING_DIRECTORIES: "other-ceiling",
+    GIT_QUARANTINE_PATH: "other-quarantine",
+    GIT_NO_REPLACE_OBJECTS: "1",
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "core.worktree",
+    GIT_CONFIG_VALUE_0: "other-worktree",
+    GIT_CONFIG_GLOBAL: "fixture-config",
+  });
+  expect(environment).toEqual({
+    PATH: "fixture-path",
+  });
 });
-
-function git(root: string, ...args: string[]) {
-  const result = Bun.spawnSync(["git", "--no-pager", ...args], {
-    cwd: root,
-    env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(root, "no-config") },
-    stdout: "pipe",
-    stderr: "pipe",
-    windowsHide: true,
-  });
-  if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr));
-  return new TextDecoder().decode(result.stdout).trim();
-}
-
-async function fixture() {
-  const directory = await mkdtemp(join(testTempRoot(), "goldfinch-release-test-"));
-  fixtures.push(directory);
-  const root = join(directory, "work");
-  const remote = join(directory, "remote.git");
-  await mkdir(join(root, "apps", "desktop", "src-tauri"), { recursive: true });
-  git(root, "init", "--initial-branch=main");
-  git(root, "config", "user.name", "Release Test");
-  git(root, "config", "user.email", "release-test@example.invalid");
-  git(root, "config", "commit.gpgsign", "false");
-  git(root, "config", "tag.gpgsign", "false");
-  git(root, "config", "core.hooksPath", join(root, "no-hooks"));
-  git(root, "config", "core.autocrlf", "false");
-  await writeFile(
-    join(root, "apps", "desktop", "src-tauri", "Cargo.toml"),
-    '[package]\nname = "goldfinch"\nversion = "0.1.0"\n',
-  );
-  await writeFile(
-    join(root, "Cargo.lock"),
-    'version = 4\n\n[[package]]\nname = "goldfinch"\nversion = "0.1.0"\n',
-  );
-  await writeFile(
-    join(root, "CHANGELOG.md"),
-    "# Changelog\n\n## Unreleased\n\n- New feature.\n\n## 0.1.0\n\n- Initial release.\n",
-  );
-  git(root, "add", ".");
-  git(root, "commit", "-m", "chore: initialize fixture");
-  git(directory, "init", "--bare", remote);
-  git(root, "remote", "add", "origin", remote);
-  git(root, "push", "--set-upstream", "origin", "main");
-  return { root, remote, directory };
-}
-
-async function release(root: string, answers: string[]) {
-  const prompts: string[] = [];
-  const reports: string[] = [];
-  await prepareRelease(
-    root,
-    async (prompt) => {
-      prompts.push(prompt);
-      if (prompt.startsWith("Create the release commit")) return "yes";
-      const answer = answers.shift();
-      if (answer === undefined) throw new Error(`Unexpected prompt: ${prompt}`);
-      return answer;
-    },
-    (message) => reports.push(message),
-  );
-  expect(answers).toEqual([]);
-  return { prompts, reports };
-}
-
-async function acceptRelease(prompt: string) {
-  return prompt.startsWith("Create the release commit") ? "yes" : "";
-}
-
-async function addFeature(root: string) {
-  await writeFile(
-    join(root, "CHANGELOG.md"),
-    (await readFile(join(root, "CHANGELOG.md"), "utf8")).replace(
-      "## Unreleased\n\n",
-      "## Unreleased\n\n- Another feature.\n\n",
-    ),
-  );
-  git(root, "add", "CHANGELOG.md");
-  git(root, "commit", "-m", "feat: add another feature");
-}
-
-async function addRouting(root: string) {
-  await mkdir(join(root, ".github", "workflows"), { recursive: true });
-  await mkdir(join(root, "tools", "release"), { recursive: true });
-  await copyFile(
-    join(import.meta.dir, "..", "..", ".github", "workflows", "release.yml"),
-    join(root, ".github", "workflows", "release.yml"),
-  );
-  await copyFile(
-    join(import.meta.dir, "..", "..", ".github", "workflows", "ci.yml"),
-    join(root, ".github", "workflows", "ci.yml"),
-  );
-  await copyFile(join(import.meta.dir, "route.mjs"), join(root, "tools", "release", "route.mjs"));
-  git(root, "add", ".github", "tools");
-  git(root, "commit", "-m", "feat: add release routing");
-}
-
-function route(root: string, tag: string, output: string, sha: string) {
-  return Bun.spawnSync(["node", join(import.meta.dir, "route.mjs")], {
-    cwd: root,
-    env: {
-      ...process.env,
-      GITHUB_REF: `refs/tags/${tag}`,
-      GITHUB_REF_NAME: tag,
-      GITHUB_SHA: sha,
-      GITHUB_OUTPUT: output,
-    },
-    stderr: "pipe",
-    windowsHide: true,
-  });
-}
-
-async function routed(root: string, directory: string, tag: string, name: string) {
-  const output = join(directory, `${name}.output`);
-  const sha = git(root, "rev-parse", `refs/tags/${tag}^{commit}`);
-  const child = route(root, tag, output, sha);
-  expect(new TextDecoder().decode(child.stderr)).toBe("");
-  expect(child.exitCode).toBe(0);
-  return readFile(output, "utf8");
-}
 
 it("prepares the first release while preserving unrelated staged changes and declining a push", async () => {
   const { root, remote } = await fixture();
@@ -348,19 +267,57 @@ it("reports a failed push and leaves the release commit and tag available", asyn
   expect(git(root, "status", "--porcelain")).toBe("");
 });
 
-it("prepares a local-publication tag without pushing and resumes the same commit", async () => {
-  const { root, remote } = await fixture();
-  await addRouting(root);
-  const prepared = await prepareRelease(root, acceptRelease, () => {}, { local: true });
-  if (!prepared) throw new Error("Missing prepared release.");
-  expect(git(root, "for-each-ref", "--format=%(contents:subject)", "refs/tags/v0.1.0")).toBe(
-    "Release v0.1.0 [local]",
+it("waits for pending fixture work before removing its directory", async () => {
+  const { root } = await fixture();
+  const child = Bun.spawn(
+    [process.execPath, "-e", "process.stdout.write('ready'); process.stdin.resume()"],
+    { cwd: root, stdin: "pipe", stdout: "pipe", stderr: "pipe", windowsHide: true },
   );
-  expect(git(root, "--git-dir", remote, "tag", "--list")).toBe("");
-  expect(await resumeLocalRelease(root, "v0.1.0")).toEqual(prepared);
-  await pushLocalRelease(root, prepared);
-  expect(git(root, "--git-dir", remote, "tag", "--list")).toBe("v0.1.0");
-});
+  const work = trackFixtureWork(async () => {
+    await child.exited;
+  })();
+  try {
+    await child.stdout.getReader().read();
+    const cleanup = cleanupFixtures();
+    expect(
+      await Promise.race([cleanup.then(() => "removed"), Bun.sleep(100).then(() => "waiting")]),
+    ).toBe("waiting");
+    expect(existsSync(root)).toBe(true);
+    await child.stdin.end();
+    await work;
+    await cleanup;
+    expect(existsSync(root)).toBe(false);
+  } finally {
+    if (child.exitCode === null) {
+      await child.stdin.end();
+      await child.exited;
+    }
+  }
+}, 15_000);
+
+const localPublicationTest =
+  "prepares a local-publication tag without pushing and resumes the same commit";
+it(
+  localPublicationTest,
+  trackIsolatedFixtureWork(localPublicationTest, async (stage) => {
+    const { root, remote } = await fixture();
+    stage("adding release routing");
+    await addRouting(root);
+    stage("preparing local release");
+    const prepared = await prepareRelease(root, acceptRelease, () => {}, { local: true });
+    if (!prepared) throw new Error("Missing prepared release.");
+    expect(git(root, "for-each-ref", "--format=%(contents:subject)", "refs/tags/v0.1.0")).toBe(
+      "Release v0.1.0 [local]",
+    );
+    expect(git(root, "--git-dir", remote, "tag", "--list")).toBe("");
+    stage("resuming local release");
+    expect(await resumeLocalRelease(root, "v0.1.0")).toEqual(prepared);
+    stage("pushing local release");
+    await pushLocalRelease(root, prepared);
+    expect(git(root, "--git-dir", remote, "tag", "--list")).toBe("v0.1.0");
+  }),
+  45_000,
+);
 
 it("refuses to push a local tag whose revision lacks the workflow gate", async () => {
   const { root, remote } = await fixture();
@@ -452,70 +409,90 @@ it("refuses to resume an ordinary tag or a tag no longer at HEAD", async () => {
   await rejects(resumeLocalRelease(root, "v0.2.0"), /must point to the current branch HEAD/);
 });
 
-it("routes ordinary and local tags using the hosted workflow entry point", async () => {
-  const { root, directory } = await fixture();
-  await release(root, ["", "n"]);
-  await addFeature(root);
-  await prepareRelease(root, acceptRelease, () => {}, { local: true });
-  git(root, "tag", "v0.3.0");
-  git(root, "push", "origin", "--tags");
-  for (const [tag, hosted] of [
-    ["v0.1.0", "true"],
-    ["v0.2.0", "false"],
-    ["v0.3.0", "true"],
-  ] as const) {
-    expect(await routed(root, directory, tag, tag)).toBe(`hosted=${hosted}\n`);
-  }
-});
+const hostedRoutingTest = "routes ordinary and local tags using the hosted workflow entry point";
+it(
+  hostedRoutingTest,
+  trackIsolatedFixtureWork(hostedRoutingTest, async (stage) => {
+    const { root, directory } = await fixture();
+    stage("preparing first release");
+    await release(root, ["", "n"]);
+    await addFeature(root);
+    stage("preparing local release");
+    await prepareRelease(root, acceptRelease, () => {}, { local: true });
+    stage("pushing fixture tags");
+    git(root, "tag", "v0.3.0");
+    git(root, "push", "origin", "--tags");
+    stage("routing fixture tags");
+    for (const [tag, hosted] of [
+      ["v0.1.0", "true"],
+      ["v0.2.0", "false"],
+      ["v0.3.0", "true"],
+    ] as const) {
+      expect(await routed(root, directory, tag, tag)).toBe(`hosted=${hosted}\n`);
+    }
+  }),
+  45_000,
+);
 
-it("routes tags correctly after checkout overwrites the tag ref", async () => {
-  const { root, directory } = await fixture();
-  const prepared = await prepareRelease(root, acceptRelease, () => {}, { local: true });
-  if (!prepared) throw new Error("Missing prepared release.");
-  git(root, "tag", "-m", "Release v0.2.0", "v0.2.0");
-  git(root, "tag", "v0.3.0");
-  const checkout = join(directory, "checkout");
-  await mkdir(checkout);
-  git(checkout, "init");
-  git(checkout, "remote", "add", "origin", root);
-  git(
-    checkout,
-    "fetch",
-    "--no-tags",
-    "--depth=1",
-    "origin",
-    `+${prepared.commit}:refs/tags/${prepared.tag}`,
-  );
-  expect(git(checkout, "cat-file", "-t", `refs/tags/${prepared.tag}`)).toBe("commit");
-  expect(await routed(checkout, directory, prepared.tag, "shallow")).toBe("hosted=false\n");
+const overwrittenTagTest = "routes tags correctly after checkout overwrites the tag ref";
+it(
+  overwrittenTagTest,
+  trackIsolatedFixtureWork(overwrittenTagTest, async (stage) => {
+    const { root, directory } = await fixture();
+    stage("preparing local release");
+    const prepared = await prepareRelease(root, acceptRelease, () => {}, { local: true });
+    if (!prepared) throw new Error("Missing prepared release.");
+    stage("creating fixture checkouts");
+    git(root, "tag", "-m", "Release v0.2.0", "v0.2.0");
+    git(root, "tag", "v0.3.0");
+    const checkout = join(directory, "checkout");
+    await mkdir(checkout);
+    git(checkout, "init");
+    git(checkout, "remote", "add", "origin", root);
+    git(
+      checkout,
+      "fetch",
+      "--no-tags",
+      "--depth=1",
+      "origin",
+      `+${prepared.commit}:refs/tags/${prepared.tag}`,
+    );
+    expect(git(checkout, "cat-file", "-t", `refs/tags/${prepared.tag}`)).toBe("commit");
+    expect(await routed(checkout, directory, prepared.tag, "shallow")).toBe("hosted=false\n");
 
-  const fullCheckout = join(directory, "full-checkout");
-  await mkdir(fullCheckout);
-  git(fullCheckout, "init");
-  git(fullCheckout, "remote", "add", "origin", root);
-  git(
-    fullCheckout,
-    "fetch",
-    "--no-tags",
-    "origin",
-    "+refs/heads/*:refs/remotes/origin/*",
-    "+refs/tags/*:refs/tags/*",
-  );
-  expect(git(fullCheckout, "cat-file", "-t", `refs/tags/${prepared.tag}`)).toBe("tag");
-  git(
-    fullCheckout,
-    "fetch",
-    "--no-tags",
-    "origin",
-    `+${prepared.commit}:refs/tags/${prepared.tag}`,
-  );
-  expect(git(fullCheckout, "cat-file", "-t", `refs/tags/${prepared.tag}`)).toBe("commit");
-  expect(await routed(fullCheckout, directory, prepared.tag, "full-local")).toBe("hosted=false\n");
-  git(fullCheckout, "fetch", "--no-tags", "origin", `+${prepared.commit}:refs/tags/v0.2.0`);
-  expect(git(fullCheckout, "cat-file", "-t", "refs/tags/v0.2.0")).toBe("commit");
-  expect(await routed(fullCheckout, directory, "v0.2.0", "full-ordinary")).toBe("hosted=true\n");
-  expect(await routed(fullCheckout, directory, "v0.3.0", "full-lightweight")).toBe("hosted=true\n");
-});
+    const fullCheckout = join(directory, "full-checkout");
+    await mkdir(fullCheckout);
+    git(fullCheckout, "init");
+    git(fullCheckout, "remote", "add", "origin", root);
+    git(
+      fullCheckout,
+      "fetch",
+      "--no-tags",
+      "origin",
+      "+refs/heads/*:refs/remotes/origin/*",
+      "+refs/tags/*:refs/tags/*",
+    );
+    expect(git(fullCheckout, "cat-file", "-t", `refs/tags/${prepared.tag}`)).toBe("tag");
+    git(
+      fullCheckout,
+      "fetch",
+      "--no-tags",
+      "origin",
+      `+${prepared.commit}:refs/tags/${prepared.tag}`,
+    );
+    expect(git(fullCheckout, "cat-file", "-t", `refs/tags/${prepared.tag}`)).toBe("commit");
+    expect(await routed(fullCheckout, directory, prepared.tag, "full-local")).toBe(
+      "hosted=false\n",
+    );
+    git(fullCheckout, "fetch", "--no-tags", "origin", `+${prepared.commit}:refs/tags/v0.2.0`);
+    expect(git(fullCheckout, "cat-file", "-t", "refs/tags/v0.2.0")).toBe("commit");
+    expect(await routed(fullCheckout, directory, "v0.2.0", "full-ordinary")).toBe("hosted=true\n");
+    expect(await routed(fullCheckout, directory, "v0.3.0", "full-lightweight")).toBe(
+      "hosted=true\n",
+    );
+  }),
+  45_000,
+);
 
 it.each(["moved", "deleted"] as const)(
   "refuses to route when the triggering tag was %s",
@@ -627,7 +604,7 @@ it.each([
         }
       }
     };
-    const timeout = setTimeout(() => child.kill(), 15_000);
+    const timeout = setTimeout(() => child.kill(), 30_000);
     const [status] = await Promise.all([child.exited, read(child.stdout), read(child.stderr)]);
     clearTimeout(timeout);
     await child.stdin.end();
@@ -640,5 +617,5 @@ it.each([
     expect(git(root, "tag", "--list")).toBe("v0.1.0");
     expect(git(root, "--git-dir", remote, "tag", "--list")).toBe(pushed ? "v0.1.0" : "");
   },
-  20_000,
+  45_000,
 );

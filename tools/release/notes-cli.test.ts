@@ -2,6 +2,7 @@ import { afterEach, expect, it } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { testTempRoot } from "../test-temp";
+import { releaseGitEnvironment } from "./git-environment";
 import { draftReleaseNotes } from "./release";
 
 const fixtures: string[] = [];
@@ -14,7 +15,10 @@ afterEach(async () => {
 function run(root: string, command: string[], input?: string) {
   return Bun.spawnSync(command, {
     cwd: root,
-    env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(root, "no-config") },
+    env: releaseGitEnvironment(process.env, {
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: join(root, "no-config"),
+    }),
     stdout: "pipe",
     stderr: "pipe",
     stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),

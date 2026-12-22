@@ -2,6 +2,7 @@ import { expect, it } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { testTempRoot } from "../test-temp";
+import { releaseGitEnvironment } from "./git-environment";
 
 it("selects the branch push repository with gh and rejects multiple push destinations", async () => {
   const root = await mkdtemp(join(testTempRoot(), "goldfinch-github-test-"));
@@ -29,6 +30,7 @@ console.log(JSON.stringify({nameWithOwner:"example/project",url:"https://github.
     ]) {
       const result = Bun.spawnSync(["git", ...args], {
         cwd: root,
+        env: releaseGitEnvironment(),
         stdout: "pipe",
         stderr: "pipe",
         windowsHide: true,
@@ -43,10 +45,9 @@ console.log(await selectReleaseRepository(process.cwd(), "upstream"));
     const run = () =>
       Bun.spawnSync([process.execPath, "-e", runner], {
         cwd: root,
-        env: {
-          ...process.env,
+        env: releaseGitEnvironment(process.env, {
           PATH: `${root}${process.platform === "win32" ? ";" : ":"}${process.env.PATH ?? ""}`,
-        },
+        }),
         stdout: "pipe",
         stderr: "pipe",
         windowsHide: true,
@@ -65,7 +66,13 @@ console.log(await selectReleaseRepository(process.cwd(), "upstream"));
         "upstream",
         "https://github.com/other/project.git",
       ],
-      { cwd: root, stdout: "pipe", stderr: "pipe", windowsHide: true },
+      {
+        cwd: root,
+        env: releaseGitEnvironment(),
+        stdout: "pipe",
+        stderr: "pipe",
+        windowsHide: true,
+      },
     );
     expect(addPush.exitCode).toBe(0);
     const addSecondPush = Bun.spawnSync(
@@ -78,7 +85,13 @@ console.log(await selectReleaseRepository(process.cwd(), "upstream"));
         "upstream",
         "https://github.com/third/project.git",
       ],
-      { cwd: root, stdout: "pipe", stderr: "pipe", windowsHide: true },
+      {
+        cwd: root,
+        env: releaseGitEnvironment(),
+        stdout: "pipe",
+        stderr: "pipe",
+        windowsHide: true,
+      },
     );
     expect(addSecondPush.exitCode).toBe(0);
     const rejected = run();
