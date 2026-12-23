@@ -36,6 +36,7 @@ export function McpManagerDialog({
   const title = useRef<HTMLHeadingElement>(null);
   const serverName = useRef<HTMLInputElement>(null);
   const editorOpener = useRef<HTMLButtonElement>(null);
+  const editorHeading = useRef<HTMLHeadingElement>(null);
   const confirmation = useRef<HTMLHeadingElement>(null);
   const confirmationOpener = useRef<HTMLElement>(null);
   const wasConfirming = useRef(false);
@@ -46,17 +47,17 @@ export function McpManagerDialog({
   const stale = editor.selectedChanged || editor.connectionChanged || editor.needsReload;
   const projectBlocked = editor.target.scope === "project" && state?.projectTrusted !== true;
 
-  function addServer(kind: Parameters<typeof editor.add>[0], opener: HTMLButtonElement) {
+  function openEditor(opener: HTMLButtonElement, open: () => void) {
     editorOpener.current = document.activeElement === opener ? opener : null;
-    editor.add(kind);
+    open();
   }
 
   useLayoutEffect(() => {
     const opener = editorOpener.current;
-    if (!draft?.isNew || !opener) return;
+    if (!draft || !opener) return;
     editorOpener.current = null;
     if (document.activeElement === opener || document.activeElement === document.body)
-      serverName.current?.focus();
+      (draft.isNew ? serverName : editorHeading).current?.focus();
   }, [draft]);
 
   useLayoutEffect(() => {
@@ -228,7 +229,9 @@ export function McpManagerDialog({
                           type="button"
                           variant="outline"
                           disabled={locked || stale || projectBlocked}
-                          onClick={() => editor.edit(name)}
+                          onClick={(event) =>
+                            openEditor(event.currentTarget, () => editor.edit(name))
+                          }
                         >
                           Edit {name}
                         </Button>
@@ -243,7 +246,7 @@ export function McpManagerDialog({
                     type="button"
                     variant="outline"
                     disabled={locked || stale || projectBlocked}
-                    onClick={(event) => addServer("stdio", event.currentTarget)}
+                    onClick={(event) => openEditor(event.currentTarget, () => editor.add("stdio"))}
                   >
                     Add stdio server
                   </Button>
@@ -251,7 +254,7 @@ export function McpManagerDialog({
                     type="button"
                     variant="outline"
                     disabled={locked || stale || projectBlocked}
-                    onClick={(event) => addServer("http", event.currentTarget)}
+                    onClick={(event) => openEditor(event.currentTarget, () => editor.add("http"))}
                   >
                     Add HTTP server
                   </Button>
@@ -260,7 +263,9 @@ export function McpManagerDialog({
                       type="button"
                       variant="outline"
                       disabled={locked || stale || projectBlocked}
-                      onClick={(event) => addServer("override", event.currentTarget)}
+                      onClick={(event) =>
+                        openEditor(event.currentTarget, () => editor.add("override"))
+                      }
                     >
                       Add personal server override
                     </Button>
@@ -270,7 +275,7 @@ export function McpManagerDialog({
             )}
             {draft && (
               <section aria-labelledby="mcp-edit-heading">
-                <h3 id="mcp-edit-heading">
+                <h3 id="mcp-edit-heading" ref={editorHeading} tabIndex={-1}>
                   {draft.isNew ? "New server configuration" : `Editing ${draft.name}`}
                 </h3>
                 <McpServerEditor

@@ -41,7 +41,9 @@ it("edits personal servers without a session and preserves a draft on close", as
     await act(async () => button("Manage MCP servers").click());
     expect(loadMcpConfig).toHaveBeenCalledWith({ scope: "global" });
     expect(document.body.textContent).toContain("external change");
+    button("Edit server").focus();
     await act(async () => button("Edit server").click());
+    expect(document.activeElement?.textContent).toBe("Editing server");
     const text = document.querySelector<HTMLTextAreaElement>("#mcp-server-json")!;
     await act(async () => {
       Reflect.set(HTMLTextAreaElement.prototype, "value", '{"command":"new","extra":true}', text);
