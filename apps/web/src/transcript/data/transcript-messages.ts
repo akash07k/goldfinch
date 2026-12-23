@@ -62,6 +62,30 @@ function contentText(value: unknown): string {
     .join("\n");
 }
 
+function same(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;
+  const keys = Object.keys(left);
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every((key) =>
+      same((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key]),
+    )
+  );
+}
+
+// Keeping the identity of unchanged messages lets their rows skip rendering.
+export function keepUnchanged(
+  previous: TranscriptMessage[],
+  next: TranscriptMessage[],
+): TranscriptMessage[] {
+  const known = new Map(previous.map((message) => [message.id, message]));
+  return next.map((message) => {
+    const old = known.get(message.id);
+    return old && same(old, message) ? old : message;
+  });
+}
+
 export function transcriptMessages(state: TranscriptState): TranscriptMessage[] {
   const messages: TranscriptMessage[] = [];
   const calls = new Map<string, ToolPart>();

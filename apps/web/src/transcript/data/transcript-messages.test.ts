@@ -1,10 +1,28 @@
 import { expect, it } from "vite-plus/test";
-import { transcriptMessages } from "./transcript-messages";
+import { keepUnchanged, transcriptMessages } from "./transcript-messages";
 import type { TranscriptState } from "./transcript-state";
 
 function entry(id: string, message: unknown) {
   return { id, entry: { type: "message", message } };
 }
+
+it("keeps the identity of messages that did not change", () => {
+  const assistant = (text: string) => ({ role: "assistant", content: [{ type: "text", text }] });
+  const question = entry("question", { role: "user", content: "Question" });
+  const answer = entry("answer", assistant("Done"));
+  const project = (streamed: string) =>
+    transcriptMessages({
+      sessionId: "session",
+      entries: [answer, question],
+      streaming: { id: "live", message: assistant(streamed) },
+    });
+  const before = project("One");
+  const after = keepUnchanged(before, project("One two"));
+  expect(after[0]).toBe(before[0]);
+  expect(after[1]).toBe(before[1]);
+  expect(after[2]).not.toBe(before[2]);
+  expect(after[2]?.parts[0]).toMatchObject({ text: "One two" });
+});
 
 it("projects shell commands without merging adjacent assistant responses", () => {
   const messages = transcriptMessages({

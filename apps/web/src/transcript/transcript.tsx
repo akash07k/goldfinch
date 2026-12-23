@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type Ref } from "react";
+import { memo, useCallback, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { defaultReadingSettings, type ReadingSettings } from "contracts";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
@@ -341,7 +341,7 @@ function copyText(message: TranscriptMessage) {
     .join("\n\n");
 }
 
-function TranscriptRow({
+const TranscriptRow = memo(function TranscriptRow({
   message,
   headingLevels,
   position,
@@ -462,7 +462,7 @@ function TranscriptRow({
       </MessageContent>
     </Message>
   );
-}
+});
 
 export function Transcript({
   messages,
@@ -493,6 +493,14 @@ export function Transcript({
   const start = index < 0 ? Math.max(0, messages.length - loadSize) : index;
   if (index < 0 && messages.length > 0) setFirstId(messages[start]?.id);
 
+  // The caller recreates this on every render, which would redraw every row.
+  const latestCopyError = useRef(onCopyError);
+  useLayoutEffect(() => {
+    latestCopyError.current = onCopyError;
+  });
+  const stableCopyError = useCallback((message: string) => latestCopyError.current?.(message), []);
+  const reportCopyError = onCopyError ? stableCopyError : undefined;
+
   useTranscriptShortcuts({
     messages,
     start,
@@ -501,7 +509,7 @@ export function Transcript({
     reading,
     root,
     setFirstId,
-    onCopyError,
+    onCopyError: reportCopyError,
   });
   useLayoutEffect(() => {
     if (pending.current) {
@@ -555,7 +563,7 @@ export function Transcript({
                   headingLevels={headingLevels}
                   position={start + index + 1}
                   hideThinkingBlock={hideThinkingBlock}
-                  onCopyError={onCopyError}
+                  onCopyError={reportCopyError}
                 />
               </MessageScrollerItem>
             ))}

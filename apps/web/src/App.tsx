@@ -23,8 +23,16 @@ import { desktopAction, hasDesktop } from "./platform/platform";
 import { useDesktopStatus } from "./platform/use-desktop-status";
 import { useDesktopAvailability } from "./platform/use-desktop-availability";
 import { isRemoteMode } from "./platform/http";
-import { transcriptMessages, type TranscriptMessage } from "./transcript/data/transcript-messages";
-import { updateTranscript, type TranscriptState } from "./transcript/data/transcript-state";
+import {
+  keepUnchanged,
+  transcriptMessages,
+  type TranscriptMessage,
+} from "./transcript/data/transcript-messages";
+import {
+  isStreamDelta,
+  updateTranscript,
+  type TranscriptState,
+} from "./transcript/data/transcript-state";
 import { announceForeground } from "./feedback/foreground-announcement";
 import { ForegroundLiveRegion, ForegroundSupportNotice } from "./feedback/foreground-live-region";
 import { onHistoryError } from "./feedback/foreground-history";
@@ -199,8 +207,14 @@ function App() {
     let valid = true;
     let disconnected = false;
     let lastStreamError = "";
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    function cancelPending() {
+      clearTimeout(pending);
+      pending = undefined;
+    }
     function invalidate(message: string) {
       if (valid) toastForeground(`Transcript unavailable: ${message}`, "error");
+      cancelPending();
       valid = false;
       transcript = null;
       selectedSessionId.current = undefined;
@@ -208,7 +222,18 @@ function App() {
       setMessages([]);
       setTranscriptError(message);
     }
-    return subscribeFoundation(
+    function showMessages() {
+      cancelPending();
+      try {
+        const next = transcript ? transcriptMessages(transcript) : [];
+        setMessages((previous) => keepUnchanged(previous, next));
+        return true;
+      } catch (error) {
+        invalidate(error instanceof Error ? error.message : "Invalid transcript.");
+        return false;
+      }
+    }
+    const unsubscribe = subscribeFoundation(
       (next) => {
         announcements.setFeedback(next.settings.feedback);
         observeBackend(next.appVersion);
@@ -234,7 +259,7 @@ function App() {
           (transcript.tools || transcript.thinkingIndex !== undefined)
         ) {
           transcript = { ...transcript, tools: undefined, thinkingIndex: undefined };
-          setMessages(transcriptMessages(transcript));
+          showMessages();
         }
         setConnection(next);
       },
@@ -287,8 +312,10 @@ function App() {
         try {
           const next = updateTranscript(transcript, event);
           if (next !== transcript || event.type === "conversation-state") {
-            setMessages(next ? transcriptMessages(next) : []);
             transcript = next;
+            // Streamed text arrives far faster than it can be read or redrawn.
+            if (isStreamDelta(event)) pending ??= setTimeout(showMessages, 50);
+            else if (!showMessages()) return;
           }
           if (event.type === "conversation-state") {
             valid = true;
@@ -307,6 +334,10 @@ function App() {
       () => setDiscoveryError("Received invalid session discovery state."),
       () => lastSelectedSessionId.current,
     );
+    return () => {
+      cancelPending();
+      unsubscribe();
+    };
   }, [announcements, reportNotice, sessionReferences, subscription, observeBackend]);
 
   async function saveLogging(debug: boolean) {

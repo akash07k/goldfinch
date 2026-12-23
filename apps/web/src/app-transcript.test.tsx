@@ -316,6 +316,78 @@ it("renders ordered events and reports a malformed stream until a new snapshot a
   container.remove();
 });
 
+it("redraws streamed text in batches and a finished message at once", async () => {
+  let emit!: (event: ConversationEvent) => void;
+  vi.mocked(loadConversationSelection).mockResolvedValue(selection);
+  vi.mocked(subscribeFoundation).mockImplementation((_state, connection, _error, conversation) => {
+    connection("connected");
+    if (!conversation) throw new Error("Missing conversation subscriber");
+    emit = conversation;
+    return () => {};
+  });
+  const live = (value: Record<string, unknown> & { type: string }): ConversationEvent => ({
+    type: "conversation-event",
+    sessionId: "session",
+    messageId: "live",
+    event: value,
+  });
+  const delta = (text: string) =>
+    live({
+      type: "message_update",
+      assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: text },
+    });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  await act(async () => root.render(<App />));
+  await act(async () =>
+    emit({
+      type: "conversation-state",
+      session: {
+        sessionId: "session",
+        cwd: "C:\\project",
+        sessionFile: "C:\\session.jsonl",
+        status: "ready",
+        idle: false,
+        inputs: [],
+        diagnostics: [],
+        entries: [],
+      },
+    }),
+  );
+  await act(async () =>
+    emit(
+      live({
+        type: "message_start",
+        message: { role: "assistant", content: [{ type: "text", text: "Start" }] },
+      }),
+    ),
+  );
+  const transcript = () =>
+    container.querySelector('[aria-label="Conversation transcript"]')?.textContent;
+  vi.useFakeTimers();
+  await act(async () => {
+    emit(delta(" one"));
+    emit(delta(" two"));
+  });
+  expect(transcript()).not.toContain("Start one");
+  await act(async () => vi.advanceTimersByTime(50));
+  expect(transcript()).toContain("Start one two");
+  await act(async () => {
+    emit(delta(" three"));
+    emit(
+      live({
+        type: "message_end",
+        message: { role: "assistant", content: [{ type: "text", text: "Finished" }] },
+      }),
+    );
+  });
+  expect(transcript()).toContain("Finished");
+  await act(async () => vi.advanceTimersByTime(50));
+  expect(transcript()).toContain("Finished");
+  await act(async () => root.unmount());
+  container.remove();
+});
+
 it("keeps a newer settings snapshot when a preference save response arrives late", async () => {
   let stateEvent!: (state: FoundationStateEvent) => void;
   let emit!: (event: ConversationEvent) => void;

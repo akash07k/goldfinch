@@ -38,6 +38,8 @@ const rehypePlugins = [
   defaultRehypePlugins.harden,
 ];
 const DefaultCode = defaultComponents.code;
+// A new object on each render would make Streamdown process finished messages again.
+const linkSafety = { enabled: false };
 const MessageLabel = createContext("message");
 const StreamBlockIndex = createContext<number | undefined>(undefined);
 function MarkdownBlock(props: BlockProps) {
@@ -132,7 +134,7 @@ export function TranscriptMarkdown({
         skipHtml
         urlTransform={safeUrl}
         components={headingLevels === "nested" ? nestedComponents : components}
-        linkSafety={{ enabled: false }}
+        linkSafety={linkSafety}
         controls={false}
       >
         {text}
