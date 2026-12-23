@@ -1,4 +1,4 @@
-import { copyFile, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { archiveTar } from "../archive-tar";
@@ -188,9 +188,17 @@ export async function withLocalAssets<T>(
       checkout,
     );
     const standalone = join(windows, "Goldfinch-backend-windows-x64.zip");
+    // Explorer shows a ZIP as empty when its entry names start with "./".
     await run(
       archiveTar(),
-      ["--format=zip", "-cf", standalone, "-C", "dist\\standalone", "."],
+      [
+        "--format=zip",
+        "-cf",
+        standalone,
+        "-C",
+        "dist\\standalone",
+        ...(await readdir(join(checkout, "dist", "standalone"))),
+      ],
       checkout,
     );
     const linuxStandalone = join(temporary, "linux-standalone");

@@ -115,7 +115,9 @@ jobs:
         run: |
           $directory = Join-Path $PWD "dist\velopack\$env:CHANNEL"
           $standalone = Join-Path $directory "Goldfinch-backend-windows-x64.zip"
-          & (Join-Path $env:SystemRoot "System32\tar.exe") --format=zip -cf $standalone -C "dist\standalone" .
+          # Explorer shows a ZIP as empty when its entry names start with "./".
+          $entries = Get-ChildItem -Force -Name "dist\standalone"
+          & (Join-Path $env:SystemRoot "System32\tar.exe") --format=zip -cf $standalone -C "dist\standalone" $entries
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $version = ($env:VERSION -split '\+')[0]
           $full = Join-Path $directory "Goldfinch-$version-full.nupkg"
