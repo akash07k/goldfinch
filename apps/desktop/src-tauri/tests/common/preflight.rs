@@ -162,20 +162,21 @@ let opened = false;
 let browsed = false;
 let started = false;
 let entered = false;
+const enabled = item => item && !item.disabled && item.getAttribute("aria-disabled") !== "true";
 const ready = setInterval(() => {{
   const newSession = [...document.querySelectorAll("button")].find(b => b.textContent === "New session");
-  if (!opened && newSession && !newSession.disabled) {{
+  if (!opened && enabled(newSession)) {{
     opened = true;
     newSession.click();
   }}
   const dialog = document.querySelector('[role="dialog"]');
   const browse = [...(dialog?.querySelectorAll("button") ?? [])].find(b => b.textContent === "Browse...");
-  if (opened && !browsed && browse && !browse.disabled) {{
+  if (opened && !browsed && enabled(browse)) {{
     browsed = true;
     browse.click();
   }}
   const start = [...(dialog?.querySelectorAll("button") ?? [])].find(b => b.textContent === "Start");
-  if (browsed && !started && start && !start.disabled) {{
+  if (browsed && !started && enabled(start)) {{
     started = true;
     start.click();
   }}
@@ -186,7 +187,7 @@ const ready = setInterval(() => {{
     editor.dispatchEvent(new Event("input", {{ bubbles: true }}));
   }}
   const button = [...document.querySelectorAll("button")].find(b => b.textContent === "Send");
-  if (!editor || editor.readOnly || editor.value !== "pending draft" || !button || button.disabled) {{
+  if (!editor || editor.readOnly || editor.value !== "pending draft" || !enabled(button)) {{
     location.hash = "waiting-" + encodeURIComponent(document.body.textContent.slice(0, 1000));
     return;
   }}
