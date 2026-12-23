@@ -157,6 +157,30 @@ it("uses the shared channel, refreshes conflicts, and links an eligible release"
   }
 });
 
+it("keeps the channel choice focusable while a check is running", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>((input) =>
+      typeof input === "string" && input.endsWith("/check")
+        ? new Promise<Response>(() => {})
+        : Promise.resolve(Response.json({ target: "standalone", includePrerelease: false })),
+    ),
+  );
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<BackendUpdateControls autoCheck />));
+    await vi.waitFor(() => {
+      const select = container.querySelector<HTMLSelectElement>("#backend-update-channel")!;
+      expect(select.getAttribute("aria-disabled")).toBe("true");
+      expect(select.disabled).toBe(false);
+    });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 it("shows errors and prevents actions after the backend connection changes", async () => {
   const fetchMock = vi.fn<typeof fetch>(async (input) =>
     typeof input === "string" && input.endsWith("/check")

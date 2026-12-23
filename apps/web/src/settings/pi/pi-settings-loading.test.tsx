@@ -155,7 +155,7 @@ it("discards a pending response when the selected conversation changes", async (
     const save = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
       (item) => item.textContent === "Save setting",
     );
-    expect(save?.disabled).toBe(true);
+    expect(save?.getAttribute("aria-disabled")).toBe("true");
   } finally {
     await act(async () => root.unmount());
     container.remove();

@@ -81,6 +81,9 @@ it("does not display a delayed result for a different selected session", async (
       root.render(<McpSessionPanel sessionId="old" available onBusyChange={busy} />),
     );
     await act(async () => element.querySelector("button")!.click());
+    // A natively disabled button would drop keyboard focus while the request runs.
+    expect(element.querySelector("button")!.disabled).toBe(false);
+    expect(element.querySelector("button")!.getAttribute("aria-disabled")).toBe("true");
     await act(async () =>
       root.render(<McpSessionPanel sessionId="new" available onBusyChange={busy} />),
     );

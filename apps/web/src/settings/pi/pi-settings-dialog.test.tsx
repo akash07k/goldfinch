@@ -186,7 +186,7 @@ it("does not apply a backend-folder response from an expired controller", async 
     setRemoteController("second");
     await act(async () => release());
     expect(document.body.textContent).toContain("The connection changed.");
-    expect(button("Save setting").disabled).toBe(true);
+    expect(button("Save setting").getAttribute("aria-disabled")).toBe("true");
   } finally {
     await app.dispose();
   }
@@ -201,7 +201,7 @@ it("keeps the previous selection blocked if reloading the new conversation fails
     app.failLoads();
     await click("Reload setting");
     expect(document.body.textContent).toContain("The selected conversation changed.");
-    expect(button("Save setting").disabled).toBe(true);
+    expect(button("Save setting").getAttribute("aria-disabled")).toBe("true");
     expect(document.body.textContent).toContain("Cannot reload.");
     expect(toastForeground).toHaveBeenCalledWith("Cannot reload.", "error");
     expect(announceForeground).not.toHaveBeenCalledWith("Cannot reload.");
@@ -289,7 +289,7 @@ it("allows clearing a legacy-only steering value returned by Pi", async () => {
     await app.render();
     await click("Edit Pi settings");
     await change("pi-setting-field", "steeringMode");
-    expect(button("Clear saved setting").disabled).toBe(false);
+    expect(button("Clear saved setting").getAttribute("aria-disabled")).not.toBe("true");
     await click("Clear saved setting");
     expect(app.requests.find((item) => item.action === "save")).toMatchObject({
       field: "steeringMode",
@@ -310,7 +310,7 @@ it("retains a draft after conflicts and asks before discarding it", async () => 
     await click("Save setting");
     expect(document.body.textContent).toContain("Settings changed.");
     expect(document.querySelector<HTMLSelectElement>("#pi-setting-value")?.value).toBe("false");
-    expect(button("Save setting").disabled).toBe(true);
+    expect(button("Save setting").getAttribute("aria-disabled")).toBe("true");
     await click("Reload setting");
     expect(document.body.textContent).toContain("Discard the unsaved Pi settings draft?");
     await click("Cancel");
@@ -337,7 +337,7 @@ it("retains the draft after a rejected save and permits retry", async () => {
     );
     expect(announceForeground).not.toHaveBeenCalledWith("Another change is in progress.");
     expect(document.querySelector<HTMLSelectElement>("#pi-setting-value")?.value).toBe("false");
-    expect(button("Save setting").disabled).toBe(false);
+    expect(button("Save setting").getAttribute("aria-disabled")).not.toBe("true");
     await click("Save setting");
     expect(app.requests.filter((item) => item.action === "save")).toHaveLength(2);
     expect(document.body.textContent).toContain("Saved. Reopen this conversation.");
@@ -373,7 +373,7 @@ it("requires a reload after an uncertain save without discarding the draft", asy
     await click("Save setting");
     expect(document.body.textContent).toContain("outcome is unconfirmed");
     expect(document.querySelector<HTMLSelectElement>("#pi-setting-value")?.value).toBe("false");
-    expect(button("Save setting").disabled).toBe(true);
+    expect(button("Save setting").getAttribute("aria-disabled")).toBe("true");
     await click("Reload setting");
     expect(document.body.textContent).toContain("Discard the unsaved Pi settings draft?");
   } finally {
@@ -409,7 +409,7 @@ it("explains global-only cache warming and prevents project saves", async () => 
     await change("pi-setting-field", "cacheWarming");
     expect(document.body.textContent).toContain("additional paid requests");
     expect(document.body.textContent).toContain("only be saved globally");
-    expect(button("Save setting").disabled).toBe(true);
+    expect(button("Save setting").getAttribute("aria-disabled")).toBe("true");
   } finally {
     await app.dispose();
   }

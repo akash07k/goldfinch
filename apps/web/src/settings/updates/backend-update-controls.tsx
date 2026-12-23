@@ -188,7 +188,8 @@ export function BackendUpdateControls({
                   id="backend-update-channel"
                   aria-describedby="backend-update-channel-description"
                   value={target.includePrerelease ? "prerelease" : "stable"}
-                  disabled={busy}
+                  // aria-disabled keeps focus here; run() ignores changes while busy.
+                  aria-disabled={busy || undefined}
                   onChange={(event) => {
                     void run("channel", event.currentTarget.value === "prerelease");
                   }}

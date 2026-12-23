@@ -177,6 +177,7 @@ export function PiSettingsDialog({
                     type="button"
                     variant="outline"
                     disabled={locked || reading || !desktopAvailable}
+                    focusableWhenDisabled={busy}
                     onClick={() => void editor.chooseFolder()}
                     aria-keyshortcuts="Alt+B"
                   >
@@ -353,6 +354,7 @@ export function PiSettingsDialog({
                   selectedChanged ||
                   Boolean(definition?.globalOnly && target.scope !== "global")
                 }
+                focusableWhenDisabled
                 onClick={editor.save}
               >
                 Save setting
@@ -368,6 +370,7 @@ export function PiSettingsDialog({
                   selectedChanged ||
                   Boolean(definition?.globalOnly && target.scope !== "global")
                 }
+                focusableWhenDisabled
                 onClick={editor.clear}
               >
                 Clear saved setting
@@ -381,6 +384,7 @@ export function PiSettingsDialog({
                 type="button"
                 variant="outline"
                 disabled={disabled || Boolean(definition?.model && !/^[^/]+\/.+$/u.test(model))}
+                focusableWhenDisabled={busy}
                 onClick={editor.reload}
               >
                 Reload setting

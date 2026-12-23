@@ -184,7 +184,9 @@ export function SessionDeletionRecovery({
           )}
           {!canManage && <p>Reconnect before checking cleanup.</p>}
           {recovery.error && <p>Cannot read the recovery record: {recovery.error}</p>}
-          {error && <p role="status">{error}</p>}
+          <p role="status" className={error ? undefined : "sr-only"}>
+            {error}
+          </p>
           {forget && (
             <p>
               Forgetting removes the recovery record. It does not confirm that cleanup finished.
@@ -195,7 +197,12 @@ export function SessionDeletionRecovery({
               Close
             </Button>
             {record && (
-              <Button type="button" disabled={!canManage || busy} onClick={() => void check()}>
+              <Button
+                type="button"
+                disabled={!canManage || busy}
+                focusableWhenDisabled={busy}
+                onClick={() => void check()}
+              >
                 Check cleanup
               </Button>
             )}
