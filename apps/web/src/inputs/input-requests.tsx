@@ -12,6 +12,7 @@ import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
 import { useDeferredErrorToast } from "../feedback/use-deferred-error-toast";
 import { InputDialog, type InputDraft } from "./input-dialog";
+import { InputCountdown } from "./input-countdown";
 import { useDeferredInput } from "./deferred-input-context";
 import { isUnhandledEscape } from "../escape-key";
 import { QuestionFormRequestView } from "../questions/question-form-request";
@@ -21,6 +22,7 @@ import { focusMessageBoxWhenRemoved } from "../composer/focus-when-removed";
 
 function PendingRequest({
   request,
+  current,
   foreground,
   connected,
   blockedByQuestion,
@@ -30,6 +32,7 @@ function PendingRequest({
   onAnswerFailure,
 }: {
   request: InputRequest;
+  current: boolean;
   foreground: boolean;
   connected: boolean;
   blockedByQuestion: boolean;
@@ -40,24 +43,38 @@ function PendingRequest({
 }) {
   const [draft, setDraft] = useState<InputDraft>();
   const [warned] = useState(() => new Set<number>());
-  const [deferredForQuestion, setDeferredForQuestion] = useState(false);
-  const resume = useCallback(() => setDeferredForQuestion(false), []);
-  if (blockedByQuestion && !deferredForQuestion) setDeferredForQuestion(true);
-  if (!foreground) return null;
+  const [deferred, setDeferred] = useState(false);
+  const defer = useCallback(() => setDeferred(true), []);
+  const resume = useCallback(() => setDeferred(false), []);
+  if (blockedByQuestion && !deferred) setDeferred(true);
   return (
-    <ForegroundRequest
-      request={request}
-      connected={connected}
-      feedback={feedback}
-      warned={warned}
-      initiallyDeferred={deferredForQuestion}
-      onResume={resume}
-      draft={draft}
-      onDraftChange={setDraft}
-      onAnswerStart={onAnswerStart}
-      onAnswerSuccess={onAnswerSuccess}
-      onAnswerFailure={onAnswerFailure}
-    />
+    <>
+      {foreground && (
+        <ForegroundRequest
+          request={request}
+          connected={connected}
+          feedback={feedback}
+          warned={warned}
+          deferred={deferred}
+          onDefer={defer}
+          onResume={resume}
+          draft={draft}
+          onDraftChange={setDraft}
+          onAnswerStart={onAnswerStart}
+          onAnswerSuccess={onAnswerSuccess}
+          onAnswerFailure={onAnswerFailure}
+        />
+      )}
+      {/* The dialog is closed while deferred, so warn from here. */}
+      {current && deferred && "expiresAt" in request && request.expiresAt !== undefined && (
+        <InputCountdown
+          expiresAt={request.expiresAt}
+          visible={false}
+          warningSeconds={resolveFeedbackSettings(feedback).inputWarningSeconds}
+          warned={warned}
+        />
+      )}
+    </>
   );
 }
 
@@ -75,7 +92,8 @@ function ForegroundRequest({
   connected,
   feedback,
   warned,
-  initiallyDeferred,
+  deferred,
+  onDefer,
   onResume,
   draft,
   onDraftChange,
@@ -87,7 +105,8 @@ function ForegroundRequest({
   connected: boolean;
   feedback?: FeedbackSettings;
   warned: Set<number>;
-  initiallyDeferred: boolean;
+  deferred: boolean;
+  onDefer: () => void;
   onResume: () => void;
   draft?: InputDraft;
   onDraftChange: (draft: InputDraft) => void;
@@ -95,26 +114,21 @@ function ForegroundRequest({
   onAnswerSuccess: () => void;
   onAnswerFailure: (message: string) => void;
 }) {
-  const [deferred, setDeferred] = useState(initiallyDeferred);
   const laterButton = useRef<HTMLButtonElement>(null);
   const openedFromButton = useRef(false);
   const handledLater = useRef(false);
   const answered = useRef(false);
   const register = useDeferredInput()?.register;
   const mcpAuthorizationUrl = request.method === "input" ? request.mcpAuthorizationUrl : undefined;
-  const resume = useCallback(() => {
-    onResume();
-    setDeferred(false);
-  }, [onResume]);
   useLayoutEffect(() => {
     if (!deferred || !register) return;
     return register({
       sessionId: request.sessionId,
       id: request.id,
-      resume,
+      resume: onResume,
       ...(mcpAuthorizationUrl && { mcpAuthorizationUrl }),
     });
-  }, [deferred, register, request.sessionId, request.id, mcpAuthorizationUrl, resume]);
+  }, [deferred, register, request.sessionId, request.id, mcpAuthorizationUrl, onResume]);
   useLayoutEffect(() => {
     if (!deferred || !handledLater.current) return;
     handledLater.current = false;
@@ -141,7 +155,7 @@ function ForegroundRequest({
         type="button"
         onClick={() => {
           openedFromButton.current = true;
-          resume();
+          onResume();
         }}
       >
         Answer pending input
@@ -160,7 +174,7 @@ function ForegroundRequest({
       onDraftChange={onDraftChange}
       onHandleLater={() => {
         handledLater.current = true;
-        setDeferred(true);
+        onDefer();
       }}
       onAnswerStart={(noticeReported) => {
         answered.current = true;
@@ -496,6 +510,7 @@ export function InputRequests({
           <PendingRequest
             key={request.id}
             request={request}
+            current={session?.sessionId === request.sessionId}
             foreground={!questionOpen && extension?.id === request.id}
             connected={connected}
             blockedByQuestion={questionOpen && session?.sessionId === request.sessionId}
@@ -548,7 +563,11 @@ export function InputRequests({
               );
             else deferredFormNotices.current.delete(request.id);
           }}
-          onAnswerFailure={() => {}}
+          onAnswerFailure={(message) => {
+            // Once the form is off screen, its own alert cannot report the failure.
+            if (activeSession.current !== request.sessionId)
+              reportAnswerFailure(message, message, request.id);
+          }}
           keepFocus={keepFocus}
           onDismiss={() => {
             returnFocus.current = null;

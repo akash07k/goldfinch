@@ -79,7 +79,7 @@ it("renders recorded keyed answers as read-only history", async () => {
     await act(async () =>
       root.render(<Transcript messages={transcript(JSON.stringify(result))} />),
     );
-    const history = container.querySelector('[aria-label="Recorded questions: Questions"]');
+    const history = container.querySelector('[aria-label="Recorded questions"]');
     if (!history) throw new Error("Missing recorded question history.");
     expect([...history.querySelectorAll("h4")].map((heading) => heading.textContent)).toEqual([
       "Choose",
@@ -135,7 +135,7 @@ it("distinguishes interruption and rejects malformed or unrecorded results", asy
     await act(async () =>
       root.render(<Transcript messages={transcript("Not a question result")} />),
     );
-    expect(container.querySelector('[aria-label^="Recorded questions:"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Recorded questions"]')).toBeNull();
     expect(container.textContent).toContain("Completed: ask_user");
   } finally {
     await act(async () => root.unmount());

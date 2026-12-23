@@ -203,6 +203,7 @@ it("stops active work with Shift+Escape without sending duplicate requests", asy
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", shiftKey: true })),
   );
   expect(stopConversation).toHaveBeenCalledOnce();
+  expect(announceForeground).toHaveBeenCalledWith("Already stopping.");
   await act(async () => finish());
 });
 
@@ -286,6 +287,18 @@ it("reports a Stop failure and allows retry", async () => {
   expect(toastForeground).toHaveBeenCalledWith("Cannot stop: Stop failed", "error");
   await act(async () => stop.click());
   expect(stopConversation).toHaveBeenCalledTimes(2);
+  expect(document.body.textContent).not.toContain("Cannot stop: Stop failed");
+});
+
+it("clears a Stop failure once the work ends", async () => {
+  vi.mocked(stopConversation).mockRejectedValueOnce(new Error("Stop failed"));
+  await renderReady("enter", false);
+  const stop = [...document.querySelectorAll("button")].find((item) => item.textContent === "Stop");
+  await act(async () => stop!.click());
+  expect(document.body.textContent).toContain("Cannot stop: Stop failed");
+  await act(async () =>
+    root?.render(<ConversationView connected session={readySession} sendKey="enter" />),
+  );
   expect(document.body.textContent).not.toContain("Cannot stop: Stop failed");
 });
 

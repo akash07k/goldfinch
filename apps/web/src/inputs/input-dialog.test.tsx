@@ -323,6 +323,13 @@ it("confirms the Cancel button before discarding an unfinished input", async () 
   });
   expect(respondToInput).not.toHaveBeenCalled();
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Cancel input request?");
+  expect(document.activeElement).toBe(button("Keep editing"));
+  expect(
+    button("Keep editing")
+      .getAttribute("aria-describedby")
+      ?.split(" ")
+      .map((id) => document.getElementById(id)?.textContent),
+  ).toEqual(["Cancel input request?", "Your unfinished answer will be discarded."]);
   await act(async () =>
     button("Keep editing").dispatchEvent(
       new KeyboardEvent("keydown", { key: "c", altKey: true, bubbles: true, cancelable: true }),

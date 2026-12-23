@@ -83,6 +83,8 @@ it("defers without answering and restores a partial answer on return", async () 
     await act(async () =>
       root.render(<InputRequests session={session("first", [request])} connected />),
     );
+    expect(document.querySelector("#request-text")).toBeNull();
+    await act(async () => button("Answer pending input").click());
     expect(document.querySelector<HTMLInputElement>("#request-text")?.value).toBe("partial answer");
     await act(async () => button("Submit").click());
     expect(respondToInput).toHaveBeenCalledWith({

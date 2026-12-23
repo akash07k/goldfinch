@@ -64,6 +64,7 @@ type Session = ConversationState["session"];
 export function ConversationView({
   session,
   connected,
+  connecting = false,
   messages = [],
   sendKey = "enter",
   busySend = "steer",
@@ -81,6 +82,7 @@ export function ConversationView({
 }: {
   session: Session;
   connected: boolean;
+  connecting?: boolean;
   messages?: TranscriptMessage[];
   sendKey?: ComposerSendKey;
   busySend?: ComposerBusySend;
@@ -464,7 +466,7 @@ export function ConversationView({
       />
       {!connected && (
         <p id="session-connection-recovery" tabIndex={-1}>
-          Connection lost. Reconnecting.
+          {connecting ? "Connecting." : "Connection lost. Reconnecting."}
         </p>
       )}
       {unsent && (

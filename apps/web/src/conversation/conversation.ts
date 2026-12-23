@@ -39,6 +39,7 @@ import {
   type PromptConversation,
   type ThinkingSelection,
 } from "contracts";
+import { hasDesktop } from "../platform/desktop-detection";
 import { postJson, requestJson } from "../platform/http";
 
 export async function exportConversation(request: ExportSessionRequest) {
@@ -148,7 +149,10 @@ export async function loadSessionCommands(sessionId: string) {
     ),
   );
   if (result.sessionId !== sessionId) throw new Error("Commands belong to another session.");
-  return result;
+  return {
+    ...result,
+    commands: result.commands.filter((command) => command.name !== "quit" || hasDesktop()),
+  };
 }
 
 export async function loadCommandArguments(request: CommandArgumentsRequest) {

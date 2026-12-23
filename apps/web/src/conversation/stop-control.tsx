@@ -31,7 +31,10 @@ export function StopControl({
     stopButton.current = element;
   }, []);
   const stop = useCallback(async () => {
-    if (requested.current) return;
+    if (requested.current) {
+      announceForeground("Already stopping.");
+      return;
+    }
     if (!connected) {
       announceForeground("Cannot stop while disconnected.");
       return;
@@ -63,6 +66,13 @@ export function StopControl({
       onStoppingChange?.(false);
     }
   }, [available, connected, onStoppingChange, session]);
+  // A stop failure no longer applies once the work ends or another session is shown.
+  const work = `${session?.sessionId} ${session?.idle}`;
+  const [shownWork, setShownWork] = useState(work);
+  if (shownWork !== work) {
+    setShownWork(work);
+    setError("");
+  }
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if (

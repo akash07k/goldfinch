@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { defaultFeedbackSettings, type InputRequest, type InputResponse } from "contracts";
 import { Button } from "@/components/ui/button";
 import {
@@ -56,6 +56,9 @@ export function InputDialog({
   const [ownWarnings] = useState(() => new Set<number>());
   const signIn = request.method === "input" ? request.mcpAuthorizationUrl : undefined;
   const title = useRef<HTMLHeadingElement>(null);
+  const keepEditing = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+  const warningId = useId();
   const opener = useRef<HTMLElement>(null);
   const wasConfirming = useRef(false);
   const initialText = request.method === "editor" ? (request.prefill ?? "") : "";
@@ -64,7 +67,7 @@ export function InputDialog({
     (request.method === "select" && option !== undefined);
 
   useLayoutEffect(() => {
-    if (confirming) title.current?.focus();
+    if (confirming) keepEditing.current?.focus();
     else if (wasConfirming.current) {
       const focused = document.activeElement;
       const target = opener.current;
@@ -134,11 +137,13 @@ export function InputDialog({
         }}
       >
         <DialogHeader>
-          <DialogTitle ref={title} tabIndex={-1}>
+          <DialogTitle id={titleId} ref={title} tabIndex={-1}>
             {confirming ? "Cancel input request?" : request.title || "Input request"}
           </DialogTitle>
           {confirming && (
-            <DialogDescription>Your unfinished answer will be discarded.</DialogDescription>
+            <DialogDescription id={warningId}>
+              Your unfinished answer will be discarded.
+            </DialogDescription>
           )}
           {!confirming && request.method === "project-trust" && (
             <DialogDescription>
@@ -173,7 +178,9 @@ export function InputDialog({
         {confirming && (
           <DialogFooter>
             <Button
+              ref={keepEditing}
               type="button"
+              aria-describedby={`${titleId} ${warningId}`}
               aria-keyshortcuts="Alt+C"
               disabled={answering}
               onClick={() => setConfirming(false)}

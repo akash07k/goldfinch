@@ -148,6 +148,7 @@ it("replaces newer composer text without removing attachments", async () => {
   expect(editor().value).toBe("extension");
   expect(container?.textContent).toContain("one.txt");
   expect(acknowledgeEditorAction).toHaveBeenCalledWith({ sessionId: "one", id: "a" });
+  expect(announceForeground).toHaveBeenCalledWith("Extension editor update applied.");
 });
 
 it("pastes into the owning background draft at its last selection", async () => {
@@ -163,6 +164,8 @@ it("pastes into the owning background draft at its last selection", async () => 
   await render(true);
   expect(editor().value).toBe("hello Pi");
   expect(root!.store.load(selection.sessionFile)?.draft).toBe("hello Pi");
+  expect(toastForeground).not.toHaveBeenCalled();
+  expect(announceForeground).not.toHaveBeenCalledWith("Extension editor update applied.");
 });
 
 it("reports an unavailable background selection rather than guessing", async () => {
@@ -182,6 +185,9 @@ it("reports an unavailable background selection rather than guessing", async () 
     expect.stringContaining("caret position is unavailable"),
     "error",
   );
+  await render(true, [{ id: "b", method: "replace", text: "extension", status: "pending" }]);
+  expect(editor().value).toBe("extension");
+  expect(container?.textContent).not.toContain("caret position is unavailable");
 });
 
 it("retries a failed draft save before acknowledging the editor update", async () => {

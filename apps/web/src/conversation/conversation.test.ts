@@ -72,6 +72,23 @@ it("loads commands for the requested session and rejects stale or invalid result
   await expect(loadSessionCommands("session")).rejects.toThrow("Invalid session commands");
 });
 
+it("offers quit only in the desktop app", async () => {
+  const commands = [
+    { name: "tree", source: "builtin", description: "Browse history" },
+    { name: "quit", source: "builtin", description: "Quit Goldfinch" },
+  ];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ sessionId: "session", commands })),
+  );
+  const names = async () =>
+    (await loadSessionCommands("session")).commands.map((command) => command.name);
+  vi.stubGlobal("window", {});
+  expect(await names()).toEqual(["tree"]);
+  vi.stubGlobal("window", { __TAURI__: { core: { invoke: vi.fn() } } });
+  expect(await names()).toEqual(["tree", "quit"]);
+});
+
 it("reads the selection and sends validated conversation actions", async () => {
   const fetch = vi
     .fn()

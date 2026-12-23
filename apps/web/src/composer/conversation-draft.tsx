@@ -329,7 +329,11 @@ export function ConversationDraft({
         setText("");
         writer.update("");
       };
-      if (requested.current || isQuitDraftPaused() || isSwitchPaused()) return;
+      if (requested.current) {
+        announceForeground("The previous message is still sending.");
+        return;
+      }
+      if (isQuitDraftPaused() || isSwitchPaused()) return;
       if (stoppingRef.current) {
         announceForeground("Wait for stopping to finish.");
         return;

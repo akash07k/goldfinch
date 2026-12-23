@@ -173,10 +173,10 @@ it("shows a countdown and warns once per threshold across deferral", async () =>
     expect(announceForeground).toHaveBeenCalledWith("60 seconds remaining.");
     await act(async () => button("Handle later").click());
     await act(async () => vi.advanceTimersByTime(40_000));
-    await act(async () => button("Answer pending input").click());
-    expect(document.body.textContent).toContain("20 seconds remaining");
     await act(async () => vi.advanceTimersByTime(10_000));
     expect(announceForeground).toHaveBeenCalledWith("10 seconds remaining.");
+    await act(async () => button("Answer pending input").click());
+    expect(document.body.textContent).toContain("10 seconds remaining");
     expect(
       vi.mocked(announceForeground).mock.calls.filter(([text]) => text.includes("remaining.")),
     ).toHaveLength(2);

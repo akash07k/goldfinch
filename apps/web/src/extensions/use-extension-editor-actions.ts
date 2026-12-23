@@ -170,14 +170,14 @@ export function useExtensionEditorActions({
           ...(state.error ? { error: state.error } : {}),
         });
         finished.current.add(action.id);
+        if (mounted.current) setNotice(state.error ?? "");
         if (state.error && mounted.current) {
-          setNotice(state.error);
           reportSessionError(sessionId, label, state.error);
-        } else if (state.reviewed && mounted.current) {
+        } else if (mounted.current) {
           const message = "Extension editor update applied.";
           if (current.current.active && availability.current.sessionId === sessionId)
             announceForeground(message);
-          else toastForeground(`Session ${label()}: ${message}`, "info");
+          else if (state.reviewed) toastForeground(`Session ${label()}: ${message}`, "info");
         }
         owned.current.delete(action.id);
       } catch (error) {

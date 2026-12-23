@@ -67,12 +67,19 @@ export function useDraftShortcuts({
         modalOpen()
       )
         return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        target !== editor.current &&
+        (target.matches("input, textarea, select") || target.isContentEditable)
+      )
+        return;
       event.preventDefault();
       showHistory();
     }
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [active, showHistory]);
+  }, [active, editor, showHistory]);
 
   useEffect(() => {
     if (!active) return;

@@ -107,6 +107,7 @@ it("edits choices, numeric and boolean values, and explicit empty selections", a
     )!;
     await act(async () => empty.click());
     expect(announceForeground).toHaveBeenCalledWith("No options selected.");
+    expect(fieldset("Tags").textContent).toContain("No options selected");
     await act(async () => submitButton().click());
     expect(submit.mock.lastCall?.[0]).toMatchObject({
       status: "ready",
@@ -259,6 +260,56 @@ it("preserves choice labels, custom drafts, multiple selections, and comments", 
   }
 });
 
+it("selects the number or custom answer as it is typed", async () => {
+  const form = validateQuestionForm({
+    message: "Choose",
+    requestedSchema: { fieldOrder: ["count"], properties: { count: { type: "integer" } } },
+  });
+  let latest = createQuestionFormDraft(form);
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  function Example() {
+    const [draft, setDraft] = useState(latest);
+    latest = draft;
+    return (
+      <QuestionFormFieldControl
+        name="count"
+        field={form.requestedSchema.properties.count!}
+        draft={draft.count!}
+        onChange={(next) => setDraft({ count: next })}
+        disabled={false}
+      />
+    );
+  }
+  try {
+    await act(async () => root.render(<Example />));
+    const [numberChoice, customChoice] =
+      container.querySelectorAll<HTMLInputElement>('input[type="radio"]');
+    const number = container.querySelector<HTMLInputElement>('input[type="number"]')!;
+    const custom = container.querySelector("textarea")!;
+    expect(number.disabled).toBe(false);
+    expect(custom.disabled).toBe(false);
+    await act(async () => {
+      Reflect.set(HTMLInputElement.prototype, "value", "5", number);
+      number.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(numberChoice!.checked).toBe(true);
+    await act(async () => {
+      Reflect.set(HTMLTextAreaElement.prototype, "value", "many", custom);
+      custom.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(customChoice!.checked).toBe(true);
+    expect(numberChoice!.checked).toBe(false);
+    expect(prepareQuestionFormResponse(form, latest)).toMatchObject({
+      status: "ready",
+      response: { answers: { count: { kind: "custom", text: "many" } } },
+    });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 it("announces that a field was skipped", async () => {
   const form = validateQuestionForm({
     message: "Choose",
@@ -283,6 +334,18 @@ it("announces that a field was skipped", async () => {
     );
     await act(async () => skip!.click());
     expect(announceForeground).toHaveBeenCalledWith("Field skipped.");
+    await act(async () =>
+      root.render(
+        <QuestionFormFieldControl
+          name="note"
+          field={form.requestedSchema.properties.note!}
+          draft={{ answer: { kind: "value", value: "" } }}
+          onChange={() => {}}
+          disabled={false}
+        />,
+      ),
+    );
+    expect(container.textContent).toContain("Empty value");
   } finally {
     await act(async () => root.unmount());
     container.remove();

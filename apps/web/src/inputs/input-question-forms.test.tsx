@@ -159,6 +159,81 @@ it("says an unknown outcome once and lets the user dismiss the question", async 
   }
 });
 
+it("reports a failed inline answer only after its session is left", async () => {
+  const question: QuestionFormRequest = {
+    method: "question-form",
+    id: "request",
+    sessionId: "session",
+    toolCallId: "tool",
+    form: {
+      message: "Choose",
+      requestedSchema: {
+        fieldOrder: ["enabled"],
+        properties: { enabled: { type: "boolean", default: false } },
+      },
+    },
+  };
+  const session = (sessionId: string): ConversationState["session"] => ({
+    sessionId,
+    cwd: "C:\\project",
+    status: "ready",
+    idle: false,
+    inputs: [],
+    questions: sessionId === "session" ? [question] : [],
+    diagnostics: [],
+    entries: [],
+  });
+  const left: ConversationState["background"] = [
+    {
+      sessionId: "session",
+      cwd: "C:\\project",
+      status: "ready",
+      idle: false,
+      waiting: true,
+      inputs: [],
+      questions: [question],
+      diagnostics: [],
+    },
+  ];
+  let reject!: (error: Error) => void;
+  vi.mocked(submitQuestionForm).mockReturnValue(
+    new Promise((_, fail) => {
+      reject = fail;
+    }),
+  );
+  vi.mocked(toastForeground).mockReturnValue(true);
+  const container = document.body.appendChild(document.createElement("div"));
+  const target = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const render = (sessionId: string) =>
+    root.render(
+      <InputRequests
+        session={session(sessionId)}
+        background={sessionId === "session" ? [] : left}
+        connected
+        questionPresentation="inline"
+        inlineQuestionsTarget={target}
+      />,
+    );
+  try {
+    await act(async () => render("session"));
+    const submit = [...target.querySelectorAll("button")].find(
+      (item) => item.textContent === "Submit answers",
+    )!;
+    await act(async () => submit.click());
+    await act(async () => render("other"));
+    await act(async () => reject(new Error("Cannot reach the server")));
+    expect(vi.mocked(toastForeground).mock.calls.map((call) => call.slice(0, 2))).toEqual([
+      ["Cannot reach the server", "error"],
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    target.remove();
+    vi.resetAllMocks();
+  }
+});
+
 it.each(["removed first", "answered first"] as const)(
   "does not announce removal of an accepted question when %s",
   async (order) => {

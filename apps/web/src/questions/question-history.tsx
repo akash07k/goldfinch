@@ -4,7 +4,7 @@ import type { QuestionHistoryData } from "./question-history-data";
 
 export function QuestionHistory({ form, response }: QuestionHistoryData) {
   return (
-    <section aria-label={`Recorded questions: ${form.message}`}>
+    <section aria-label="Recorded questions">
       <h3>{form.message}</h3>
       {response.outcome !== "answered" && <p>Outcome: {response.outcome}</p>}
       {questionFormEntries(form).map(([name, field]) => {

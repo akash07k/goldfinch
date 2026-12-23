@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { focusMessageBoxWhenRemoved } from "../composer/focus-when-removed";
 import { useRetryFocus } from "../settings/use-retry-focus";
 import type { useExtensionEditor } from "./use-extension-editor";
 
@@ -22,6 +23,7 @@ export function ExtensionEditorStatus({
           </p>
           <pre>{control.claimAction?.text}</pre>
           <Button
+            ref={focusMessageBoxWhenRemoved}
             type="button"
             disabled={!control.canClaim}
             onClick={(event) => {
@@ -40,6 +42,7 @@ export function ExtensionEditorStatus({
             <>
               <pre>{control.uncertainAction?.text}</pre>
               <Button
+                ref={focusMessageBoxWhenRemoved}
                 type="button"
                 onClick={(event) => {
                   keepFocus(event.currentTarget);
@@ -51,6 +54,7 @@ export function ExtensionEditorStatus({
             </>
           ) : !control.claimNeeded ? (
             <Button
+              ref={focusMessageBoxWhenRemoved}
               type="button"
               onClick={(event) => {
                 keepFocus(event.currentTarget);

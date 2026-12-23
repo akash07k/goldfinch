@@ -9,6 +9,8 @@ import { setRemoteController, setRemoteMode } from "../platform/http";
 import { dismissQuestionRecovery, loadQuestionRecovery } from "./question-recovery-api";
 import { QuestionRecovery } from "./question-recovery";
 import { publishQuestionRecoveryChange } from "./question-recovery-events";
+import { createSessionReferences } from "../sessions/session-references";
+import { SessionReferencesProvider } from "../sessions/session-references-provider";
 
 vi.mock("../platform/clipboard", () => ({ writeClipboardText: vi.fn() }));
 vi.mock("../feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
@@ -79,6 +81,62 @@ it("focuses dismissal confirmation and restores focus when keeping an answer", a
     await act(async () => keep.click());
     expect(document.activeElement).toBe(button("Dismiss saved answer", answer));
     expect(dismissQuestionRecovery).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.resetAllMocks();
+  }
+});
+
+it("keeps a dismissal confirmation open while saved answers refresh", async () => {
+  vi.mocked(loadQuestionRecovery).mockImplementation(async () => ({
+    records: [{ ...savedAnswer }],
+    unreadable: 0,
+  }));
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const button = (text: string) =>
+    [...container.querySelectorAll("button")].find((item) => item.textContent === text);
+  try {
+    await act(async () => root.render(<QuestionRecovery connected />));
+    await act(async () => button("Dismiss saved answer")!.click());
+    await act(async () => publishQuestionRecoveryChange());
+    expect(loadQuestionRecovery).toHaveBeenCalledTimes(2);
+    expect(button("Keep answer")).toBeDefined();
+    expect(document.activeElement).toBe(button("Keep answer"));
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.resetAllMocks();
+  }
+});
+
+it("names the sessions of a saved answer when they are known", async () => {
+  vi.mocked(loadQuestionRecovery).mockResolvedValue({
+    records: [{ ...savedAnswer, provenance: { kind: "agent", sessionId: "helper" } }],
+    unreadable: 0,
+  });
+  const references = createSessionReferences();
+  references.setConversation({
+    type: "conversation-state",
+    session: null,
+    background: [
+      { sessionId: "session", name: "Release notes" },
+      { sessionId: "helper", name: "Reviewer" },
+    ],
+  } as unknown as Parameters<typeof references.setConversation>[0]);
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <SessionReferencesProvider references={references}>
+          <QuestionRecovery connected />
+        </SessionReferencesProvider>,
+      ),
+    );
+    expect(container.textContent).toContain("Session: Release notes");
+    expect(container.textContent).toContain("Answered by: Session Reviewer");
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -300,8 +358,9 @@ it("offers explicit review, copying, and dismissal of an unavailable session ans
     expect(details.open).toBe(false);
     expect(container.textContent).toContain("Some saved answers could not be read");
     expect(details.textContent).toContain("Session: missing-session");
-    expect(details.textContent).toContain("Request: request");
-    expect(details.textContent).toContain("Tool call: tool-call");
+    const exact = details.querySelector("details");
+    expect(exact?.textContent).toContain("Request: request");
+    expect(exact?.textContent).toContain("Tool call: tool-call");
     expect(details.textContent).toContain("Dark blue");
     expect(details.textContent).toContain("false");
     expect([...details.querySelectorAll("h4")].map((heading) => heading.textContent)).toEqual([

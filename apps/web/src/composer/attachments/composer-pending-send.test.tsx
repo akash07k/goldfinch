@@ -4,6 +4,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { attachmentFile, button, click, container, render } from "./composer-attachments.fixture";
 import { sendConversation } from "../../conversation/conversation";
 import { HttpError } from "../../platform/http";
+import { announceForeground } from "../../feedback/foreground-announcement";
 import { chooseAttachments } from "../../platform/platform";
 import { input, key } from "../composer-integration.fixture";
 
@@ -40,6 +41,7 @@ it.each([
     }
     await key(editor, "Enter");
     expect(sendConversation).toHaveBeenCalledTimes(1);
+    expect(announceForeground).toHaveBeenCalledWith("The previous message is still sending.");
     await act(async () => {
       if (outcome === "accepted") accept();
       else if (outcome === "rejected") reject(new HttpError("Rejected", 409, "prompt-rejected"));

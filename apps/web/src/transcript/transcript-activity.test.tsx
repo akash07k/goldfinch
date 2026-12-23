@@ -57,7 +57,7 @@ it("groups activity around text and recorded questions, retaining tool status", 
     expect(groups[0]?.textContent).toContain("Failed");
     expect(groups[1]?.textContent).toContain("Failed");
     expect(container.textContent).toContain("Visible answer");
-    expect(container.querySelector('[aria-label="Recorded questions: Choose"]')).not.toBeNull();
+    expect(container.querySelector('[aria-label="Recorded questions"]')).not.toBeNull();
     expect(container.querySelector('[aria-label^="Completed: single"]')).not.toBeNull();
     await act(async () => groups[0]?.click());
     const first = container.querySelector('[data-reasoning-trigger="first"]');
@@ -211,7 +211,7 @@ it("preserves activity choices and focus when a completed question splits a grou
       root.render(<Transcript messages={message([parts[0]!, answered, parts[2]!, parts[3]!])} />),
     );
     const after = container.querySelector<HTMLButtonElement>('[aria-label^="Completed: read"]')!;
-    expect(container.querySelector('[aria-label="Recorded questions: Choose"]')).not.toBeNull();
+    expect(container.querySelector('[aria-label="Recorded questions"]')).not.toBeNull();
     expect(container.querySelector("[data-activity-trigger]")?.getAttribute("aria-expanded")).toBe(
       "true",
     );

@@ -61,12 +61,17 @@ export function QuestionFormFieldControl({
       <Textarea
         id={`${id}-custom`}
         value={customText}
-        disabled={disabled || !customSelected}
+        disabled={disabled}
         aria-describedby={describedBy}
         aria-invalid={Boolean(error)}
         onChange={(event) => {
           const text = event.currentTarget.value;
-          onChange({ ...draft, answer: { kind: "custom", text }, customText: text });
+          onChange({
+            ...draft,
+            answer: { kind: "custom", text },
+            customText: text,
+            numericText: undefined,
+          });
         }}
       />
     </Field>
@@ -226,11 +231,7 @@ export function QuestionFormFieldControl({
                     ? String(answer.value)
                     : "")
                 }
-                disabled={
-                  disabled ||
-                  (draft.numericText === undefined &&
-                    !(answer?.kind === "value" && typeof answer.value === "number"))
-                }
+                disabled={disabled}
                 aria-describedby={describedBy}
                 aria-invalid={Boolean(error)}
                 onChange={(event) => {
@@ -238,6 +239,7 @@ export function QuestionFormFieldControl({
                   const value = event.currentTarget.valueAsNumber;
                   onChange({
                     ...draft,
+                    ...(answer?.kind === "custom" ? { customText: answer.text } : {}),
                     numericText: text,
                     answer: Number.isFinite(value) ? { kind: "value", value } : undefined,
                   });
@@ -369,6 +371,10 @@ export function QuestionFormFieldControl({
           </Button>
         )}
         {answer?.kind === "skipped" && <p>Skipped</p>}
+        {answer?.kind === "value" && answer.value === "" && <p>Empty value</p>}
+        {answer?.kind === "multi" && !answer.values.length && answer.custom === undefined && (
+          <p>No options selected</p>
+        )}
         {/* Not FieldError: its alert role repeats what aria-describedby already reads. */}
         {error && (
           <p id={errorId} className="text-sm font-normal text-destructive">

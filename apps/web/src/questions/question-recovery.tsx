@@ -5,6 +5,7 @@ import { focusConversationWhenRemoved, focusWhenRemoved } from "../composer/focu
 import { announceForeground } from "../feedback/foreground-announcement";
 import { writeClipboardText } from "../platform/clipboard";
 import { captureRequestOwner } from "../platform/http";
+import { useSessionReferences } from "../sessions/session-references";
 import { questionAnswerText } from "./question-answer-text";
 import { dismissQuestionRecovery, loadQuestionRecovery } from "./question-recovery-api";
 import { subscribeQuestionRecoveryChanges } from "./question-recovery-events";
@@ -59,7 +60,13 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
   }, []);
   const checkRef = useRef<HTMLButtonElement>(null);
   const warningId = useId();
+  const references = useSessionReferences();
   const recovery = snapshot?.owner() ? snapshot.data : undefined;
+
+  function sessionName(sessionId: string) {
+    const label = references.capture(sessionId)();
+    return label === "Unavailable session" ? sessionId : label;
+  }
 
   function focusPending(
     button: HTMLButtonElement | null,
@@ -100,7 +107,6 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
       (result) => {
         if (!active || !owner() || request !== generation.current) return;
         setSnapshot({ data: result, owner });
-        setConfirm(undefined);
         setError("");
         if (checking.current) {
           checking.current = false;
@@ -197,14 +203,12 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
           {recovery.records.map((record, index) => (
             <section key={identity(record)} ref={focusCheckWhenRemoved}>
               <h3>{record.form.message}</h3>
-              <p>Session: {record.sessionId}</p>
-              <p>Request: {record.requestId}</p>
-              <p>Tool call: {record.toolCallId}</p>
+              <p>Session: {sessionName(record.sessionId)}</p>
               <p>
                 Answered by:{" "}
                 {record.provenance.kind === "user"
                   ? "User"
-                  : `Session ${record.provenance.sessionId}`}
+                  : `Session ${sessionName(record.provenance.sessionId)}`}
               </p>
               {record.response.outcome === "answered" ? (
                 questionFormEntries(record.form).map(([name, field]) => {
@@ -226,6 +230,8 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
               )}
               <details>
                 <summary>Show exact response</summary>
+                <p>Request: {record.requestId}</p>
+                <p>Tool call: {record.toolCallId}</p>
                 <pre>{JSON.stringify(record.response, null, 2)}</pre>
               </details>
               <Button
@@ -236,7 +242,7 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
               >
                 Copy answer
               </Button>
-              {confirm === record ? (
+              {confirm && identity(confirm) === identity(record) ? (
                 <>
                   <p id={warningId}>
                     This answer may not be recorded in the session. Dismiss it anyway?
