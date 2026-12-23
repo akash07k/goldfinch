@@ -70,8 +70,8 @@ is terminal-specific. Recheck that behavior when upgrading Pi.
 - Pi owns the codemode `api()` lookup, tool output schemas, tool exposure,
   prompt sections, and MCP cleanup. Goldfinch delegates those behaviors to Pi;
   its MCP status view only displays names, descriptions, namespaces and exposure.
-  Goldfinch's displayed built-in codemode inline budget follows Pi's new zero
-  default. Pi's system prompt also reports the current model identity.
+  Goldfinch's displayed built-in codemode inline budget follows Pi's default of
+  zero. Pi's system prompt also reports the current model identity.
 - Model catalog responses retain Pi's rank and label. The model picker uses
   Pi's fuzzy matching and rank penalty within each provider; model scope can
   also search labels. Pi's llama.cpp provider supplies its ranked catalog and

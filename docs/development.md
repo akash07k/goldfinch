@@ -168,10 +168,13 @@ the release files, commit, and tag before retrying.
 A matching tag push starts the release workflow, which tests and builds
 Windows x64 Velopack and standalone packages and a Linux x64 standalone
 package. CI also runs on branch pushes and pull requests, with independent
-Windows and Linux checks running in parallel. The release workflow waits for
-all Windows and Linux CI checks before packaging. It inspects the
-artifacts, validates the draft notes, assets, and feed, and
-publishes the release only after those steps succeed. Runs for the same tag
+Windows and Linux checks running in parallel. For native code, push and pull
+request runs test only the library. The nightly schedule, manual dispatch, and
+release workflow run the full native tests, the embedded frontend test, and the
+Velopack integration test. The release workflow waits for all Windows and Linux
+CI checks before packaging. It inspects the artifacts, validates the draft
+notes, assets, and feed, and publishes the release only after those steps
+succeed. Runs for the same tag
 are serialized. Do not edit or publish a draft while its run is active:
 GitHub's checks and mutations are not atomic. A failed draft can be reused by
 rerunning the workflow. For a later release, the eligible previous full package

@@ -564,6 +564,7 @@ Open the Keyboard shortcuts dialog using its button or Ctrl+/,
 including while editing text:
 
 - Alt+Shift+N opens or closes Notifications; Alt+Shift+O opens Connections.
+- Ctrl+, opens Settings; Ctrl+K opens session search and focuses its field.
 - Alt+' switches between the session tree and the last focused message heading
   or message editor.
 - Ctrl+1 through Ctrl+0 open individually pinned sessions.
@@ -578,6 +579,10 @@ including while editing text:
 - Ctrl+Q sends a follow-up; Alt+Q recalls queued messages to the draft.
 - Ctrl+U attaches files; Alt+Shift+Up or `/tree` opens session history.
 - Ctrl+Up in the editor selects the latest user message on the current branch.
+- Alt+A and Alt+U move to the latest assistant or user message heading;
+  Alt+Shift+C copies only the latest message's text.
+- Alt+/ answers pending questions, and Alt+Enter toggles and saves the editor's
+  send-key mode.
 - Alt+1 through Alt+0 preview the ten most recent messages, newest first.
   Press the same shortcut twice within the configured interval to focus that
   message. Spoken previews identify headings, list items, links, and code
