@@ -27,4 +27,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+Goldfinch includes [Prism](https://github.com/ethindp/prism), a speech library
+licensed under the
+[Mozilla Public License 2.0](https://www.mozilla.org/en-US/MPL/2.0/). Its source
+code is available at that address.
+
 Other bundled components have their own licensing terms.

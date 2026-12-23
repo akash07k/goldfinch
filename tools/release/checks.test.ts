@@ -162,7 +162,6 @@ it("keeps every CI group in a failure-sensitive platform gate", async () => {
       "bun --no-install test tools\\portable\\feed.integration.test.ts",
     ],
     "windows-native": [
-      "cargo check -p goldfinch",
       "cargo clippy --workspace --all-targets --all-features -- -D warnings",
       "cargo test -p goldfinch --lib",
       "cargo test -p goldfinch",

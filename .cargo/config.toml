@@ -1,0 +1,7 @@
+# Prism is built once into this folder; see tools\prism\build.ts.
+[env]
+PRISM_LIB_DIR = { value = "target\\prism", relative = true }
+
+# Debug builds need no PDB files. Release builds replace these flags.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-Clink-arg=/DEBUG:NONE"]

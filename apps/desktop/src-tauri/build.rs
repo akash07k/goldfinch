@@ -1,6 +1,38 @@
-//! Configures the Tauri desktop plugin and Windows linker settings.
+//! Provides the Prism speech library and configures the Tauri desktop plugin.
+
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+/// Builds Prism only when its DLL is absent, then puts a copy beside the executables.
+fn provide_prism() {
+    let library =
+        PathBuf::from(env::var_os("PRISM_LIB_DIR").expect(".cargo/config.toml sets PRISM_LIB_DIR"));
+    let dll = library.join("prism.dll");
+    println!("cargo:rerun-if-env-changed=PRISM_LIB_DIR");
+    println!("cargo:rerun-if-changed={}", dll.display());
+    if !dll.is_file() {
+        let status = Command::new("bun")
+            .args(["--no-install", "../../../tools/prism/build.ts"])
+            .status()
+            .expect("Bun is required to build Prism");
+        assert!(status.success(), "building Prism failed");
+    }
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
+    let profile = out
+        .ancestors()
+        .find(|path| path.file_name().is_some_and(|name| name == "build"))
+        .and_then(Path::parent)
+        .expect("OUT_DIR is inside the profile's build directory");
+    fs::copy(&dll, profile.join("prism.dll")).expect("failed to copy prism.dll");
+}
 
 fn main() {
+    if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {
+        provide_prism();
+    }
     tauri_build::try_build(tauri_build::Attributes::new().plugin(
         "desktop",
         tauri_build::InlinedPlugin::new().commands(&[

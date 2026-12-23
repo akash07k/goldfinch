@@ -118,7 +118,7 @@ async function build() {
   await copyFile(compiled.backend, join(sidecarDirectory, `backend-${target}.exe`));
   const packageConfig = await json("apps\\desktop\\src-tauri\\tauri.package.conf.json");
   const cargoTarget = cargoTargetDirectory(root, process.env);
-  const nativeOutput = join(cargoTarget, target, debug ? "debug" : "release");
+  const nativeOutput = debug ? join(cargoTarget, "debug") : join(cargoTarget, target, "release");
   const packageInputs = await mkdtemp(join(root, "target", "goldfinch-package-input-"));
   const embeddedFrontend = join(packageInputs, "frontend");
   const resources = join(packageInputs, "resources");
@@ -156,12 +156,10 @@ async function build() {
       "cargo",
       [
         "build",
-        "--target",
-        target,
         "--target-dir",
         cargoTarget,
-        ...(debug ? [] : ["--release"]),
-        ...(debug ? [] : ["--features", "custom-protocol"]),
+        // A debug build without --target reuses what tests and Clippy already compiled.
+        ...(debug ? [] : ["--target", target, "--release", "--features", "custom-protocol"]),
         "--locked",
         "--offline",
         "-p",
@@ -175,6 +173,7 @@ async function build() {
     await stagePortable(destination, {
       shell: join(nativeOutput, "goldfinch.exe"),
       backend: join(nativeOutput, "backend.exe"),
+      speech: join(nativeOutput, "prism.dll"),
       resources: { template: resources, output: nativeOutput },
       license: join(root, "LICENSE"),
       credits: join(root, "CREDITS.md"),

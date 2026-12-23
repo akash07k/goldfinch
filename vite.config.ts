@@ -26,7 +26,6 @@ export default defineConfig({
       "test:tools": `bun --no-install "${join("tools", "test-batches.ts")}" tools`,
       "check:native": [
         "cargo fmt --all --check",
-        "cargo check -p goldfinch",
         "cargo clippy --workspace --all-targets --all-features -- -D warnings",
         `bun --no-install "${join("tools", "native-test.ts")}"`,
         "cargo test -p goldfinch-line-limit",
@@ -45,6 +44,10 @@ export default defineConfig({
       },
       "release:local": {
         command: `bun --no-install "${join("tools", "release", "local-main.ts")}"`,
+        cache: false,
+      },
+      "release:prism": {
+        command: `bun --no-install "${join("tools", "prism", "build.ts")}"`,
         cache: false,
       },
       "build:portable": {

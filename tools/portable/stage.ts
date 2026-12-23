@@ -16,6 +16,7 @@ type Source = { name: string; path: string };
 type PortableArtifacts = {
   shell: string;
   backend: string;
+  speech: string;
   resources: { template: string; output: string };
   license: string;
   credits: string;
@@ -66,7 +67,8 @@ async function copyResources(template: string, output: string, destination: stri
 }
 
 export async function stagePortable(destination: string, artifacts: PortableArtifacts) {
-  for (const path of [artifacts.shell, artifacts.backend, artifacts.license, artifacts.credits]) {
+  const { shell, backend, speech, license, credits } = artifacts;
+  for (const path of [shell, backend, speech, license, credits]) {
     if (!(await stat(path)).isFile()) throw new Error(`Required package file is missing: ${path}`);
   }
   await mkdir(dirname(destination), { recursive: true });
@@ -75,6 +77,7 @@ export async function stagePortable(destination: string, artifacts: PortableArti
     await mkdir(join(stage, "app", "backend"), { recursive: true });
     await copyFile(artifacts.shell, join(stage, "Goldfinch.exe"));
     await copyFile(artifacts.backend, join(stage, "backend.exe"));
+    await copyFile(artifacts.speech, join(stage, "prism.dll"));
     await copyFile(artifacts.license, join(stage, "LICENSE"));
     await copyFile(artifacts.credits, join(stage, "CREDITS.md"));
     await copyResources(artifacts.resources.template, artifacts.resources.output, stage);

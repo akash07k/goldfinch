@@ -73,7 +73,6 @@ jobs:
       RUSTUP_TOOLCHAIN: stable
       # Smaller build output keeps the dependency cache quick to restore.
       CARGO_INCREMENTAL: "0"
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-ci
@@ -95,8 +94,6 @@ jobs:
             cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-
       - name: Fetch locked Cargo dependencies
         run: cargo fetch --locked
-      - name: Check native code
-        run: cargo check -p goldfinch
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - name: Run fast native tests

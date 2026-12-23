@@ -29,6 +29,20 @@ The update client's `ureq` 3.6 TLS default uses AWS-LC rather than ring.
 On Windows x64, AWS-LC uses its bundled prebuilt NASM objects if NASM is not
 available; install NASM to compile the assembly locally.
 
+Goldfinch speaks through [Prism](https://github.com/ethindp/prism), which Cargo
+does not compile. A native build that finds no `target\prism\prism.dll`
+downloads the latest stable Prism release and builds it there; later builds
+reuse it. This needs Git, network access, and the C++ CMake tools component of
+the Visual Studio build tools, which provides CMake and Ninja. To rebuild Prism
+from the current latest stable release, run:
+
+```text
+vp run release:prism
+```
+
+Debug builds are compiled without debug information or PDB files, so a native
+debugger cannot step through the Rust source.
+
 The application version comes from `apps\desktop\src-tauri\Cargo.toml`.
 Tauri and the portable builder use that same version.
 Release desktop builds use Tauri's production protocol and remap common
@@ -106,14 +120,16 @@ Its output is separate under `dist\debug-velopack`.
 The package builders compile the backend with the installed Bun runtime and
 stage Pi assets without the full production dependency tree. The
 Bun and Cargo build steps do not install packages or run dependency lifecycle
-scripts; Cargo builds offline. The Velopack CLI update check is disabled
+scripts; Cargo builds offline, although a missing Prism DLL is still
+downloaded. The Velopack CLI update check is disabled
 during packaging. If the builder reports missing or incompatible workspace dependencies,
 repeat the frozen-lockfile setup, then retry. If Cargo's offline build reports
 missing dependencies, `cargo fetch --locked` can populate its cache before
 retrying; fetching may use the network.
 
 The builder replaces all generated package files while preserving `data`.
-The package includes Goldfinch's `LICENSE` and `CREDITS.md`. Quit Goldfinch completely
+The package includes `prism.dll` and Goldfinch's `LICENSE` and `CREDITS.md`.
+Quit Goldfinch completely
 before rebuilding; closing the window only hides it to the tray.
 If replacement is interrupted, rebuild before using the package. Concurrent
 package builds are rejected. If a build reports a stale

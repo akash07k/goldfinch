@@ -145,7 +145,6 @@ export async function withLocalAssets<T>(
     await run("cargo", ["fetch", "--locked"], checkout);
     await run("bun", ["x", "--no-install", "vp", "run", "--no-cache", "check"], checkout);
     await run("cargo", ["fmt", "--all", "--check"], checkout);
-    await run("cargo", ["check", "-p", "goldfinch"], checkout);
     await run(
       "cargo",
       ["clippy", "--workspace", "--all-targets", "--all-features", "--", "-D", "warnings"],
