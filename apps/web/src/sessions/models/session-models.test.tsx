@@ -112,6 +112,8 @@ it("opens scoped search, switches scope, and selects only on explicit confirmati
     await act(async () => editor.focus());
     expect((await press(editor, { key: "l", ctrlKey: true })).defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(search);
+    // Typing must replace the current model label rather than extend it.
+    expect([search.selectionStart, search.selectionEnd]).toEqual([0, search.value.length]);
     expect(loadModels).toHaveBeenCalledWith("one");
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.body.textContent).toContain("Show all configured models");

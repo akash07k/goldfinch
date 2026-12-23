@@ -57,6 +57,12 @@ function EmptyNotice({ message, open }: { message: string; open: boolean }) {
   return message;
 }
 
+// Selected so that typing replaces the current model label instead of extending it.
+function focusAndSelect(input: HTMLInputElement | null) {
+  input?.focus();
+  input?.select();
+}
+
 function exactModel(models: Model[], text: string) {
   const search = text.toLowerCase();
   const raw = models.filter((model) => model.id.toLowerCase() === search);
@@ -218,7 +224,7 @@ export function SessionModels({
         if (!available || requestedSession !== sessionId || pending.current || modalOpen())
           return false;
         if (control === "model") {
-          modelInput.current?.focus();
+          focusAndSelect(modelInput.current);
           changeOpen(true);
         } else {
           if (!session?.thinkingLevels?.length) return false;
@@ -316,7 +322,7 @@ export function SessionModels({
       if (!available || !sessionId || pending.current) {
         announceForeground("Session controls are unavailable.");
       } else if (modelShortcut) {
-        modelInput.current?.focus();
+        focusAndSelect(modelInput.current);
         changeOpen(true);
       } else {
         void change(
