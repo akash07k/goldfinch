@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
-    "@earendil-works/pi-tui": "1.10.0",
+    "@earendil-works/pi-tui": "1.11.0",
     "@fontsource-variable/geist": "^5.3.1",
     "@primer/primitives": "^11.10.1",
     "@primer/react": "^38.50.0",

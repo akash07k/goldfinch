@@ -2,7 +2,7 @@
 
 The Bun backend for Goldfinch.
 
-Goldfinch pins Pi 1.10.0.
+Goldfinch pins Pi 1.11.0.
 
 For a standalone backend, repeat `--browser-origin` with each browser
 frontend origin allowed to connect across origins, such as
