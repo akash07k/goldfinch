@@ -360,21 +360,16 @@ impl FeedbackDelivery {
         delivery: Delivery,
         foreground: impl FnOnce() -> io::Result<bool>,
     ) -> io::Result<()> {
+        // Window queries from a background thread wait for the main thread, so run them unlocked.
+        let foreground = delivery.feedback.speech
+            && foreground().unwrap_or_else(|error| {
+                self.report(
+                    "foreground-window",
+                    format!("Cannot determine foreground window: {error}"),
+                );
+                false
+            });
         let mut state = self.lock()?;
-        let foreground = if delivery.feedback.speech {
-            match foreground() {
-                Ok(foreground) => foreground,
-                Err(error) => {
-                    self.report(
-                        "foreground-window",
-                        format!("Cannot determine foreground window: {error}"),
-                    );
-                    false
-                }
-            }
-        } else {
-            false
-        };
         let rendered = if foreground {
             Some(
                 state

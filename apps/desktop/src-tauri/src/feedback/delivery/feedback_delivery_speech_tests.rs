@@ -80,6 +80,25 @@ fn failed_channel_send_marks_connection_inactive_without_replaying_claimed_feedb
 }
 
 #[test]
+fn foreground_detection_runs_without_the_coordinator_lock() {
+    let delivery = Arc::new(FeedbackDelivery::new(Arc::new(Mutex::new(
+        StartupState::default(),
+    ))));
+    delivery.connect(Channel::new(|_| Ok(()))).unwrap();
+    let probe = Arc::clone(&delivery);
+    let locked = Arc::new(AtomicBool::new(false));
+    let observed = Arc::clone(&locked);
+    delivery
+        .deliver(feedback(), move || {
+            // Production detection waits for the main thread, which may want this lock.
+            observed.fetch_or(probe.feedback.try_lock().is_err(), Ordering::SeqCst);
+            Ok(true)
+        })
+        .unwrap();
+    assert!(!locked.load(Ordering::SeqCst));
+}
+
+#[test]
 fn sessionless_outcomes_preserve_one_owner_and_speech_preferences() {
     let mut coordinator = FeedbackCoordinator::default();
     let (connection, _) = coordinator.connect_frontend().unwrap();
