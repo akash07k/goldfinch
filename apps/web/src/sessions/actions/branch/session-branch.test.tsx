@@ -423,7 +423,7 @@ it("keeps focus and announces completion when fork history loads on retry", asyn
       ],
     });
   await act(async () => {
-    control.current?.show("source", "fork", undefined, () => true);
+    void control.current?.show("source", "fork", undefined, () => true);
   });
   const retry = [...document.querySelectorAll("button")].find(
     (item) => item.textContent === "Retry",

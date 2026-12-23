@@ -281,7 +281,7 @@ export function HandoffReviewDialog({
   onDiscard,
   finalFocus,
 }: {
-  finalFocus: () => HTMLElement | true;
+  finalFocus?: () => HTMLElement | true;
   open: boolean;
   result: HandoffResult;
   continuation: Selection;
