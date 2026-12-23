@@ -131,6 +131,19 @@ export function ProviderEditorModels({
               if (!model || typeof model.id !== "string" || !model.id)
                 return <li key={index}>Invalid model definition; fix it in models.json.</li>;
               const id = model.id;
+              // Saving by ID reaches the chat model, so a shadowed entry has no actions.
+              const shadowed =
+                (model.type ?? "chat") !== "chat" &&
+                custom.some((other) => {
+                  const entry = record(other);
+                  return entry?.id === id && (entry.type ?? "chat") === "chat";
+                });
+              if (shadowed)
+                return (
+                  <li key={`${id}-${index}`}>
+                    {id} ({String(model.type)}); edit this entry in models.json.
+                  </li>
+                );
               return (
                 <li key={`${id}-${index}`}>
                   {typeof model.name === "string" ? model.name : id} ({id}){" "}

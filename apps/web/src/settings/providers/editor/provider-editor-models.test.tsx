@@ -31,7 +31,7 @@ it("discloses discovery before sending and never saves returned models automatic
           provider="local"
           definition={{
             baseUrl: "http://localhost:1234",
-            models: [{ id: "custom" }],
+            models: [{ id: "custom" }, { type: "classifier", id: "custom" }],
             modelOverrides: { managed: {} },
           }}
           busy={false}
@@ -58,6 +58,8 @@ it("discloses discovery before sending and never saves returned models automatic
       "Custom model definitions",
       "Saved model overrides",
     ]);
+    expect(element.querySelectorAll('[aria-label="Edit custom model custom"]')).toHaveLength(1);
+    expect(element.textContent).toContain("custom (classifier); edit this entry in models.json.");
     const add = element.querySelector<HTMLButtonElement>('[aria-label="Add discovered model one"]');
     if (!add) throw new Error("Missing add action");
     await act(async () => add.click());

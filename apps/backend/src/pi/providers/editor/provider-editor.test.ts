@@ -276,6 +276,79 @@ it("removes the empty provider entry when its last model override is removed", a
   }
 });
 
+it("edits the chat model when a decision model shares its ID", async () => {
+  const classifier = {
+    type: "classifier",
+    id: "shared",
+    api: "typesafe-system-one",
+    contextWindow: 32768,
+  };
+  const f = await setup(
+    JSON.stringify({
+      providers: {
+        local: {
+          baseUrl: "http://localhost:1234/v1",
+          api: "openai-completions",
+          apiKey: "EMPTY",
+          models: [classifier, { id: "shared" }],
+        },
+      },
+    }),
+  );
+  try {
+    await f.editor.apply(
+      validateProviderEditorAction({
+        type: "save-model",
+        revision: (await f.editor.load()).revision,
+        provider: "local",
+        model: "shared",
+        target: "custom",
+        create: false,
+        collisionConfirmed: false,
+        fields: { contextWindow: 8192 },
+        sampling: { set: {}, remove: [] },
+      }),
+    );
+    expect(JSON.parse(await readFile(f.path, "utf8")).providers.local.models).toEqual([
+      classifier,
+      { id: "shared", contextWindow: 8192 },
+    ]);
+  } finally {
+    await f.providerSetup.close();
+  }
+});
+
+it("keeps a provider that still configures decision models", async () => {
+  const classifierModelOverrides = { "jev-latest": { name: "Jev" } };
+  const f = await setup(
+    JSON.stringify({
+      providers: {
+        anthropic: {
+          modelOverrides: { example: { contextWindow: 8192 } },
+          classifierModelOverrides,
+        },
+      },
+    }),
+  );
+  try {
+    await f.editor.apply(
+      validateProviderEditorAction({
+        type: "remove-model",
+        revision: (await f.editor.load()).revision,
+        provider: "anthropic",
+        model: "example",
+        target: "override",
+      }),
+    );
+    expect(JSON.parse(await readFile(f.path, "utf8")).providers.anthropic).toEqual({
+      modelOverrides: {},
+      classifierModelOverrides,
+    });
+  } finally {
+    await f.providerSetup.close();
+  }
+});
+
 it("rejects a provider definition that Pi would consider empty", async () => {
   const original = JSON.stringify({ providers: {} });
   const f = await setup(original);

@@ -42,8 +42,13 @@ function checkUrl(value: Json | undefined) {
     throw new ProviderEditorError("Provider base URLs must use HTTP or HTTPS.");
 }
 
+function hasEntries(value: Json | undefined): boolean {
+  return Boolean(
+    value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length,
+  );
+}
+
 function hasProviderConfiguration(provider: ObjectValue): boolean {
-  const overrides = provider.modelOverrides;
   return Boolean(
     provider.baseUrl ||
     provider.headers ||
@@ -52,10 +57,9 @@ function hasProviderConfiguration(provider: ObjectValue): boolean {
     provider.oauth ||
     provider.authHeader !== undefined ||
     (Array.isArray(provider.models) && provider.models.length) ||
-    (overrides &&
-      typeof overrides === "object" &&
-      !Array.isArray(overrides) &&
-      Object.keys(overrides).length),
+    hasEntries(provider.modelOverrides) ||
+    hasEntries(provider.imageModelOverrides) ||
+    hasEntries(provider.classifierModelOverrides),
   );
 }
 
@@ -76,8 +80,12 @@ function models(provider: ObjectValue): ObjectValue[] {
   if (!Array.isArray(provider.models))
     throw new ProviderEditorError("Provider models must be an array.");
   const entries = provider.models.map((value) => object(value, "Each model"));
-  const ids = entries.map((entry) => entry.id);
-  if (ids.some((id) => typeof id !== "string" || !id) || new Set(ids).size !== ids.length)
+  // Pi lets models of different types share an ID.
+  const keys = entries.map((entry) => JSON.stringify([entry.type ?? "chat", entry.id]));
+  if (
+    entries.some((entry) => typeof entry.id !== "string" || !entry.id) ||
+    new Set(keys).size !== entries.length
+  )
     throw new ProviderEditorError("Provider models must have distinct, nonempty IDs.");
   return entries;
 }
@@ -179,7 +187,12 @@ export function createProviderEditor(
             edits.push({ path: base, value: undefined });
           } else {
             const entries = models(provider);
-            const index = entries.findIndex((model) => model.id === action.model);
+            // A chat model takes precedence over another type that shares its ID.
+            let index = entries.findIndex(
+              (model) => model.id === action.model && (model.type ?? "chat") === "chat",
+            );
+            if (index < 0 && !(action.type === "save-model" && action.create))
+              index = entries.findIndex((model) => model.id === action.model);
             const overrides =
               provider.modelOverrides === undefined
                 ? {}
