@@ -3,10 +3,16 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import type { SessionHistory } from "contracts";
+import { loadHistoryText } from "../../conversation/conversation";
 import { announceForeground } from "../../feedback/foreground-announcement";
+import { writeClipboardText } from "../../platform/clipboard";
 import { SessionHistoryDialog } from "./session-history-dialog";
 
 vi.mock("../../feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
+vi.mock("../../conversation/conversation", () => ({
+  loadHistoryText: vi.fn(async () => "full text"),
+}));
+vi.mock("../../platform/clipboard", () => ({ writeClipboardText: vi.fn(async () => true) }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 it("filters and searches Pi history while preserving visible branches and position", async () => {
@@ -153,6 +159,80 @@ it("filters and searches Pi history while preserving visible branches and positi
     expect(announceForeground).not.toHaveBeenCalled();
     await setFilter("all");
     expect(document.querySelector("#history-setting")).not.toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  }
+});
+
+it("copies, finds branch points and filters with keys on a history entry", async () => {
+  const entry = (id: string, parentId: string | null, filters: ("default" | "user-only")[]) => ({
+    id,
+    parentId,
+    label: id,
+    restoresText: false,
+    searchText: id,
+    filters,
+  });
+  const history: SessionHistory = {
+    sessionId: "session",
+    leafId: "answer",
+    latestUserMessageId: "first",
+    entries: [
+      entry("first", null, ["default", "user-only"]),
+      entry("fork", "first", ["default"]),
+      entry("answer", "fork", ["default"]),
+      entry("alternate", "fork", ["default"]),
+    ],
+  };
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const press = async (key: string) =>
+    act(async () => {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true, cancelable: true }),
+      );
+    });
+  const focused = () => document.activeElement?.id;
+  try {
+    await act(async () =>
+      root.render(
+        <SessionHistoryDialog
+          open
+          history={history}
+          loading={false}
+          busy={false}
+          error=""
+          onClose={vi.fn()}
+          onSelect={vi.fn()}
+        />,
+      ),
+    );
+    await act(async () => document.querySelector<HTMLElement>("#history-first")!.focus());
+    await press("ArrowRight");
+    expect(focused()).toBe("history-answer");
+    await press("ArrowRight");
+    expect(focused()).toBe("history-answer");
+    expect(announceForeground).toHaveBeenCalledWith("No later entry with other branches.");
+
+    await press("c");
+    expect(loadHistoryText).toHaveBeenCalledWith("session", "answer");
+    expect(writeClipboardText).toHaveBeenCalledWith("full text");
+    expect(announceForeground).toHaveBeenCalledWith("Entry text copied.");
+
+    vi.useFakeTimers();
+    await press("u");
+    expect(document.querySelectorAll('[role="treeitem"]')).toHaveLength(1);
+    expect(focused()).toBe("history-first");
+    await act(async () => vi.advanceTimersByTime(500));
+    expect(announceForeground).toHaveBeenCalledWith("User messages filter. 1 history entry found.");
+    await press("u");
+    // The other branch stays collapsed.
+    expect(document.querySelectorAll('[role="treeitem"]')).toHaveLength(3);
+    expect(focused()).toBe("history-first");
   } finally {
     await act(async () => root.unmount());
     container.remove();

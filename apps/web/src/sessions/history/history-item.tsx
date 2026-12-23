@@ -16,6 +16,7 @@ export function HistoryItem({
   isExpanded,
   onExpandedChange,
   onSelect,
+  onCopy,
   onEditLabel,
   onRemoveLabel,
 }: {
@@ -26,6 +27,7 @@ export function HistoryItem({
   isExpanded: (id: string) => boolean;
   onExpandedChange: (id: string, expanded: boolean) => void;
   onSelect: (entry: Entry) => void;
+  onCopy: (entry: Entry) => void;
   onEditLabel?: (entry: Entry) => void;
   onRemoveLabel?: (entry: Entry) => void;
 }) {
@@ -56,6 +58,7 @@ export function HistoryItem({
             expanded={isExpanded(node.entry.id)}
             onExpandedChange={(expanded) => onExpandedChange(node.entry.id, expanded)}
             aria-disabled={busy}
+            data-split={others > 0 ? "" : undefined}
             onContextMenuCapture={(event) => {
               if (
                 event.target instanceof Element &&
@@ -104,6 +107,7 @@ export function HistoryItem({
                     isExpanded={isExpanded}
                     onExpandedChange={onExpandedChange}
                     onSelect={onSelect}
+                    onCopy={onCopy}
                     onEditLabel={onEditLabel}
                     onRemoveLabel={onRemoveLabel}
                   />
@@ -139,6 +143,12 @@ export function HistoryItem({
                 Remove label
               </ContextMenu.Item>
             )}
+            <ContextMenu.Item
+              className="cursor-default rounded-sm px-3 py-2 outline-none focus:bg-accent focus:text-accent-foreground"
+              onClick={() => onCopy(node.entry)}
+            >
+              Copy text
+            </ContextMenu.Item>
             <ContextMenu.Item
               className="cursor-default rounded-sm px-3 py-2 outline-none focus:bg-accent focus:text-accent-foreground"
               onClick={() => onSelect(node.entry)}

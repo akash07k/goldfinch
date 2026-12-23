@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { TreeView } from "@primer/react";
 import type { ReadingSettings, SessionHistory } from "contracts";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,13 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { announceForeground } from "../../feedback/foreground-announcement";
 import { HistoryItem } from "./history-item";
+import {
+  adjacentSplit,
+  copyHistoryText,
+  filterForKey,
+  historyFilters,
+  type HistoryFilter,
+} from "./history-keys";
 import { historyTree } from "./history-tree";
 import {
   Dialog,
@@ -18,13 +25,6 @@ import {
 } from "@/components/ui/dialog";
 
 type Entry = SessionHistory["entries"][number];
-const historyFilters = [
-  { value: "default", label: "Default" },
-  { value: "no-tools", label: "No tools" },
-  { value: "user-only", label: "User messages" },
-  { value: "labeled-only", label: "Bookmarked" },
-  { value: "all", label: "All" },
-] as const;
 
 export function SessionHistoryDialog({
   open,
@@ -76,9 +76,11 @@ export function SessionHistoryDialog({
   const hadSearch = useRef(false);
   const resultCount = useRef(0);
   const pendingSearchFeedback = useRef(false);
+  const feedbackPrefix = useRef("");
+  const refocusTree = useRef(false);
   const [summarize, setSummarize] = useState(false);
   const [instructions, setInstructions] = useState("");
-  const [filter, setFilter] = useState<(typeof historyFilters)[number]["value"]>("default");
+  const [filter, setFilter] = useState<HistoryFilter>("default");
   const [filterInitialized, setFilterInitialized] = useState(false);
   const [search, setSearch] = useState("");
   const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(new Map());
@@ -99,6 +101,8 @@ export function SessionHistoryDialog({
       setToggled(new Map());
       hadSearch.current = false;
       pendingSearchFeedback.current = false;
+      feedbackPrefix.current = "";
+      refocusTree.current = false;
       setEditingLabel(undefined);
       setLabelText("");
     }
@@ -121,6 +125,13 @@ export function SessionHistoryDialog({
       tree.current?.querySelector<HTMLElement>('[role="treeitem"]') ??
       close.current
     );
+  }
+  function focusHistory(returning: boolean) {
+    const target = historyFocus(returning);
+    const preferred = historyFocus();
+    // Primer redirects focus entering the tree to its current item.
+    if (target !== preferred && preferred && tree.current?.contains(preferred)) preferred.focus();
+    target?.focus();
   }
   useLayoutEffect(() => {
     const enteringConfirmation = open && confirming && !wasConfirming.current;
@@ -160,12 +171,7 @@ export function SessionHistoryDialog({
             current === dialog ||
             current === confirmationFocus.current
           ) {
-            const target = historyFocus(true);
-            const preferred = historyFocus();
-            // Primer redirects focus entering the tree to its current item.
-            if (target !== preferred && preferred && tree.current?.contains(preferred))
-              preferred.focus();
-            target?.focus();
+            focusHistory(true);
           }
           confirmationFocus.current = null;
           returningEntry.current = undefined;
@@ -232,10 +238,66 @@ export function SessionHistoryDialog({
               : "No history entries.";
       if (!active) hadSearch.current = false;
       pendingSearchFeedback.current = false;
-      announceForeground(message);
+      announceForeground(feedbackPrefix.current + message);
+      feedbackPrefix.current = "";
     }, 500);
     return () => window.clearTimeout(timer);
   }, [open, history, loading, confirming, editingLabel, search, filter]);
+  useLayoutEffect(() => {
+    if (!refocusTree.current) return;
+    refocusTree.current = false;
+    if (tree.current) focusHistory(true);
+    else document.getElementById("history-filter")?.focus();
+  }, [filter]);
+
+  function changeFilter(next: HistoryFilter, announcement = "") {
+    pendingSearchFeedback.current = true;
+    feedbackPrefix.current = announcement;
+    setFilter(next);
+    setToggled(new Map());
+  }
+
+  function treeKeys(event: KeyboardEvent<HTMLDivElement>) {
+    const item = event.target;
+    if (
+      !history ||
+      !(item instanceof HTMLElement) ||
+      item.getAttribute("role") !== "treeitem" ||
+      !event.currentTarget.contains(item) ||
+      !event.ctrlKey ||
+      event.altKey ||
+      event.metaKey ||
+      event.shiftKey
+    )
+      return;
+    const key = event.key.toLowerCase();
+    if (key === "arrowleft" || key === "arrowright") {
+      const earlier = key === "arrowleft";
+      const split = adjacentSplit(event.currentTarget, item, earlier ? -1 : 1);
+      if (split) split.focus();
+      else announceForeground(`No ${earlier ? "earlier" : "later"} entry with other branches.`);
+    } else if (key === "c") {
+      // Selected text keeps the browser's own copy.
+      if (window.getSelection()?.toString()) return;
+      const entry = history.entries.find(
+        (candidate) => `history-${encodeURIComponent(candidate.id)}` === item.id,
+      );
+      if (entry && !event.repeat) void copyHistoryText(history.sessionId, entry.id);
+    } else {
+      const next = filterForKey(key, filter);
+      if (!next) return;
+      if (!busy && !event.repeat) {
+        const announcement = `${historyFilters.find((option) => option.value === next)!.label} filter.`;
+        if (next === filter) announceForeground(announcement);
+        else {
+          refocusTree.current = true;
+          changeFilter(next, `${announcement} `);
+        }
+      }
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  }
 
   return (
     <Dialog
@@ -304,6 +366,7 @@ export function SessionHistoryDialog({
                   onChange={(event) => {
                     if (event.target.value.trim()) hadSearch.current = true;
                     pendingSearchFeedback.current = true;
+                    feedbackPrefix.current = "";
                     setSearch(event.target.value);
                     setToggled(new Map());
                   }}
@@ -323,9 +386,7 @@ export function SessionHistoryDialog({
                       (item) => item.value === event.target.value,
                     );
                     if (!selected) throw new Error("Invalid history filter.");
-                    pendingSearchFeedback.current = true;
-                    setFilter(selected.value);
-                    setToggled(new Map());
+                    changeFilter(selected.value);
                   }}
                 >
                   {historyFilters.map((item) => (
@@ -380,6 +441,7 @@ export function SessionHistoryDialog({
               <div
                 ref={tree}
                 className="max-h-[50vh] overflow-auto"
+                onKeyDownCapture={treeKeys}
                 onFocusCapture={(event) => {
                   if (!(event.target instanceof HTMLElement)) return;
                   const item = event.target.closest('[role="treeitem"]');
@@ -403,6 +465,7 @@ export function SessionHistoryDialog({
                       onExpandedChange={(id, expanded) =>
                         setToggled((current) => new Map(current).set(id, expanded))
                       }
+                      onCopy={(entry) => void copyHistoryText(history.sessionId, entry.id)}
                       onSelect={(entry) => {
                         selectedEntry.current = entry.id;
                         if (summarize)
