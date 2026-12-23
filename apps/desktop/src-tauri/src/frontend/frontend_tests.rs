@@ -23,36 +23,8 @@ fn capability_rejects_other_origins_in_the_main_webview() {
             },
         )
     };
-    for command in [
-        "plugin:desktop|action",
-        "plugin:desktop|prepare_local_backend",
-        "plugin:desktop|select_connection",
-        "plugin:desktop|check_updates",
-        "plugin:desktop|download_update",
-        "plugin:desktop|install_update",
-        "plugin:desktop|open_browser_task_manager",
-        "plugin:desktop|open_provider_url",
-        "plugin:desktop|open_proxy_sign_in",
-        "plugin:desktop|choose_folder",
-        "plugin:desktop|choose_session_file",
-        "plugin:desktop|choose_attachments",
-        "plugin:desktop|clipboard_files",
-        "plugin:desktop|quit_draft_reply",
-        "plugin:desktop|begin_deletion_decision",
-        "plugin:desktop|end_deletion_decision",
-        "plugin:desktop|recycle_session",
-        "plugin:desktop|feedback_connect",
-        "plugin:desktop|feedback_connection_active",
-        "plugin:desktop|feedback_disconnect",
-        "plugin:desktop|feedback_claim",
-        "plugin:desktop|feedback_acknowledge",
-        "plugin:desktop|feedback_remember_ordered",
-        "plugin:desktop|feedback_share_sequence",
-        "plugin:desktop|feedback_latest",
-        "plugin:desktop|feedback_repeat_reply",
-        "plugin:desktop|feedback_provider_presented",
-        "plugin:desktop|feedback_typing",
-    ] {
+    for command in command_names::COMMANDS {
+        let command = &format!("plugin:desktop|{command}");
         assert!(access(command, "http://127.0.0.1:1234/").is_some());
         assert!(access(command, "http://127.0.0.1:4321/").is_none());
         assert!(

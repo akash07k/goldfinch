@@ -52,8 +52,14 @@ it("offers force quit only on the shutdown recovery screen", async () => {
   expect(document.activeElement).toBe(document.getElementById("heading"));
   await vi.advanceTimersByTimeAsync(250);
   expect(toast.hidden).toBe(true);
+  force.focus();
   force.click();
   expect(invoke).toHaveBeenCalledWith("bootstrap_force_quit");
+  expect(document.activeElement).toBe(document.getElementById("heading"));
+  const again = document.getElementById("retry-quit") as HTMLButtonElement;
+  again.focus();
+  again.click();
+  expect(document.activeElement).toBe(document.getElementById("heading"));
   phase = "stopping";
   await vi.advanceTimersByTimeAsync(250);
   expect(document.getElementById("actions")?.hidden).toBe(true);

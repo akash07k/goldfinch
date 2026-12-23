@@ -22,7 +22,10 @@ pub(super) async fn open_proxy_sign_in(
         .parse::<tauri::Url>()
         .map_err(|_| "The backend address is invalid.")?;
     if let Some(existing) = app.get_webview_window(LABEL) {
-        return existing.set_focus().map_err(|error| error.to_string());
+        return existing
+            .unminimize()
+            .and_then(|()| existing.set_focus())
+            .map_err(|error| error.to_string());
     }
     let mut config = app
         .config()

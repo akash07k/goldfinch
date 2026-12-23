@@ -234,9 +234,12 @@ fn speak<'a>(
     let Some((_, backend)) = active.as_ref() else {
         return Ok(SpeechDelivery::NoReader);
     };
-    backend
-        .speak(text, false)
-        .map_err(|error| format!("Cannot request speech from {}: {error}", backend.name()))?;
+    if let Err(error) = backend.speak(text, false) {
+        let message = format!("Cannot request speech from {}: {error}", backend.name());
+        // A restarted reader leaves this connection unusable, so the next request reconnects.
+        *active = None;
+        return Err(message);
+    }
     Ok(SpeechDelivery::Delivered {
         reader: backend.name(),
     })

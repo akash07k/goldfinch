@@ -93,6 +93,11 @@ function showActionError(error) {
   showToast(String(error));
 }
 
+// Keeps focus in the page before the focused button is hidden or disabled.
+function focusHeading() {
+  if (document.hasFocus()) heading.focus();
+}
+
 async function action(command, args) {
   clearToast();
   try {
@@ -155,6 +160,8 @@ async function render(snapshot) {
 retry.addEventListener("click", async () => {
   if (resetConnection) {
     try {
+      setText(heading, "Starting Goldfinch");
+      focusHeading();
       retry.disabled = true;
       localStorage.removeItem(connectionKey);
       resetConnection = false;
@@ -170,15 +177,25 @@ retry.addEventListener("click", async () => {
   lastError = "";
   focusPending = true;
   setText(heading, "Starting Goldfinch");
-  if (document.hasFocus()) heading.focus();
+  focusHeading();
   await action("bootstrap_retry");
 });
-retryQuit.addEventListener("click", () => void action("bootstrap_quit"));
-forceQuit.addEventListener("click", () => void action("bootstrap_force_quit"));
-cancelQuit.addEventListener("click", () => void action("bootstrap_cancel_quit"));
+retryQuit.addEventListener("click", () => {
+  focusHeading();
+  void action("bootstrap_quit");
+});
+forceQuit.addEventListener("click", () => {
+  focusHeading();
+  void action("bootstrap_force_quit");
+});
+cancelQuit.addEventListener("click", () => {
+  focusHeading();
+  void action("bootstrap_cancel_quit");
+});
 logs.addEventListener("click", () => void action("bootstrap_open_logs"));
 settings.addEventListener("click", () => void action("bootstrap_open_settings"));
 quit.addEventListener("click", async () => {
+  focusHeading();
   quit.disabled = true;
   if (!(await action("bootstrap_quit"))) quit.disabled = false;
 });

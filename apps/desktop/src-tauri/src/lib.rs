@@ -166,20 +166,10 @@ pub mod updates;
 pub mod window_owner;
 
 /// Starts the desktop application.
-///
-/// # Panics
-///
-/// On non-Windows platforms, panics if the Tauri application cannot be started.
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(windows)]
     if let Err(error) = desktop_startup::run() {
         desktop_startup::report_failure(&error.to_string());
         std::process::exit(1);
     }
-
-    #[cfg(not(windows))]
-    tauri::Builder::default()
-        .run(tauri::generate_context!())
-        .expect("error while building tauri application");
 }

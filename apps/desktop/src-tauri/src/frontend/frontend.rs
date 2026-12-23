@@ -15,6 +15,8 @@ use crate::{
     startup_state::{StartupPhase, StartupSnapshot},
 };
 
+#[path = "command_names.rs"]
+mod command_names;
 #[path = "connection_frontend.rs"]
 mod connection_frontend;
 #[path = "feedback_frontend.rs"]
@@ -31,6 +33,8 @@ mod provider_browser;
 mod proxy_sign_in;
 #[path = "session_file_frontend.rs"]
 mod session_file_frontend;
+
+pub(crate) use provider_browser::open_link;
 
 /// Creates the desktop frontend command plugin.
 pub fn plugin() -> TauriPlugin<tauri::Wry> {
@@ -89,152 +93,15 @@ fn capability(origin: &str) -> CapabilityBuilder {
     } else {
         capability.remote(format!("{origin}/*")).local(false)
     };
-    capability
-        .permission_scoped(
-            "desktop:allow-action",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-prepare-local-backend",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-select-connection",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-desktop-version",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-check-updates",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-download-update",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-install-update",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-open-browser-task-manager",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-open-provider-url",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-open-proxy-sign-in",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-choose-folder",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-choose-session-file",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-choose-attachments",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-clipboard-files",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-quit-draft-reply",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-begin-deletion-decision",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-end-deletion-decision",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-recycle-session",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-feedback-connect",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-feedback-connection-active",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-feedback-disconnect",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-feedback-claim",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-feedback-acknowledge",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-feedback-remember-ordered",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-feedback-share-sequence",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-feedback-latest",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-feedback-repeat-reply",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-feedback-provider-presented",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
-        .permission_scoped(
-            "desktop:allow-feedback-typing",
-            vec![origin.to_owned()],
-            Vec::<String>::new(),
-        )
+    command_names::COMMANDS
+        .iter()
+        .fold(capability, |capability, command| {
+            capability.permission_scoped(
+                format!("desktop:allow-{}", command.replace('_', "-")),
+                vec![origin.to_owned()],
+                Vec::<String>::new(),
+            )
+        })
 }
 
 #[tauri::command]

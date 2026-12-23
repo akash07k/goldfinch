@@ -61,7 +61,6 @@ windows-sys = { version = "0.101.0", features = [
   "Win32_Security",
   "Win32_Storage_FileSystem",
   "Win32_System_IO",
-  "Win32_System_JobObjects",
   "Win32_System_DataExchange",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_Memory",
@@ -75,3 +74,6 @@ windows-sys = { version = "0.101.0", features = [
 
 [dev-dependencies]
 tauri = { version = "2.13.1", features = ["test"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_System_JobObjects"] }

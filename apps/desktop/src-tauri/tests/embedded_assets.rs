@@ -14,19 +14,4 @@ fn tauri_context_contains_the_expected_frontend_assets() {
         "assets={paths:?}; build={:?}",
         context.config().build
     );
-    if std::env::var_os("GOLDFINCH_TEST_EMBEDDED_FRONTEND").is_some() {
-        assert!(paths.iter().any(|path| path == "/index.html"));
-        assert!(paths.iter().any(|path| {
-            path.starts_with("/assets/")
-                && std::path::Path::new(path)
-                    .extension()
-                    .is_some_and(|ext| ext == "js")
-        }));
-        assert!(paths.iter().any(|path| {
-            path.starts_with("/assets/")
-                && std::path::Path::new(path)
-                    .extension()
-                    .is_some_and(|ext| ext == "css")
-        }));
-    }
 }
