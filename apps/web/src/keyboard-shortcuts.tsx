@@ -138,6 +138,7 @@ export function KeyboardShortcuts({
             <li>
               Alt+': switch between the session tree and the last focused message heading or editor.
             </li>
+            <li>Alt+;: move to the main actions toolbar.</li>
             <li>Ctrl+1 through Ctrl+0: open an individually pinned session.</li>
             <li>Alt+Shift+1 through Alt+Shift+0: open a recently visited session.</li>
             <li>Ctrl+K: open session search and focus its field.</li>

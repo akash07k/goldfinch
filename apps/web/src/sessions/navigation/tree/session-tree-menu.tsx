@@ -9,7 +9,6 @@ export type TreeMenu = {
   items: {
     accelerator: string;
     text: string;
-    hint: string;
     disabled: boolean;
     run: () => void;
   }[];
@@ -78,11 +77,10 @@ export function SessionTreeMenu({
                   key={item.accelerator}
                   className="cursor-default rounded-sm px-3 py-2 outline-none focus:bg-accent focus:text-accent-foreground"
                   data-accelerator={item.accelerator}
-                  aria-keyshortcuts={item.accelerator.toUpperCase()}
                   disabled={item.disabled}
                   onClick={item.run}
                 >
-                  {item.text} <span>{item.hint}</span>
+                  {item.text} ({item.accelerator.toUpperCase()})
                 </ContextMenu.Item>
               ))}
             </ContextMenu.Popup>

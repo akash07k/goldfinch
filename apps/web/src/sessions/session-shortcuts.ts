@@ -8,6 +8,7 @@ type Shortcut =
   | { kind: "pin" }
   | { kind: "new" }
   | { kind: "focus" }
+  | { kind: "toolbar" }
   | { kind: "pinned" | "recent"; index: number };
 
 export function modalOpen() {
@@ -39,13 +40,10 @@ export function sessionShortcutFor(event: KeyboardEvent): Shortcut | undefined {
   const digit =
     /^Digit([0-9])$/.exec(event.code)?.[1] ?? (/^[0-9]$/.test(event.key) ? event.key : undefined);
   const index = digit === "0" ? 9 : digit === undefined ? undefined : Number(digit) - 1;
-  if (
-    event.altKey &&
-    !event.ctrlKey &&
-    !event.shiftKey &&
-    (event.key === "'" || event.code === "Quote")
-  )
-    return { kind: "focus" };
+  if (event.altKey && !event.ctrlKey && !event.shiftKey) {
+    if (event.key === "'" || event.code === "Quote") return { kind: "focus" };
+    if (event.key === ";" || event.code === "Semicolon") return { kind: "toolbar" };
+  }
   if (event.ctrlKey && !event.altKey && !event.shiftKey) {
     if (event.key.toLowerCase() === "p") return { kind: "pin" };
     if (index !== undefined) return { kind: "pinned", index };
@@ -66,7 +64,7 @@ export function sessionShortcutFor(event: KeyboardEvent): Shortcut | undefined {
 
 export function preventShortcutDefault(event: KeyboardEvent) {
   const shortcut = sessionShortcutFor(event);
-  if (shortcut?.kind === "focus" && modalOpen()) return;
+  if ((shortcut?.kind === "focus" || shortcut?.kind === "toolbar") && modalOpen()) return;
   if (shortcut) event.preventDefault();
   return shortcut;
 }
@@ -94,7 +92,9 @@ export function useSessionShortcuts({
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       const shortcut = preventShortcutDefault(event);
-      if (!shortcut || shortcut.kind === "pin" || event.repeat || modalOpen()) return;
+      // App handles "toolbar", which also works with no conversation open.
+      if (!shortcut || shortcut.kind === "pin" || shortcut.kind === "toolbar") return;
+      if (event.repeat || modalOpen()) return;
       if (shortcut.kind === "focus") {
         const tree = document.querySelector<HTMLElement>('[role="tree"][aria-label="Sessions"]');
         if (tree?.contains(document.activeElement)) {

@@ -156,7 +156,7 @@ it("opens actions for the invoked entry without navigating and restores focus on
       "Actions for assistant: Other",
     );
     const remove = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-      (item) => item.textContent === "Remove label",
+      (item) => item.textContent === "Remove label (R)",
     );
     expect(remove?.getAttribute("aria-disabled")).toBe("true");
     await act(async () =>
@@ -191,11 +191,11 @@ it("opens actions for the invoked entry without navigating and restores focus on
       ),
     );
     expect(select).not.toHaveBeenCalled();
-    const go = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-      (item) => item.textContent === "Go to entry",
+    await act(async () =>
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "g", bubbles: true, cancelable: true }),
+      ),
     );
-    expect(go).toBeDefined();
-    await act(async () => go!.click());
     expect(select).toHaveBeenCalledWith(history.entries[1]);
   } finally {
     await act(async () => root.unmount());

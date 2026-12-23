@@ -217,7 +217,7 @@ it("pins directories by context menu without assigning session slots", async () 
     const directory = document.getElementById(`cwd-${encodeURIComponent(cwd)}`);
     if (!directory) throw new Error("Missing directory");
     const directoryMenu = await openMenu(directory);
-    expect(directoryMenu.textContent).toContain("Pin directory... P, (Ctrl+P)");
+    expect(directoryMenu.textContent).toContain("Pin directory... (P)");
     const again = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
     directoryMenu.dispatchEvent(again);
     expect(again.defaultPrevented).toBe(true);
@@ -282,9 +282,9 @@ it("pins saved sessions, exposes slot order and reorders through the context men
     const second = document.getElementById(`session-${encodeURIComponent(sessions[1]!.path)}`)!;
     const empty = document.getElementById(`session-${encodeURIComponent(sessions[2]!.path)}`)!;
     const emptyMenu = await openMenu(empty);
-    expect(emptyMenu.textContent).toContain("Pin session... P, (Ctrl+P)");
-    expect(emptyMenu.textContent).toContain("Rename session... R, (F2 or Ctrl+Shift+U)");
-    expect(emptyMenu.textContent).toContain("Delete session... D, (Delete)");
+    expect(
+      [...emptyMenu.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent),
+    ).toEqual(["Pin session... (P)", "Rename session... (R)", "Delete session... (D)"]);
     expect(
       [...emptyMenu.querySelectorAll<HTMLElement>('[role="menuitem"]')]
         .find((element) => element.textContent?.startsWith("Pin session"))

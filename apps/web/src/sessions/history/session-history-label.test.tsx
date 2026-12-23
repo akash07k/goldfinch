@@ -126,7 +126,7 @@ async function chooseAction(label: string) {
 
 async function editLabel(text: string) {
   await openActions("question");
-  await chooseAction("Edit label");
+  await chooseAction("Edit label (E)");
   const input = document.querySelector<HTMLInputElement>("#history-label");
   if (!input) throw new Error("Missing label input");
   expect(document.activeElement).toBe(input);
@@ -232,7 +232,7 @@ it("adds, edits, removes and reopens labels through the history API", async () =
   );
   await vi.waitFor(() => expect(document.activeElement?.id).toBe("history-question"));
   await openActions("question");
-  await chooseAction("Remove label");
+  await chooseAction("Remove label (R)");
   await vi.waitFor(() =>
     expect(document.body.textContent).toContain("No matching history entries."),
   );

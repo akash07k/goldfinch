@@ -13,6 +13,7 @@ import {
 import { BackendUpdateControls } from "./backend-update-controls";
 import { UpdateSettings } from "./update-settings";
 import { isQuitDraftPaused, subscribeQuitDraft } from "../../platform/quit-draft";
+import { activateMenuAccelerator } from "../../sessions/navigation/tree/session-menu";
 
 export function UpdateMenu({
   desktopAvailable,
@@ -65,22 +66,25 @@ export function UpdateMenu({
             <Menu.Popup
               aria-label="Updates"
               className="rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+              onKeyDownCapture={activateMenuAccelerator}
             >
               {desktopAvailable && (
                 <Menu.Item
                   className="cursor-default rounded-sm px-3 py-2 outline-none focus:bg-accent focus:text-accent-foreground"
+                  data-accelerator="d"
                   onClick={() => (pending.current = "desktop")}
                 >
-                  Desktop updates{desktopUpdateAvailable ? " (update available)" : ""}
+                  Desktop updates{desktopUpdateAvailable ? " (update available)" : ""} (D)
                 </Menu.Item>
               )}
               {!localBackend && (
                 <Menu.Item
                   className="cursor-default rounded-sm px-3 py-2 outline-none focus:bg-accent focus:text-accent-foreground"
+                  data-accelerator="c"
                   onClick={() => (pending.current = "backend")}
                 >
                   Connected backend updates
-                  {available && backendAvailable ? " (update available)" : ""}
+                  {available && backendAvailable ? " (update available)" : ""} (C)
                 </Menu.Item>
               )}
             </Menu.Popup>

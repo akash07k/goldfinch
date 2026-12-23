@@ -222,8 +222,8 @@ pub fn close_to_tray(window: &tauri::Window, event: &WindowEvent) {
 ///
 /// Returns an error if the menu, icon, or tray cannot be created.
 pub fn create_tray(app: &tauri::App) -> Result<(), Box<dyn Error>> {
-    let show = MenuItem::with_id(app, "show", "Show Goldfinch", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit Goldfinch", true, None::<&str>)?;
+    let show = MenuItem::with_id(app, "show", "Show Goldfinch (&S)", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Goldfinch (&Q)", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &quit])?;
     let icon = app
         .default_window_icon()

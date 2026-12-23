@@ -156,6 +156,11 @@ function App() {
         !document.getElementById("conversation-title")
       )
         announceForeground("The session tree is unavailable or empty.");
+      // The toolbar has one Tab stop: the action last used in it.
+      if (shortcut?.kind === "toolbar" && !event.repeat)
+        document
+          .querySelector<HTMLElement>('[role="toolbar"][aria-label="Main actions"] [tabindex="0"]')
+          ?.focus();
     }
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);

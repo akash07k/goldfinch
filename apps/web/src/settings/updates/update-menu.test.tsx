@@ -25,9 +25,9 @@ async function click(text: string) {
 }
 
 it.each([
-  { name: "desktop", available: true, action: "Desktop updates" },
-  { name: "connected backend", available: true, action: "Connected backend updates" },
-  { name: "disconnected backend", available: false, action: "Connected backend updates" },
+  { name: "desktop", available: true, action: "Desktop updates (D)" },
+  { name: "connected backend", available: true, action: "Connected backend updates (C)" },
+  { name: "disconnected backend", available: false, action: "Connected backend updates (C)" },
 ])("provides one working Close button for $name updates", async ({ available, action }) => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ target: "desktop" })));
   const container = document.body.appendChild(document.createElement("div"));
@@ -88,7 +88,7 @@ it("offers the manual backend path to a browser without desktop actions", async 
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     await click("Updates (update available)");
     expect(document.body.textContent).not.toContain("Desktop updates");
-    await click("Connected backend updates (update available)");
+    await click("Connected backend updates (update available) (C)");
     await vi.waitFor(() => {
       expect(document.body.textContent).toContain("Connected backend version 1.2.3");
       expect(document.body.textContent).toContain("standalone backend must be updated manually");
@@ -122,11 +122,11 @@ it("keeps the startup desktop result when its dialog opens and closes", async ()
     );
     await vi.waitFor(() => expect(container.textContent).toContain("Updates (update available)"));
     await click("Updates (update available)");
-    await click("Desktop updates (update available)");
+    await click("Desktop updates (update available) (D)");
     await vi.waitFor(() => expect(document.body.textContent).toContain("Desktop fix"));
     await click("Close");
     await click("Updates (update available)");
-    await click("Desktop updates (update available)");
+    await click("Desktop updates (update available) (D)");
     expect(document.body.textContent).toContain("Desktop fix");
     expect(checkUpdates).toHaveBeenCalledTimes(1);
     expect(downloadUpdate).not.toHaveBeenCalled();
@@ -161,7 +161,7 @@ it("blocks desktop installation while a guarded Quit is in progress", async () =
     );
     await vi.waitFor(() => expect(container.textContent).toContain("Updates (update available)"));
     await click("Updates (update available)");
-    await click("Desktop updates (update available)");
+    await click("Desktop updates (update available) (D)");
     await click("Download update");
     await act(async () =>
       window.dispatchEvent(new CustomEvent("goldfinch:prepare-quit", { detail: "update-test" })),
@@ -207,7 +207,11 @@ it("shows only desktop updates for the local backend without checking it separat
     );
     await click("Updates");
     expect(document.body.textContent).not.toContain("Connected backend updates");
-    await click("Desktop updates");
+    await act(async () =>
+      document
+        .querySelector('[role="menu"]')
+        ?.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true })),
+    );
     await vi.waitFor(() =>
       expect(document.querySelector('[role="dialog"]:not([hidden])')?.textContent).toContain(
         "Desktop version 1.2.3",
@@ -327,7 +331,7 @@ it("discards a pending check when the connected backend changes", async () => {
     );
     expect(container.textContent).not.toContain("update available");
     await click("Updates");
-    await click("Connected backend updates");
+    await click("Connected backend updates (C)");
     await vi.waitFor(() =>
       expect(document.body.textContent).toContain("updates with that desktop"),
     );

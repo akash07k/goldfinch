@@ -3,6 +3,7 @@ import { ContextMenu } from "@base-ui/react/context-menu";
 import { TreeView } from "@primer/react";
 import type { SessionHistory } from "contracts";
 import { cancelIgnoredEscape } from "../../escape-key";
+import { activateMenuAccelerator } from "../navigation/tree/session-menu";
 import { HistoryItem } from "./history-item";
 import type { HistoryRow } from "./history-tree";
 
@@ -116,6 +117,7 @@ export const HistoryTreeView = memo(function HistoryTreeView({
             onClick={(event) => event.stopPropagation()}
             // A menu key can report again after focus has moved here.
             onContextMenu={(event) => event.preventDefault()}
+            onKeyDownCapture={activateMenuAccelerator}
             onKeyDown={(event) => event.stopPropagation()}
           >
             {menu && (
@@ -124,30 +126,34 @@ export const HistoryTreeView = memo(function HistoryTreeView({
                   <>
                     <ContextMenu.Item
                       className={menuItem}
+                      data-accelerator="e"
                       onClick={() => handlers.action("edit", menu.entry.id)}
                     >
-                      Edit label
+                      Edit label (E)
                     </ContextMenu.Item>
                     <ContextMenu.Item
                       className={menuItem}
+                      data-accelerator="r"
                       disabled={!menu.entry.bookmark}
                       onClick={() => handlers.action("remove", menu.entry.id)}
                     >
-                      Remove label
+                      Remove label (R)
                     </ContextMenu.Item>
                   </>
                 )}
                 <ContextMenu.Item
                   className={menuItem}
+                  data-accelerator="c"
                   onClick={() => handlers.action("copy", menu.entry.id)}
                 >
-                  Copy text
+                  Copy text (C)
                 </ContextMenu.Item>
                 <ContextMenu.Item
                   className={menuItem}
+                  data-accelerator="g"
                   onClick={() => handlers.action("select", menu.entry.id)}
                 >
-                  Go to entry
+                  Go to entry (G)
                 </ContextMenu.Item>
               </>
             )}

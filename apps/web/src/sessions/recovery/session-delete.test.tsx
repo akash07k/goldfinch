@@ -244,7 +244,7 @@ it("opens rename from the context menu and returns focus to the tree", async () 
       candidate.textContent?.startsWith("Rename session"),
     );
     if (!rename) throw new Error("Missing context-menu rename action");
-    expect(rename.textContent).toContain("F2");
+    expect(rename.textContent).toBe("Rename session... (R)");
     await act(async () =>
       rename.dispatchEvent(
         new KeyboardEvent("keydown", { key: "r", bubbles: true, cancelable: true }),

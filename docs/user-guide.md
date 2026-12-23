@@ -549,8 +549,9 @@ known or added here. Discovery errors are reported in Session storage.
 
 Use the session context menu to rename, delete, pin, unpin, or reorder pins.
 With the menu open, P pins or unpins, U moves a pin up, N moves it down, R
-renames, and D deletes, when the action is available. In a directory's menu,
-N starts a new session there.
+renames, H opens the history tree, and D deletes, when the action is available.
+In a directory's menu, N starts a new session there and P pins or unpins the
+directory. Each menu item shows its letter in parentheses.
 Directory pins show their sessions in Pinned without assigning individual
 shortcut slots. Only a session with a saved Pi message can be individually
 pinned. Individual pin order determines the first ten numbered slots.
@@ -568,6 +569,7 @@ including while editing text:
 - Ctrl+, opens Settings; Ctrl+K opens session search and focuses its field.
 - Alt+' switches between the session tree and the last focused message heading
   or message editor.
+- Alt+; moves to the main actions toolbar.
 - Ctrl+1 through Ctrl+0 open individually pinned sessions.
 - Alt+Shift+1 through Alt+Shift+0 open recent sessions in visit order,
   excluding the current session.
@@ -944,8 +946,9 @@ The dialog then closes and the message editor receives focus. It stays open if
 you cancel or the change fails.
 
 Focus an entry and press Shift+F10 or the Applications key to edit or remove its
-label, copy its full text, or go to it. Labels require a saved session and show
-when they were added. On a history entry, these keys also work:
+label, copy its full text, or go to it. With that menu open, E edits the label,
+R removes it, C copies the text, and G goes to the entry. Labels require a saved
+session and show when they were added. On a history entry, these keys also work:
 
 - Ctrl+C copies the entry's full text.
 - Ctrl+Left and Ctrl+Right move to the previous or next entry with other
@@ -1039,9 +1042,11 @@ Compatibility checks cannot detect every missing or incompatible file.
 
 The Velopack portable package has separate **Check for updates**,
 **Download update**, and **Install and restart** actions under **Updates**,
-then **Desktop updates**. Goldfinch checks at startup, but downloading and
-installing require explicit action. An automatic check that finds an update
-produces a local notice; an available update is also indicated on **Updates**.
+then **Desktop updates**. With the **Updates** menu open, D opens Desktop
+updates and, on a remote backend, C opens Connected backend updates. Goldfinch
+checks at startup, but downloading and installing require explicit action. An
+automatic check that finds an update produces a local notice; an available
+update is also indicated on **Updates**.
 The dialog shows the selected release notes, when available, and links to the
 complete changelog. Opening the dialog does not repeat the check. The desktop
 channel can follow the installed version, select stable only, or include

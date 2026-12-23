@@ -152,7 +152,7 @@ it("opens the desktop updater from the menu and labels its separate backend vers
     if (!trigger) throw new Error("Missing Updates menu");
     await act(async () => trigger.click());
     const action = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-      (item) => item.textContent === "Desktop updates",
+      (item) => item.textContent === "Desktop updates (D)",
     );
     if (!action) throw new Error("Missing desktop update action");
     await act(async () => action.click());

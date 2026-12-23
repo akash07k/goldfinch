@@ -124,6 +124,38 @@ it("blocks the browser task manager shortcut without consuming Stop", async () =
   }
 });
 
+it("moves to the toolbar with Alt+; unless a dialog is open", async () => {
+  vi.mocked(subscribeFoundation).mockReturnValue(() => {});
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<App />));
+    const press = async () => {
+      const event = new KeyboardEvent("keydown", {
+        key: ";",
+        code: "Semicolon",
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      await act(async () => (document.activeElement ?? document.body).dispatchEvent(event));
+      return event;
+    };
+    const toolbar = container.querySelector('[role="toolbar"][aria-label="Main actions"]');
+    expect((await press()).defaultPrevented).toBe(true);
+    expect(toolbar?.contains(document.activeElement)).toBe(true);
+    const help = document.activeElement as HTMLButtonElement;
+    await act(async () => help.click());
+    expect((await press()).defaultPrevented).toBe(false);
+    expect(document.querySelector('[role="dialog"]')?.contains(document.activeElement)).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.clearAllMocks();
+  }
+});
+
 it("opens shortcut help at the top and restores the invoking focus", async () => {
   vi.mocked(subscribeFoundation).mockReturnValue(() => {});
   const container = document.createElement("div");
