@@ -64,6 +64,7 @@ function Harness({ current = session }: { current?: Session }) {
     isSwitchPaused: () => false,
     readDraft: () => ({ text: "unsent draft", revision: 1 }),
     replaceDraft,
+    messageBox: () => null,
     waitForReceipt: async () => {},
   });
   return (

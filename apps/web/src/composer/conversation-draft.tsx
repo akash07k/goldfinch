@@ -219,6 +219,7 @@ export function ConversationDraft({
       writer.update(draft);
       clearAttachments();
     },
+    messageBox: () => editor.current,
     waitForReceipt: recalls.waitForReceipt,
   });
   const deletionChecks = useRef({ history, recalls, session });

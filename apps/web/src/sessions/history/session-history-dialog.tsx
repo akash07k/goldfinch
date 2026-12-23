@@ -43,6 +43,7 @@ export function SessionHistoryDialog({
   onCancelSummary,
   onSetLabel,
   retry,
+  finalFocus,
 }: {
   open: boolean;
   history?: SessionHistory;
@@ -60,6 +61,7 @@ export function SessionHistoryDialog({
   onCancelSummary?: () => void;
   onSetLabel?: (entry: Entry, label: string) => Promise<boolean>;
   retry?: () => void;
+  finalFocus?: () => HTMLElement | true | null;
 }) {
   const close = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
@@ -311,6 +313,7 @@ export function SessionHistoryDialog({
     >
       <DialogContent
         initialFocus={() => (confirming ? cancel.current : historyFocus())}
+        finalFocus={finalFocus}
         showCloseButton={false}
       >
         <DialogHeader>
@@ -322,7 +325,7 @@ export function SessionHistoryDialog({
               ? confirmationDescription
               : editingLabel
                 ? `Label for ${editingLabel.label}. Clear the text to remove it.`
-                : "Choose a history point to change the active context. Original entries remain in history. Text can be restored, but attachments must be added again. On restart Pi uses the last persisted branch, which may differ from the displayed position."}
+                : "Choose a point to continue from. Nothing is deleted."}
           </DialogDescription>
         </DialogHeader>
         {confirming ? (

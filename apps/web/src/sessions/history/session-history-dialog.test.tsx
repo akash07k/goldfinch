@@ -60,7 +60,7 @@ it("shows branches and current position without navigating until a point is sele
     );
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
     expect(dialog.textContent).toContain("Session history");
-    expect(dialog.textContent).toContain("attachments must be added again");
+    expect(dialog.textContent).toContain("Nothing is deleted.");
     expect(dialog.querySelector('[role="tree"][aria-label="Session history"]')).not.toBeNull();
     expect(dialog.querySelectorAll('[role="treeitem"]')).toHaveLength(2);
     expect(dialog.querySelector("#history-second")?.getAttribute("aria-current")).toBe("true");

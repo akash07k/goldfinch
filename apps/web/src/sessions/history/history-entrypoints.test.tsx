@@ -400,10 +400,7 @@ it("does not navigate when the latest user entry changes after Stop", async () =
       },
     ],
   };
-  vi.mocked(loadSessionHistory)
-    .mockResolvedValueOnce(history)
-    .mockResolvedValueOnce(history)
-    .mockResolvedValueOnce(updated);
+  vi.mocked(loadSessionHistory).mockResolvedValueOnce(history).mockResolvedValueOnce(updated);
   vi.mocked(stopConversationForHistory).mockResolvedValue({ ok: true, stopped: true });
   await render({ ...ready, activity: "streaming", idle: false, canSend: true });
   await shortcut({ altKey: false, shiftKey: false, ctrlKey: true });

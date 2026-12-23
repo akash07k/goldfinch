@@ -26,6 +26,7 @@ type Options = {
   isSwitchPaused: () => boolean;
   readDraft: () => Draft;
   replaceDraft: (text: string) => void;
+  messageBox: () => HTMLElement | null;
   waitForReceipt: (sessionId: string, id: string) => Promise<void>;
 };
 
@@ -62,6 +63,7 @@ export function useSessionHistory(options: Options) {
   const generation = useRef(0);
   const pending = useRef(false);
   const showing = useRef(false);
+  const navigated = useRef(false);
   const confirmation = useRef<((accepted: boolean) => void) | undefined>(undefined);
   const mounted = useRef(true);
   const previousSession = useRef(options.session?.sessionId);
@@ -141,6 +143,7 @@ export function useSessionHistory(options: Options) {
     }
     const request = ++generation.current;
     showing.current = true;
+    navigated.current = false;
     setOpen(true);
     setLoading(true);
     setHistory(undefined);
@@ -173,6 +176,7 @@ export function useSessionHistory(options: Options) {
   async function askToReplace(attachments: string[], shortcut: boolean) {
     if (shortcut) {
       showing.current = true;
+      navigated.current = false;
       setOpen(true);
     }
     setConfirmingAttachments(attachments);
@@ -194,6 +198,11 @@ export function useSessionHistory(options: Options) {
     setConfirming(false);
   }
 
+  function finish() {
+    navigated.current = true;
+    close();
+  }
+
   async function navigate(
     entry: Entry,
     initial: SessionHistory,
@@ -213,25 +222,30 @@ export function useSessionHistory(options: Options) {
           throw new Error("The history selection is no longer active.");
         return selected(initial.sessionId);
       }
-      check();
-      let currentHistory = await loadSessionHistory(initial.sessionId);
-      check();
-      if (
-        currentHistory.sessionId !== initial.sessionId ||
-        currentHistory.leafId !== initial.leafId ||
-        (shortcut && currentHistory.latestUserMessageId !== entry.id) ||
-        !sameEntry(
-          entry,
-          currentHistory.entries.find((item) => item.id === entry.id),
+      function verify(loaded: SessionHistory) {
+        if (
+          loaded.sessionId !== initial.sessionId ||
+          (!stopped && loaded.leafId !== initial.leafId) ||
+          (shortcut && loaded.latestUserMessageId !== entry.id) ||
+          !sameEntry(
+            entry,
+            loaded.entries.find((item) => item.id === entry.id),
+          )
         )
-      )
-        throw new Error(
-          shortcut
-            ? "History changed. Try again."
-            : "History changed. Close and reopen the history tree.",
-        );
+          throw new Error(
+            shortcut
+              ? "History changed. Try again."
+              : "History changed. Close and reopen the history tree.",
+          );
+      }
+      check();
+      // The shortcut has just loaded history; the dialog's copy may be old.
+      let currentHistory = shortcut ? initial : await loadSessionHistory(initial.sessionId);
+      check();
+      verify(currentHistory);
       if (entry.id === currentHistory.leafId) {
         announceForeground("This is the current history position.");
+        finish();
         return;
       }
 
@@ -271,22 +285,12 @@ export function useSessionHistory(options: Options) {
       } else if (!session.idle) {
         throw new Error("Wait for the conversation to finish before navigating history.");
       }
-      currentHistory = await loadSessionHistory(initial.sessionId);
-      check();
-      if (
-        currentHistory.sessionId !== initial.sessionId ||
-        (!stopped && currentHistory.leafId !== initial.leafId) ||
-        (shortcut && currentHistory.latestUserMessageId !== entry.id) ||
-        !sameEntry(
-          entry,
-          currentHistory.entries.find((item) => item.id === entry.id),
-        )
-      )
-        throw new Error(
-          shortcut
-            ? "History changed. Try again."
-            : "History changed. Close and reopen the history tree.",
-        );
+      if (stopped) {
+        currentHistory = await loadSessionHistory(initial.sessionId);
+        check();
+        verify(currentHistory);
+        if (!shortcut) setHistory(currentHistory);
+      }
       if (!recalled && !(await confirmDraft())) {
         if (stopped) {
           const message = "History navigation canceled. Work was stopped; draft kept.";
@@ -347,11 +351,7 @@ export function useSessionHistory(options: Options) {
         return;
       }
       announceForeground(message);
-      if (!shortcut && request === generation.current) {
-        const refreshed = await loadSessionHistory(initial.sessionId);
-        selected(initial.sessionId);
-        if (request === generation.current) setHistory(refreshed);
-      }
+      if (result.status === "navigated" || result.status === "current") finish();
     } catch (failure) {
       const detail = failure instanceof Error ? failure.message : "Cannot navigate history.";
       const message = attemptedStop
@@ -504,6 +504,8 @@ export function useSessionHistory(options: Options) {
     retry,
     close,
     isBusy: () => pending.current,
+    // After a successful choice, closing the dialog leads to the message box.
+    finalFocus: () => (navigated.current ? latest.current.messageBox() : true),
     select,
     editLatest,
     answer,

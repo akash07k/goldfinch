@@ -76,6 +76,7 @@ function Harness({
 }) {
   const [text, setText] = useState("unsent text");
   const draft = useRef({ text: "unsent text", revision: 0 });
+  const messageBox = useRef<HTMLTextAreaElement>(null);
   function update(value: string) {
     draft.current = { text: value, revision: draft.current.revision + 1 };
     setText(value);
@@ -89,6 +90,7 @@ function Harness({
     isSwitchPaused: () => false,
     readDraft: () => ({ ...draft.current, attachments }),
     replaceDraft: update,
+    messageBox: () => messageBox.current,
     waitForReceipt,
   });
   return (
@@ -96,6 +98,7 @@ function Harness({
       <button onClick={() => void navigation.show()}>Open</button>
       <button onClick={() => update("newer draft")}>Edit</button>
       <output>{text}</output>
+      <textarea aria-label="Message" ref={messageBox} />
       <SessionHistoryDialog
         {...navigation}
         onClose={navigation.close}
@@ -183,7 +186,7 @@ it("keeps the draft when an old history navigation finishes under a replacement 
     finish({ sessionId: "session", status: "navigated", leafId: null, editorText: "Old text" }),
   );
   expect(container?.querySelector("output")?.textContent).toBe("unsent text");
-  expect(loadSessionHistory).toHaveBeenCalledTimes(3);
+  expect(loadSessionHistory).toHaveBeenCalledTimes(2);
 });
 
 it("confirms before replacing a draft, and cancellation does not navigate or stop", async () => {
@@ -297,42 +300,17 @@ it("does not stop during compaction", async () => {
   expect(document.body.textContent).toContain("Wait for the conversation");
 });
 
-it("restores confirmed historical text and displays the actual position after extension activity", async () => {
-  const actual: SessionHistory = {
-    ...history,
-    leafId: "extension",
-    latestUserMessageId: null,
-    entries: [
-      ...history.entries,
-      {
-        id: "extension",
-        parentId: null,
-        label: "Extension entry: update",
-        restoresText: false,
-        searchText: "custom update",
-        filters: ["all"],
-      },
-    ],
-  };
-  vi.mocked(loadSessionHistory)
-    .mockResolvedValueOnce(history)
-    .mockResolvedValueOnce(history)
-    .mockResolvedValueOnce(history)
-    .mockResolvedValueOnce(actual);
-  vi.mocked(navigateSessionHistory).mockResolvedValue({
-    sessionId: "session",
-    status: "navigated",
-    leafId: "extension",
-    editorText: "Old text",
-  });
+it("closes history and focuses the message box after restoring historical text", async () => {
   await render();
   await click("Open");
   await select("question");
   await click("Replace text");
   expect(container?.querySelector("output")?.textContent).toBe("Old text");
-  expect(document.body.textContent).toContain(
-    "Current position: Extension entry: update (outside filtered results).",
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await vi.waitFor(() =>
+    expect(document.activeElement).toBe(document.querySelector('[aria-label="Message"]')),
   );
+  expect(loadSessionHistory).toHaveBeenCalledTimes(2);
 });
 
 it("rejects a stale history selection before asking to stop", async () => {
@@ -361,6 +339,7 @@ it("keeps the draft when an extension cancels navigation", async () => {
   expect(announceForeground).toHaveBeenCalledWith(
     "History navigation was canceled by an extension.",
   );
+  expect(document.querySelector('[role="tree"]')).not.toBeNull();
 });
 
 it("does not navigate after Stop or receipt settlement fails", async () => {
