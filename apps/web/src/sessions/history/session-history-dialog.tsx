@@ -6,7 +6,8 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { announceForeground } from "../../feedback/foreground-announcement";
-import { HistoryItem, type HistoryNode } from "./history-item";
+import { HistoryItem } from "./history-item";
+import { historyTree } from "./history-tree";
 import {
   Dialog,
   DialogContent,
@@ -78,6 +79,7 @@ export function SessionHistoryDialog({
   const [filter, setFilter] = useState<(typeof historyFilters)[number]["value"]>("default");
   const [filterInitialized, setFilterInitialized] = useState(false);
   const [search, setSearch] = useState("");
+  const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [editingLabel, setEditingLabel] = useState<Entry>();
   const [labelText, setLabelText] = useState("");
   if (open && history && !filterInitialized) {
@@ -92,6 +94,7 @@ export function SessionHistoryDialog({
       setFilter("default");
       setFilterInitialized(false);
       setSearch("");
+      setToggled(new Map());
       hadSearch.current = false;
       pendingSearchFeedback.current = false;
       setEditingLabel(undefined);
@@ -180,28 +183,17 @@ export function SessionHistoryDialog({
     summarizing,
     editingLabel,
   ]);
-  const { roots, matches } = useMemo(() => {
-    const nearest = new Map<string, HistoryNode | null>();
-    const result: HistoryNode[] = [];
-    const matched = new Set<string>();
+  const { roots, matches, currentId } = useMemo(() => {
     const tokens = search.toLowerCase().split(/\s+/).filter(Boolean);
-    for (const entry of history?.entries ?? []) {
-      const parent = entry.parentId === null ? null : (nearest.get(entry.parentId) ?? null);
-      if (
-        !entry.filters.includes(filter) ||
-        !tokens.every((token) => entry.searchText.toLowerCase().includes(token))
-      ) {
-        nearest.set(entry.id, parent);
-        continue;
-      }
-      const node: HistoryNode = { entry, children: [] };
-      nearest.set(entry.id, node);
-      matched.add(entry.id);
-      if (parent) parent.children.push(node);
-      else result.push(node);
-    }
-    return { roots: result, matches: matched };
+    return historyTree(
+      history ?? { entries: [], leafId: null },
+      (entry) =>
+        entry.filters.includes(filter) &&
+        tokens.every((token) => entry.searchText.toLowerCase().includes(token)),
+    );
   }, [filter, history, search]);
+  // Searching or narrowing the filter opens branches, so matches are not hidden in closed ones.
+  const searching = search.trim() !== "" || filter !== (history?.treeFilterMode ?? "default");
   const emptyMessage =
     open && history && !loading && !confirming && !editingLabel && roots.length === 0
       ? history.entries.length === 0
@@ -230,7 +222,7 @@ export function SessionHistoryDialog({
       const entries = `${count} history ${count === 1 ? "entry" : "entries"}`;
       const message =
         !active && hadSearch.current
-          ? `Search cleared. ${entries} shown.`
+          ? `Search cleared. ${entries}.`
           : count
             ? `${entries} found.`
             : history.entries.length
@@ -311,6 +303,7 @@ export function SessionHistoryDialog({
                     if (event.target.value.trim()) hadSearch.current = true;
                     pendingSearchFeedback.current = true;
                     setSearch(event.target.value);
+                    setToggled(new Map());
                   }}
                 />
                 <FieldDescription id="history-search-description">
@@ -330,6 +323,7 @@ export function SessionHistoryDialog({
                     if (!selected) throw new Error("Invalid history filter.");
                     pendingSearchFeedback.current = true;
                     setFilter(selected.value);
+                    setToggled(new Map());
                   }}
                 >
                   {historyFilters.map((item) => (
@@ -368,7 +362,7 @@ export function SessionHistoryDialog({
               )}
             </FieldGroup>
             <p>
-              {matches.size} history {matches.size === 1 ? "entry" : "entries"} shown.
+              {matches.size} history {matches.size === 1 ? "entry" : "entries"}.
             </p>
             {history.leafId === null && <p>Current position: before the first entry.</p>}
             {history.leafId !== null && !matches.has(history.leafId) && (
@@ -400,8 +394,12 @@ export function SessionHistoryDialog({
                     <HistoryItem
                       key={node.entry.id}
                       node={node}
-                      leafId={history.leafId}
+                      currentId={currentId}
                       busy={busy}
+                      isExpanded={(id) => toggled.get(id) ?? searching}
+                      onExpandedChange={(id, expanded) =>
+                        setToggled((current) => new Map(current).set(id, expanded))
+                      }
                       onSelect={(entry) => {
                         selectedEntry.current = entry.id;
                         if (summarize)

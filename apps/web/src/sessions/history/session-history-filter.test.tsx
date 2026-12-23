@@ -92,7 +92,7 @@ it("filters and searches Pi history while preserving visible branches and positi
         search.dispatchEvent(new Event("input", { bubbles: true }));
       });
     vi.useFakeTimers();
-    expect(document.body.textContent).toContain("4 history entries shown.");
+    expect(document.body.textContent).toContain("4 history entries.");
     expect(search.getAttribute("aria-describedby")).toBe("history-search-description");
     expect(document.getElementById("history-search-description")?.textContent).toContain(
       "first 200 characters",
@@ -101,11 +101,11 @@ it("filters and searches Pi history while preserving visible branches and positi
     expect(document.querySelector("#history-setting")).toBeNull();
     await setFilter("no-tools");
     expect(document.querySelector("#history-tool")).toBeNull();
-    expect(document.querySelector("#history-first #history-alternate")).not.toBeNull();
+    expect(document.querySelector("#history-answer #history-alternate")).not.toBeNull();
     expect(document.querySelector("#history-answer")?.getAttribute("aria-current")).toBe("true");
     await setFilter("user-only");
     expect(document.querySelector("#history-answer")).toBeNull();
-    expect(document.body.textContent).toContain("2 history entries shown.");
+    expect(document.body.textContent).toContain("2 history entries.");
     expect(announceForeground).not.toHaveBeenCalledWith("2 history entries found.");
     await act(async () => vi.advanceTimersByTime(500));
     expect(announceForeground).toHaveBeenCalledWith("2 history entries found.");
@@ -115,17 +115,17 @@ it("filters and searches Pi history while preserving visible branches and positi
     await setSearch("HIDDEN phrase");
     expect(document.querySelector("#history-first")).not.toBeNull();
     expect(document.querySelector("#history-alternate")).toBeNull();
-    expect(document.body.textContent).toContain("1 history entry shown.");
+    expect(document.body.textContent).toContain("1 history entry.");
     expect(announceForeground).not.toHaveBeenCalledWith("1 history entry found.");
     await setSearch("not found");
-    expect(document.body.textContent).toContain("0 history entries shown.");
+    expect(document.body.textContent).toContain("0 history entries.");
     expect(document.body.textContent).toContain("No matching history entries.");
     expect(document.querySelector('[role="status"]')).toBeNull();
     await act(async () => vi.advanceTimersByTime(500));
     expect(announceForeground).toHaveBeenCalledWith("No matching history entries.");
     await setSearch("");
     await act(async () => vi.advanceTimersByTime(500));
-    expect(announceForeground).toHaveBeenCalledWith("Search cleared. 2 history entries shown.");
+    expect(announceForeground).toHaveBeenCalledWith("Search cleared. 2 history entries.");
     await setFilter("labeled-only");
     expect(document.querySelector("#history-alternate")?.textContent).toContain("[milestone]");
     expect(document.querySelectorAll('[role="treeitem"]')).toHaveLength(1);

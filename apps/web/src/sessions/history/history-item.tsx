@@ -1,25 +1,27 @@
 import { useRef, useState } from "react";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { TreeView } from "@primer/react";
-import { EllipsisIcon } from "lucide-react";
 import type { SessionHistory } from "contracts";
-import { Button } from "@/components/ui/button";
 import { cancelIgnoredEscape } from "../../escape-key";
+import type { HistoryNode } from "./history-tree";
 
 type Entry = SessionHistory["entries"][number];
-export type HistoryNode = { entry: Entry; children: HistoryNode[] };
 
 export function HistoryItem({
   node,
-  leafId,
+  currentId,
   busy,
+  isExpanded,
+  onExpandedChange,
   onSelect,
   onEditLabel,
   onRemoveLabel,
 }: {
   node: HistoryNode;
-  leafId: string | null;
+  currentId: string | null;
   busy: boolean;
+  isExpanded: (id: string) => boolean;
+  onExpandedChange: (id: string, expanded: boolean) => void;
   onSelect: (entry: Entry) => void;
   onEditLabel?: (entry: Entry) => void;
   onRemoveLabel?: (entry: Entry) => void;
@@ -32,6 +34,7 @@ export function HistoryItem({
     setAnchorToItem(true);
     setOpen(true);
   }
+  const others = node.children.filter((child) => child.branch).length;
   return (
     <ContextMenu.Root
       open={open}
@@ -46,8 +49,9 @@ export function HistoryItem({
           <TreeView.Item
             ref={item}
             id={`history-${encodeURIComponent(node.entry.id)}`}
-            current={node.entry.id === leafId}
-            defaultExpanded
+            current={node.entry.id === currentId}
+            expanded={isExpanded(node.entry.id)}
+            onExpandedChange={(expanded) => onExpandedChange(node.entry.id, expanded)}
             aria-disabled={busy}
             onContextMenuCapture={(event) => {
               if (
@@ -78,36 +82,21 @@ export function HistoryItem({
               if (!busy) onSelect(node.entry);
             }}
           >
+            {node.branch ? "Other branch: " : ""}
             {node.entry.bookmark
               ? `[${node.entry.bookmark}] ${node.entry.label}`
               : node.entry.label}
-            <TreeView.TrailingVisual>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Actions for ${node.entry.label}`}
-                aria-haspopup="menu"
-                aria-expanded={open}
-                disabled={busy}
-                onMouseDown={(event) => event.preventDefault()}
-                onKeyDown={(event) => event.stopPropagation()}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  openAtItem();
-                }}
-              >
-                <EllipsisIcon />
-              </Button>
-            </TreeView.TrailingVisual>
+            {others > 0 && ` (${others} other ${others === 1 ? "branch" : "branches"})`}
             {node.children.length > 0 && (
               <TreeView.SubTree>
                 {node.children.map((child) => (
                   <HistoryItem
                     key={child.entry.id}
                     node={child}
-                    leafId={leafId}
+                    currentId={currentId}
                     busy={busy}
+                    isExpanded={isExpanded}
+                    onExpandedChange={onExpandedChange}
                     onSelect={onSelect}
                     onEditLabel={onEditLabel}
                     onRemoveLabel={onRemoveLabel}

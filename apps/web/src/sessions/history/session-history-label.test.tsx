@@ -109,9 +109,10 @@ async function click(label: string) {
 
 async function openActions(entryId: string) {
   const entry = document.getElementById(`history-${entryId}`);
-  const button = entry?.querySelector<HTMLButtonElement>('button[aria-label^="Actions for"]');
-  if (!button) throw new Error(`Missing actions for ${entryId}`);
-  await act(async () => button.click());
+  if (!entry) throw new Error(`Missing entry ${entryId}`);
+  await act(async () =>
+    entry.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+  );
 }
 
 async function chooseAction(label: string) {
@@ -198,7 +199,7 @@ it("adds, edits, removes and reopens labels through the history API", async () =
   await vi.waitFor(() => expect(document.activeElement?.id).toBe("history-answer"));
   await act(async () =>
     document.activeElement?.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }),
+      new KeyboardEvent("keydown", { key: "Home", bubbles: true }),
     ),
   );
   expect(document.activeElement?.id).toBe("history-question");

@@ -62,13 +62,22 @@ it("shows branches and current position without navigating until a point is sele
     expect(dialog.textContent).toContain("Session history");
     expect(dialog.textContent).toContain("attachments must be added again");
     expect(dialog.querySelector('[role="tree"][aria-label="Session history"]')).not.toBeNull();
-    expect(dialog.querySelectorAll('[role="treeitem"]')).toHaveLength(3);
+    expect(dialog.querySelectorAll('[role="treeitem"]')).toHaveLength(2);
     expect(dialog.querySelector("#history-second")?.getAttribute("aria-current")).toBe("true");
     await vi.waitFor(() => expect(document.activeElement?.id).toBe("history-second"));
     expect(select).not.toHaveBeenCalled();
+    const second = dialog.querySelector<HTMLElement>("#history-second")!;
+    expect(second.textContent).toContain("assistant: Second (1 other branch)");
+    expect(dialog.querySelector("#history-alternate")).toBeNull();
+    await act(async () =>
+      second.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })),
+    );
+    expect(dialog.querySelector("#history-second #history-alternate")?.textContent).toBe(
+      "Other branch: user: Alternate",
+    );
     await act(async () =>
       document.activeElement?.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }),
+        new KeyboardEvent("keydown", { key: "Home", bubbles: true }),
       ),
     );
     expect(document.activeElement?.id).toBe("history-first");
@@ -94,7 +103,7 @@ it("shows branches and current position without navigating until a point is sele
 it("opens actions for the invoked entry without navigating and restores focus on escape", async () => {
   const history: SessionHistory = {
     sessionId: "session",
-    leafId: "first",
+    leafId: "other",
     latestUserMessageId: "first",
     entries: [
       {
@@ -136,10 +145,12 @@ it("opens actions for the invoked entry without navigating and restores focus on
       ),
     );
     const other = document.querySelector<HTMLElement>("#history-other")!;
-    const button = other.querySelector<HTMLButtonElement>(
-      'button[aria-label="Actions for assistant: Other"]',
-    )!;
-    await act(async () => button.click());
+    await act(async () => {
+      other.focus();
+      other.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ContextMenu", bubbles: true, cancelable: true }),
+      );
+    });
     expect(select).not.toHaveBeenCalled();
     expect(document.querySelector('[role="menu"]')?.getAttribute("aria-label")).toBe(
       "Actions for assistant: Other",
@@ -294,7 +305,7 @@ it("restores the tree after a confirmation when the dialog holds focus during cl
   vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
   const history: SessionHistory = {
     sessionId: "session",
-    leafId: "first",
+    leafId: "other",
     latestUserMessageId: "first",
     entries: [
       {
@@ -345,16 +356,16 @@ it("restores the tree after a confirmation when the dialog holds focus during cl
       dialog.focus();
       vi.advanceTimersByTime(20);
     });
-    expect(document.activeElement?.id).toBe("history-first");
+    expect(document.activeElement?.id).toBe("history-other");
     await render(true, true);
     await render(false, true);
     await render(false, false);
-    const other = document.querySelector<HTMLElement>("#history-other")!;
+    const first = document.querySelector<HTMLElement>("#history-first")!;
     act(() => {
-      other.focus();
+      first.focus();
       vi.advanceTimersByTime(20);
     });
-    expect(document.activeElement).toBe(other);
+    expect(document.activeElement).toBe(first);
     await render(true, true);
     await render(false, true);
     await render(false, false);
