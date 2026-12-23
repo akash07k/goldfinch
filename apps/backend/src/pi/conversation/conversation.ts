@@ -310,6 +310,14 @@ export function createConversation(
                       message: "Compaction canceled. Queued messages may start new work.",
                       level: "info",
                     });
+                  } else if (event.event.errorMessage && event.event.reason !== "manual") {
+                    // Manual compaction failures are already reported by the command itself.
+                    send({
+                      type: "conversation-notice",
+                      sessionId,
+                      message: event.event.errorMessage,
+                      level: "error",
+                    });
                   }
                   flushCompactionQueue(
                     record,

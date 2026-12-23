@@ -207,6 +207,23 @@ it("preserves an interrupted compaction delivery when Stop catches preflight", a
   }
 });
 
+it("reports a failed automatic compaction", async () => {
+  const f = await setup(true);
+  try {
+    const { fauxAssistantMessage } = await loadFaux();
+    const overflow = () =>
+      fauxAssistantMessage("", { stopReason: "error", errorMessage: "too many tokens" });
+    // Factories, so each reply is stamped after the previous compaction.
+    f.provider.setResponses([overflow, overflow]);
+    f.release();
+    await f.conversation.prompt(f.manager.getSessionId(), "initial").catch(() => {});
+    await waitFor(() => f.compactionEvents.length > 1);
+    expect(f.notices).toContainEqual(expect.stringContaining("Context overflow recovery failed"));
+  } finally {
+    await f.close();
+  }
+});
+
 it("delivers compaction messages into Pi's overflow retry", async () => {
   const f = await setup(true);
   try {
