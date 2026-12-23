@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { cancelIgnoredEscape } from "../../../escape-key";
 import { activateMenuAccelerator } from "./session-menu";
@@ -26,7 +26,6 @@ export function SessionTreeMenu({
   const [target, setTarget] = useState<TreeRow>();
   const [open, setOpen] = useState(false);
   const row = useRef<HTMLElement>(null);
-  const descriptionId = useId();
   const menu = target && menuFor(target);
   // Close for good when the row loses its actions, so the menu does not reappear later.
   if (open && !menu) setOpen(false);
@@ -66,16 +65,14 @@ export function SessionTreeMenu({
           <ContextMenu.Positioner>
             <ContextMenu.Popup
               aria-label={menu.label}
-              aria-describedby={descriptionId}
               className="rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
               finalFocus={() => (row.current?.isConnected ? row.current : true)}
               onClick={(event) => event.stopPropagation()}
+              // A menu key can report again after focus has moved here.
+              onContextMenu={(event) => event.preventDefault()}
               onKeyDownCapture={activateMenuAccelerator}
               onKeyDown={(event) => event.stopPropagation()}
             >
-              <div id={descriptionId} role="presentation">
-                Parenthesized shortcuts apply in the session tree.
-              </div>
               {menu.items.map((item) => (
                 <ContextMenu.Item
                   key={item.accelerator}

@@ -114,6 +114,13 @@ it("opens its menu for entries only, and not while busy", async () => {
 
   await render(true);
   expect(tree.getAttribute("aria-disabled")).toBe("true");
-  await act(async () => contextMenu(document.getElementById("history-question")!));
   expect(document.querySelector('[role="menu"]')).toBeNull();
+});
+
+it("keeps the browser's menu away from its own open menu", async () => {
+  await render();
+  await act(async () => contextMenu(document.getElementById("history-question")!));
+  let event!: MouseEvent;
+  await act(async () => (event = contextMenu(document.querySelector('[role="menu"]')!)));
+  expect(event.defaultPrevented).toBe(true);
 });

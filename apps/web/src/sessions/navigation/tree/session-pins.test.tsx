@@ -218,9 +218,9 @@ it("pins directories by context menu without assigning session slots", async () 
     if (!directory) throw new Error("Missing directory");
     const directoryMenu = await openMenu(directory);
     expect(directoryMenu.textContent).toContain("Pin directory... P, (Ctrl+P)");
-    expect(directoryMenu.textContent).toContain(
-      "Parenthesized shortcuts apply in the session tree.",
-    );
+    const again = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    directoryMenu.dispatchEvent(again);
+    expect(again.defaultPrevented).toBe(true);
     await act(async () =>
       directoryMenu.dispatchEvent(
         new KeyboardEvent("keydown", { key: "p", bubbles: true, cancelable: true }),

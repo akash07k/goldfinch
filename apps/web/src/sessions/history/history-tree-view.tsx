@@ -114,6 +114,8 @@ export const HistoryTreeView = memo(function HistoryTreeView({
               menu?.item.isConnected && !menu.item.closest("[hidden]") ? menu.item : false
             }
             onClick={(event) => event.stopPropagation()}
+            // A menu key can report again after focus has moved here.
+            onContextMenu={(event) => event.preventDefault()}
             onKeyDown={(event) => event.stopPropagation()}
           >
             {menu && (
