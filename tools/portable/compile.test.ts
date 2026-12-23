@@ -2,14 +2,14 @@ import { afterAll, afterEach, beforeEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { once } from "node:events";
-import { copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import { join, resolve } from "node:path";
 import { validateBackendControl, validateConversationEvent } from "../../packages/contracts/src";
 import { encodeFrame, FrameDecoder } from "../../apps/backend/src/control/frame";
 import { assertIsolatedProject } from "../../apps/backend/src/pi/test-fixture";
 import { inspectArtifact, inspectionBuildPaths } from "../release/inspect";
-import { inTestDirectory, isolateTestTemp, testTempRoot } from "../test-temp";
+import { inTestDirectory, isolateTestTemp, removeTestDirectory, testTempRoot } from "../test-temp";
 import { compileBackend } from "./compile";
 
 const fixtures: string[] = [];
@@ -32,13 +32,13 @@ beforeEach(() => {
 });
 afterEach(async () => {
   try {
-    for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
+    for (const root of fixtures.splice(0)) await removeTestDirectory(root);
   } finally {
     restoreTemp();
   }
 });
 afterAll(async () => {
-  if (sharedOutput) await rm(sharedOutput, { recursive: true, force: true });
+  if (sharedOutput) await removeTestDirectory(sharedOutput);
 });
 
 it("reports an unavailable Pi installation without installing it", async () => {

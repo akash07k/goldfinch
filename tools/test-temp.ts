@@ -1,4 +1,5 @@
 import { mkdirSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -23,6 +24,21 @@ export function isolateTestTemp() {
       else process.env[key] = value;
     });
   };
+}
+
+// Windows can keep a folder busy for a moment after the processes using it exit.
+// Bun ignores rm's maxRetries, so retry here.
+export async function removeTestDirectory(path: string) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await rm(path, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      const code = error instanceof Error && "code" in error ? error.code : undefined;
+      if (attempt === 100 || (code !== "EBUSY" && code !== "EPERM")) throw error;
+      await Bun.sleep(100);
+    }
+  }
 }
 
 export async function inTestDirectory<T>(directory: string, operation: () => Promise<T>) {
