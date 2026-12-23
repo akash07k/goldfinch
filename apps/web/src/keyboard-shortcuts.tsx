@@ -141,7 +141,9 @@ export function KeyboardShortcuts({
             <li>Ctrl+1 through Ctrl+0: open an individually pinned session.</li>
             <li>Alt+Shift+1 through Alt+Shift+0: open a recently visited session.</li>
             <li>Ctrl+K: open session search and focus its field.</li>
-            <li>Ctrl+N: choose a working directory for a new session.</li>
+            <li>
+              {hasDesktop() ? "Ctrl+N" : "Alt+N"}: choose a working directory for a new session.
+            </li>
             <li>
               Alt+B: browse for files or folders in the active dialog or focused action section.
             </li>

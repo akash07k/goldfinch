@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { OpenConversation, SessionDiscovery, SessionVisit } from "contracts";
 import { announceForeground } from "../feedback/foreground-announcement";
+import { hasDesktop } from "../platform/desktop-detection";
 import { sessionPathKey } from "./session-path";
 
 type Shortcut =
@@ -47,9 +48,17 @@ export function sessionShortcutFor(event: KeyboardEvent): Shortcut | undefined {
     return { kind: "focus" };
   if (event.ctrlKey && !event.altKey && !event.shiftKey) {
     if (event.key.toLowerCase() === "p") return { kind: "pin" };
-    if (event.key.toLowerCase() === "n") return { kind: "new" };
     if (index !== undefined) return { kind: "pinned", index };
   }
+  // Browsers keep Ctrl+N for a new window, so browser clients use Alt+N.
+  const desktop = hasDesktop();
+  if (
+    event.ctrlKey === desktop &&
+    event.altKey !== desktop &&
+    !event.shiftKey &&
+    event.key.toLowerCase() === "n"
+  )
+    return { kind: "new" };
   if (event.altKey && event.shiftKey && !event.ctrlKey && index !== undefined) {
     return { kind: "recent", index };
   }

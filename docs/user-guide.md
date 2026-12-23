@@ -529,11 +529,12 @@ decisions, stop Goldfinch and Pi CLI, back up the trust file named in the
 error, and reconcile the entries for that directory to the intended decision
 without changing unrelated entries. Reopen the applications afterward.
 
-New session and Ctrl+N open a working-directory choice, prefilled with the
-current directory when available. Browse for a local folder or enter a path
-on the selected remote backend, then choose Start. A directory's session-tree
-menu also offers New session here. These actions create a separate session and
-do not change the existing session's working directory.
+New session and Ctrl+N (Alt+N in a browser) open a working-directory choice,
+prefilled with the current directory when available. Browse for a local folder
+or enter a path on the selected remote backend, then choose Start. A
+directory's session-tree menu also offers New session here. These actions
+create a separate session and do not change the existing session's working
+directory.
 
 The Sessions tree groups discovered Pi sessions by working directory.
 Use arrow keys to browse and Enter to open a session. Search filters the
@@ -570,7 +571,8 @@ including while editing text:
 - Ctrl+1 through Ctrl+0 open individually pinned sessions.
 - Alt+Shift+1 through Alt+Shift+0 open recent sessions in visit order,
   excluding the current session.
-- Ctrl+N chooses a working directory for a new session.
+- Ctrl+N in the desktop app, or Alt+N in a browser, chooses a working directory
+  for a new session. Browsers keep Ctrl+N for a new window.
 - Alt+B chooses the applicable file or folder, Alt+S starts the applicable
   action, and Alt+C cancels the applicable action in the active dialog or
   focused action section. Otherwise Alt+C moves to the message editor.
@@ -656,7 +658,8 @@ In Settings under Composer, use Send shortcut and Save composer to switch to
 Ctrl+Enter for sending. Choose whether normal Send and the configured send
 key steer or queue a follow-up while a response is active; the default is
 Steer. Explicit Steer and Follow-up actions remain available while busy.
-Ctrl+Q sends an explicit follow-up, and idle sends are normal. Additional sends
+Ctrl+Q sends an explicit follow-up, and idle sends are normal. In Firefox on
+Linux, Ctrl+Q quits the browser, so use the Follow-up button there. Additional sends
 are unavailable during startup or prompt preflight, and while input is pending.
 Messages sent during compaction are queued for delivery afterward. Pi extension commands
 may run immediately instead of being queued. Pending queues are shown in the

@@ -33,6 +33,7 @@ import {
 } from "../sessions/actions/handoff/session-handoff";
 import { useQuickSessionCommand } from "../sessions/actions/session-quick-commands";
 import { isQuitDraftPaused } from "../platform/quit-draft";
+import { hasDesktop } from "../platform/desktop-detection";
 import { ConversationDraft } from "../composer/conversation-draft";
 import { useFrontendDrafts } from "../composer/draft/frontend-drafts";
 import {
@@ -386,7 +387,7 @@ export function ConversationView({
                 render={<Button id="new-session" type="button" />}
                 disabled={!canSwitch}
                 focusableWhenDisabled={false}
-                aria-keyshortcuts={canSwitch ? "Control+N" : undefined}
+                aria-keyshortcuts={canSwitch ? (hasDesktop() ? "Control+N" : "Alt+N") : undefined}
                 onClick={newSession.show}
               >
                 New session

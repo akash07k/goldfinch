@@ -13,6 +13,7 @@ import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
 import { chooseWorkingDirectory } from "../platform/platform";
 import type { TranscriptMessage } from "../transcript/data/transcript-messages";
+import { sessionShortcutFor } from "./session-shortcuts";
 
 vi.mock("../conversation/conversation", () => ({
   loadConversationSelection: vi.fn(),
@@ -302,7 +303,19 @@ it("reports a failed shortcut switch without losing the selected draft", async (
   expect(announceForeground).not.toHaveBeenCalledWith("Session 2 opened.");
 });
 
-it("opens the new-session dialog with Ctrl+N and leaves modal, repeated and composition input alone", async () => {
+it("uses Ctrl+N in the desktop app and Alt+N in a browser", () => {
+  const kind = (modifiers: KeyboardEventInit) =>
+    sessionShortcutFor(new KeyboardEvent("keydown", { key: "n", ...modifiers }))?.kind;
+  expect([kind({ altKey: true }), kind({ ctrlKey: true })]).toEqual(["new", undefined]);
+  vi.stubGlobal("__TAURI__", { core: { invoke: vi.fn() } });
+  try {
+    expect([kind({ altKey: true }), kind({ ctrlKey: true })]).toEqual([undefined, "new"]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("opens the new-session dialog with Alt+N and leaves modal, repeated and composition input alone", async () => {
   const { editor } = await setup();
   const dialog = document.createElement("div");
   dialog.setAttribute("role", "dialog");
@@ -310,25 +323,25 @@ it("opens the new-session dialog with Ctrl+N and leaves modal, repeated and comp
   dialog.append(input);
   document.body.append(dialog);
   try {
-    expect((await press(input, { key: "n", ctrlKey: true })).defaultPrevented).toBe(true);
+    expect((await press(input, { key: "n", altKey: true })).defaultPrevented).toBe(true);
     await press(editor, { key: "2", code: "Digit2", ctrlKey: true, repeat: true });
     expect(openConversation).not.toHaveBeenCalled();
   } finally {
     dialog.remove();
   }
   expect(
-    (await press(editor, { key: "n", ctrlKey: true, isComposing: true })).defaultPrevented,
+    (await press(editor, { key: "n", altKey: true, isComposing: true })).defaultPrevented,
   ).toBe(false);
-  expect((await press(editor, { key: "n", ctrlKey: true, repeat: true })).defaultPrevented).toBe(
+  expect((await press(editor, { key: "n", altKey: true, repeat: true })).defaultPrevented).toBe(
     true,
   );
   expect(openConversation).not.toHaveBeenCalled();
-  await press(editor, { key: "n", ctrlKey: true });
+  await press(editor, { key: "n", altKey: true });
   expect(openConversation).not.toHaveBeenCalled();
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain(cwd);
 });
 
-it("opens the directory choice with Ctrl+N when no session is selected", async () => {
+it("opens the directory choice with Alt+N when no session is selected", async () => {
   vi.mocked(loadConversationSelection).mockResolvedValue(null);
   vi.mocked(loadSessionVisits).mockResolvedValue([]);
   vi.mocked(chooseWorkingDirectory).mockResolvedValue(null);
@@ -338,7 +351,7 @@ it("opens the directory choice with Ctrl+N when no session is selected", async (
   await act(async () => root?.render(<ConversationView session={null} connected />));
   const create = container.querySelector<HTMLButtonElement>("#new-session");
   expect(create?.disabled).toBe(false);
-  await press(create!, { key: "n", ctrlKey: true });
+  await press(create!, { key: "n", altKey: true });
   expect(chooseWorkingDirectory).not.toHaveBeenCalled();
   const browse = [...document.querySelectorAll("button")].find(
     (button) => button.textContent === "Browse...",

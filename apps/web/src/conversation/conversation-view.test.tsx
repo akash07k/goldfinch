@@ -553,7 +553,7 @@ it("honors the configured shortcut, IME and busy-send behavior", async () => {
     [...document.querySelectorAll("button")]
       .find((item) => item.textContent === "New session")
       ?.getAttribute("aria-keyshortcuts"),
-  ).toBe("Control+N");
+  ).toBe("Alt+N");
   expect((await press(editor, {})).defaultPrevented).toBe(false);
   expect((await press(editor, { shiftKey: true })).defaultPrevented).toBe(false);
   expect((await press(editor, { ctrlKey: true, isComposing: true })).defaultPrevented).toBe(false);

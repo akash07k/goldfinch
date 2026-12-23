@@ -290,7 +290,7 @@ it("allows entering a remote backend directory for the first session", async () 
   expect(switchSession).toHaveBeenCalledWith({ cwd: "/srv/first" });
 });
 
-it("opens the directory choice for a first local session with Ctrl+N", async () => {
+it("opens the directory choice for a first local session with Alt+N", async () => {
   vi.mocked(loadConversationSelection).mockResolvedValue(null);
   vi.mocked(loadSessionVisits).mockResolvedValue([]);
   vi.mocked(chooseWorkingDirectory).mockResolvedValue("C:\\first");
@@ -301,7 +301,7 @@ it("opens the directory choice for a first local session with Ctrl+N", async () 
   await act(async () => root?.render(<ConversationView session={null} connected />));
   const shortcut = new KeyboardEvent("keydown", {
     key: "n",
-    ctrlKey: true,
+    altKey: true,
     bubbles: true,
     cancelable: true,
   });
