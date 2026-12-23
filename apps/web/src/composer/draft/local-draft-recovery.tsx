@@ -11,10 +11,13 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
+import { announceForeground } from "../../feedback/foreground-announcement";
 import { toastForeground } from "../../feedback/foreground-toast";
 import { pauseDeletionDraft } from "../../sessions/recovery/deletion-draft";
+import { sessionPathKey } from "../../sessions/session-path";
+import { useRetryFocus } from "../../settings/use-retry-focus";
 import { useFrontendDrafts } from "./frontend-drafts";
-import type { createLocalDrafts } from "./local-drafts";
+import type { createLocalDrafts, StoredDraft } from "./local-drafts";
 import type { RemoteDraft } from "./draft-coordination";
 import { RemoteDraftDelete } from "./remote-draft-delete";
 
@@ -35,7 +38,6 @@ function createDraftReview(
     drafts: [],
     error: "",
   };
-  let signature = "";
   let loaded = false;
   const listeners = new Set<() => void>();
   function snapshot(reload = false) {
@@ -45,24 +47,40 @@ function createDraftReview(
     try {
       if (!store) throw new Error("Local draft storage is unavailable.");
       const drafts = store.list();
-      const next = JSON.stringify(drafts);
-      if (signature !== next || state.error) state = { drafts, error: "" };
-      signature = next;
+      if (state.error || JSON.stringify(state.drafts) !== JSON.stringify(drafts))
+        state = { drafts, error: "" };
     } catch (failure) {
       const error = failure instanceof Error ? failure.message : String(failure);
       if (state.error !== error) state = { ...state, error };
     }
     return state;
   }
-  function refresh() {
+  // Typing saves on every key, so only that draft is updated, without reading the others.
+  function update({ frontendId, selection }: StoredDraft) {
+    if (state.error) return false;
+    const path = sessionPathKey(selection.sessionFile);
+    const index = state.drafts.findIndex(
+      (draft) =>
+        draft.frontendId === frontendId && sessionPathKey(draft.selection.sessionFile) === path,
+    );
+    // Storage decides where a new draft is listed, so it needs a full read.
+    if (index < 0) return !selection.draft;
+    const drafts = selection.draft
+      ? state.drafts.with(index, { frontendId, selection })
+      : state.drafts.toSpliced(index, 1);
+    state = { drafts, error: "" };
+    return true;
+  }
+  function changed(saved?: StoredDraft) {
     const hadDrafts = state.drafts.length > 0;
-    snapshot(true);
+    if (!saved || !update(saved)) snapshot(true);
     if (hadDrafts && !state.error && !state.drafts.length) focusAfterRemoval();
     listeners.forEach((listener) => listener());
   }
+  const refresh = () => changed();
   function subscribe(listener: () => void) {
     listeners.add(listener);
-    const unsubscribe = store?.subscribe(refresh);
+    const unsubscribe = store?.subscribe(changed);
     window.addEventListener("storage", refresh);
     // Catch changes made between the first render and subscribing.
     refresh();
@@ -93,11 +111,31 @@ export function LocalDraftRecovery() {
   const [committing, setCommitting] = useState(false);
   const activeDelete = useRef<DeleteOperation | undefined>(undefined);
   const deleteTrigger = useRef<HTMLButtonElement>(null);
+  const reviewTrigger = useRef<HTMLButtonElement>(null);
+  const keepFocus = useRetryFocus(
+    () => reviewTrigger.current ?? document.getElementById("notifications-trigger"),
+  );
   const { drafts, error } = useSyncExternalStore(
     review.subscribe,
     review.snapshot,
     review.snapshot,
   );
+
+  function retry(button: HTMLElement) {
+    keepFocus(button);
+    const previous = review.snapshot().error;
+    review.refresh();
+    const next = review.snapshot();
+    if (!next.error)
+      announceForeground(
+        next.drafts.length
+          ? `Saved local drafts loaded: ${next.drafts.length}.`
+          : "No saved local drafts.",
+      );
+    // The alert speaks a new error by itself, but not a repeated one.
+    else if (next.error === previous)
+      announceForeground(`Cannot refresh local drafts: ${next.error}`);
+  }
 
   function cancelDelete() {
     if (activeDelete.current?.committing) return;
@@ -141,6 +179,7 @@ export function LocalDraftRecovery() {
         }
         operation.committing = true;
         setCommitting(true);
+        announceForeground("Finishing deletion...");
         await prepared.commit();
         if (activeDelete.current !== operation) return;
         review.refresh();
@@ -165,14 +204,17 @@ export function LocalDraftRecovery() {
     <div id={id}>
       {error && <p role="alert">Cannot refresh local drafts: {error}</p>}
       {!drafts.length && error && (
-        <Button type="button" onClick={review.refresh}>
+        <Button type="button" onClick={(event) => retry(event.currentTarget)}>
           Retry local draft storage
         </Button>
       )}
       {!target && deleteError && <p role="alert">Cannot delete saved draft: {deleteError}</p>}
       {drafts.length > 0 && (
         <Collapsible onOpenChange={(open) => open && review.refresh()}>
-          <CollapsibleTrigger render={<Button type="button" variant="outline" />}>
+          <CollapsibleTrigger
+            ref={reviewTrigger}
+            render={<Button type="button" variant="outline" />}
+          >
             Review saved local drafts
           </CollapsibleTrigger>
           <CollapsibleContent>
@@ -265,7 +307,7 @@ export function LocalDraftRecovery() {
             </DialogDescription>
           </DialogHeader>
           {deleteError && <p role="alert">Cannot delete saved draft: {deleteError}</p>}
-          {committing && <p role="status">Finishing deletion...</p>}
+          {committing && <p>Finishing deletion...</p>}
           <DialogFooter>
             <Button
               type="button"

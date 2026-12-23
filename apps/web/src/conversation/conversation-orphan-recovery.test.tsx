@@ -52,8 +52,12 @@ it("reports an unsent-draft lookup failure and allows retry", async () => {
       item.textContent?.includes("Retry checking drafts"),
     );
     if (!retry) throw new Error("Missing draft retry");
+    retry.focus();
     await act(async () => retry.click());
     expect(container.textContent).not.toContain("Cannot check unsent drafts");
+    expect(document.activeElement).toBe(
+      container.querySelector('section[aria-labelledby="conversation-title"]'),
+    );
   } finally {
     await act(async () => root.unmount());
     container.remove();

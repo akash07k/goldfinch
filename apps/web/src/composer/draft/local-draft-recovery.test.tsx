@@ -73,7 +73,7 @@ it("shows draft review only while this backend has saved drafts, including cross
   }
 });
 
-it("reads the saved drafts again only after a change, not on each render", async () => {
+it("reads the saved drafts again only after a change, not on each render or keystroke", async () => {
   const current = createLocalDrafts(memoryStorage(), "backend", "current");
   const list = vi.spyOn(current, "list");
   const container = document.body.appendChild(document.createElement("div"));
@@ -90,6 +90,11 @@ it("reads the saved drafts again only after a change, not on each render", async
     expect(list).not.toHaveBeenCalled();
     await act(async () => current.save(selection));
     expect(list).toHaveBeenCalledTimes(1);
+    await act(async () => container.querySelector("button")?.click());
+    list.mockClear();
+    await act(async () => current.save({ ...selection, draft: "typed more" }));
+    expect(container.querySelector("textarea")?.value).toBe("typed more");
+    expect(list).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -586,12 +591,21 @@ it("reports storage errors and lets the user retry reading", async () => {
       (item) => item.textContent === "Retry local draft storage",
     );
     if (!refresh) throw new Error("Missing refresh control");
+    const notify = vi.fn();
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    Object.defineProperty(document, "ariaNotify", { configurable: true, value: notify });
+    refresh.focus();
+    await act(async () => refresh.click());
+    expect(notify).toHaveBeenCalledWith("Cannot refresh local drafts: Storage blocked");
     list.mockRestore();
     await act(async () => refresh.click());
+    expect(notify).toHaveBeenLastCalledWith("Saved local drafts loaded: 1.");
+    expect(document.activeElement?.textContent).toBe("Review saved local drafts");
     await act(async () => container.querySelector("button")?.click());
     expect(container.querySelector("textarea")?.value).toBe(selection.draft);
     expect(container.textContent).not.toContain("Storage blocked");
   } finally {
+    Reflect.deleteProperty(document, "ariaNotify");
     await act(async () => root.unmount());
     container.remove();
   }

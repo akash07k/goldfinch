@@ -1,0 +1,73 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createDraftRoot as createRoot } from "./test-support/draft-root";
+import { expect, it, vi } from "vite-plus/test";
+import { defaultSettings, type ConversationEvent } from "contracts";
+import App from "./App";
+import { subscribeFoundation } from "./platform/foundation";
+import { loadConversationSelection } from "./conversation/conversation";
+import { announceForeground } from "./feedback/foreground-announcement";
+
+vi.mock("./platform/foundation", () => ({ subscribeFoundation: vi.fn() }));
+vi.mock("./platform/platform", () => ({
+  desktopAction: vi.fn().mockRejectedValue(new Error("unavailable")),
+  desktopStatus: vi.fn(),
+  hasDesktop: () => false,
+  chooseWorkingDirectory: vi.fn(),
+}));
+vi.mock("./conversation/conversation", () => ({
+  loadConversationSelection: vi.fn(),
+  loadSessionVisits: vi.fn().mockResolvedValue([]),
+  openConversation: vi.fn(),
+  stopConversation: vi.fn(),
+  respondToInput: vi.fn(),
+}));
+vi.mock("./feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
+vi.mock("./feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
+vi.mock("./settings/settings-api", () => ({
+  loadSoundThemes: vi.fn().mockResolvedValue([]),
+  saveAccessibility: vi.fn(),
+}));
+vi.mock("./settings/providers/provider-api", () => ({
+  loadProviderSetup: vi.fn().mockResolvedValue({ providers: [], flow: null }),
+  sendProviderAction: vi.fn().mockResolvedValue(undefined),
+}));
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+it("announces a manual transcript reconnect and keeps focus", async () => {
+  let emit!: (event: ConversationEvent) => void;
+  let invalid!: () => void;
+  vi.mocked(loadConversationSelection).mockResolvedValue(null);
+  vi.mocked(subscribeFoundation).mockImplementation(
+    (state, connection, _error, conversation, invalidConversation) => {
+      if (!conversation || !invalidConversation) throw new Error("Missing conversation subscriber");
+      state({ type: "foundation-state", appVersion: "1", settings: defaultSettings });
+      connection("connected");
+      emit = conversation;
+      invalid = invalidConversation;
+      return () => {};
+    },
+  );
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<App />));
+    await act(async () => invalid());
+    const reconnect = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Reconnect transcript",
+    );
+    if (!reconnect) throw new Error("Missing reconnect button");
+    reconnect.focus();
+    await act(async () => reconnect.click());
+    expect(announceForeground).not.toHaveBeenCalledWith("Transcript reconnected.");
+    await act(async () => emit({ type: "conversation-state", session: null }));
+    expect(announceForeground).toHaveBeenCalledWith("Transcript reconnected.");
+    expect(reconnect.isConnected).toBe(false);
+    expect(document.activeElement).toBe(
+      container.querySelector('section[aria-labelledby="conversation-title"]'),
+    );
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});

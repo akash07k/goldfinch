@@ -1,7 +1,8 @@
 export type LocalDraftStatus = { status: "saved" } | { status: "failed"; message: string };
 export type DraftWriter = {
   update: (draft: string) => void;
-  retry: () => void;
+  /** True when a failed save succeeded this time. */
+  retry: () => boolean;
   flush: () => Promise<void>;
   isPaused: () => boolean;
   forgetSaved: () => void;
@@ -36,7 +37,9 @@ export function createLocalDraftWriter(
       write();
     },
     retry() {
-      if (failure !== undefined) write();
+      if (failure === undefined) return false;
+      write();
+      return failure === undefined;
     },
     isPaused: () => blocked,
     forgetSaved() {

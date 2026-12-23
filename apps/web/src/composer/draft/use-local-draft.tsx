@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState, type RefObject } from "react";
 import type { ConversationSelection } from "contracts";
 import { Button } from "@/components/ui/button";
+import { announceForeground } from "../../feedback/foreground-announcement";
 import { useBrowserLeaveWarning } from "../../platform/use-browser-leave-warning";
 import { useFrontendDrafts } from "./frontend-drafts";
 import { createLocalDraftWriter, type LocalDraftStatus } from "./local-draft-writer";
@@ -60,7 +61,11 @@ export function useLocalDraft(
 
   function retry() {
     if (!loadFailed) {
-      writer.retry();
+      if (writer.retry()) {
+        // The Retry button goes away with the failure.
+        editor.current?.focus();
+        announceForeground("Draft saved.");
+      }
       return;
     }
     try {

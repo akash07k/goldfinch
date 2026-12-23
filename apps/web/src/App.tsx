@@ -52,6 +52,7 @@ import { saveAccessibility, saveAutomaticCatalogRefresh } from "./settings/setti
 import { useStartupComposerFocus } from "./use-startup-composer-focus";
 import { useLocalNetwork } from "./settings/local-network/use-local-network";
 import { LocalDraftRecovery } from "./composer/draft/local-draft-recovery";
+import { useTranscriptReconnect } from "./conversation/use-transcript-reconnect";
 import { NotificationArea } from "./notifications/notification-area";
 import { createSessionReferences } from "./sessions/session-references";
 import { SessionReferencesProvider } from "./sessions/session-references-provider";
@@ -68,6 +69,7 @@ function App() {
   const [messages, setMessages] = useState<TranscriptMessage[]>([]);
   const [transcriptError, setTranscriptError] = useState("");
   const [subscription, setSubscription] = useState(0);
+  const startReconnect = useTranscriptReconnect(transcriptError);
   const [activity, setActivity] = useState("");
   const selectedSessionId = useRef<string | undefined>(undefined);
   const lastSelectedSessionId = useRef<string | undefined>(undefined);
@@ -516,7 +518,8 @@ function App() {
           <p>Transcript unavailable: {transcriptError}</p>
           <button
             type="button"
-            onClick={() => {
+            onClick={(event) => {
+              startReconnect(event.currentTarget);
               setConnection("connecting");
               setSubscription((current) => current + 1);
             }}

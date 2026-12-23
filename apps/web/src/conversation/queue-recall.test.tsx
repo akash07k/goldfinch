@@ -306,11 +306,26 @@ it("recalls queued messages without stopping the response", async () => {
   vi.mocked(acknowledgeQueueRecall).mockResolvedValue();
   const queued = { ...ready, queues: { steering: ["one", "one"], followUp: ["later"] } };
   await render(queued);
+  button("Recall queued messages").focus();
   await act(async () => button("Recall queued messages").click());
   expect(recallConversationQueues).toHaveBeenCalledWith("session");
   expect(stopConversation).not.toHaveBeenCalled();
   await render({ ...queued, queues: { steering: [], followUp: [] }, recalls: [receipt] });
   expect(editor().value).toBe("one\n\none\n\nlater\n\nexisting draft");
+  expect(document.activeElement).toBe(editor());
+});
+
+it("numbers the recovery buttons of several receipts", async () => {
+  await render({ ...ready, recalls: [receipt, { ...receipt, id: "second" }] });
+  const names = [...container!.querySelectorAll("button")]
+    .map((item) => item.getAttribute("aria-label"))
+    .filter((name) => name?.includes("recall"));
+  expect(names).toEqual([
+    "Add to draft, recall 1",
+    "Already in draft, recall 1",
+    "Add to draft, recall 2",
+    "Already in draft, recall 2",
+  ]);
 });
 
 it("scopes Alt+Q away from dialogs, other editors, and IME composition", async () => {

@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { compactConversation, stopConversation } from "./conversation";
 import type { DraftWriter } from "../composer/draft/local-draft-writer";
+import { focusMessageBoxWhenRemoved } from "../composer/focus-when-removed";
 import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
 import { HttpError } from "../platform/http";
@@ -154,7 +155,7 @@ export function useCompactionCommand({
         <Button type="button" onClick={() => void copy()}>
           Copy command
         </Button>
-        <Button type="button" onClick={dismiss}>
+        <Button ref={focusMessageBoxWhenRemoved} type="button" onClick={dismiss}>
           Dismiss failed command
         </Button>
       </div>

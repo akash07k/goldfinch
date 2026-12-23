@@ -1,7 +1,7 @@
 import type { ComposerSendKey, ConversationState } from "contracts";
-import { useCallback, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { StopControl } from "../conversation/stop-control";
+import { focusMessageBoxWhenRemoved } from "./focus-when-removed";
 
 export function ComposerActions({
   available,
@@ -27,13 +27,6 @@ export function ComposerActions({
   send: (mode?: "steer" | "followUp") => Promise<void>;
 }) {
   const disabled = !available || sending || stopping || attachmentsBusy || !hasContent;
-  const sendButton = useRef<HTMLButtonElement | null>(null);
-  const setSendButton = useCallback((element: HTMLButtonElement | null) => {
-    if (!element && sendButton.current === document.activeElement) {
-      document.getElementById("conversation-draft")?.focus();
-    }
-    sendButton.current = element;
-  }, []);
   return (
     <>
       <StopControl session={session} connected={connected} onStoppingChange={onStoppingChange} />
@@ -43,7 +36,7 @@ export function ComposerActions({
           session.status === "failed" ||
           session.status === "closed") && (
           <Button
-            ref={setSendButton}
+            ref={focusMessageBoxWhenRemoved}
             type="button"
             disabled={!available || sending || attachmentsBusy}
             aria-keyshortcuts={
@@ -60,6 +53,7 @@ export function ComposerActions({
         )}
       {session?.idle === false && (
         <Button
+          ref={focusMessageBoxWhenRemoved}
           type="button"
           variant="secondary"
           disabled={disabled}

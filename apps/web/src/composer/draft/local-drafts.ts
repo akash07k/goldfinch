@@ -4,7 +4,9 @@ import { sessionPathKey } from "../../sessions/session-path";
 const prefix = "goldfinch:draft:";
 const selectionPrefix = "goldfinch:selection:";
 
-type StoredDraft = { frontendId: string; selection: ConversationSelection };
+export type StoredDraft = { frontendId: string; selection: ConversationSelection };
+/** Gets the one draft a save changed, or nothing when the list needs to be read again. */
+type DraftListener = (saved?: StoredDraft) => void;
 
 function draftKey(backend: string, frontendId: string, sessionFile: string) {
   return prefix + JSON.stringify([backend, frontendId, sessionPathKey(sessionFile)]);
@@ -45,7 +47,7 @@ function read(storage: Storage, key: string, anyPathStyle = false) {
 export function createLocalDrafts(storage: Storage, backend: string, frontendId: string) {
   if (!backend || !frontendId) throw new Error("A backend and frontend identity are required.");
   const selectionKey = selectionPrefix + JSON.stringify([backend, frontendId]);
-  const listeners = new Set<() => void>();
+  const listeners = new Set<DraftListener>();
   const revisions = new Map<string, number>();
 
   function loadSelection() {
@@ -74,7 +76,7 @@ export function createLocalDrafts(storage: Storage, backend: string, frontendId:
     const key = draftKey(backend, frontendId, selection.sessionFile);
     revisions.set(key, (revisions.get(key) ?? 0) + 1);
     storage.setItem(key, JSON.stringify(selection));
-    listeners.forEach((listener) => listener());
+    listeners.forEach((listener) => listener({ frontendId, selection }));
   }
 
   function captureOwn(owner: string, selection: ConversationSelection) {
@@ -133,7 +135,7 @@ export function createLocalDrafts(storage: Storage, backend: string, frontendId:
     ).map(({ selection }) => selection);
   }
 
-  function subscribe(listener: () => void) {
+  function subscribe(listener: DraftListener) {
     listeners.add(listener);
     return () => {
       listeners.delete(listener);

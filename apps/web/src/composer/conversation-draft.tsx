@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { ComposerAutocomplete } from "./completion/composer-autocomplete";
 import { ComposerActions } from "./composer-actions";
+import { focusMessageBoxWhenRemoved } from "./focus-when-removed";
 import { ComposerAttachments } from "./attachments/composer-attachments";
 import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
@@ -559,6 +560,7 @@ export function ConversationDraft({
       {session?.queues &&
         (session.queues.steering.length > 0 || session.queues.followUp.length > 0) && (
           <Button
+            ref={focusMessageBoxWhenRemoved}
             type="button"
             disabled={recalling || !connected || !editable || quitPaused || switching}
             aria-keyshortcuts="Alt+Q"

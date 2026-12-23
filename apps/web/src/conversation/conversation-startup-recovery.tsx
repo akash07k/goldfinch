@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import type { ConversationSelection } from "contracts";
+import { focusConversationWhenRemoved } from "../composer/focus-when-removed";
 import { LlamaRecoveryDialog } from "../settings/providers/llama-recovery-dialog";
 import { sessionPathKey } from "../sessions/session-path";
 
@@ -30,6 +31,7 @@ export function ConversationStartupRecovery({
         <div>
           <p>{error}</p>
           <Button
+            ref={focusConversationWhenRemoved}
             id={connected && !loading ? "session-connection-recovery" : undefined}
             type="button"
             disabled={!connected || loading}
@@ -38,7 +40,12 @@ export function ConversationStartupRecovery({
             Retry
           </Button>
           <p>Saved local drafts remain available under Review saved local drafts.</p>
-          <Button type="button" disabled={!connected || loading} onClick={onStartNew}>
+          <Button
+            ref={focusConversationWhenRemoved}
+            type="button"
+            disabled={!connected || loading}
+            onClick={onStartNew}
+          >
             Start a different conversation
           </Button>
         </div>
@@ -74,7 +81,12 @@ export function UnsentDraftError({
   return (
     <>
       <p>Cannot check unsent drafts: {error}</p>
-      <Button type="button" disabled={!connected} onClick={onRetry}>
+      <Button
+        ref={focusConversationWhenRemoved}
+        type="button"
+        disabled={!connected}
+        onClick={onRetry}
+      >
         Retry checking drafts
       </Button>
     </>

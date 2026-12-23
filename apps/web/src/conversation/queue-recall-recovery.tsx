@@ -34,26 +34,43 @@ export function QueueRecallRecovery({
     <section ref={sectionRef} aria-label="Queue recall recovery">
       <p>These messages may already be in your draft. Review them before restoring.</p>
       <p>Another frontend may be recovering them. Only recover them here if it cannot.</p>
-      {recalls.review.map((pending) => (
-        <div key={pending.receipt.id}>
-          {pending.receipt.uncertain && (
-            <p>Clearing was uncertain; these messages may still be queued or delivered.</p>
-          )}
-          <ul>
-            {[...pending.receipt.steering, ...pending.receipt.followUp].map((message, index) => (
-              <li key={index}>{message || "(Message without text)"}</li>
-            ))}
-          </ul>
-          <Button type="button" disabled={disabled} onClick={() => void resolve(pending, true)}>
-            {recalls.wasApplied(pending.receipt.id) ? "Retry recall" : "Add to draft"}
-          </Button>
-          {!recalls.wasApplied(pending.receipt.id) && (
-            <Button type="button" disabled={disabled} onClick={() => void resolve(pending, false)}>
-              Already in draft
+      {recalls.review.map((pending, position) => {
+        const applied = recalls.wasApplied(pending.receipt.id);
+        const add = applied ? "Retry recall" : "Add to draft";
+        // Tells the buttons of several receipts apart.
+        const name = (text: string) =>
+          recalls.review.length > 1 ? `${text}, recall ${position + 1}` : undefined;
+        return (
+          <div key={pending.receipt.id}>
+            {pending.receipt.uncertain && (
+              <p>Clearing was uncertain; these messages may still be queued or delivered.</p>
+            )}
+            <ul>
+              {[...pending.receipt.steering, ...pending.receipt.followUp].map((message, index) => (
+                <li key={index}>{message || "(Message without text)"}</li>
+              ))}
+            </ul>
+            <Button
+              type="button"
+              aria-label={name(add)}
+              disabled={disabled}
+              onClick={() => void resolve(pending, true)}
+            >
+              {add}
             </Button>
-          )}
-        </div>
-      ))}
+            {!applied && (
+              <Button
+                type="button"
+                aria-label={name("Already in draft")}
+                disabled={disabled}
+                onClick={() => void resolve(pending, false)}
+              >
+                Already in draft
+              </Button>
+            )}
+          </div>
+        );
+      })}
       {recalls.error && <p>Cannot confirm recall: {recalls.error}</p>}
     </section>
   );

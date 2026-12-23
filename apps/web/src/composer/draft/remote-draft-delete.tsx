@@ -1,6 +1,7 @@
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import type { ConversationSelection } from "contracts";
 import { Button } from "@/components/ui/button";
+import { announceForeground } from "../../feedback/foreground-announcement";
 import type { createDraftCoordinator, RemoteDraft } from "./draft-coordination";
 
 type Coordinator = ReturnType<typeof createDraftCoordinator>;
@@ -24,6 +25,9 @@ export function RemoteDraftDelete({
     | { selection: ConversationSelection; error: string }
   >();
   const current = result?.selection === selection ? result : undefined;
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  // A status region inserted with its text is often not spoken.
+  useEffect(() => announceForeground("Checking draft owner..."), [attempt]);
   useEffect(() => {
     const abort = new AbortController();
     void coordinator.capture(owner, selection, abort.signal).then(
@@ -45,6 +49,7 @@ export function RemoteDraftDelete({
   return (
     <>
       <Button
+        ref={deleteButton}
         type="button"
         variant="outline"
         aria-label={`Delete saved draft ${index + 1} for ${selection.sessionFile}`}
@@ -53,13 +58,16 @@ export function RemoteDraftDelete({
       >
         Delete saved draft
       </Button>
-      {!current && <span role="status">Checking draft owner...</span>}
+      {!current && <span>Checking draft owner...</span>}
       {current && "error" in current && (
         <div>
           <p role="alert">Cannot delete saved draft: {current.error}</p>
           <Button
             type="button"
+            aria-label={`Retry draft owner for saved draft ${index + 1}`}
             onClick={() => {
+              // This button goes away while the owner is checked again.
+              deleteButton.current?.focus();
               setResult(undefined);
               setAttempt((value) => value + 1);
             }}

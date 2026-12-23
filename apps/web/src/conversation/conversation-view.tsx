@@ -35,6 +35,7 @@ import { useQuickSessionCommand } from "../sessions/actions/session-quick-comman
 import { isQuitDraftPaused } from "../platform/quit-draft";
 import { hasDesktop } from "../platform/desktop-detection";
 import { ConversationDraft } from "../composer/conversation-draft";
+import { focusConversationWhenRemoved } from "../composer/focus-when-removed";
 import { useFrontendDrafts } from "../composer/draft/frontend-drafts";
 import {
   ConversationStartupRecovery,
@@ -398,7 +399,12 @@ export function ConversationView({
       {recent.error && (
         <div>
           <p>Cannot load recent sessions: {recent.error}</p>
-          <Button type="button" disabled={!connected} onClick={recent.retry}>
+          <Button
+            ref={focusConversationWhenRemoved}
+            type="button"
+            disabled={!connected}
+            onClick={recent.retry}
+          >
             Retry loading recent sessions
           </Button>
         </div>
@@ -497,7 +503,12 @@ export function ConversationView({
             Working directory: {selection.cwd}
           </p>
           {!session && !loading && !error && (
-            <Button type="button" disabled={!connected} onClick={retry}>
+            <Button
+              ref={focusConversationWhenRemoved}
+              type="button"
+              disabled={!connected}
+              onClick={retry}
+            >
               Open conversation
             </Button>
           )}

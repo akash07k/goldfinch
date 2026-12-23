@@ -323,6 +323,19 @@ it("toasts each local draft save failure once across visibility changes", async 
   });
   await act(async () => button("Retry local draft storage").click());
   expect(toastForeground).toHaveBeenLastCalledWith("Draft not saved: Still unavailable", "error");
+  expect(announceForeground).not.toHaveBeenCalledWith("Draft saved.");
+  save.mockRestore();
+  button("Retry local draft storage").focus();
+  await act(async () => button("Retry local draft storage").click());
+  expect(announceForeground).toHaveBeenCalledWith("Draft saved.");
+  expect(document.activeElement).toBe(editor());
+});
+
+it("moves focus to the message box when the focused Steer button goes away", async () => {
+  await render();
+  button("Steer").focus();
+  await render({ ...ready, idle: true });
+  expect(document.activeElement).toBe(editor());
 });
 
 it("scopes Ctrl+Q away from unrelated editors, dialogs, and IME composition", async () => {
