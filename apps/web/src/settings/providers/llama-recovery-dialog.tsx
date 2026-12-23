@@ -21,6 +21,7 @@ function RecoveryContents() {
   const [state, setState] = useState<LlamaRecoveryState>();
   const [selected, setSelected] = useState("");
   const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
   const [sending, setSending] = useState(false);
   const [unloadModel, setUnloadModel] = useState("");
   const [loadChoice, setLoadChoice] = useState<{ modelId: string; loadedModels: string[] }>();
@@ -109,6 +110,7 @@ function RecoveryContents() {
     if (pending.current) return;
     pending.current = true;
     setSending(true);
+    setActionError("");
     const request = ++generation.current;
     try {
       const next = await sendLlamaRecovery(action);
@@ -122,7 +124,7 @@ function RecoveryContents() {
           failure instanceof HttpError && failure.code === "shutting-down"
             ? "Goldfinch is preparing to quit."
             : "Cannot start recovery. Wait for any provider operation or check the router list.";
-        setError(message);
+        setActionError(message);
         announceForeground(message);
       }
     } finally {
@@ -169,6 +171,7 @@ function RecoveryContents() {
       </p>
       {state?.router && <p>Router: {state.router}</p>}
       {error && <p>{error}</p>}
+      {actionError && <p>{actionError}</p>}
       {status && <p>{status}</p>}
       {(state?.status === "downloading" ||
         state?.status === "loading" ||

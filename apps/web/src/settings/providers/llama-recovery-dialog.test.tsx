@@ -173,6 +173,27 @@ it("opens the same recovery interface from llama.cpp provider setup", async () =
   }
 });
 
+it("keeps a failed action's message after later status checks", async () => {
+  vi.useFakeTimers();
+  recoveryFixture();
+  vi.mocked(sendLlamaRecovery).mockRejectedValue(new Error("busy"));
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<LlamaRecoveryDialog />));
+    await act(async () => button("Manage llama.cpp models").click());
+    await act(async () => button("Check router models").click());
+    await act(async () => vi.advanceTimersByTimeAsync(1100));
+    expect(document.body.textContent).toContain("Cannot start recovery.");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.useRealTimers();
+    vi.resetAllMocks();
+  }
+});
+
 it("ignores an older poll after a recovery action", async () => {
   vi.useFakeTimers();
   let resolveDelayed!: (state: LlamaRecoveryState) => void;
