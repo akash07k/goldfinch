@@ -50,6 +50,7 @@ import { ConnectionDialog } from "./settings/connection/connection-dialog";
 import { ProviderSetupDialog } from "./settings/providers/provider-setup-dialog";
 import { saveAccessibility, saveAutomaticCatalogRefresh } from "./settings/settings-api";
 import { useStartupComposerFocus } from "./use-startup-composer-focus";
+import { useKeepFocusOnDisconnect } from "./use-keep-focus-on-disconnect";
 import { useLocalNetwork } from "./settings/local-network/use-local-network";
 import { LocalDraftRecovery } from "./composer/draft/local-draft-recovery";
 import { useTranscriptReconnect } from "./conversation/use-transcript-reconnect";
@@ -82,6 +83,7 @@ function App() {
   );
   const [connection, setConnection] = useState<Connection>("connecting");
   const [streamError, setStreamError] = useState("");
+  useKeepFocusOnDisconnect(connection === "connected");
   const { desktop, desktopError, setDesktopError } = useDesktopAvailability();
   const updates = useUpdateVersions(desktop === "available");
   const { observeBackend } = updates;
@@ -576,7 +578,7 @@ function App() {
       />
       <SessionModels
         controlRef={sessionControls}
-        key={`${session?.sessionId ?? "none"}:${session?.status}:${connection === "connected"}`}
+        key={session?.sessionId ?? "none"}
         session={session ?? null}
         connected={connection === "connected"}
       />

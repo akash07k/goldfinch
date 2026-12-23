@@ -86,6 +86,33 @@ it("focuses dismissal confirmation and restores focus when keeping an answer", a
   }
 });
 
+it("keeps focus on the page when saved answers holding it disappear", async () => {
+  const secondAnswer = { ...savedAnswer, requestId: "another-request" };
+  vi.mocked(loadQuestionRecovery)
+    .mockResolvedValueOnce({ records: [savedAnswer, secondAnswer], unreadable: 0 })
+    .mockResolvedValueOnce({ records: [savedAnswer], unreadable: 0 });
+  const conversation = document.body.appendChild(document.createElement("section"));
+  conversation.setAttribute("aria-labelledby", "conversation-title");
+  conversation.tabIndex = -1;
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const button = (text: string) =>
+    [...container.querySelectorAll("button")].findLast((item) => item.textContent === text)!;
+  try {
+    await act(async () => root.render(<QuestionRecovery connected />));
+    button("Copy answer").focus();
+    await act(async () => publishQuestionRecoveryChange());
+    expect(document.activeElement).toBe(button("Check saved answers"));
+    await act(async () => root.render(<QuestionRecovery connected={false} />));
+    expect(document.activeElement).toBe(conversation);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    conversation.remove();
+    vi.resetAllMocks();
+  }
+});
+
 it("retains saved answers when a refresh fails and permits retry", async () => {
   vi.mocked(loadQuestionRecovery)
     .mockResolvedValueOnce({ records: [savedAnswer], unreadable: 0 })

@@ -265,7 +265,10 @@ export function ProviderEditor({
         view.kind === "remove-provider" ||
         view.kind === "remove-model") &&
       document.hasFocus() &&
-      (document.activeElement === document.body || editor.current?.contains(document.activeElement))
+      (document.activeElement === document.body ||
+        // The dialog takes focus when the focused control is removed.
+        document.activeElement === editor.current?.closest('[role="dialog"]') ||
+        editor.current?.contains(document.activeElement))
     ) {
       const target = view.kind === "overview" && overviewOpener();
       if (target) target.focus();

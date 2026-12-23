@@ -71,3 +71,47 @@ it("announces a manual transcript reconnect and keeps focus", async () => {
     container.remove();
   }
 });
+
+it("keeps the model field and its focus place across a lost connection", async () => {
+  let connect!: Parameters<typeof subscribeFoundation>[1];
+  let emit!: (event: ConversationEvent) => void;
+  vi.mocked(loadConversationSelection).mockResolvedValue(null);
+  vi.mocked(subscribeFoundation).mockImplementation((state, connection, _error, conversation) => {
+    state({ type: "foundation-state", appVersion: "1", settings: defaultSettings });
+    connection("connected");
+    connect = connection;
+    emit = conversation!;
+    return () => {};
+  });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<App />));
+    await act(async () =>
+      emit({
+        type: "conversation-state",
+        session: {
+          sessionId: "one",
+          cwd: "C:\\project",
+          status: "ready",
+          idle: true,
+          inputs: [],
+          diagnostics: [],
+          entries: [],
+        },
+      }),
+    );
+    const model = container.querySelector<HTMLInputElement>("#session-model")!;
+    model.focus();
+    await act(async () => connect("reconnecting"));
+    expect(model.disabled).toBe(true);
+    expect(document.activeElement).toBe(
+      container.querySelector('section[aria-labelledby="conversation-title"]'),
+    );
+    await act(async () => connect("connected"));
+    expect(container.querySelector("#session-model")).toBe(model);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});

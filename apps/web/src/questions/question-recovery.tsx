@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { questionFormEntries, type QuestionRecoveryRecord } from "contracts";
 import { Button } from "@/components/ui/button";
+import { focusConversationWhenRemoved, focusWhenRemoved } from "../composer/focus-when-removed";
 import { announceForeground } from "../feedback/foreground-announcement";
 import { writeClipboardText } from "../platform/clipboard";
 import { captureRequestOwner } from "../platform/http";
@@ -9,6 +10,11 @@ import { dismissQuestionRecovery, loadQuestionRecovery } from "./question-recove
 import { subscribeQuestionRecoveryChanges } from "./question-recovery-events";
 
 type Recovery = Awaited<ReturnType<typeof loadQuestionRecovery>>;
+
+// Another client can dismiss the saved answer that holds focus.
+const focusCheckWhenRemoved = focusWhenRemoved(() =>
+  document.querySelector<HTMLElement>('section[aria-label="Saved question answers"] > button'),
+);
 
 function identity(record: QuestionRecoveryRecord) {
   return JSON.stringify([
@@ -43,6 +49,14 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
   );
   const focusAfterDismissal = useRef(false);
   const sectionRef = useRef<HTMLElement>(null);
+  const setSection = useCallback((section: HTMLElement | null) => {
+    sectionRef.current = section;
+    const release = focusConversationWhenRemoved(section);
+    return () => {
+      release();
+      sectionRef.current = null;
+    };
+  }, []);
   const checkRef = useRef<HTMLButtonElement>(null);
   const warningId = useId();
   const recovery = snapshot?.owner() ? snapshot.data : undefined;
@@ -154,7 +168,7 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
   )
     return null;
   return (
-    <section ref={sectionRef} aria-label="Saved question answers">
+    <section ref={setSection} aria-label="Saved question answers">
       <Button
         ref={checkRef}
         type="button"
@@ -181,7 +195,7 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
           <summary>Review saved answers ({recovery.records.length})</summary>
           <p>These answers may already have reached the session. Review before using them.</p>
           {recovery.records.map((record, index) => (
-            <section key={identity(record)}>
+            <section key={identity(record)} ref={focusCheckWhenRemoved}>
               <h3>{record.form.message}</h3>
               <p>Session: {record.sessionId}</p>
               <p>Request: {record.requestId}</p>

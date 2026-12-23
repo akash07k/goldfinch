@@ -115,6 +115,12 @@ export function SessionModels({
   const prefetched = useRef<Catalog>(undefined);
   const available = Boolean(session && session.status === "ready" && connected);
   const sessionId = session?.sessionId;
+  // Otherwise a list that was open would reopen on its own after reconnecting.
+  if (!available && (open || thinkingOpen)) {
+    setOpen(false);
+    setThinkingOpen(false);
+    setModelSearch(undefined);
+  }
   const selectedModelLabel = session?.model ? modelLabel(session.model) : "";
   const groups = useMemo(() => {
     const providers = new Map<string, Model[]>();

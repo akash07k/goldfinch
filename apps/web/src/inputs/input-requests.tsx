@@ -17,6 +17,7 @@ import { isUnhandledEscape } from "../escape-key";
 import { QuestionFormRequestView } from "../questions/question-form-request";
 import { modalOpen } from "../sessions/session-shortcuts";
 import { useRetryFocus } from "../settings/use-retry-focus";
+import { focusMessageBoxWhenRemoved } from "../composer/focus-when-removed";
 
 function PendingRequest({
   request,
@@ -122,6 +123,8 @@ function ForegroundRequest({
   }, [deferred]);
   useLayoutEffect(
     () => () => {
+      // An input that expires takes a focused "Answer pending input" button with it.
+      focusMessageBoxWhenRemoved(laterButton.current)();
       if (!answered.current) return;
       const fromButton = openedFromButton.current;
       // This cleanup runs before the dialog's own, so queue behind its focus restore.
@@ -211,7 +214,15 @@ export function InputRequests({
   const [questionSession, setQuestionSession] = useState(session?.sessionId);
   const headings = useRef(new Map<string, HTMLHeadingElement>());
   const listHeading = useRef<HTMLHeadingElement>(null);
-  const answerButton = useRef<HTMLButtonElement>(null);
+  const answerButton = useRef<HTMLElement>(null);
+  const setAnswerButton = useCallback((button: HTMLElement | null) => {
+    answerButton.current = button;
+    const release = focusMessageBoxWhenRemoved(button);
+    return () => {
+      release();
+      answerButton.current = null;
+    };
+  }, []);
   const returnFocus = useRef<HTMLElement>(null);
   const listOpener = useRef<HTMLElement>(null);
   const listHadFocus = useRef(false);
@@ -414,7 +425,7 @@ export function InputRequests({
     <>
       {questions.length > 0 && (
         <Button
-          ref={answerButton}
+          ref={setAnswerButton}
           type="button"
           aria-keyshortcuts="Alt+/"
           onClick={answerQuestions}

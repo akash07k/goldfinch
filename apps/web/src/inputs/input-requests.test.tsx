@@ -269,6 +269,27 @@ it("reports and discards a deferred request that expires in the background", asy
   }
 });
 
+it("moves focus to the message box when a focused Answer pending input expires", async () => {
+  const draft = document.body.appendChild(document.createElement("textarea"));
+  draft.id = "conversation-draft";
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(<InputRequests session={session("first", [request])} connected />),
+    );
+    await act(async () => button("Handle later").click());
+    button("Answer pending input").focus();
+    await act(async () => root.render(<InputRequests session={session("first")} connected />));
+    expect(document.activeElement).toBe(draft);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    draft.remove();
+    vi.resetAllMocks();
+  }
+});
+
 it("delivers an unfocused expiration notice once when focus returns", async () => {
   let foreground = false;
   vi.mocked(toastForeground).mockImplementation(() => foreground);

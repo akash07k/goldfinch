@@ -1,10 +1,10 @@
 /**
- * A ref for a button that can disappear while focused: its focus moves to the target.
+ * A ref for a button or region that can disappear while holding focus: focus moves to the target.
  * Create each ref once, outside render, or React runs the cleanup on every render.
  */
-function focusWhenRemoved(target: () => HTMLElement | null) {
-  return (button: HTMLElement | null) => () => {
-    if (button === document.activeElement) target()?.focus();
+export function focusWhenRemoved(target: () => HTMLElement | null) {
+  return (element: HTMLElement | null) => () => {
+    if (element?.contains(document.activeElement)) target()?.focus();
   };
 }
 

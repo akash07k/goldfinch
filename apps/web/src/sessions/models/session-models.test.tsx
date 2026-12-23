@@ -74,6 +74,24 @@ it("displays and searches Pi model labels and prioritizes lower ranks", async ()
   }
 });
 
+it("does not reopen an open model list after reconnecting", async () => {
+  vi.mocked(loadModels).mockResolvedValue({ all: [firstModel, secondModel], scoped: [] });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<SessionModels session={session} connected />));
+    await press(input("session-model"), { key: "l", ctrlKey: true });
+    expect(document.querySelector('[role="option"]')).not.toBeNull();
+    await act(async () => root.render(<SessionModels session={session} connected={false} />));
+    await act(async () => root.render(<SessionModels session={session} connected />));
+    expect(input("session-model").getAttribute("aria-expanded")).toBe("false");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 function button(text: string) {
   const found = [...document.querySelectorAll("button")].find((item) =>
     item.textContent?.includes(text),

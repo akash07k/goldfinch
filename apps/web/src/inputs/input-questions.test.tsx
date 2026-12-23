@@ -55,6 +55,26 @@ function button(name: string) {
   return found;
 }
 
+it("moves focus to the message box when a focused Answer question button goes away", async () => {
+  const draft = document.body.appendChild(document.createElement("textarea"));
+  draft.id = "conversation-draft";
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(<InputRequests session={session("first", [question])} connected />),
+    );
+    button("Answer question").focus();
+    await act(async () => root.render(<InputRequests session={session("first")} connected />));
+    expect(document.activeElement).toBe(draft);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    draft.remove();
+    vi.resetAllMocks();
+  }
+});
+
 it("retains a failed question answer without guessing its removal outcome", async () => {
   let reject!: (error: Error) => void;
   vi.mocked(submitQuestionForm).mockReturnValue(
