@@ -1,12 +1,18 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { TreeView } from "@primer/react";
+import {
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import type { ReadingSettings, SessionHistory } from "contracts";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { announceForeground } from "../../feedback/foreground-announcement";
-import { HistoryItem } from "./history-item";
 import {
   adjacentSplit,
   copyHistoryText,
@@ -14,7 +20,8 @@ import {
   historyFilters,
   type HistoryFilter,
 } from "./history-keys";
-import { historyTree } from "./history-tree";
+import { historyRows, historyTree } from "./history-tree";
+import { HistoryTreeView, type HistoryAction, type HistoryTreeHandlers } from "./history-tree-view";
 import {
   Dialog,
   DialogContent,
@@ -193,17 +200,28 @@ export function SessionHistoryDialog({
     summarizing,
     editingLabel,
   ]);
+  // The typed text shows at once; the list catches up without holding up the next key.
+  const listSearch = useDeferredValue(search);
   const { roots, matches, currentId } = useMemo(() => {
-    const tokens = search.toLowerCase().split(/\s+/).filter(Boolean);
+    const tokens = listSearch.toLowerCase().split(/\s+/).filter(Boolean);
     return historyTree(
       history ?? { entries: [], leafId: null },
       (entry) =>
         entry.filters.includes(filter) &&
         tokens.every((token) => entry.searchText.toLowerCase().includes(token)),
     );
-  }, [filter, history, search]);
+  }, [filter, history, listSearch]);
   // Searching or narrowing the filter opens branches, so matches are not hidden in closed ones.
-  const searching = search.trim() !== "" || filter !== (history?.treeFilterMode ?? "default");
+  const searching = listSearch.trim() !== "" || filter !== (history?.treeFilterMode ?? "default");
+  const rows = useMemo(
+    () =>
+      historyRows(roots, {
+        currentId,
+        reading,
+        expanded: (id) => toggled.get(id) ?? searching,
+      }),
+    [roots, currentId, reading, toggled, searching],
+  );
   const emptyMessage =
     open && history && !loading && !confirming && !editingLabel && roots.length === 0
       ? history.entries.length === 0
@@ -223,6 +241,7 @@ export function SessionHistoryDialog({
       loading ||
       confirming ||
       editingLabel ||
+      search !== listSearch ||
       !pendingSearchFeedback.current
     )
       return;
@@ -244,7 +263,7 @@ export function SessionHistoryDialog({
       feedbackPrefix.current = "";
     }, 500);
     return () => window.clearTimeout(timer);
-  }, [open, history, loading, confirming, editingLabel, search, filter]);
+  }, [open, history, loading, confirming, editingLabel, search, listSearch, filter]);
   useLayoutEffect(() => {
     if (!refocusTree.current) return;
     refocusTree.current = false;
@@ -283,10 +302,8 @@ export function SessionHistoryDialog({
       const selection = window.getSelection();
       const dialog = event.currentTarget.closest('[role="dialog"]');
       if (selection?.toString() && dialog?.contains(selection.anchorNode)) return;
-      const entry = history.entries.find(
-        (candidate) => `history-${encodeURIComponent(candidate.id)}` === item.id,
-      );
-      if (entry && !event.repeat) void copyHistoryText(history.sessionId, entry.id);
+      const id = item.dataset.entryId;
+      if (id !== undefined && !event.repeat) void copyHistoryText(history.sessionId, id);
     } else {
       const next = filterForKey(key, filter);
       if (!next) return;
@@ -302,6 +319,42 @@ export function SessionHistoryDialog({
     event.preventDefault();
     event.stopPropagation();
   }
+
+  function entryAction(action: HistoryAction, id: string) {
+    const entry = history?.entries.find((candidate) => candidate.id === id);
+    if (!history || !entry) return;
+    if (action === "copy") void copyHistoryText(history.sessionId, id);
+    else if (action === "select") {
+      if (busy) return;
+      selectedEntry.current = id;
+      if (summarize) onSelect(entry, { summarize: true, customInstructions: instructions });
+      else onSelect(entry);
+    } else if (onSetLabel) {
+      selectedEntry.current = id;
+      returningEntry.current = id;
+      if (action === "edit") {
+        setLabelText(entry.bookmark ?? "");
+        setEditingLabel(entry);
+      } else {
+        returningToHistory.current = true;
+        void onSetLabel(entry, "");
+      }
+    }
+  }
+
+  // The tree gets handlers that never change, so typing and form changes do not redraw it.
+  const latest = useRef({ entryAction, treeKeys });
+  useLayoutEffect(() => {
+    latest.current = { entryAction, treeKeys };
+  });
+  const [handlers] = useState<HistoryTreeHandlers>(() => ({
+    action: (action, id) => latest.current.entryAction(action, id),
+    keys: (event) => latest.current.treeKeys(event),
+    toggle: (id, expanded) => setToggled((current) => new Map(current).set(id, expanded)),
+    focus: (id) => {
+      selectedEntry.current = id;
+    },
+  }));
 
   return (
     <Dialog
@@ -357,8 +410,9 @@ export function SessionHistoryDialog({
             />
           </Field>
         )}
-        {history && !loading && !confirming && !editingLabel && (
-          <>
+        {history && !loading && (
+          // Hidden, not removed, during a label edit or confirmation so the tree is not rebuilt.
+          <div className="flex min-w-0 flex-col gap-4" hidden={confirming || !!editingLabel}>
             <FieldGroup>
               <Field>
                 <FieldLabel htmlFor="history-search">Search history</FieldLabel>
@@ -373,7 +427,7 @@ export function SessionHistoryDialog({
                     pendingSearchFeedback.current = true;
                     feedbackPrefix.current = "";
                     setSearch(event.target.value);
-                    setToggled(new Map());
+                    setToggled((current) => (current.size ? new Map() : current));
                   }}
                 />
                 <FieldDescription id="history-search-description">
@@ -443,66 +497,16 @@ export function SessionHistoryDialog({
             {roots.length === 0 ? (
               <p>{emptyMessage}</p>
             ) : (
-              <div
-                ref={tree}
-                className="max-h-[50vh] overflow-auto"
-                onKeyDownCapture={treeKeys}
-                onFocusCapture={(event) => {
-                  if (!(event.target instanceof HTMLElement)) return;
-                  const item = event.target.closest('[role="treeitem"]');
-                  const entry = history.entries.find(
-                    (candidate) => `history-${encodeURIComponent(candidate.id)}` === item?.id,
-                  );
-                  if (entry) {
-                    selectedEntry.current = entry.id;
-                  }
-                }}
-              >
-                <TreeView aria-label="Session history">
-                  {roots.map((node) => (
-                    <HistoryItem
-                      key={node.entry.id}
-                      node={node}
-                      currentId={currentId}
-                      busy={busy}
-                      reading={reading}
-                      isExpanded={(id) => toggled.get(id) ?? searching}
-                      onExpandedChange={(id, expanded) =>
-                        setToggled((current) => new Map(current).set(id, expanded))
-                      }
-                      onCopy={(entry) => void copyHistoryText(history.sessionId, entry.id)}
-                      onSelect={(entry) => {
-                        selectedEntry.current = entry.id;
-                        if (summarize)
-                          onSelect(entry, { summarize: true, customInstructions: instructions });
-                        else onSelect(entry);
-                      }}
-                      onEditLabel={
-                        onSetLabel
-                          ? (entry) => {
-                              selectedEntry.current = entry.id;
-                              returningEntry.current = entry.id;
-                              setLabelText(entry.bookmark ?? "");
-                              setEditingLabel(entry);
-                            }
-                          : undefined
-                      }
-                      onRemoveLabel={
-                        onSetLabel
-                          ? (entry) => {
-                              selectedEntry.current = entry.id;
-                              returningEntry.current = entry.id;
-                              returningToHistory.current = true;
-                              void onSetLabel(entry, "");
-                            }
-                          : undefined
-                      }
-                    />
-                  ))}
-                </TreeView>
-              </div>
+              <HistoryTreeView
+                rows={rows}
+                entries={history.entries}
+                busy={busy}
+                canLabel={!!onSetLabel}
+                handlers={handlers}
+                container={tree}
+              />
             )}
-          </>
+          </div>
         )}
         <DialogFooter>
           {confirming ? (

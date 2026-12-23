@@ -264,6 +264,7 @@ it("keeps the label draft and reports stale history without changing the convers
   await click("Open");
   await vi.waitFor(() => expect(document.querySelector("#history-question")).not.toBeNull());
   await act(async () => document.querySelector<HTMLElement>("#history-question")!.focus());
+  const item = document.getElementById("history-question");
   await editLabel("keep me");
   await vi.waitFor(() =>
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain("History changed"),
@@ -276,7 +277,8 @@ it("keeps the label draft and reports stale history without changing the convers
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
     ),
   );
-  await vi.waitFor(() => expect(document.activeElement?.id).toBe("history-question"));
+  // The same row element: the tree was hidden during the edit, not rebuilt.
+  await vi.waitFor(() => expect(document.activeElement).toBe(item));
   expect(document.querySelector('[role="dialog"]')).not.toBeNull();
 });
 

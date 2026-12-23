@@ -1,7 +1,44 @@
-import type { SessionHistory } from "contracts";
+import type { ReadingSettings, SessionHistory } from "contracts";
+import { timeDescription } from "../../message-time";
 
 type Entry = SessionHistory["entries"][number];
 export type HistoryNode = { entry: Entry; branch: boolean; children: HistoryNode[] };
+/** Everything a tree row shows, as plain values, so that an unchanged row is not drawn again. */
+export type HistoryRow = {
+  id: string;
+  text: string;
+  current: boolean;
+  split: boolean;
+  expanded: boolean;
+  children: HistoryRow[];
+};
+
+export function historyRows(
+  nodes: HistoryNode[],
+  options: {
+    currentId: string | null;
+    expanded: (id: string) => boolean;
+    reading?: ReadingSettings;
+  },
+): HistoryRow[] {
+  return nodes.map(({ entry, branch, children }) => {
+    const others = children.filter((child) => child.branch).length;
+    let text = entry.bookmark ? `[${entry.bookmark}] ${entry.label}` : entry.label;
+    if (branch) text = `Other branch: ${text}`;
+    if (others > 0) text += ` (${others} other ${others === 1 ? "branch" : "branches"})`;
+    if (entry.bookmarkTime !== undefined)
+      text += ` - labelled ${timeDescription(entry.bookmarkTime, options.reading)}`;
+    return {
+      id: entry.id,
+      text,
+      current: entry.id === options.currentId,
+      split: others > 0,
+      // Only a row with children can open, so a search does not change the other rows.
+      expanded: children.length > 0 && options.expanded(entry.id),
+      children: historyRows(children, options),
+    };
+  });
+}
 
 /**
  * The current conversation stays on one level. Another branch hangs under the entry that replaced
