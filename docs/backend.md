@@ -8,8 +8,11 @@ For a standalone backend, repeat `--browser-origin` with each browser
 frontend origin allowed to connect across origins, such as
 `https://frontend.example`. Origins must not include a path or credentials.
 This only configures browser access; it does not authenticate network clients.
-For same-origin access through a proxy that rewrites the public Host header,
-either preserve the public Host or explicitly allow the browser origin.
+Same-origin browser access needs no option when the `Host` header is an IP
+address, a single-label name, or a name ending in `.localhost`, `.local`,
+`.lan`, `.home.arpa`, `.internal`, or `.ts.net`. For any other host name, or
+when a proxy replaces the public `Host` header, explicitly allow the browser
+origin.
 
 The prompt guard tracks Pi preflight until settlement and
 reapplies cancellation at `agent_start` and `compaction_start`. It depends on
@@ -21,9 +24,8 @@ If Pi defers a prompt during an extension's `agent_settled` handler, it can
 resolve the original prompt early. Stop or Quit may miss that prompt, which
 can later reach a provider or be dropped.
 
-Transcript identities depend on Pi's message persistence ordering.
-Extension UI diagnostics also rely on Pi preserving error names in error
-stacks. Recheck both behaviors on Pi upgrades.
+Transcript identities depend on Pi's message persistence ordering. Recheck
+this behavior on Pi upgrades.
 Extension editor updates are queued per retained session until the composer
 claims, saves, and acknowledges them. An uncertain claim requires draft review
 instead of automatic replay. Graceful Quit and session deletion require

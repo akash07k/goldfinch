@@ -11,12 +11,15 @@ Source is grouped by responsibility:
   frontend commands, feedback and supporting modules. Rust module names
   remain declared in `lib.rs`; Cargo integration tests stay in `tests`.
 - `packages\contracts\src` contains shared contracts, with `index.ts` as
-  the package entry point. `tools` contains portable packaging and the
-  source line-limit checker.
+  the package entry point.
+- `tools` contains the portable, standalone, release and Prism build scripts,
+  the source line-limit checker, and shared test helpers.
 
-Use Windows x64 with the WebView2 Runtime, Bun 1.5.0, Rust, Cargo and Clippy 1.100.0
-or newer, and the Visual Studio C++ build tools with the MSVC environment
-initialized.
+## Prerequisites
+
+Use Windows x64 with the WebView2 Runtime, Bun 1.5.0, Node.js, Rust, Cargo and
+Clippy 1.100.0 or newer, and the Visual Studio C++ build tools with the MSVC
+environment initialized.
 The portable builder requires Bun 1.5.0 exactly.
 
 The Velopack SDK and CLI are kept together at the latest stable release,
@@ -28,6 +31,8 @@ dependency `cfg-expr` pins `target-lexicon` to 0.13.5.
 The update client's `ureq` 3.6 TLS default uses AWS-LC rather than ring.
 On Windows x64, AWS-LC uses its bundled prebuilt NASM objects if NASM is not
 available; install NASM to compile the assembly locally.
+
+## Prism
 
 Goldfinch speaks through [Prism](https://github.com/ethindp/prism), which Cargo
 does not compile. A native build that finds no `target\prism\prism.dll`
@@ -52,7 +57,9 @@ vp run release:prism:source
 That DLL stays in use until you run `vp run release:prism` again or
 `cargo clean`. Builds from a clean checkout use the stable release.
 
-Debug builds are compiled without debug information or PDB files, so a native
+## Build and test
+
+Builds are compiled without debug information or PDB files, so a native
 debugger cannot step through the Rust source.
 
 The application version comes from `apps\desktop\src-tauri\Cargo.toml`.
@@ -98,6 +105,8 @@ If native builds fail because Windows build tools cannot create files in a
 long build path, set `CARGO_TARGET_DIR` to a shorter absolute directory and
 rerun the command in the same shell. Portable and local release builds use
 that target directory as well.
+
+## Portable and Velopack packages
 
 The portable build compiles the frontend, backend, and release shell and stages
 the package at
@@ -148,6 +157,8 @@ If replacement is interrupted, rebuild before using the package. Concurrent
 package builds are rejected. If a build reports a stale
 `dist\.goldfinch-build.lock`, first confirm that no package build is running,
 then remove that lock file and retry.
+
+## Releases
 
 ### Preparing a release
 
@@ -253,11 +264,23 @@ current branch's HEAD. The retry rebuilds the assets; add `--wsl-checks` when
 Linux checks are required. If rebuilt assets differ from assets already in a
 matching draft, the command lists the conflicts and asks before deleting and
 replacing them. Other incompatible drafts are left unchanged.
+
+## Cleaning up build output
+
 Run `vp run cleanup` to remove Goldfinch's development build, test, and
 incremental artifacts. The next development build will take longer. Release
 builds and the portable package are not removed.
 
-### Debugging the interface
+## Asking a running app to quit
+
+Local Windows processes in the same session and at a compatible integrity
+level can request the same graceful Quit as the tray menu by finding the window
+marked `Goldfinch.Desktop.OwnerWindow` and posting the registered
+`Goldfinch.Desktop.Quit` message. This message is not authenticated. Posting
+it only queues a request; wait for the Goldfinch process to exit before
+replacing files.
+
+## Debugging the interface
 
 WebView2 developer tools are available in debug builds, not the release
 portable package. Quit any running Goldfinch instance completely, then build

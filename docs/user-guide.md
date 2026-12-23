@@ -5,55 +5,19 @@ coding agents and harnesses. It currently supports Pi, with plans to support
 others.
 
 The first conversation uses existing Pi configuration and its shared model
-catalog. If a selected llama.cpp model is
-missing, startup refreshes its configured router's catalog, unless Pi is
-offline. From conversation recovery or the llama.cpp provider in Provider
-management, choose **Manage llama.cpp models** to check the configured router
-and explicitly load or unload a model. Unloading requires confirmation and
-may interrupt conversations using that model. When other models are loaded,
-choose **Unload all and load**, **Keep loaded and load**, or **Cancel**. If
-replacement loading fails or is canceled, Goldfinch can offer to restore the
-previously loaded models; restoration happens only when confirmed and reports
-individual outcomes.
-
-The manager can search Hugging Face, inspect a selected model and its available
-quantizations, and start a download. Search and download require explicit
-actions. Search uses credentials on the backend; gated models also require
-approval and credentials available to the llama.cpp server. Progress and
-failures appear in the manager. Cancellation is a request, not proof that
-the router stopped. Check the router before retrying an uncertain operation.
-After a confirmed model change, Goldfinch attempts to refresh Pi's catalog and
-reports refresh failures separately. You can also refresh the catalog without
-loading a model. These actions respect Pi's offline setting. The CLI's full
-`/llama` interface is not included.
-
-Pi can retain a cached context limit for an unloaded llama.cpp model instead
-of its reported trained context. In **Manage llama.cpp models**, check the
-router, select the unloaded model, and choose **Load selected model**.
-Goldfinch then attempts to refresh Pi's catalog; if the refresh fails, use
-**Refresh Pi catalog**. A loaded model's reported runtime context can replace
-the cached limit when the router provides it and no model override prevents
-it. Loading and refreshing do not guarantee a correction if that metadata is
-missing or overridden.
-
-A catalog refresh alone does not update a model already selected in an open
-conversation. To apply the refreshed model there, submit
-`/model llama.cpp/<model-id>` in the composer. The model must be in the
-current session's scope when a scope is active; use `/scoped-models` to
-change the scope if needed.
-
-Goldfinch never unloads a model automatically, but the router's resource policy
-may affect other loaded models. Closing the recovery dialog does not stop a
-server operation. Quitting may end observation without stopping the router; if
-the outcome is unknown, check the model list after restarting before retrying.
-An unloaded model may disappear from Pi's catalog until it is loaded again.
+catalog. To add or change a provider, see
+[Providers and settings](#providers-and-settings).
 
 ## Remote backends
 
 Goldfinch can run a standalone backend on Windows or Linux, or expose the
 Windows desktop app's Local backend, to the desktop app and desktop Chromium
-browsers. Build each backend and frontend from the same source revision. Do
-not run two backend processes against the same data directory.
+browsers. Use a backend and frontend from the same release or source revision.
+Do not run two backend processes against the same data directory.
+
+Releases include standalone backend packages for Windows x64 and Linux x64.
+See [Updating a standalone backend](#updating-a-standalone-backend) for where
+to download them, or build one yourself as described below.
 
 The backend can serve JavaScript and CSS assets compressed with gzip when the
 browser accepts it.
@@ -70,7 +34,9 @@ access**, choose a port, and select **Enable network access**. Use one of the
 displayed connection URLs to open the bundled browser frontend on a reachable
 machine. The default port is `4771`; you can change it in the same section.
 Goldfinch remembers the setting and shows when access is enabled. Binding or
-restoration errors are reported in Settings. Disabling network access
+restoration errors are reported in Settings. A setting that fails to start
+stays saved and is tried again at the next start; select **Disable network
+access** to turn it off. Disabling network access
 disconnects remote frontends without stopping Local conversations.
 
 Local network access has the same unauthenticated, unencrypted HTTP boundary
@@ -144,7 +110,8 @@ dataDir = "data"
 browserOrigins = []
 ```
 
-Optional `frontend` and `soundsDir` entries override packaged resource paths.
+Optional `frontend` and `soundsDir` entries override packaged resource paths,
+as do the `--frontend` and `--sounds-dir` options.
 Relative paths in the file or on the command line resolve from the executable
 directory, not the current working directory. Windows drive-relative paths
 such as `D:data` are rejected; use an ordinary relative or absolute path.
@@ -180,12 +147,15 @@ allow a different browser origin through `browserOrigins` in its config or a
 separate `--browser-origin` option for each allowed HTTP or HTTPS origin,
 without a path. Command-line origin options replace the configured list for
 that run. The Local network listener has no configurable cross-origin
-allowlist; open its own browser address instead. The embedded desktop
-frontend and same-origin browser access do not need an origin option when a
-proxy preserves the public Host header. If the proxy replaces Host with the
-backend address, configure it to preserve the public Host or, for a
-standalone backend, explicitly allow the browser origin. An origin allowlist
-is not authentication.
+allowlist; open its own browser address instead, using an IP address or a
+local hostname. The embedded desktop frontend and same-origin browser access
+do not need an origin option when a proxy preserves the public Host header
+and that host is an IP address, a name without dots, or a name ending in
+`.localhost`, `.local`, `.lan`, `.home.arpa`, `.internal`, or `.ts.net`. For
+any other hostname, or if the proxy replaces Host with the backend address,
+explicitly allow the browser origin on a standalone backend, or configure the
+proxy to send a Host that meets these rules. An origin allowlist is not
+authentication.
 
 Selection and draft text belong to the frontend, not the backend. Goldfinch
 saves them in the frontend's local storage separately for each backend and
@@ -320,10 +290,6 @@ contain executable extensions, skills, prompts, and themes and may require
 external tools such as Git or a package manager. Goldfinch does not need a
 separate Pi installation.
 
-Pi 1.10 no longer reports tools reached by a codemode script through
-`reachesTools`. Extensions that register tools late from a `tool_call` handler
-must declare their pending namespace with `pi.registerPendingNamespace()`.
-
 **Review package updates** shows the personal and trusted-project
 declarations that Pi can consider before you confirm. Pi's update applies to
 both shown scopes, not just the selected scope, and skips local sources and
@@ -341,7 +307,7 @@ result, other updates may still be running. Further package operations are
 blocked until the backend restarts; first check package processes and files.
 Restarting alone does not establish that the earlier processes have stopped.
 
-## Conversations and sessions
+## Providers and settings
 
 Configure a Pi model before opening a conversation. Goldfinch uses Pi's
 existing configuration, credentials, resources, extensions, trust
@@ -350,14 +316,7 @@ decisions, and session history. By default these are under `~\.pi\agent`;
 both Goldfinch and Pi CLI. Some tools or extensions may require external
 system tools; no separate Pi installation is intended to be necessary.
 
-New sessions use `PI_CODING_AGENT_SESSION_DIR` when set, then Pi's project or
-global `sessionDir` setting, then Pi's default directory. Relative paths are
-resolved from the selected project. Like Pi CLI, Goldfinch uses the project
-setting before asking whether to trust project resources. Session directories
-are created as needed when history is persisted. Existing history files are
-not moved. Clear, fork, clone, and same-project imports use the open session's
-configured directory or its working directory's Pi default; cross-project
-imports use the imported project's default directory.
+### Provider management and sign-in
 
 Use **Provider management** in the main actions toolbar or **Add provider** in
 Settings to manage supported API keys and account logins without an open
@@ -381,32 +340,30 @@ After a credential change Goldfinch refreshes the provider catalog and retained
 sessions; the provider catalog refresh may use the network. A request already
 in progress continues with its original settings.
 
+### Model catalogs
+
 By default, each newly opened conversation refreshes its Pi model catalogs in
 the background. Turn off **Automatically refresh model catalogs** in Providers
 settings to cancel ongoing automatic refreshes and disable new ones; turning it
 back on affects subsequently opened conversations. Setting `PI_OFFLINE`, even
 to an empty value, also disables automatic network refresh. Cancellation is
 cooperative and cannot recall requests already sent; credential maintenance
-that has begun may still finish. Cancellation is requested after 15 seconds;
-timeouts and failures are reported without blocking an otherwise usable
-conversation.
+that has begun may still finish. An automatic refresh that takes longer than
+15 seconds is canceled. Timeouts and failures are reported without blocking an
+otherwise usable conversation.
 Pi's catalog defaults to `https://pi.dev` and receives requested provider and
 model types and the Pi user agent. OpenRouter personalization may send its
 configured key to its configured endpoint. Refresh may persist catalog
 metadata and trigger credential maintenance. The switch does not disable
 sign-in, explicit refresh, or the llama.cpp startup lookup described above.
 
-Goldfinch does not import legacy Pi credentials from `oauth.json` or
-`settings.json` `apiKeys`. It can create an empty `auth.json`; if that file
-exists, a later Pi CLI startup skips its automatic legacy credential import.
-If you still rely on those legacy files and `auth.json` does not yet exist,
-start Pi CLI and confirm its normal import before opening Goldfinch.
-
 If a conversation fails to start because no model is available, open provider
 setup or llama.cpp model recovery from its recovery controls. After configuring
 a provider or loading a model, choose **Retry opening conversation**. The
 draft stays in place and is not sent automatically. Loading a model does not
 change Pi's model scope or guarantee that the conversation can start.
+
+### Custom providers and models
 
 Choose **Add provider**, then **Add independent provider** for a separate
 compatible endpoint. For a selected provider, **Edit providers and models**
@@ -423,12 +380,6 @@ in the indicated Pi file.
 Save or discard provider and model edits before quitting or installing an
 update.
 
-Pi 1.8.0 renamed the OpenRouter chat-completions image API from
-`openrouter-images` to `openrouter-chat-images`. If a custom `models.json`
-image entry uses the chat-completions endpoint, update its API name manually;
-`openrouter-images` now selects the `/images` endpoint. Goldfinch does not
-rewrite the file.
-
 Add models manually, or explicitly discover them from a saved compatible
 endpoint. Discovery sends the resolved credential and headers to that
 endpoint and does not automatically save results. Model context windows are Pi
@@ -440,6 +391,8 @@ parameters can overwrite request fields such as `model`, `messages`, or
 Extensions may take precedence over provider settings; their effective source
 is not always known. If another application changes `models.json`, Goldfinch
 reports a conflict and retains the unsaved draft.
+
+### Default model
 
 In Settings, **Edit default model** sets or clears Pi's default provider and
 model globally or for the selected conversation's project or a chosen folder.
@@ -460,6 +413,8 @@ Clearing a project default restores inheritance; clearing a global default
 restores Pi's automatic selection unless another scope applies. Changes affect
 future conversations, not existing ones. External changes or write failures
 are reported without discarding the draft.
+
+### Pi settings
 
 In Settings, **Edit Pi settings** saves or clears individual Pi settings
 globally, for the selected conversation's project, or for a chosen project
@@ -483,6 +438,8 @@ are not changed and extensions are not automatically reloaded. Clearing a
 setting restores its Pi inheritance or built-in behavior. External changes,
 write failures, and uncertain outcomes leave the draft available for review.
 
+### System prompts
+
 In Settings, **Edit system prompts** edits Pi's shared `SYSTEM.md` (custom
 replacement) and `APPEND_SYSTEM.md` (additional instructions) globally or
 for the selected conversation's project. A trusted project file takes
@@ -503,12 +460,63 @@ Reload an open conversation to apply prompt changes, and reopen it after a
 trust change. If the file changes externally or a write fails, Goldfinch
 retains the unsaved draft for review.
 
-Pi 1.6.1 converts the shared `showCacheMissNotices` setting to separate notice
-settings when it writes settings. Pi 1.6.0 then uses its default for the old
-setting, and later changes to that old setting may not carry forward to
-Pi 1.6.1. Back up shared settings before upgrading if you may need to roll back.
-Pi 1.7.0 no longer uses `enableInstallTelemetry`; an older Pi version may
-still use a value retained in shared settings after a rollback.
+## llama.cpp models
+
+If a selected llama.cpp model is missing, startup refreshes its configured
+router's catalog, unless Pi is offline. From conversation recovery or the
+llama.cpp provider in Provider management, choose **Manage llama.cpp models**
+to check the configured router and explicitly load or unload a model.
+Unloading requires confirmation and may interrupt conversations using that
+model. When other models are loaded, choose **Unload all and load**, **Keep
+loaded and load**, or **Cancel**. If replacement loading fails or is canceled,
+Goldfinch can offer to restore the previously loaded models; restoration
+happens only when confirmed and reports individual outcomes. Loading and
+restoration have no time limit; select **Cancel** to stop waiting.
+
+The manager can search Hugging Face, inspect a selected model and its available
+quantizations, and start a download. Search and download require explicit
+actions. Search uses credentials on the backend; gated models also require
+approval and credentials available to the llama.cpp server. Progress and
+failures appear in the manager. Cancellation is a request, not proof that
+the router stopped. Check the router before retrying an uncertain operation.
+After a confirmed model change, Goldfinch attempts to refresh Pi's catalog and
+reports refresh failures separately. You can also refresh the catalog without
+loading a model. These actions respect Pi's offline setting. The CLI's full
+`/llama` interface is not included.
+
+Pi can retain a cached context limit for an unloaded llama.cpp model instead
+of its reported trained context. In **Manage llama.cpp models**, check the
+router, select the unloaded model, and choose **Load selected model**.
+Goldfinch then attempts to refresh Pi's catalog; if the refresh fails, use
+**Refresh Pi catalog**. A loaded model's reported runtime context can replace
+the cached limit when the router provides it and no model override prevents
+it. Loading and refreshing do not guarantee a correction if that metadata is
+missing or overridden.
+
+A catalog refresh alone does not update a model already selected in an open
+conversation. To apply the refreshed model there, submit
+`/model llama.cpp/<model-id>` in the composer. The model must be in the
+current session's scope when a scope is active; use `/scoped-models` to
+change the scope if needed.
+
+Goldfinch never unloads a model automatically, but the router's resource policy
+may affect other loaded models. Closing the recovery dialog does not stop a
+server operation. Quitting may end observation without stopping the router; if
+the outcome is unknown, check the model list after restarting before retrying.
+An unloaded model may disappear from Pi's catalog until it is loaded again.
+
+## Conversations and sessions
+
+### New sessions and trust
+
+New sessions use `PI_CODING_AGENT_SESSION_DIR` when set, then Pi's project or
+global `sessionDir` setting, then Pi's default directory. Relative paths are
+resolved from the selected project. Like Pi CLI, Goldfinch uses the project
+setting before asking whether to trust project resources. Session directories
+are created as needed when history is persisted. Existing history files are
+not moved. Clear, fork, clone, and same-project imports use the open session's
+configured directory or its working directory's Pi default; cross-project
+imports use the imported project's default directory.
 
 Choose a working directory when prompted. It does not need to be a Git
 repository. For protected Pi resources, saved directory or ancestor decisions
@@ -536,18 +544,23 @@ directory's session-tree menu also offers New session here. These actions
 create a separate session and do not change the existing session's working
 directory.
 
+### The session tree
+
 The Sessions tree groups discovered Pi sessions by working directory.
 Use arrow keys to browse and Enter to open a session. Search filters the
 tree by directory, session name, first message, or path immediately and
 announces the result after 500 milliseconds without typing. Goldfinch checks
 the default and environment-selected Pi stores and project settings for known
-working directories. Under Session storage, choose additional folders or enter
-absolute paths, one per line, then select Save session storage. The list also
+working directories. In Settings, under **Session storage**, choose additional
+folders or enter absolute paths, one per line, then select Save session
+storage. The list also
 lets you remove folders; removal does not delete their sessions. Historical
 Pi `--session-dir` locations are not discoverable unless they are otherwise
-known or added here. Discovery errors are reported in Session storage.
+known or added here. Discovery errors are listed on the page.
 
 Use the session context menu to rename, delete, pin, unpin, or reorder pins.
+To open it, focus a session or directory in the tree and press Shift+F10 or
+the Applications key, or right-click it.
 With the menu open, P pins or unpins, U moves a pin up, N moves it down, R
 renames, H opens the history tree, and D deletes, when the action is available.
 In a directory's menu, N starts a new session there and P pins or unpins the
@@ -561,6 +574,8 @@ The All group nests sessions under their Pi parent when available; each row
 shows its message count and last activity. Show session paths reveals full
 paths in every group to distinguish otherwise identical sessions. A filtered
 or unavailable parent leaves its matching children at the top level.
+
+### Keyboard shortcuts
 
 Open the Keyboard shortcuts dialog using its button or Ctrl+/,
 including while editing text:
@@ -581,6 +596,8 @@ including while editing text:
 - Ctrl+P pins or unpins the focused directory or session.
 - Delete deletes the focused session; F2 or Ctrl+Shift+U renames it.
 - Ctrl+Q sends a follow-up; Alt+Q recalls queued messages to the draft.
+- Shift+Escape stops the active response.
+- Alt+R opens the latest reasoning in the latest assistant message.
 - Ctrl+U attaches files; Alt+Shift+Up or `/tree` opens session history.
 - Ctrl+Up in the editor selects the latest user message on the current branch.
 - Alt+A and Alt+U move to the latest assistant or user message heading;
@@ -588,13 +605,14 @@ including while editing text:
 - Alt+/ answers pending questions, and Alt+Enter toggles and saves the editor's
   send-key mode.
 - Alt+1 through Alt+0 preview the ten most recent messages, newest first.
-  Press the same shortcut twice within the configured interval to focus that
+  Press the same shortcut twice within the **Double-press interval
+  (milliseconds)**, set in Settings under Reading and navigation, to focus that
   message. Spoken previews identify headings, list items, links, and code
   without reading ordinary formatting markers or link destinations. The preview
   limit applies to this spoken content; code punctuation remains available
   to the screen reader.
-- Alt+Ctrl+X quits Goldfinch from its foreground main window, with the same
-  checks and warnings as tray Quit.
+- In the desktop app, Alt+Ctrl+X quits Goldfinch from its foreground main
+  window, with the same checks and warnings as tray Quit.
 - Alt+Shift+G shows the running desktop from another application, including
   when its window is hidden in the tray.
 - Alt+Shift+Delete opens the WebView2 browser task manager.
@@ -602,24 +620,34 @@ including while editing text:
   and context usage. F9 repeats the latest foreground announcement or
   notification. Press the same shortcut twice within one second to read its
   details in a dialog.
-- Alt+Ctrl+F9 requests a desktop-wide repeat. If the frontend cannot confirm
-  the latest announcement, Goldfinch reports uncertainty instead of repeating
-  potentially stale text.
-- Error Toasts use assertive announcements. Press F6 to focus notifications;
-  Shift+Tab returns to the previous control.
+- In the desktop app, Alt+Ctrl+F9 requests a desktop-wide repeat. If the
+  frontend cannot confirm the latest announcement, Goldfinch reports
+  uncertainty instead of repeating potentially stale text.
+- Error Toasts use assertive announcements. While a Toast is showing, press F6
+  to focus toast messages; Shift+Tab returns to the previous control.
 - Ctrl+L opens model selection; Alt+T cycles the available thinking levels.
+
+### Announcements
+
+While a response is active, Goldfinch announces its status periodically. In
+Settings under Speech and sound, turn off **Periodic status announcements**
+to stop this, or change **Periodic status interval (seconds)**. It is on by
+default, every 5 seconds.
 
 When `ariaNotify` is unavailable, Goldfinch uses a live region for foreground
 announcements and repeats. Local desktop conversation feedback can still use
 native speech.
 
-If desktop feedback disconnects, use Reconnect desktop feedback in
-Diagnostics. Reconnecting does not repeat feedback that may already have been
-announced; F9 repeats the latest recorded announcement.
+If desktop feedback disconnects, use the **Reconnect desktop feedback** button
+at the bottom of the main window. Reconnecting does not repeat feedback that
+may already have been announced; F9 repeats the latest recorded announcement.
+
+### Switching and deleting sessions
 
 Switch sessions while responses continue in the background. An input dialog
-offers Handle later; its unfinished answer stays in memory while the request
-is pending, and Answer pending input reopens it. Escape asks before canceling
+offers Handle later; the request stays deferred, even after you switch
+sessions, its unfinished answer stays in memory while the request is pending,
+and Answer pending input reopens it. Escape asks before canceling
 an unfinished answer. Background input is marked in
 the tree and becomes available when its session is selected. Opened session
 runtimes remain in memory until Goldfinch exits or releases them for deletion
@@ -655,13 +683,15 @@ Quit normally waits for a pending deletion decision and operation. After a
 pending shutdown is dismissed, Quit warns before attempting shutdown; if it
 does not finish, force quit requires separate confirmation.
 
+### Sending messages
+
 Type in Message and select Send, or press Enter. Shift+Enter inserts a newline.
 In Settings under Composer, use Send shortcut and Save composer to switch to
 Ctrl+Enter for sending. Choose whether normal Send and the configured send
 key steer or queue a follow-up while a response is active; the default is
 Steer. Explicit Steer and Follow-up actions remain available while busy.
-Ctrl+Q sends an explicit follow-up, and idle sends are normal. In Firefox on
-Linux, Ctrl+Q quits the browser, so use the Follow-up button there. Additional sends
+Ctrl+Q sends an explicit follow-up, and idle sends are normal. If a browser
+keeps Ctrl+Q for itself, use the Follow-up button. Additional sends
 are unavailable during startup or prompt preflight, and while input is pending.
 Messages sent during compaction are queued for delivery afterward. Pi extension commands
 may run immediately instead of being queued. Pending queues are shown in the
@@ -674,6 +704,8 @@ Recall does not restore images, and an unresponsive submission can delay Stop
 recovery. Stopping compaction can start delivery of its queued messages.
 Code blocks and whole messages have separate copy actions. An extension can
 delay Stop indefinitely or perform independent actions Goldfinch cannot cancel.
+
+### Questions from Pi
 
 When Pi asks a question, use Answer question or Alt+/ to open it. Choose modal
 or inline presentation in Settings; modal is the default. Submit the form
@@ -712,7 +744,8 @@ are not a replacement for restricting access to the backend.
 Timed extension dialogs show the remaining time by default. In Settings under
 Speech and sound, turn the countdown off or change the warning times; the
 default warnings are 60 and 10 seconds, and an empty list disables warnings.
-Warnings already passed before a dialog is shown are not announced.
+Warnings already passed before a dialog is shown are not announced. Warnings
+continue while a request in the current session is deferred.
 
 Goldfinch registers its native `ask_user` tool through Pi's SDK, which gives it
 precedence over an extension tool with the same name. Uninstall a conflicting
@@ -720,6 +753,8 @@ extension to avoid the collision. Goldfinch requests preferred strict schema
 sampling; Pi can use its non-strict path when strict sampling is unsupported.
 For supported Google models, Pi's validated tool-calling mode can apply to all
 tools in the request. Provider and model support can vary.
+
+### Slash commands
 
 Composer commands `/settings`, `/hotkeys`, `/login`, `/logout` and `/debug`
 open the corresponding desktop settings, shortcut help, provider management or
@@ -730,8 +765,8 @@ they rename it directly. These commands do not send a message or remove
 attachments.
 `/login` and `/logout` both open provider management, where the provider and action
 are selected. `/login <provider>` selects a matching provider by ID or name;
-choose a sign-in method in the dialog. `/quit` starts the normal quit flow,
-including its warnings.
+choose a sign-in method in the dialog. In the desktop app, `/quit` starts the
+normal quit flow, including its warnings.
 `/copy` copies the last assistant response text.
 `/delete` opens the confirmation to delete only the current session. Remote
 session deletion is unavailable.
@@ -756,7 +791,8 @@ directory, unlike Pi's current behavior; same-project imports use the current
 session directory.
 `/fork` creates a session before a chosen user message and restores its text
 to the initiating frontend's destination draft; historical attachments must
-be added again. `/clone` copies the current branch.
+be added again. The message list shows the newest first. `/clone` copies the
+current branch.
 Both wait for active and queued source work to settle. `/clear` starts an empty
 session with the current model and thinking level; `/clear <name>` names it.
 After the new session opens, Goldfinch closes the old runtime without deleting
@@ -815,12 +851,14 @@ when the origin is known. When no origin is identifiable, review and use
 **Claim editor update** before applying it to a frontend's draft. A known
 unavailable origin is not silently replaced by another frontend. Background
 paste uses the last known selection and reports an error if it is unavailable.
+Goldfinch announces updates applied to the current session's draft.
 If an editor update cannot be claimed, saved, or acknowledged, check the
 draft and use Retry editor update in its session. A saved background update in
 a never-sent session is included in draft recovery and Quit risk checks.
 If startup fails after an extension queues an editor update, open that failed
 session and resolve the update before retrying startup.
-Reading the editor through `getEditorText` is not supported. Resolve pending
+Reading the editor through `getEditorText` is not supported; it returns empty
+text and Goldfinch shows a warning. Resolve pending
 extension updates before quitting or deleting a session; writes during final
 shutdown are rejected.
 `/mcp` shows Pi's non-terminal MCP status; `/mcp login`, `/mcp logout`, and
@@ -836,6 +874,8 @@ Shell commands cannot include attachments; remove them before running one.
 Stop cancels Pi's shell execution, but an extension's own pending work may not
 be cancelable. Failed or canceled commands remain in the draft; check their
 output and effects before retrying.
+
+### Model and thinking controls
 
 The model picker and adjacent thinking control apply to the selected session,
 without changing Pi's global defaults. The picker starts with Pi's configured
@@ -853,6 +893,8 @@ foregrounded; other-session and background outcomes include it.
 Settings saves and copy actions show brief notifications; copy failures stay
 visible beside the affected action. Failed response attempts remain in the
 transcript, and the final response outcome is reported when work settles.
+
+### Notifications
 
 The **Notifications** button opens a non-modal panel with pending inputs and
 shared history. Open the relevant session to answer a pending input.
@@ -875,6 +917,8 @@ disconnected. Closing the frontend before delivery loses that queue; overflow
 and delivery failures are reported. A lost acknowledgment leaves the save
 uncertain and is not automatically retried. Reopening history or reconnecting
 does not replay sounds or speech.
+
+### Drafts and quitting
 
 If a send cannot be confirmed, review the conversation before retrying. While
 Goldfinch remains open, select I reviewed the conversation to acknowledge
@@ -912,6 +956,8 @@ extension's `agent_settled` handler can likewise be missed by Stop or Quit,
 later reach a provider despite Stop or during shutdown, or be dropped after an earlier
 deferred action fails.
 
+### Suggestions and attachments
+
 The composer offers supported `/` commands, skills and prompt templates, and
 `@` file paths at the caret. Choosing a file or folder inserts its path without
 the `@`. Enter, Tab or Ctrl+Q accepts a highlighted
@@ -932,6 +978,8 @@ Stop and Alt+Q recall queued text but do not restore queued images.
 When Pi's image blocking is enabled, Goldfinch rejects submissions with
 attached images and keeps the draft and attachments. Pi replaces images in
 tool results with a placeholder before sending them to the model.
+
+### History tree
 
 Open the history tree from the session menu, with `/tree`, or with
 Alt+Shift+Up. Entries that follow one another are listed at one level. A branch
@@ -960,6 +1008,8 @@ session and show when they were added. On a history entry, these keys also work:
 
 Optional branch summarization may send conversation content to the selected
 model provider and can be canceled.
+
+### Activity and reasoning
 
 In the transcript, consecutive reasoning and tool entries are grouped under
 **Activity** when there are two or more. Response text and recorded questions
@@ -1013,7 +1063,7 @@ pi\                 bundled Pi resources and provider
 photon\             image-processing WASM
 speech\             screen reader and speech library
 LICENSE             Goldfinch license
-CREDITS.md          Pi license notice
+CREDITS.md          Pi and Prism credits
 portable            selects adjacent portable data
 data\               settings and logs, created on use
 ```
@@ -1023,13 +1073,6 @@ tray menu to show it, and the tray menu to quit. The shortcut works while
 Goldfinch is running; it does not start a quit application. A second launch
 in the same Windows session shows the existing instance instead of starting
 another backend.
-
-Local Windows processes in the same session and at a compatible integrity
-level can request the same graceful Quit by finding the window marked
-`Goldfinch.Desktop.OwnerWindow` and posting the registered
-`Goldfinch.Desktop.Quit` message. This message is not authenticated. Posting
-it only queues a request; wait for the Goldfinch process to exit before
-replacing files.
 
 ### Replace an application payload
 
@@ -1066,8 +1109,8 @@ provide independent publisher authentication.
 
 Save or discard Settings changes before installing. Installation follows the
 normal Quit prompts and checks for other processes using the same package.
-If the check or updater launch fails, restart the backend, resolve the reported
-problem, and retry. The process check cannot prevent another instance from
+If the check or updater launch fails, resolve the reported problem, restart
+Goldfinch, and retry. The process check cannot prevent another instance from
 starting after the check.
 
 If an update cannot recover, quit Goldfinch and back up the existing package
@@ -1077,7 +1120,7 @@ and launch the new `Goldfinch.exe`. Keep the backup until the replacement is
 working. Shared Pi configuration, credentials, and sessions remain in their
 existing locations.
 
-### Sound themes
+## Sound themes
 
 Finch is the default bundled sound theme. The theme selector also offers
 built-in sounds and named folders in `sounds` under the backend's data
@@ -1112,7 +1155,8 @@ generation.wav
 ```
 
 Use uncompressed PCM WAV files with one or two channels and 8-bit or 16-bit
-samples. Quit and restart Goldfinch after changing theme folders or files.
+samples. Restart the backend after changing theme folders or files; for the
+Local backend, quit and restart Goldfinch.
 Select the theme in Settings under Speech and sound, then save that section.
 Tool start and finish sounds are enabled by default; their speech is off.
 Interrupted-tool speech and sound have separate settings. When a tool reports
@@ -1140,8 +1184,8 @@ portable marker, the runtime uses the local app-data directory for
 Each run has a directory under `logs` with `native.log` and, once backend
 logging starts, `backend.log`. The application retains the current owned run and up to
 nine previous owned runs. Use the Open logs control to find the directory.
-The diagnostics page can save the debug-logging preference and open the
-settings file. Manual edits to settings take effect after a full Quit and
+Settings, under **Logging and files**, has **Enable debug logging**, **Open
+logs**, and **Open settings file**. Manual edits to settings take effect after a full Quit and
 relaunch, not a tray hide. An externally changed settings file is reported
 on save rather than silently overwritten.
 

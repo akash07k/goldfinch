@@ -26,13 +26,9 @@ session and select its working directory. Goldfinch shares Pi configuration,
 credentials, resources, trust decisions, and session history with Pi CLI.
 Changes in either application can affect the other.
 
-If you still use Pi's legacy credential files and have no `auth.json`, start
-Pi CLI and confirm its credential import before opening Goldfinch. Goldfinch
-may create an empty `auth.json`, preventing Pi's later automatic import.
-
 Closing the window hides Goldfinch in the tray. Choose **Quit** from the tray
-to stop it. See the [user guide](docs/user-guide.md) for sessions, shortcuts,
-accessibility, providers, remote connections, and data storage.
+to stop it. See the [user guide](docs/user-guide.md) for sessions, keyboard
+shortcuts, announcements, providers, remote connections, and data storage.
 
 ## Updates and troubleshooting
 
@@ -65,5 +61,5 @@ proxy before enabling network access.
 
 Goldfinch is licensed under the [GNU Affero General Public License, version 3 or
 any later version (AGPL-3.0-or-later)](LICENSE).
-See [credits](CREDITS.md) for Pi's license notice. Other bundled components
-have their own licensing terms.
+See [credits](CREDITS.md) for Pi and Prism. Other bundled components have
+their own licensing terms.

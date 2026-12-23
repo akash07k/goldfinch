@@ -29,7 +29,8 @@ SOFTWARE.
 
 Goldfinch includes [Prism](https://github.com/ethindp/prism), a speech library
 licensed under the
-[Mozilla Public License 2.0](https://www.mozilla.org/en-US/MPL/2.0/). Its source
-code is available at that address.
+[Mozilla Public License 2.0](https://www.mozilla.org/en-US/MPL/2.0/). Prism's
+source code is available at
+[github.com/ethindp/prism](https://github.com/ethindp/prism).
 
 Other bundled components have their own licensing terms.
