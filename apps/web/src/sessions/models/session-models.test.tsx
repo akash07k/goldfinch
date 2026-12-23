@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, createRef } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { unavailable } from "../../test-support/unavailable";
@@ -14,7 +14,7 @@ import { announceForeground } from "../../feedback/foreground-announcement";
 import { toastForeground } from "../../feedback/foreground-toast";
 import { createSessionReferences } from "../session-references";
 import { SessionReferencesProvider } from "../session-references-provider";
-import { SessionModels } from "./session-models";
+import { SessionModels, type SessionControls } from "./session-models";
 
 vi.mock("../../conversation/conversation", () => ({
   cycleThinking: vi.fn(),
@@ -510,6 +510,36 @@ it("discards a delayed model catalog after switching sessions", async () => {
       "One (first/one)",
     );
     expect(loadModels).toHaveBeenLastCalledWith("two");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("does not change the model when the backend disconnects while /model is looking it up", async () => {
+  let resolve!: (models: Awaited<ReturnType<typeof loadModels>>) => void;
+  vi.mocked(loadModels).mockReturnValueOnce(new Promise((done) => (resolve = done)));
+  vi.mocked(selectModel).mockClear();
+  const controls = createRef<SessionControls>();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(<SessionModels session={session} connected controlRef={controls} />),
+    );
+    let result!: Promise<unknown>;
+    await act(async () => {
+      result = controls
+        .current!.execute("one", "model", "two", () => true)
+        .catch((failure: unknown) => failure);
+    });
+    await act(async () =>
+      root.render(<SessionModels session={session} connected={false} controlRef={controls} />),
+    );
+    await act(async () => resolve({ scoped: [], all: [secondModel] }));
+    expect(await result).toBeInstanceOf(Error);
+    expect(selectModel).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
     container.remove();

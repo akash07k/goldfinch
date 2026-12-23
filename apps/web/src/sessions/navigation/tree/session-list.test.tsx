@@ -50,3 +50,74 @@ it("shows long groups a page at a time and focuses the first newly shown session
     container.remove();
   }
 });
+
+it("moves to Show more when a new session pushes the focused row out", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    const tree = (value: SessionDiscovery) => (
+      <SessionTree discovery={value} canOpen canManage onOpen={vi.fn()} />
+    );
+    await act(async () => root.render(tree(discovery)));
+    const row = document.getElementById(`session-${encodeURIComponent(sessions[99]!.path)}`)!;
+    await act(async () => row.focus());
+    const newest = {
+      ...sessions[0]!,
+      id: "new",
+      path: "C:\\sessions\\new.jsonl",
+      modified: "2026-02-01T00:00:00.000Z",
+    };
+    await act(async () =>
+      root.render(
+        tree({
+          ...discovery,
+          directories: [{ ...discovery.directories[0]!, sessions: [newest, ...sessions] }],
+        }),
+      ),
+    );
+    expect(row.isConnected).toBe(false);
+    expect(document.activeElement?.id).toBe(`more-all-${encodeURIComponent(cwd)}`);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("focuses a visible row when every newly shown session is in a collapsed thread", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  // Two children of one session, the second past the first page.
+  const threaded = sessions.map((session, index) =>
+    index > 98 ? { ...session, parentSessionPath: sessions[98]!.path } : session,
+  );
+  try {
+    await act(async () =>
+      root.render(
+        <SessionTree
+          discovery={{
+            ...discovery,
+            directories: [{ ...discovery.directories[0]!, sessions: threaded }],
+          }}
+          canOpen
+          canManage
+          onOpen={vi.fn()}
+        />,
+      ),
+    );
+    const press = async (target: HTMLElement, key: string) =>
+      act(async () => {
+        target.focus();
+        target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+      });
+    const parent = document.getElementById(`session-${encodeURIComponent(sessions[98]!.path)}`)!;
+    await press(parent, "ArrowLeft");
+    expect(parent.getAttribute("aria-expanded")).toBe("false");
+    await press(document.getElementById(`more-all-${encodeURIComponent(cwd)}`)!, "Enter");
+    expect(document.activeElement).toBe(parent);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});

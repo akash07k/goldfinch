@@ -40,6 +40,12 @@ it("changes the selected session scope and persists only when requested", async 
     expect((await request({ sessionId: id, models: [opus, opus], persist: false })).status).toBe(
       409,
     );
+    // Saving the scope must not pull other file changes into the running session.
+    await writeFile(settingsPath, JSON.stringify({ ...settings, hideThinkingBlock: true }));
+    const hidden = conversation.snapshot().session?.hideThinkingBlock;
+    expect((await request({ sessionId: id, models: [opus], persist: true })).status).toBe(200);
+    expect(conversation.snapshot().session?.hideThinkingBlock).toBe(hidden);
+    await writeFile(settingsPath, JSON.stringify(settings));
     expect(
       (await request({ sessionId: id, models: [{ ...opus, id: "missing" }], persist: false }))
         .status,

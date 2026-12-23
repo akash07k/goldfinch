@@ -26,8 +26,8 @@ export function RemoteDraftDelete({
   >();
   const current = result?.selection === selection ? result : undefined;
   const deleteButton = useRef<HTMLButtonElement>(null);
-  // A status region inserted with its text is often not spoken.
-  useEffect(() => announceForeground("Checking draft owner..."), [attempt]);
+  // A status region inserted with its text is often not spoken, so a retry announces it.
+  // Opening the list does not: every saved draft would say it at once.
   useEffect(() => {
     const abort = new AbortController();
     void coordinator.capture(owner, selection, abort.signal).then(
@@ -68,6 +68,7 @@ export function RemoteDraftDelete({
             onClick={() => {
               // This button goes away while the owner is checked again.
               deleteButton.current?.focus();
+              announceForeground("Checking draft owner...");
               setResult(undefined);
               setAttempt((value) => value + 1);
             }}

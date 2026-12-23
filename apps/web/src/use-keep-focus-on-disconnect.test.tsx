@@ -15,14 +15,17 @@ function Form({ connected }: { connected: boolean }) {
   );
 }
 
-it("keeps focus in the open dialog when the focused field is disabled by a disconnect", async () => {
+it("waits in the open dialog while the focused field is disabled, then returns to it", async () => {
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   try {
     await act(async () => root.render(<Form connected />));
-    container.querySelector("input")!.focus();
+    const field = container.querySelector("input")!;
+    field.focus();
     await act(async () => root.render(<Form connected={false} />));
     expect(document.activeElement).toBe(container.querySelector('[role="dialog"]'));
+    await act(async () => root.render(<Form connected />));
+    expect(document.activeElement).toBe(field);
   } finally {
     await act(async () => root.unmount());
     container.remove();

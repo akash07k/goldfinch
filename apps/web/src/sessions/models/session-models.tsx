@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -115,6 +116,11 @@ export function SessionModels({
   const prefetched = useRef<Catalog>(undefined);
   const available = Boolean(session && session.status === "ready" && connected);
   const sessionId = session?.sessionId;
+  // Read after an await, where `available` from the earlier render may be stale.
+  const availableNow = useRef(available);
+  useLayoutEffect(() => {
+    availableNow.current = available;
+  }, [available]);
   // Otherwise a list that was open would reopen on its own after reconnecting.
   if (!available && (open || thinkingOpen)) {
     setOpen(false);
@@ -264,7 +270,7 @@ export function SessionModels({
             }
           } else {
             const models = await loadModels(requestedSession);
-            if (!mounted.current || modalOpen())
+            if (!mounted.current || !availableNow.current || modalOpen())
               throw new Error("The session control is no longer available.");
             const model = exactModel(models.scoped.length ? models.scoped : models.all, argument);
             if (model) {

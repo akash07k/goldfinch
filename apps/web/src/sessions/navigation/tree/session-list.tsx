@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState } from "react";
+import { memo, useLayoutEffect, useRef, useState, type FocusEvent } from "react";
 import { TreeView } from "@primer/react";
 import type { ConversationState, SessionDiscovery } from "contracts";
 import { announceForeground } from "../../../feedback/foreground-announcement";
@@ -59,16 +59,36 @@ export const SessionList = memo(function SessionList({
 }) {
   const [limits, setLimits] = useState<Record<string, number>>({});
   const expanded = useRef<{ groupId: string; shown: Set<string> }>(undefined);
+  const focused = useRef<{ row: Element; groupId?: string }>(undefined);
 
   useLayoutEffect(() => {
     const request = expanded.current;
     if (!request) return;
     expanded.current = undefined;
     const group = document.getElementById(request.groupId);
-    [...(group?.querySelectorAll<HTMLElement>("[data-session-file]") ?? [])]
-      .find((item) => !request.shown.has(item.id))
-      ?.focus();
+    const rows = [...(group?.querySelectorAll<HTMLElement>("[data-session-file]") ?? [])];
+    // Without a new row, they are all inside a collapsed thread: the last visible row.
+    (rows.find((item) => !request.shown.has(item.id)) ?? rows.at(-1))?.focus();
   }, [limits]);
+
+  // A new session can push the focused row past the limit, which drops focus to the page.
+  useLayoutEffect(() => {
+    const last = focused.current;
+    if (!last || last.row.isConnected) return;
+    focused.current = undefined;
+    if (document.activeElement === document.body)
+      document.getElementById(`more-${last.groupId}`)?.focus();
+  }, [directories]);
+
+  function trackFocus(event: FocusEvent) {
+    const row = event.target.closest("[data-session-file]");
+    focused.current = row
+      ? {
+          row,
+          groupId: row.parentElement?.closest('[role="treeitem"]:not([data-session-file])')?.id,
+        }
+      : undefined;
+  }
 
   function showMore(groupId: string) {
     const items = document
@@ -140,7 +160,6 @@ export const SessionList = memo(function SessionList({
         items.push({
           accelerator: "n",
           text: "New session here",
-          hint: "N",
           disabled: !canOpen,
           run: row.newSession,
         });
@@ -148,7 +167,6 @@ export const SessionList = memo(function SessionList({
         items.push({
           accelerator: "p",
           text: `${row.pinned ? "Unpin directory" : "Pin directory"}...`,
-          hint: "P, (Ctrl+P)",
           disabled: !row.canManage,
           run: row.pin,
         });
@@ -167,7 +185,6 @@ export const SessionList = memo(function SessionList({
       items.push({
         accelerator: "h",
         text: "Session history...",
-        hint: "H",
         disabled: !row.canOpen,
         run: row.openHistory,
       });
@@ -175,7 +192,6 @@ export const SessionList = memo(function SessionList({
       items.push({
         accelerator: "p",
         text: `${pinIndex >= 0 ? "Unpin session" : "Pin session"}...`,
-        hint: "P, (Ctrl+P)",
         disabled: busy || (session.messageCount === 0 && pinIndex < 0),
         run: row.pin,
       });
@@ -184,14 +200,12 @@ export const SessionList = memo(function SessionList({
         {
           accelerator: "u",
           text: "Move pin up...",
-          hint: "U",
           disabled: busy || pinIndex === 0,
           run: () => move("up"),
         },
         {
           accelerator: "n",
           text: "Move pin down...",
-          hint: "N",
           disabled: busy || pinIndex === pins.length - 1,
           run: () => move("down"),
         },
@@ -200,14 +214,12 @@ export const SessionList = memo(function SessionList({
       {
         accelerator: "r",
         text: "Rename session...",
-        hint: "R, (F2 or Ctrl+Shift+U)",
         disabled: !row.canManage,
         run: row.rename,
       },
       {
         accelerator: "d",
         text: "Delete session...",
-        hint: "D, (Delete)",
         disabled: busy,
         run: row.remove,
       },
@@ -217,106 +229,118 @@ export const SessionList = memo(function SessionList({
 
   return (
     <SessionTreeMenu menuFor={menuFor}>
-      <TreeView aria-label="Sessions">
-        {directories.map((directory) => {
-          const directoryRow = directoryActions(directory.cwd);
-          return (
-            <DirectoryTreeItem
-              key={directory.cwd}
-              cwd={directory.cwd}
-              canManage={directoryRow.canManage}
-              onPin={directoryRow.pin}
-            >
-              <TreeView.SubTree>
-                {[
-                  {
-                    id: "pinned",
-                    label: "Pinned",
-                    paths: directory.sessions
-                      .filter((session) => directoryRow.pinned || pinIndexOf(session.path) >= 0)
-                      .map((session) => session.path),
-                  },
-                  { id: "recent", label: "Recent", paths: directory.recent },
-                  { id: "today", label: "Today", paths: directory.today },
-                  { id: "yesterday", label: "Yesterday", paths: directory.yesterday },
-                  { id: "last7Days", label: "Last 7 days", paths: directory.last7Days },
-                  { id: "last15Days", label: "Last 15 days", paths: directory.last15Days },
-                  { id: "last30Days", label: "Last 30 days", paths: directory.last30Days },
-                  {
-                    id: "all",
-                    label: "All",
-                    paths: directory.sessions.map((session) => session.path),
-                  },
-                ].map((group) => {
-                  const paths = new Set(group.paths.map((path) => pathKey(path)));
-                  const sessions = directory.sessions.filter((s) => paths.has(pathKey(s.path)));
-                  if (group.id === "pinned") {
-                    const order = (path: string) => {
-                      const index = pinIndexOf(path);
-                      return index < 0 ? Infinity : index;
-                    };
-                    sessions.sort((first, second) => order(first.path) - order(second.path));
-                  }
-                  if (group.id === "recent")
-                    sessions.sort(
-                      (first, second) =>
-                        group.paths.indexOf(first.path) - group.paths.indexOf(second.path),
+      <div
+        // Primer stops focus events from bubbling out of tree rows.
+        onFocusCapture={trackFocus}
+        onBlurCapture={(event) => {
+          // Leaving the window keeps the row as the active element, so keep tracking it.
+          if (document.activeElement !== event.target) focused.current = undefined;
+        }}
+      >
+        <TreeView aria-label="Sessions">
+          {directories.map((directory) => {
+            const directoryRow = directoryActions(directory.cwd);
+            return (
+              <DirectoryTreeItem
+                key={directory.cwd}
+                cwd={directory.cwd}
+                canManage={directoryRow.canManage}
+                onPin={directoryRow.pin}
+              >
+                <TreeView.SubTree>
+                  {[
+                    {
+                      id: "pinned",
+                      label: "Pinned",
+                      paths: directory.sessions
+                        .filter((session) => directoryRow.pinned || pinIndexOf(session.path) >= 0)
+                        .map((session) => session.path),
+                    },
+                    { id: "recent", label: "Recent", paths: directory.recent },
+                    { id: "today", label: "Today", paths: directory.today },
+                    { id: "yesterday", label: "Yesterday", paths: directory.yesterday },
+                    { id: "last7Days", label: "Last 7 days", paths: directory.last7Days },
+                    { id: "last15Days", label: "Last 15 days", paths: directory.last15Days },
+                    { id: "last30Days", label: "Last 30 days", paths: directory.last30Days },
+                    {
+                      id: "all",
+                      label: "All",
+                      paths: directory.sessions.map((session) => session.path),
+                    },
+                  ].map((group) => {
+                    const paths = new Set(group.paths.map((path) => pathKey(path)));
+                    const sessions = directory.sessions.filter((s) => paths.has(pathKey(s.path)));
+                    if (group.id === "pinned") {
+                      const order = (path: string) => {
+                        const index = pinIndexOf(path);
+                        return index < 0 ? Infinity : index;
+                      };
+                      sessions.sort((first, second) => order(first.path) - order(second.path));
+                    }
+                    if (group.id === "recent")
+                      sessions.sort(
+                        (first, second) =>
+                          group.paths.indexOf(first.path) - group.paths.indexOf(second.path),
+                      );
+                    if (sessions.length === 0) return null;
+                    const groupId = `${group.id}-${encodeURIComponent(directory.cwd)}`;
+                    const limit = limits[groupId] ?? pageSize;
+                    const hidden = sessions.length - limit;
+                    return (
+                      <TreeView.Item key={group.id} id={groupId} defaultExpanded>
+                        {group.label}
+                        <TreeView.SubTree>
+                          {renderSessionThreads(
+                            sessions,
+                            group.id === "all",
+                            (session, children) => {
+                              const itemId = `${group.id === "all" ? "" : `${group.id}-`}session-${encodeURIComponent(session.path)}`;
+                              const row = sessionRow(directory.cwd, session, itemId);
+                              return (
+                                <SessionTreeItem
+                                  key={session.path}
+                                  id={itemId}
+                                  sessionFile={session.path}
+                                  label={row.target.label}
+                                  modified={session.modified}
+                                  messageCount={session.messageCount}
+                                  showMetadata={group.id === "all"}
+                                  showPath={showPaths}
+                                  current={pathKey(session.path) === pathKey(currentFile ?? "")}
+                                  waiting={row.waiting}
+                                  canOpen={row.canOpen}
+                                  canManage={row.canManage}
+                                  pinSaving={pinSaving}
+                                  pinIndex={row.pinIndex}
+                                  onPin={row.pin}
+                                  onOpen={row.open}
+                                  onRename={row.rename}
+                                  onDelete={row.remove}
+                                >
+                                  {children}
+                                </SessionTreeItem>
+                              );
+                            },
+                            limit,
+                          )}
+                          {hidden > 0 && (
+                            <TreeView.Item
+                              id={`more-${groupId}`}
+                              onSelect={() => showMore(groupId)}
+                            >
+                              {`Show more (${hidden} not shown)`}
+                            </TreeView.Item>
+                          )}
+                        </TreeView.SubTree>
+                      </TreeView.Item>
                     );
-                  if (sessions.length === 0) return null;
-                  const groupId = `${group.id}-${encodeURIComponent(directory.cwd)}`;
-                  const limit = limits[groupId] ?? pageSize;
-                  const hidden = sessions.length - limit;
-                  return (
-                    <TreeView.Item key={group.id} id={groupId} defaultExpanded>
-                      {group.label}
-                      <TreeView.SubTree>
-                        {renderSessionThreads(
-                          sessions,
-                          group.id === "all",
-                          (session, children) => {
-                            const itemId = `${group.id === "all" ? "" : `${group.id}-`}session-${encodeURIComponent(session.path)}`;
-                            const row = sessionRow(directory.cwd, session, itemId);
-                            return (
-                              <SessionTreeItem
-                                key={session.path}
-                                id={itemId}
-                                sessionFile={session.path}
-                                label={row.target.label}
-                                modified={session.modified}
-                                messageCount={session.messageCount}
-                                showMetadata={group.id === "all"}
-                                showPath={showPaths}
-                                current={pathKey(session.path) === pathKey(currentFile ?? "")}
-                                waiting={row.waiting}
-                                canOpen={row.canOpen}
-                                canManage={row.canManage}
-                                pinSaving={pinSaving}
-                                pinIndex={row.pinIndex}
-                                onPin={row.pin}
-                                onOpen={row.open}
-                                onRename={row.rename}
-                                onDelete={row.remove}
-                              >
-                                {children}
-                              </SessionTreeItem>
-                            );
-                          },
-                          limit,
-                        )}
-                        {hidden > 0 && (
-                          <TreeView.Item id={`more-${groupId}`} onSelect={() => showMore(groupId)}>
-                            {`Show more (${hidden} not shown)`}
-                          </TreeView.Item>
-                        )}
-                      </TreeView.SubTree>
-                    </TreeView.Item>
-                  );
-                })}
-              </TreeView.SubTree>
-            </DirectoryTreeItem>
-          );
-        })}
-      </TreeView>
+                  })}
+                </TreeView.SubTree>
+              </DirectoryTreeItem>
+            );
+          })}
+        </TreeView>
+      </div>
     </SessionTreeMenu>
   );
 });

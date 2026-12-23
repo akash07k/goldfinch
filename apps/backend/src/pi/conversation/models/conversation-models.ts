@@ -1,4 +1,4 @@
-import { parseSessionEntries } from "@earendil-works/pi-coding-agent";
+import { getAgentDir, parseSessionEntries, SettingsManager } from "@earendil-works/pi-coding-agent";
 import type { ModelSelection, SessionModelScopeRequest, ThinkingSelection } from "contracts";
 import { trackRuntimeOperation, type ConversationRuntime } from "../lifecycle/conversation-runtime";
 import { assertRetainedHistory, samePath } from "../../sessions/manager";
@@ -172,11 +172,14 @@ export function conversationModels(
       }
       const allSelected = models === null || scoped.length === available.length;
       if (persist) {
-        // Pi silently skips saving while it holds a settings load error, so load again first.
-        await session.settingsManager.reload();
-        if (session.settingsManager.drainErrors().some(({ scope }) => scope === "global"))
-          throw new Error("Could not save Pi's model scope. Check settings before retrying.");
-        session.settingsManager.setEnabledModels(
+        // A new manager reads the current file. Pi silently skips saving while a manager holds a
+        // load error, and reloading the session's manager would replace its running settings.
+        const settings = SettingsManager.create(record.manager.getCwd(), getAgentDir(), {
+          projectTrusted: session.settingsManager.isProjectTrusted(),
+        });
+        const failed = "Could not save Pi's model scope. Check settings before retrying.";
+        if (settings.drainErrors().some(({ scope }) => scope === "global")) throw new Error(failed);
+        settings.setEnabledModels(
           allSelected
             ? undefined
             : scoped.map(
@@ -184,10 +187,8 @@ export function conversationModels(
                   `${model.provider}/${model.id}${thinkingLevel ? `:${thinkingLevel}` : ""}`,
               ),
         );
-        await session.settingsManager.flush();
-        const errors = session.settingsManager.drainErrors();
-        if (errors.length)
-          throw new Error("Could not save Pi's model scope. Check settings before retrying.");
+        await settings.flush();
+        if (settings.drainErrors().length) throw new Error(failed);
       }
       session.setScopedModels(allSelected ? [] : scoped);
       publish();
