@@ -51,6 +51,7 @@ import {
 } from "./notifications/conversation-notifications";
 import { notificationRoutes } from "./notifications/notification-routes";
 import { apiOrigin, type OriginPolicy } from "./api-origin";
+import { requireJson } from "./require-json";
 import { serveEvents, type Subscriber } from "./events/event-stream";
 import { createConversationViews } from "./events/conversation-views";
 import { withEditorOrigin } from "../pi/extensions/editor-origin";
@@ -216,17 +217,11 @@ export function createFoundationHandler(
         503,
       );
     }
-    if (
-      context.req.method === "POST" &&
-      context.req.header("content-type")?.split(";")[0]?.trim() !== "application/json"
-    ) {
-      return context.json(
-        { error: { code: "invalid-content-type", message: "Expected JSON" } },
-        415,
-      );
-    }
     await next();
   });
+
+  for (const group of ["conversation", "settings", "providers", "notifications"])
+    app.use(`/api/${group}/*`, requireJson);
 
   app.onError((error, context) => {
     reportError(error, "server-request");
@@ -286,12 +281,6 @@ export function createFoundationHandler(
   }
 
   app.post("/api/settings/debug", async (context) => {
-    if (context.req.header("content-type")?.split(";")[0]?.trim() !== "application/json") {
-      return context.json(
-        { error: { code: "invalid-content-type", message: "Expected JSON" } },
-        415,
-      );
-    }
     let debug: boolean;
     try {
       ({ debug } = validateDebugAction(await context.req.json()));

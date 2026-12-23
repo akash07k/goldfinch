@@ -70,7 +70,6 @@ export function handoffRoutes(
           thinkingLevel: request.continuation.thinkingLevel,
         },
         async () => {},
-        async () => {},
       );
       if (result.status === "cancelled") return context.json(result);
       void refresh();

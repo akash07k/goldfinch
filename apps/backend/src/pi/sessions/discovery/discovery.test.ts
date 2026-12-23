@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import * as sdk from "@earendil-works/pi-coding-agent";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { createSessionManager } from "../manager";
 import { discoverSessions } from "./discovery";
 import { cleanupFixtures, fixture } from "../../test-fixture";
 
@@ -152,6 +154,24 @@ describe("session discovery", () => {
     ]);
     expect(JSON.stringify(result.errors)).not.toContain("private-content");
     expect(await readFile(path, "utf8")).toBe(content);
+  });
+
+  it("lists and opens a session with a malformed line, as Pi does", async () => {
+    const { root, cwd, agentDir } = await fixture(false);
+    const custom = join(root, "sessions");
+    const session = SessionManager.create(cwd, custom);
+    session.appendMessage({ role: "user", content: "saved", timestamp: Date.now() });
+    const path = session.getSessionFile()!;
+    const content = `${await readFile(path, "utf8")}{"type":"message","id":"torn`;
+    await writeFile(path, content);
+    const result = await discoverSessions({
+      defaultRoot: join(agentDir, "sessions"),
+      customRoots: [custom],
+      now: new Date(),
+    });
+    expect(result.errors).toEqual([]);
+    expect(result.directories[0]!.sessions.map((entry) => entry.path)).toEqual([path]);
+    expect(createSessionManager(sdk, cwd, path, custom).getEntries()).toEqual(session.getEntries());
   });
 
   it("reports an invalid parent path without hiding the session", async () => {

@@ -3,8 +3,6 @@ import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { mcpSignInUrl, type ConversationState, type EditorAction } from "contracts";
 import type { createInputRequests } from "./input";
 
-export const unsupportedUIErrorName = "GoldfinchUnsupportedExtensionUI";
-
 type TextUI = NonNullable<NonNullable<ConversationState["session"]>["extensionUI"]>;
 
 export function createExtensionText(publish: () => void) {
@@ -70,12 +68,6 @@ export function createExtensionUI(
   textUI: ReturnType<typeof createExtensionText>,
 ): ExtensionUIContext {
   let mcpAuthorizationUrl: string | undefined;
-  const unavailable = (method: string): never => {
-    reportUnsupported(method);
-    const error = new Error(`Extension UI ${method} is not supported in Goldfinch.`);
-    error.name = unsupportedUIErrorName;
-    throw error;
-  };
   return {
     async select(title, options, opts) {
       const answer = await requests.ask({ method: "select", title, options }, opts);
@@ -124,7 +116,11 @@ export function createExtensionUI(
       }
       notify(message, type ?? "info");
     },
-    onTerminalInput: () => unavailable("onTerminalInput"),
+    // Unsupported methods return what Pi's RPC mode returns, so extensions keep running.
+    onTerminalInput() {
+      reportUnsupported("onTerminalInput");
+      return () => {};
+    },
     setStatus: (key, text) => textUI.setStatus(key, text),
     setWorkingMessage: (message) => textUI.setWorkingMessage(message),
     setWorkingVisible: () => reportUnsupported("setWorkingVisible"),
@@ -141,24 +137,40 @@ export function createExtensionUI(
     setHeader: () => reportUnsupported("setHeader"),
     setTitle: (title) => textUI.setTitle(title),
     async custom() {
-      return unavailable("custom");
+      reportUnsupported("custom");
+      return undefined as never;
     },
     pasteToEditor: (text) => updateEditor("paste", text),
     setEditorText: (text) => updateEditor("replace", text),
-    getEditorText: () => unavailable("getEditorText"),
+    getEditorText() {
+      reportUnsupported("getEditorText");
+      return "";
+    },
     addAutocompleteProvider: () => reportUnsupported("addAutocompleteProvider"),
     setEditorComponent: () => reportUnsupported("setEditorComponent"),
-    getEditorComponent: () => unavailable("getEditorComponent"),
+    getEditorComponent() {
+      reportUnsupported("getEditorComponent");
+      return undefined;
+    },
     get theme() {
       return getTheme();
     },
-    getAllThemes: () => unavailable("getAllThemes"),
-    getTheme: () => unavailable("getTheme"),
+    getAllThemes() {
+      reportUnsupported("getAllThemes");
+      return [];
+    },
+    getTheme() {
+      reportUnsupported("getTheme");
+      return undefined;
+    },
     setTheme() {
       reportUnsupported("setTheme");
       return { success: false, error: "Theme switching is not supported in Goldfinch." };
     },
-    getToolsExpanded: () => unavailable("getToolsExpanded"),
+    getToolsExpanded() {
+      reportUnsupported("getToolsExpanded");
+      return false;
+    },
     setToolsExpanded: () => reportUnsupported("setToolsExpanded"),
   };
 }

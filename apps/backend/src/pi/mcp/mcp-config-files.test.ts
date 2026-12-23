@@ -78,18 +78,23 @@ it("preserves external changes to either file and rejects stale edits", async ()
 });
 
 it("leaves invalid, duplicate-key and semantically invalid files unchanged", async () => {
-  const { agentDir } = await fixture(false);
+  const { agentDir, cwd } = await fixture(false);
   const personal = join(agentDir, "mcp.json");
+  const project = join(cwd, ".pi", "mcp.json");
   const files = createMcpConfigFiles();
+  const naming = (path: string) => (error: Error) => error.message.startsWith(`${path}: `);
   for (const original of [
     '{"mcpServers":',
     '{"mcpServers":{"server":{"command":"one","command":"two"}}}',
     '{"mcpServers":{"server":{"url":"file:///bad"}}}',
   ]) {
     await writeFile(personal, original);
-    await rejects(files.load({ personal }));
+    await rejects(files.load({ personal }), naming(personal));
     expect(await readFile(personal, "utf8")).toBe(original);
   }
+  await writeFile(personal, "{}");
+  await writeFile(project, '{"mcpServers":{"server":{"enabled":false}}}');
+  await rejects(files.load({ personal, project }), naming(project));
 });
 
 it("reports a conflict when an external edit makes a previously valid file invalid", async () => {

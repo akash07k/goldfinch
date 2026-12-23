@@ -9,11 +9,6 @@ export function automaticRefreshRoute(
 ) {
   const app = new Hono();
   app.post("/automatic-catalog-refresh", async (context) => {
-    if (context.req.header("content-type")?.split(";")[0]?.trim() !== "application/json")
-      return context.json(
-        { error: { code: "invalid-content-type", message: "Expected JSON" } },
-        415,
-      );
     let enabled: boolean;
     try {
       const value: unknown = await context.req.json();

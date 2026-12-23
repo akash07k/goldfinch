@@ -19,12 +19,6 @@ export function composerSettingsRoute(
 ) {
   const app = new Hono();
   app.post("/composer", async (context) => {
-    if (context.req.header("content-type")?.split(";")[0]?.trim() !== "application/json") {
-      return context.json(
-        { error: { code: "invalid-content-type", message: "Expected JSON" } },
-        415,
-      );
-    }
     let sendKey: ComposerSendKey;
     let busySend: ComposerBusySend | undefined;
     let questionPresentation: QuestionPresentation | undefined;

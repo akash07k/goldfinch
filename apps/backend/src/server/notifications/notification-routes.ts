@@ -44,11 +44,6 @@ export function notificationRoutes(
   app.get("/status", (context) => context.json({ writeFailures: writeFailures() }));
 
   app.post("/", async (context) => {
-    if (context.req.header("content-type")?.split(";")[0]?.trim() !== "application/json")
-      return context.json(
-        { error: { code: "invalid-content-type", message: "Expected JSON" } },
-        415,
-      );
     let action: unknown;
     try {
       action = await context.req.json();

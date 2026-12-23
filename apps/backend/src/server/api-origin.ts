@@ -1,6 +1,17 @@
+import { isIP } from "node:net";
 import type { MiddlewareHandler } from "hono";
 
 export type OriginPolicy = string | { remote: true; browserOrigins?: readonly string[] };
+
+// Matching Host and Origin is not enough for public DNS names, which can be rebound to this
+// backend. Bracketed IPv6 literals count as dotless names.
+function trustedHost(hostname: string) {
+  return (
+    isIP(hostname) === 4 ||
+    !hostname.includes(".") ||
+    /\.(localhost|local|lan|home\.arpa|internal|ts\.net)$/u.test(hostname)
+  );
+}
 
 export function apiOrigin(getAllowedOrigin: () => OriginPolicy): MiddlewareHandler {
   return async (context, next) => {
@@ -18,11 +29,12 @@ export function apiOrigin(getAllowedOrigin: () => OriginPolicy): MiddlewareHandl
         (origin === undefined || origin === allowedOrigin || embedded);
     } else {
       try {
+        const url = new URL(context.req.url);
         allowed =
           origin === undefined ||
           embedded ||
           configured ||
-          new URL(origin).host === new URL(context.req.url).host;
+          (new URL(origin).host === url.host && trustedHost(url.hostname));
       } catch {
         allowed = false;
       }

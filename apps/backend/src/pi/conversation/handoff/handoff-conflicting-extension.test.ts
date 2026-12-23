@@ -76,9 +76,6 @@ it("observes a conflicting handoff command with active input and switch hooks", 
       async () => {
         throw new Error("A veto must not prepare a destination");
       },
-      async () => {
-        throw new Error("A veto must not finish a destination");
-      },
     );
     expect(destination).toEqual({ status: "cancelled" });
     expect(events).toContain("input");

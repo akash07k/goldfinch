@@ -38,7 +38,6 @@ export function conversationBranch(
     ) => Promise<void>,
     options?: {
       initialSelection?: Parameters<typeof startPiSession>[0]["initialSelection"];
-      finishDestination?: (cwd: string, sessionFile: string) => Promise<void>;
       handoff?: boolean;
     },
   ) {
@@ -166,12 +165,6 @@ export function conversationBranch(
           );
           if (!started) return { status: "cancelled" as const };
           valid();
-          if (options?.finishDestination) {
-            const sessionFile = branch.manager.getSessionFile();
-            if (!sessionFile) throw new Error("The new session has no session file path.");
-            await options.finishDestination(branch.manager.getCwd(), sessionFile);
-          }
-          valid();
           return {
             status: "created" as const,
             sessionId: branch.manager.getSessionId(),
@@ -193,11 +186,9 @@ export function conversationBranch(
     sessionId: string,
     selection: NonNullable<Parameters<typeof startPiSession>[0]["initialSelection"]>,
     prepareDestination: (manager: SessionManager) => Promise<void>,
-    finishDestination: (cwd: string, sessionFile: string) => Promise<void>,
   ) {
     return createBranch({ sessionId, kind: "clear" }, prepareDestination, {
       initialSelection: selection,
-      finishDestination,
       handoff: true,
     });
   }

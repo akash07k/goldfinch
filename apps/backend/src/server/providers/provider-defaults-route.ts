@@ -105,11 +105,6 @@ export function providerDefaultsRoute(
 
   app.post("/provider-defaults", async (context) => {
     context.header("cache-control", "no-store");
-    if (context.req.header("content-type")?.split(";")[0]?.trim() !== "application/json")
-      return context.json(
-        { error: { code: "invalid-content-type", message: "Expected JSON" } },
-        415,
-      );
     let request: ProviderDefaultsRequest;
     try {
       request = validateProviderDefaultsRequest(await context.req.json());
@@ -148,11 +143,6 @@ export function providerDefaultsRoute(
 
   app.post("/pi-settings", async (context) => {
     context.header("cache-control", "no-store");
-    if (context.req.header("content-type")?.split(";")[0]?.trim() !== "application/json")
-      return context.json(
-        { error: { code: "invalid-content-type", message: "Expected JSON" } },
-        415,
-      );
     let request: PiSettingsRequest;
     try {
       request = validatePiSettingsRequest(await context.req.json());

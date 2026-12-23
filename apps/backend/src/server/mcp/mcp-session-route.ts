@@ -17,11 +17,6 @@ export function mcpSessionRoute(
 
   app.post("/mcp-session", async (context) => {
     context.header("cache-control", "no-store");
-    if (context.req.header("content-type")?.split(";")[0]?.trim() !== "application/json")
-      return context.json(
-        { error: { code: "invalid-content-type", message: "Expected JSON" } },
-        415,
-      );
     let request: ReturnType<typeof validateMcpSessionAction>;
     try {
       request = validateMcpSessionAction(await context.req.json());

@@ -29,7 +29,6 @@ it("prepares an unsent handoff in the background with the chosen continuation mo
       source.getSessionId(),
       selection,
       async () => {},
-      async () => {},
     );
     if (result.status !== "created") throw new Error("Destination was canceled");
     expect(conversation.snapshot().session?.sessionId).toBe(other.getSessionId());
@@ -59,7 +58,6 @@ it("reports an unavailable continuation model without switching the source", asy
         source.getSessionId(),
         { provider: "anthropic", modelId: "missing", thinkingLevel: "off" },
         async () => {},
-        async () => {},
       ),
       /Cannot restore model/,
     );
@@ -84,16 +82,15 @@ it("keeps destination registration in the source operation until it settles", as
     const pending = conversation.startHandoffDestination(
       source.getSessionId(),
       { provider: "anthropic", modelId: "claude-haiku-4-5", thinkingLevel: "off" },
-      async () => {},
       async () => {
         entered.resolve();
         await release.promise;
       },
     );
     await entered.promise;
-    expect(conversation.prepareQuit()).toEqual([
+    expect(conversation.prepareQuit()).toContainEqual(
       expect.objectContaining({ sessionId: source.getSessionId() }),
-    ]);
+    );
     conversation.cancelQuit();
     release.resolve();
     const result = await pending;

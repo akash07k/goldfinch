@@ -27,11 +27,6 @@ export function providerEditorRoute(service: ReturnType<typeof createProviderSet
   });
 
   app.post("/discover", async (context) => {
-    if (context.req.header("content-type")?.split(";")[0]?.trim() !== "application/json")
-      return context.json(
-        { error: { code: "invalid-content-type", message: "Expected JSON" } },
-        415,
-      );
     let request: ReturnType<typeof validateProviderDiscoveryRequest>;
     try {
       request = validateProviderDiscoveryRequest(await context.req.json());
@@ -67,11 +62,6 @@ export function providerEditorRoute(service: ReturnType<typeof createProviderSet
   });
 
   app.post("/", async (context) => {
-    if (context.req.header("content-type")?.split(";")[0]?.trim() !== "application/json")
-      return context.json(
-        { error: { code: "invalid-content-type", message: "Expected JSON" } },
-        415,
-      );
     let action: ReturnType<typeof validateProviderEditorAction>;
     try {
       action = validateProviderEditorAction(await context.req.json());

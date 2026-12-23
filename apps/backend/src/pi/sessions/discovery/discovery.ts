@@ -1,13 +1,8 @@
 import { readdir, stat } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
-import {
-  parseSessionEntries,
-  SessionManager,
-  SettingsManager,
-  type SessionInfo,
-} from "@earendil-works/pi-coding-agent";
+import { SessionManager, SettingsManager, type SessionInfo } from "@earendil-works/pi-coding-agent";
 import { isErrorCode } from "../../../storage/atomic-file";
-import { inspectSessionFile, pathKey } from "../manager";
+import { pathKey } from "../manager";
 
 type DiscoveryError = {
   path: string;
@@ -67,16 +62,16 @@ export async function discoverSessions(options: {
       const path = resolve(directory, name);
       if (visitedFiles.has(pathKey(path))) continue;
       visitedFiles.add(pathKey(path));
-      let header: ReturnType<typeof inspectSessionFile>;
-      try {
-        header = inspectSessionFile({ parseSessionEntries }, path);
-      } catch {
-        errors.push({ path, kind: "invalid-session", message: "Cannot read or validate session." });
-        continue;
-      }
+      // Pi lists only files with a session header; the listing already parsed them.
       let session = listed.get(pathKey(path));
-      if (!session || !Number.isFinite(session.modified.getTime())) {
-        errors.push({ path, kind: "invalid-session", message: "Cannot read session metadata." });
+      if (
+        !session ||
+        typeof session.id !== "string" ||
+        !session.id ||
+        !isAbsolute(session.cwd) ||
+        !Number.isFinite(session.modified.getTime())
+      ) {
+        errors.push({ path, kind: "invalid-session", message: "Cannot read or validate session." });
         continue;
       }
       if (
@@ -86,10 +81,10 @@ export async function discoverSessions(options: {
         errors.push({ path, kind: "invalid-session", message: "Invalid parent session path." });
         session = { ...session, parentSessionPath: undefined };
       }
-      let group = groups.get(pathKey(header.cwd));
+      let group = groups.get(pathKey(session.cwd));
       if (!group) {
         group = {
-          cwd: header.cwd,
+          cwd: session.cwd,
           sessions: [],
           today: [],
           yesterday: [],
@@ -97,13 +92,13 @@ export async function discoverSessions(options: {
           last15Days: [],
           last30Days: [],
         };
-        groups.set(pathKey(header.cwd), group);
+        groups.set(pathKey(session.cwd), group);
         directories.push(group);
         try {
-          if (!(await stat(header.cwd)).isDirectory()) throw new Error("Not a directory");
+          if (!(await stat(group.cwd)).isDirectory()) throw new Error("Not a directory");
         } catch {
           errors.push({
-            path: header.cwd,
+            path: group.cwd,
             kind: "working-directory",
             message: "Cannot access the session working directory.",
           });

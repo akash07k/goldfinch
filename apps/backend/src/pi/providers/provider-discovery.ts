@@ -43,7 +43,8 @@ export async function discoverProviderModels(
       "Pi resolves a different provider URL. Discovery is unavailable for this definition.",
     );
   const prefix = url.pathname.replace(/\/+$/u, "");
-  url.pathname = `${api === "anthropic-messages" && !prefix ? "/v1" : prefix}/models`;
+  const versioned = api !== "anthropic-messages" || prefix.endsWith("/v1");
+  url.pathname = versioned ? `${prefix}/models` : `${prefix}/v1/models`;
   url.hash = "";
 
   try {

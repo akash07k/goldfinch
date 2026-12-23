@@ -68,7 +68,15 @@ describe("API origin authorization", () => {
     const server = app(true);
     for (const [url, origin] of [
       ["http://192.0.2.1:8080/api/events", "http://192.0.2.1:8080"],
-      ["http://proxy.example/api/events", "https://proxy.example"],
+      ["http://[2001:db8::1]:8080/api/events", "http://[2001:db8::1]:8080"],
+      ["http://localhost:8080/api/events", "http://localhost:8080"],
+      ["http://workstation:8080/api/events", "http://workstation:8080"],
+      ["http://app.localhost/api/events", "http://app.localhost"],
+      ["http://workstation.local/api/events", "http://workstation.local"],
+      ["http://workstation.lan/api/events", "http://workstation.lan"],
+      ["http://workstation.home.arpa/api/events", "http://workstation.home.arpa"],
+      ["http://proxy.internal/api/events", "https://proxy.internal"],
+      ["http://workstation.example.ts.net/api/events", "https://workstation.example.ts.net"],
     ] as const) {
       expect((await server.request(url, { headers: { origin } })).status).toBe(200);
     }
@@ -85,6 +93,13 @@ describe("API origin authorization", () => {
         })
       ).status,
     ).toBe(403);
+  });
+
+  it("requires configuration for a matching public host name", async () => {
+    const url = "http://proxy.example/api/events";
+    const headers = { origin: "https://proxy.example" };
+    expect((await app(true).request(url, { headers })).status).toBe(403);
+    expect((await app(true, [headers.origin]).request(url, { headers })).status).toBe(200);
   });
 
   it("allows only explicitly configured cross-origin browser frontends", async () => {

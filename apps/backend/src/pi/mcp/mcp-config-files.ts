@@ -25,25 +25,41 @@ export class McpConfigBusyError extends Error {
   }
 }
 
-function parse(file: Awaited<ReturnType<typeof readVersionedFile>>) {
+function parse(path: string, file: Awaited<ReturnType<typeof readVersionedFile>>) {
   let config: unknown;
   try {
     config = file.contents === null ? {} : JSON.parse(file.contents.replace(/^\uFEFF/u, ""));
   } catch {
-    throw new McpConfigError("MCP configuration contains invalid JSON.");
+    throw new McpConfigError(`${path}: MCP configuration contains invalid JSON.`);
   }
   if (file.contents !== null && hasDuplicateJsonKeys(file.contents))
-    throw new McpConfigError("MCP configuration contains duplicate keys.");
+    throw new McpConfigError(`${path}: MCP configuration contains duplicate keys.`);
   return { ...file, config };
+}
+
+// The personal file is checked alone first, so a later failure belongs to the project file.
+function validate(paths: Paths, personal: unknown, project: unknown) {
+  let path = paths.personal;
+  try {
+    validateMcpConfigs(personal);
+    if (project === undefined) return;
+    path = paths.project!;
+    validateMcpConfigs(personal, project);
+  } catch (error) {
+    if (error instanceof McpConfigError) throw new McpConfigError(`${path}: ${error.message}`);
+    throw error;
+  }
 }
 
 export function createMcpConfigFiles() {
   let busy = false;
 
   async function load(paths: Paths) {
-    const personal = parse(await readVersionedFile(paths.personal));
-    const project = paths.project ? parse(await readVersionedFile(paths.project)) : undefined;
-    validateMcpConfigs(personal.config, project?.config);
+    const personal = parse(paths.personal, await readVersionedFile(paths.personal));
+    const project = paths.project
+      ? parse(paths.project, await readVersionedFile(paths.project))
+      : undefined;
+    validate(paths, personal.config, project?.config);
     return { personal, project };
   }
 
@@ -76,10 +92,10 @@ export function createMcpConfigFiles() {
       )
         throw new McpConfigChangedError();
       const current = {
-        personal: parse(personalFile),
-        project: projectFile ? parse(projectFile) : undefined,
+        personal: parse(options.paths.personal, personalFile),
+        project: projectFile ? parse(options.paths.project!, projectFile) : undefined,
       };
-      validateMcpConfigs(current.personal.config, current.project?.config);
+      validate(options.paths, current.personal.config, current.project?.config);
       const target = options.scope === "personal" ? current.personal : current.project;
       if (!target) throw new McpConfigError("Project configuration is unavailable.");
       let contents: string;
@@ -91,7 +107,8 @@ export function createMcpConfigFiles() {
         throw error;
       }
       const updated: unknown = JSON.parse(contents.replace(/^\uFEFF/u, ""));
-      validateMcpConfigs(
+      validate(
+        options.paths,
         options.scope === "personal" ? updated : current.personal.config,
         options.scope === "project" ? updated : current.project?.config,
       );

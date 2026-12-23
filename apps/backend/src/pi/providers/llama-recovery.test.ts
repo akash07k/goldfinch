@@ -401,6 +401,39 @@ it("allows retrying a failed catalog refresh after the last model is unloaded", 
   expect(refreshes).toBe(2);
 });
 
+it("waits for a slow model load without a time limit", async () => {
+  const timeout = new AbortController();
+  const timeoutSpy = spyOn(AbortSignal, "timeout").mockReturnValue(timeout.signal);
+  const entered = Promise.withResolvers<void>();
+  const loaded = Promise.withResolvers<void>();
+  let status = "unloaded";
+  const client: LlamaClient = {
+    list: async () => [{ id: "fixture", status: { value: status } }],
+    load: async () => {},
+    loadAndWait: async () => {
+      entered.resolve();
+      await loaded.promise;
+      status = "loaded";
+      return { id: "fixture", status: { value: status } };
+    },
+    unload: async () => {},
+    unloadAndWait: async () => {},
+  };
+  try {
+    const { recovery, settled } = harness(client);
+    recovery.start({ type: "list" });
+    await settled();
+    recovery.start({ type: "load", modelId: "fixture" });
+    await entered.promise;
+    timeout.abort(new DOMException("Timed out", "TimeoutError"));
+    loaded.resolve();
+    await settled();
+    expect(recovery.snapshot().status).toBe("complete");
+  } finally {
+    timeoutSpy.mockRestore();
+  }
+});
+
 it("reports an unknown outcome when an unload request times out", async () => {
   const timeout = new AbortController();
   const timeoutSpy = spyOn(AbortSignal, "timeout").mockReturnValue(timeout.signal);

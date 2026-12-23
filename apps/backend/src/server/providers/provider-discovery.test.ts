@@ -225,6 +225,7 @@ it.each([
 it.each([
   { api: "anthropic-messages", basePath: "", cursor: "after_id", key: "x-api-key" },
   { api: "anthropic-messages", basePath: "/v1", cursor: "after_id", key: "x-api-key" },
+  { api: "anthropic-messages", basePath: "/anthropic", cursor: "after_id", key: "x-api-key" },
   { api: "google-generative-ai", basePath: "/v1beta", cursor: "pageToken", key: "x-goog-api-key" },
 ])("loads every $api discovery page from $basePath", async ({ api, basePath, cursor, key }) => {
   const { root, agentDir } = await fixture(false);
@@ -278,7 +279,10 @@ it.each([
         { id: "second", name: "second" },
       ],
     });
-    const expectedPath = `${basePath || "/v1"}/models`;
+    const expectedPath =
+      api === "anthropic-messages" && !basePath.endsWith("/v1")
+        ? `${basePath}/v1/models`
+        : `${basePath}/models`;
     expect(requests).toEqual([
       { path: expectedPath, cursor: null, key: "fixture-key" },
       { path: expectedPath, cursor: "cursor + one", key: "fixture-key" },

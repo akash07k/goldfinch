@@ -31,11 +31,6 @@ export function systemPromptRoute(
 
   app.post("/effective-system-prompt", async (context) => {
     context.header("Cache-Control", "no-store");
-    if (context.req.header("content-type")?.split(";")[0]?.trim() !== "application/json")
-      return context.json(
-        { error: { code: "invalid-content-type", message: "Expected JSON" } },
-        415,
-      );
     let sessionId: string;
     try {
       ({ sessionId } = validateEffectiveSystemPromptRequest(await context.req.json()));
@@ -82,11 +77,6 @@ export function systemPromptRoute(
 
   app.post("/system-prompt", async (context) => {
     context.header("Cache-Control", "no-store");
-    if (context.req.header("content-type")?.split(";")[0]?.trim() !== "application/json")
-      return context.json(
-        { error: { code: "invalid-content-type", message: "Expected JSON" } },
-        415,
-      );
     let request: ReturnType<typeof validateSystemPromptRequest>;
     try {
       request = validateSystemPromptRequest(await context.req.json());

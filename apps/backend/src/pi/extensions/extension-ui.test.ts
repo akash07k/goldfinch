@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { rejects } from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -326,15 +325,14 @@ describe("Pi extension UI", () => {
     }
   });
 
-  it("reports unsupported throwing methods once even when extensions catch them", async () => {
+  it("warns once for an unsupported method and lets the extension continue", async () => {
     const { cwd, agentDir, manager } = await fixture();
     new ProjectTrustStore(agentDir).set(cwd, true);
     await writeFile(
       join(cwd, ".pi", "extensions", "fixture.js"),
       `export default (pi) => pi.on("session_start", (_event, ctx) => {
-        for (let i = 0; i < 2; i++) {
-          try { ctx.ui.getEditorText(); } catch {}
-        }
+        for (let i = 0; i < 2; i++) ctx.ui.getEditorText();
+        ctx.ui.setStatus("fixture", "continued");
       });`,
     );
     const conversation = createConversation(
@@ -343,41 +341,11 @@ describe("Pi extension UI", () => {
     );
     try {
       expect(await conversation.open(manager)).toBe(true);
+      const session = conversation.snapshot().session;
+      expect(session?.extensionUI?.statuses).toEqual([{ key: "fixture", text: "continued" }]);
       expect(
-        conversation
-          .snapshot()
-          .session?.diagnostics.filter(({ message }) => message.includes("getEditorText")),
+        session?.diagnostics.filter(({ message }) => message.includes("getEditorText")),
       ).toHaveLength(1);
-    } finally {
-      await conversation.close();
-    }
-  });
-
-  it("does not duplicate uncaught unsupported errors or suppress unrelated errors", async () => {
-    const { cwd, agentDir, manager } = await fixture();
-    new ProjectTrustStore(agentDir).set(cwd, true);
-    await writeFile(
-      join(cwd, ".pi", "extensions", "fixture.js"),
-      `export default (pi) => {
-        pi.on("session_start", (_event, ctx) => ctx.ui.getEditorText());
-        pi.on("session_start", (_event, ctx) => ctx.ui.getEditorText());
-        pi.on("session_start", () => {
-          throw new Error("Extension UI getEditorText is not supported in Goldfinch.");
-        });
-      };`,
-    );
-    const conversation = createConversation(
-      () => {},
-      () => {},
-    );
-    try {
-      expect(await conversation.open(manager)).toBe(true);
-      const diagnostics = conversation.snapshot().session?.diagnostics ?? [];
-      expect(diagnostics.filter(({ type }) => type === "warning")).toHaveLength(1);
-      expect(diagnostics.filter(({ type }) => type === "error")).toHaveLength(1);
-      expect(diagnostics.find(({ type }) => type === "error")?.message).toContain(
-        "Extension UI getEditorText is not supported in Goldfinch.",
-      );
     } finally {
       await conversation.close();
     }
@@ -402,12 +370,25 @@ describe("Pi extension UI", () => {
     });
     expect(messages).toEqual(["warning: Heads up"]);
     expect(unsupported).toEqual(["setFooter"]);
-    await rejects(
-      ui.custom(() => {
+    expect(
+      await ui.custom(() => {
         throw new Error("not called");
       }),
-      /custom.*not supported/i,
-    );
-    expect(() => ui.getEditorText()).toThrow(/getEditorText.*not supported/i);
+    ).toBeUndefined();
+    ui.onTerminalInput(() => undefined)();
+    expect(ui.getEditorText()).toBe("");
+    expect(ui.getEditorComponent()).toBeUndefined();
+    expect(ui.getAllThemes()).toEqual([]);
+    expect(ui.getTheme("dark")).toBeUndefined();
+    expect(ui.getToolsExpanded()).toBe(false);
+    expect(unsupported.slice(1)).toEqual([
+      "custom",
+      "onTerminalInput",
+      "getEditorText",
+      "getEditorComponent",
+      "getAllThemes",
+      "getTheme",
+      "getToolsExpanded",
+    ]);
   });
 });

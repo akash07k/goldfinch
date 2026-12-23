@@ -342,7 +342,6 @@ it("refuses clear during active work and preserves queued input and handoff", as
       source.getSessionId(),
       { provider: "anthropic", modelId: "claude-haiku-4-5", thinkingLevel: "off" },
       prepare,
-      prepare,
     );
     expect(handoff.status).toBe("created");
     await prompt;

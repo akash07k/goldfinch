@@ -34,11 +34,6 @@ export function providerSetupRoute(
   });
 
   app.post("/llama", async (context) => {
-    if (context.req.header("content-type")?.split(";")[0]?.trim() !== "application/json")
-      return context.json(
-        { error: { code: "invalid-content-type", message: "Expected JSON" } },
-        415,
-      );
     let action: ReturnType<typeof validateLlamaRecoveryAction>;
     try {
       action = validateLlamaRecoveryAction(await context.req.json());
@@ -159,11 +154,6 @@ export function providerSetupRoute(
   });
 
   app.post("/", async (context) => {
-    if (context.req.header("content-type")?.split(";")[0]?.trim() !== "application/json")
-      return context.json(
-        { error: { code: "invalid-content-type", message: "Expected JSON" } },
-        415,
-      );
     let action: ReturnType<typeof validateProviderSetupAction>;
     try {
       action = validateProviderSetupAction(await context.req.json());

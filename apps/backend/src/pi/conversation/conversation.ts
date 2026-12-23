@@ -5,7 +5,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { randomUUID } from "node:crypto";
 import type { ConversationEvent, InputResponse } from "contracts";
-import { createExtensionUI, unsupportedUIErrorName } from "../extensions/extension-ui";
+import { createExtensionUI } from "../extensions/extension-ui";
 import { createInputRequests } from "../extensions/input";
 import type { createQuestionRequests } from "../extensions/question-requests";
 import { attachQuestionSession } from "./questions/conversation-question-session";
@@ -413,15 +413,7 @@ export function createConversation(
                 },
                 record.extensionText,
               ),
-              onError: ({ extensionPath, error, stack }) => {
-                // Pi converts thrown errors to strings; avoid reporting our own warning twice.
-                if (
-                  stack?.startsWith(`${unsupportedUIErrorName}: ${error}\n`) &&
-                  record.diagnostics.some(
-                    (entry) => entry.type === "warning" && entry.message === error,
-                  )
-                )
-                  return;
+              onError: ({ extensionPath, error }) => {
                 logger?.error("Extension execution failed");
                 record.diagnostics.push({
                   type: "error",

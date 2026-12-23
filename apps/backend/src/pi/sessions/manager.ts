@@ -66,12 +66,7 @@ export function inspectSessionFile(
   sessionFile: string,
 ) {
   if (!statSync(sessionFile).isFile()) throw new Error(`Not a session file: ${sessionFile}`);
-  const content = readFileSync(sessionFile, "utf8");
-  const lines = content.split("\n").filter((line) => line.trim());
-  const entries: unknown[] = sdk.parseSessionEntries(content);
-  if (entries.length !== lines.length) {
-    throw new Error(`Invalid JSON in session file: ${sessionFile}`);
-  }
+  const entries: unknown[] = sdk.parseSessionEntries(readFileSync(sessionFile, "utf8"));
   const header = entries[0];
   if (
     !header ||

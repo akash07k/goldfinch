@@ -137,10 +137,10 @@ export function createLlamaRecovery({
     run(async () => {
       const abort = new AbortController();
       controller = abort;
-      const signal =
-        action.type === "download"
-          ? abort.signal
-          : AbortSignal.any([abort.signal, AbortSignal.timeout(120_000)]);
+      // Downloads and model loading have no time limit; Cancel stops waiting.
+      const signal = ["download", "load", "restore"].includes(action.type)
+        ? abort.signal
+        : AbortSignal.any([abort.signal, AbortSignal.timeout(120_000)]);
       let requested: "load" | "unload" | "download" | undefined;
       let completed: "loaded" | "unloaded" | "downloaded" | undefined;
       let cancelTarget: { connection: Connection; model: string } | undefined;

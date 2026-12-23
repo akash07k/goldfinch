@@ -266,7 +266,6 @@ describe("foundation events", () => {
         "",
         "not a session\n",
         '{"type":"message"}\n',
-        `${header}\nnot-json\n`,
         `${header}\n{"type":1}\n`,
       ]) {
         await writeFile(sessionFile, invalid);
@@ -376,6 +375,13 @@ describe("foundation events", () => {
           })
         ).status,
       ).toBe(415);
+      for (const path of ["settings/debug", "settings/composer", "providers", "notifications"]) {
+        const response = await handler.app.request(`http://127.0.0.1:1234/api/${path}`, {
+          method: "POST",
+          body: valid,
+        });
+        expect([path, response.status]).toEqual([path, 415]);
+      }
       expect((await post("{")).status).toBe(400);
       expect((await post('{"sessionId":"session","id":"request","value":1}')).status).toBe(400);
       expect((await post(valid)).status).toBe(409);

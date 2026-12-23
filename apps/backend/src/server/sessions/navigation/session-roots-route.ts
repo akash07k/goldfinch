@@ -11,12 +11,6 @@ export function sessionRootsRoute(
 ) {
   const app = new Hono();
   app.post("/session-roots", async (context) => {
-    if (context.req.header("content-type")?.split(";")[0]?.trim() !== "application/json") {
-      return context.json(
-        { error: { code: "invalid-content-type", message: "Expected JSON" } },
-        415,
-      );
-    }
     let roots: string[];
     try {
       ({ roots } = validateSessionRootsAction(await context.req.json()));

@@ -52,7 +52,7 @@ it("leaves files unchanged when the session is retained elsewhere or the input i
   expect(await readFile(source, "utf8")).toBe(contents);
   expect(existsSync(join(manager.getSessionDir(), "session.jsonl"))).toBe(false);
   await writeFile(source, "not json");
-  expect(() => prepareSessionImport(manager, source, () => {})).toThrow("Invalid JSON");
+  expect(() => prepareSessionImport(manager, source, () => {})).toThrow("Invalid session header");
   await writeFile(
     source,
     `${JSON.stringify({ type: "session", id: "missing", cwd: join(root, "missing") })}\n`,

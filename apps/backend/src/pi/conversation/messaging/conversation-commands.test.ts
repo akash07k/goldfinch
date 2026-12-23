@@ -228,13 +228,13 @@ it("loads bundled Pi release notes only for the selected session and reports mis
   }
 });
 
-it("does not accept an extension command when its requested interaction is unavailable", async () => {
+it("does not accept an extension command whose handler fails", async () => {
   const { cwd, agentDir, manager } = await fixture();
   new ProjectTrustStore(agentDir).set(cwd, true);
   await writeFile(
     join(cwd, ".pi", "extensions", "fixture.js"),
     `export default (pi) => pi.registerCommand("interact", {
-      handler: async (_args, ctx) => { await ctx.ui.custom(() => {}); }
+      handler: async () => { throw new Error("Command failed"); }
     });`,
   );
   const conversation = createConversation(
@@ -246,7 +246,7 @@ it("does not accept an extension command when its requested interaction is unava
     let accepted = false;
     await rejects(
       conversation.prompt(manager.getSessionId(), "/interact", () => (accepted = true)),
-      /custom.*not supported/i,
+      /command failed/i,
     );
     expect(accepted).toBe(false);
     const response = await conversationRoutes(conversation, () => {}).request("/prompt", {

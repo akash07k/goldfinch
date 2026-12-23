@@ -109,12 +109,6 @@ export function accessibilitySettingsRoute(
     }
   });
   app.post("/accessibility", async (context) => {
-    if (context.req.header("content-type")?.split(";")[0]?.trim() !== "application/json") {
-      return context.json(
-        { error: { code: "invalid-content-type", message: "Expected JSON" } },
-        415,
-      );
-    }
     let action: AccessibilityAction;
     try {
       action = validateAccessibilityAction(await context.req.json());
