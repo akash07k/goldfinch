@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, it } from "bun:test";
 import { match, rejects, strictEqual } from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { archiveTar } from "../archive-tar";
-import { isolateTestTemp, testTempRoot } from "../test-temp";
+import { isolateTestTemp, removeTestDirectory, testTempRoot } from "../test-temp";
 import { inspectArchive } from "./archive";
 
 const fixtures: string[] = [];
@@ -15,7 +15,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   try {
-    for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
+    for (const root of fixtures.splice(0)) await removeTestDirectory(root);
   } finally {
     restoreTemp();
   }

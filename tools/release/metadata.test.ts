@@ -1,14 +1,14 @@
 import { afterEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { testTempRoot } from "../test-temp";
+import { removeTestDirectory, testTempRoot } from "../test-temp";
 import { releaseMetadata } from "./metadata";
 
 const fixtures: string[] = [];
 
 afterEach(async () => {
-  for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
+  for (const root of fixtures.splice(0)) await removeTestDirectory(root);
 });
 
 it("validates the tag and selects the matching release notes", async () => {

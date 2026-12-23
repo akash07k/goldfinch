@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { testTempRoot } from "../test-temp";
+import { removeTestDirectory, testTempRoot } from "../test-temp";
 
 it("waits for the dispatched CI run and rejects failures or mismatched commits", async () => {
   const root = await mkdtemp(join(testTempRoot(), "goldfinch-hosted-checks-"));
@@ -103,7 +103,7 @@ await waiting;
     expect(new TextDecoder().decode(result.stderr)).toBe("");
     expect(result.exitCode).toBe(0);
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await removeTestDirectory(root);
   }
 }, 30_000);
 

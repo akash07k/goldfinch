@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { testTempRoot } from "../test-temp";
+import { removeTestDirectory, testTempRoot } from "../test-temp";
 import { releaseGitEnvironment } from "./git-environment";
 
 it("selects the branch push repository with gh and rejects multiple push destinations", async () => {
@@ -100,6 +100,6 @@ console.log(await selectReleaseRepository(process.cwd(), "upstream"));
       "exactly one GitHub push destination",
     );
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await removeTestDirectory(root);
   }
 }, 30_000);

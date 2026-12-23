@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { compileBackend } from "../portable/compile";
 import { inspectArtifact, inspectionBuildPaths } from "../release/inspect";
-import { inTestDirectory, isolateTestTemp, testTempRoot } from "../test-temp";
+import { inTestDirectory, isolateTestTemp, removeTestDirectory, testTempRoot } from "../test-temp";
 
 const fixtures: string[] = [];
 let restoreTemp: () => void;
@@ -14,7 +14,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   try {
-    for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
+    for (const root of fixtures.splice(0)) await removeTestDirectory(root);
   } finally {
     restoreTemp();
   }

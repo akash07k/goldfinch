@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { testTempRoot } from "../test-temp";
+import { removeTestDirectory, testTempRoot } from "../test-temp";
 
 it("routes from the immutable triggering commit, not a replacement tag annotation", async () => {
   const root = await mkdtemp(join(testTempRoot(), "goldfinch-route-test-"));
@@ -52,6 +52,6 @@ else throw new Error("routing must not inspect the current tag annotation");`,
     expect(await run("chore(release): v1.2.3 [local]")).toBe("hosted=false\n");
     expect(await run("chore(release): v1.2.3")).toBe("hosted=true\n");
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await removeTestDirectory(root);
   }
 }, 30_000);

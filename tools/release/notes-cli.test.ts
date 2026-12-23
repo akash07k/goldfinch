@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from "bun:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { testTempRoot } from "../test-temp";
+import { removeTestDirectory, testTempRoot } from "../test-temp";
 import { releaseGitEnvironment } from "./git-environment";
 import { draftReleaseNotes } from "./release";
 
@@ -9,7 +9,7 @@ const fixtures: string[] = [];
 const decoder = new TextDecoder();
 
 afterEach(async () => {
-  for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
+  for (const root of fixtures.splice(0)) await removeTestDirectory(root);
 });
 
 function run(root: string, command: string[], input?: string) {

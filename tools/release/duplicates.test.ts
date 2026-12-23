@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
-import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { testTempRoot } from "../test-temp";
+import { removeTestDirectory, testTempRoot } from "../test-temp";
 
 it("confirms duplicate deletion and reports changed, active, or partial state", async () => {
   const root = await mkdtemp(join(testTempRoot(), "goldfinch-duplicate-test-"));
@@ -174,6 +174,6 @@ if (s.release !== null || s.remoteTag !== null || s.localTag !== null) throw Err
     expect(new TextDecoder().decode(result.stderr)).toBe("");
     expect(result.exitCode).toBe(0);
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await removeTestDirectory(root);
   }
 }, 30_000);

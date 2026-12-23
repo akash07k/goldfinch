@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { testTempRoot } from "../test-temp";
+import { removeTestDirectory, testTempRoot } from "../test-temp";
 import { attachFixtureProcess, FixtureStillRunning, runFixtureProcess } from "./fixture-process";
 import type { FixtureStage } from "./fixture-process";
 import { releaseGitEnvironment } from "./git-environment";
@@ -20,7 +20,7 @@ export function retainFixture(root: string) {
 export async function cleanupFixtures() {
   if (pendingFixtureWork) await pendingFixtureWork;
   pendingFixtureWork = undefined;
-  for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
+  for (const root of fixtures.splice(0)) await removeTestDirectory(root);
 }
 
 export function trackFixtureWork(run: (stage: (name: FixtureStage) => void) => Promise<void>) {

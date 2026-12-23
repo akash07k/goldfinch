@@ -4,13 +4,13 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { archiveTar } from "../archive-tar";
-import { testTempRoot } from "../test-temp";
+import { removeTestDirectory, testTempRoot } from "../test-temp";
 import { inspectReleaseFeed } from "./feed";
 
 const fixtures: string[] = [];
 
 afterEach(async () => {
-  for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
+  for (const root of fixtures.splice(0)) await removeTestDirectory(root);
 });
 
 async function fixture() {

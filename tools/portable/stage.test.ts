@@ -2,14 +2,14 @@ import { afterEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { cp, mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { testTempRoot } from "../test-temp";
+import { removeTestDirectory, testTempRoot } from "../test-temp";
 import { acquireBuildLock } from "./lock";
 import { stageEmbeddedFrontend, stagePortable, stageResources } from "./stage";
 
 const fixtures: string[] = [];
 
 afterEach(async () => {
-  for (const root of fixtures.splice(0)) await rm(root, { recursive: true });
+  for (const root of fixtures.splice(0)) await removeTestDirectory(root);
 });
 
 it("combines frontend and bootstrap assets without overwriting either", async () => {

@@ -1,8 +1,8 @@
 import { expect, it } from "bun:test";
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { archiveTar } from "../archive-tar";
-import { testTempRoot } from "../test-temp";
+import { removeTestDirectory, testTempRoot } from "../test-temp";
 import { archiveLinux } from "./local-build";
 
 const windowsTest = process.platform === "win32" ? it : it.skip;
@@ -30,7 +30,7 @@ windowsTest(
       expect(backend[0]).toMatch(/^\S+\s+\d+\s+0\s+0\s/);
       expect(lines.some((line) => line.endsWith("web/index.html"))).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTestDirectory(root);
     }
   },
   30_000,
@@ -84,7 +84,7 @@ await checkLocalReleaseTools(process.argv[1], { wslChecks: process.argv[2] === "
       expect(run(true).exitCode).not.toBe(0);
       expect(await Bun.file(marker).text()).toBe("called");
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTestDirectory(root);
     }
   },
   30_000,

@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { testTempRoot } from "../test-temp";
+import { removeTestDirectory, testTempRoot } from "../test-temp";
 
 it("publishes through the GitHub CLI adapter using an isolated CLI fixture", async () => {
   const root = await mkdtemp(join(testTempRoot(), "goldfinch-gh-publish-test-"));
@@ -88,6 +88,6 @@ await publishRelease(githubReleaseHost, {tag:"v1.2.3", prerelease:false, notes:"
       assets: [{ name: "windows.zip" }, { name: "linux.tar.gz" }],
     });
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await removeTestDirectory(root);
   }
 }, 30_000);

@@ -1,15 +1,15 @@
 import { afterEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
-import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { testTempRoot } from "../test-temp";
+import { removeTestDirectory, testTempRoot } from "../test-temp";
 import { releaseGitEnvironment } from "./git-environment";
 import { prepareRelease } from "./release";
 
 const fixtures: string[] = [];
 
 afterEach(async () => {
-  for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
+  for (const root of fixtures.splice(0)) await removeTestDirectory(root);
 });
 
 function git(root: string, ...args: string[]) {

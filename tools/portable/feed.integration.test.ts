@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, it } from "bun:test";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { archiveTar } from "../archive-tar";
 import { inspectArchive } from "../release/archive";
-import { isolateTestTemp, testTempRoot } from "../test-temp";
+import { isolateTestTemp, removeTestDirectory, testTempRoot } from "../test-temp";
 import { inspectReleaseFeed, velopackPackArguments } from "./feed";
 
 const fixtures: string[] = [];
@@ -14,7 +14,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   try {
-    for (const root of fixtures.splice(0)) await rm(root, { recursive: true, force: true });
+    for (const root of fixtures.splice(0)) await removeTestDirectory(root);
   } finally {
     restoreTemp();
   }
