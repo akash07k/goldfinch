@@ -84,7 +84,10 @@ function applyUpdate(message: unknown, wire: Record<string, unknown>): unknown {
 
 export function isStreamDelta(event: ConversationEvent) {
   if (event.type !== "conversation-event" || event.event.type !== "message_update") return false;
-  const update = event.event.assistantMessageEvent as { type?: unknown } | undefined;
+  const { assistantMessageEvent: update } = event.event as {
+    type: string;
+    assistantMessageEvent?: { type?: unknown };
+  };
   return typeof update?.type === "string" && update.type.endsWith("_delta");
 }
 

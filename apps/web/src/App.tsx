@@ -23,16 +23,8 @@ import { desktopAction, hasDesktop } from "./platform/platform";
 import { useDesktopStatus } from "./platform/use-desktop-status";
 import { useDesktopAvailability } from "./platform/use-desktop-availability";
 import { isRemoteMode } from "./platform/http";
-import {
-  keepUnchanged,
-  transcriptMessages,
-  type TranscriptMessage,
-} from "./transcript/data/transcript-messages";
-import {
-  isStreamDelta,
-  updateTranscript,
-  type TranscriptState,
-} from "./transcript/data/transcript-state";
+import type { TranscriptMessage } from "./transcript/data/transcript-messages";
+import { createTranscriptFeed } from "./transcript/data/transcript-feed";
 import { announceForeground } from "./feedback/foreground-announcement";
 import { ForegroundLiveRegion, ForegroundSupportNotice } from "./feedback/foreground-live-region";
 import { onHistoryError } from "./feedback/foreground-history";
@@ -203,35 +195,20 @@ function App() {
   }, [activity]);
 
   useEffect(() => {
-    let transcript: TranscriptState | null = null;
     let valid = true;
     let disconnected = false;
     let lastStreamError = "";
-    let pending: ReturnType<typeof setTimeout> | undefined;
-    function cancelPending() {
-      clearTimeout(pending);
-      pending = undefined;
-    }
+    const fail = (error: unknown) =>
+      invalidate(error instanceof Error ? error.message : "Invalid transcript.");
+    const feed = createTranscriptFeed(setMessages, fail);
     function invalidate(message: string) {
       if (valid) toastForeground(`Transcript unavailable: ${message}`, "error");
-      cancelPending();
       valid = false;
-      transcript = null;
+      feed.clear();
       selectedSessionId.current = undefined;
       announcements.disconnect();
       setMessages([]);
       setTranscriptError(message);
-    }
-    function showMessages() {
-      cancelPending();
-      try {
-        const next = transcript ? transcriptMessages(transcript) : [];
-        setMessages((previous) => keepUnchanged(previous, next));
-        return true;
-      } catch (error) {
-        invalidate(error instanceof Error ? error.message : "Invalid transcript.");
-        return false;
-      }
     }
     const unsubscribe = subscribeFoundation(
       (next) => {
@@ -252,14 +229,7 @@ function App() {
         if (next !== "connected") {
           selectedSessionId.current = undefined;
           announcements.disconnect();
-        }
-        if (
-          next !== "connected" &&
-          transcript &&
-          (transcript.tools || transcript.thinkingIndex !== undefined)
-        ) {
-          transcript = { ...transcript, tools: undefined, thinkingIndex: undefined };
-          showMessages();
+          feed.stopActivity();
         }
         setConnection(next);
       },
@@ -273,12 +243,12 @@ function App() {
           sessionReferences.setConversation(event);
           selectedSessionId.current = event.session?.sessionId;
           lastSelectedSessionId.current = event.session?.sessionId;
-          if (event.session?.sessionId !== transcript?.sessionId) setActivity("");
+          if (event.session?.sessionId !== feed.sessionId()) setActivity("");
           setConversation(event);
         }
         if (
           event.type === "conversation-event" &&
-          event.sessionId === transcript?.sessionId &&
+          event.sessionId === feed.sessionId() &&
           event.event.type === "agent_start"
         )
           setActivity("");
@@ -287,11 +257,11 @@ function App() {
             const label = sessionReferences.capture(event.sessionId);
             const contextual = () => `${event.message} Session: ${label()}`;
             reportNotice(
-              event.sessionId === transcript?.sessionId ? event.message : contextual(),
+              event.sessionId === feed.sessionId() ? event.message : contextual(),
               contextual,
               `${event.sessionId}\0${event.message}`,
             );
-          } else if (event.sessionId === transcript?.sessionId)
+          } else if (event.sessionId === feed.sessionId())
             toastForeground(event.message, event.level);
         }
         announcements.receive(event);
@@ -310,19 +280,13 @@ function App() {
           );
         }
         try {
-          const next = updateTranscript(transcript, event);
-          if (next !== transcript || event.type === "conversation-state") {
-            transcript = next;
-            // Streamed text arrives far faster than it can be read or redrawn.
-            if (isStreamDelta(event)) pending ??= setTimeout(showMessages, 50);
-            else if (!showMessages()) return;
-          }
+          if (!feed.apply(event)) return;
           if (event.type === "conversation-state") {
             valid = true;
             setTranscriptError("");
           }
         } catch (error) {
-          invalidate(error instanceof Error ? error.message : "Invalid transcript.");
+          fail(error);
         }
       },
       () => invalidate("Received invalid conversation state."),
@@ -335,7 +299,7 @@ function App() {
       () => lastSelectedSessionId.current,
     );
     return () => {
-      cancelPending();
+      feed.cancel();
       unsubscribe();
     };
   }, [announcements, reportNotice, sessionReferences, subscription, observeBackend]);
