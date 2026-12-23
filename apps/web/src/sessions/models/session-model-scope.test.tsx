@@ -156,13 +156,22 @@ it("filters models without losing the order or selection", async () => {
 
     const search = document.querySelector<HTMLInputElement>("#scope-search");
     if (!search) throw new Error("Missing model search");
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
-        search,
-        "hf cache",
-      );
-      search.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    const type = (value: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+          search,
+          value,
+        );
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    await type("absent");
+    expect(document.body.textContent).toContain("No matching models.");
+    await vi.waitFor(() =>
+      expect(announceForeground).toHaveBeenLastCalledWith("No matching models."),
+    );
+    await type("hf cache");
+    await vi.waitFor(() => expect(announceForeground).toHaveBeenLastCalledWith("1 model found."));
+    expect(document.body.textContent).not.toContain("No matching models.");
     expect(document.querySelector("#scope-model-0")).toBeNull();
     const second = document.querySelector<HTMLInputElement>("#scope-model-1");
     if (!second) throw new Error("Missing filtered model");

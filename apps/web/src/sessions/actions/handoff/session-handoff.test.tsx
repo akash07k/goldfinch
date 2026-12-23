@@ -67,7 +67,14 @@ afterEach(async () => {
   dispose = undefined;
   setRemoteMode(false);
   vi.resetAllMocks();
+  document.getElementById("conversation-draft")?.remove();
 });
+
+function addComposer() {
+  const composer = document.body.appendChild(document.createElement("textarea"));
+  composer.id = "conversation-draft";
+  return composer;
+}
 
 async function setup() {
   vi.mocked(loadModels).mockResolvedValue({ all: [model], scoped: [] });
@@ -141,6 +148,7 @@ it("retains a failed prompt and retries an edited version without another writer
   );
   await act(async () => button("Review handoff prompt").click());
   expect(document.body.textContent).toContain("Cannot restore model");
+  const composer = addComposer();
   const prompt = document.querySelector<HTMLTextAreaElement>("#handoff-prompt");
   if (!prompt) throw new Error("Missing retained prompt");
   await act(async () => {
@@ -150,7 +158,11 @@ it("retains a failed prompt and retries an edited version without another writer
     );
     prompt.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await act(async () => button("Retry session creation").click());
+  await act(async () => {
+    button("Retry session creation").focus();
+    button("Retry session creation").click();
+  });
+  await vi.waitFor(() => expect(document.activeElement).toBe(composer));
   expect(createHandoffDestination).toHaveBeenLastCalledWith({
     sessionId: "source",
     continuation: result.sourceSelection,
@@ -217,6 +229,13 @@ it.each(["saved draft", "open editor"])(
     expect(switchSession).not.toHaveBeenCalled();
     if (reason === "saved draft")
       expect(store.load(destination.sessionFile)?.draft).toBe("Existing");
+    const composer = addComposer();
+    await act(async () => button("Discard prompt").click());
+    await act(async () => {
+      button("Discard").focus();
+      button("Discard").click();
+    });
+    await vi.waitFor(() => expect(document.activeElement).toBe(composer));
   },
 );
 
@@ -325,11 +344,16 @@ it("shows a model-load failure in a Toast and keeps its detail readable", async 
   expect(toastForeground).toHaveBeenCalledWith("Models unavailable", "error");
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Models unavailable");
   expect(document.querySelector('[role="dialog"] [role="alert"]')).toBeNull();
-  await act(async () => button("Retry loading models").click());
+  await act(async () => {
+    button("Retry loading models").focus();
+    button("Retry loading models").click();
+  });
   expect(loadModels).toHaveBeenCalledTimes(2);
   expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain(
     "Models unavailable",
   );
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Hand off conversation"));
+  expect(announceForeground).toHaveBeenLastCalledWith("Handoff models loaded.");
   expect(generateHandoff).not.toHaveBeenCalled();
 });
 
@@ -505,6 +529,7 @@ it.each(["open", "draft"] as const)(
 
 it("cancels the source operation even after switching sessions", async () => {
   const { control, generation, render } = await setup();
+  const composer = addComposer();
   let fail!: (error: Error) => void;
   vi.mocked(generateHandoff).mockReturnValue(
     new Promise((_, reject) => {
@@ -518,13 +543,17 @@ it("cancels the source operation even after switching sessions", async () => {
   await act(async () => button("Generate handoff").click());
   generation.current++;
   await act(async () => render({ ...session, sessionId: "other", sessionFile: "C:\\other.jsonl" }));
-  await act(async () => button("Cancel handoff").click());
+  await act(async () => {
+    button("Cancel handoff").focus();
+    button("Cancel handoff").click();
+  });
   expect(cancelHandoff).toHaveBeenCalledWith("source");
   expect(toastForeground).toHaveBeenCalledWith(
     "Handoff cancellation requested. Session: Original",
     "info",
   );
   await act(async () => fail(new Error("Handoff generation canceled.")));
+  expect(document.activeElement).toBe(composer);
   expect(createHandoffDestination).not.toHaveBeenCalled();
 });
 

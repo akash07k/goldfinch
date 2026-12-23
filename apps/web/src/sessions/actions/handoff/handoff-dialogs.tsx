@@ -12,6 +12,7 @@ import {
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import type { loadModels } from "../../../conversation/conversation";
+import { useRetryFocus } from "../../../settings/use-retry-focus";
 import { handoffThinkingLevels } from "./handoff-command";
 
 type Catalog = Awaited<ReturnType<typeof loadModels>>["all"];
@@ -94,6 +95,7 @@ export function HandoffSetupDialog({
 }) {
   const discard = useDiscardConfirmation(value !== null);
   const title = useRef<HTMLHeadingElement>(null);
+  const keepRetryFocus = useRetryFocus(() => title.current);
   function requestClose() {
     if (discard.confirming) discard.keep();
     else if (value && value.instructions !== initialInstructions) discard.request();
@@ -244,7 +246,13 @@ export function HandoffSetupDialog({
           className={discard.confirming ? "hidden" : undefined}
         >
           {value?.error && (
-            <Button type="button" onClick={onRetry}>
+            <Button
+              type="button"
+              onClick={(event) => {
+                keepRetryFocus(event.currentTarget);
+                onRetry();
+              }}
+            >
               Retry loading models
             </Button>
           )}
@@ -271,7 +279,9 @@ export function HandoffReviewDialog({
   onClose,
   onRetry,
   onDiscard,
+  finalFocus,
 }: {
+  finalFocus: () => HTMLElement | true;
   open: boolean;
   result: HandoffResult;
   continuation: Selection;
@@ -297,7 +307,7 @@ export function HandoffReviewDialog({
         else onClose();
       }}
     >
-      <DialogContent initialFocus={title} showCloseButton={false}>
+      <DialogContent initialFocus={title} finalFocus={finalFocus} showCloseButton={false}>
         <DialogHeader>
           <DialogTitle ref={title} tabIndex={-1}>
             Review handoff prompt

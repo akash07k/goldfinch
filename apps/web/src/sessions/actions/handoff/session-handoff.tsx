@@ -29,6 +29,7 @@ import { HttpError } from "../../../platform/http";
 import { handoffThinkingLevels, parseHandoffCommand } from "./handoff-command";
 import { HandoffReviewDialog, HandoffSetupDialog, type HandoffOptions } from "./handoff-dialogs";
 import { modalOpen } from "../../session-shortcuts";
+import { useRetryFocus } from "../../../settings/use-retry-focus";
 import { useFrontendDrafts } from "../../../composer/draft/frontend-drafts";
 import { useSessionReferences } from "../../session-references";
 
@@ -80,6 +81,7 @@ export function SessionHandoff({
   const currentSession = useRef(session?.sessionId);
   const references = useSessionReferences();
   const { store, error: storageError } = useFrontendDrafts();
+  const keepCancelFocus = useRetryFocus(() => document.getElementById("conversation-draft"));
   useEffect(() => {
     mounted.current = true;
     const token = setupToken;
@@ -148,6 +150,7 @@ export function SessionHandoff({
           (current) =>
             current && { ...current, catalog: all, writerIndex: index, continuationIndex: index },
         );
+        announceForeground("Handoff models loaded.");
       },
       (failure: unknown) => {
         if (!mounted.current || token !== setupToken.current) return;
@@ -337,6 +340,7 @@ export function SessionHandoff({
               type="button"
               aria-keyshortcuts="Alt+C"
               disabled={canceling}
+              onFocus={(event) => keepCancelFocus(event.currentTarget)}
               onClick={() => {
                 setCanceling(true);
                 void cancelHandoff(job.setup.sessionId)
@@ -387,6 +391,12 @@ export function SessionHandoff({
           catalog={job.setup.catalog ?? []}
           error={job.error}
           destinationCreated={Boolean(job.destination)}
+          // Retry and discard remove the Review button that would otherwise regain focus.
+          finalFocus={() =>
+            currentJob.current?.phase === "review"
+              ? true
+              : (document.getElementById("conversation-draft") ?? true)
+          }
           onChange={(result, continuation) => updateJob({ ...job, result, continuation })}
           onClose={() => setReviewOpen(false)}
           onRetry={() => {

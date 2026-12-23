@@ -244,7 +244,8 @@ it("opens a new session using a directory entered for the remote backend", async
   const input = document.querySelector<HTMLInputElement>("#backend-working-directory");
   expect(input).not.toBeNull();
   expect(document.activeElement).toBe(input);
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+  const description = input!.getAttribute("aria-describedby") ?? "";
+  expect(document.getElementById(description)?.textContent).toBe(
     "Use a path on the selected backend, not this computer.",
   );
   await act(async () => {

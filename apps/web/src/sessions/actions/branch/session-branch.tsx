@@ -23,6 +23,7 @@ import { modalOpen } from "../../session-shortcuts";
 import { useDeferredErrorToast } from "../../../feedback/use-deferred-error-toast";
 import { useFrontendDrafts } from "../../../composer/draft/frontend-drafts";
 import { useSessionReferences } from "../../session-references";
+import { useRetryFocus } from "../../../settings/use-retry-focus";
 
 type Kind = SessionBranch["kind"];
 export type SessionBranchControl = {
@@ -60,6 +61,7 @@ export function SessionBranch({
   const [review, setReview] = useState<number>();
   const reviewTitle = useRef<HTMLHeadingElement>(null);
   const pickerTitle = useRef<HTMLHeadingElement>(null);
+  const keepRetryFocus = useRetryFocus(() => pickerTitle.current);
   const pickerToken = useRef(0);
   const mounted = useRef(true);
   const { report: reportError } = useDeferredErrorToast();
@@ -197,8 +199,11 @@ export function SessionBranch({
           return;
         }
         setPicker({ sessionId: id, generation: startedAt, canPresent, history });
-        if (!history.entries.some((entry) => entry.forkable))
-          announceForeground("No user messages with text to fork.");
+        announceForeground(
+          history.entries.some((entry) => entry.forkable)
+            ? "Fork history loaded."
+            : "No user messages with text to fork.",
+        );
       },
       (failure: unknown) => {
         if (!mounted.current || token !== pickerToken.current) return;
@@ -293,34 +298,43 @@ export function SessionBranch({
           {currentPicker?.history && !entries.length && <p>No user messages with text to fork.</p>}
           {currentPicker?.history && entries.length > 0 && (
             <ul className="max-h-[50vh] overflow-auto">
-              {entries.map((entry) => (
-                <li key={entry.id}>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    aria-label={`Fork from ${entry.label}, history entry ${entry.id}`}
-                    onClick={() => {
-                      if (!currentPicker.history) return;
-                      const request: SessionBranch = {
-                        sessionId: currentPicker.sessionId,
-                        kind: "fork",
-                        targetId: entry.id,
-                        expectedLeafId: currentPicker.history.leafId,
-                      };
-                      const { generation: startedAt, canPresent } = currentPicker;
-                      closePicker();
-                      run(request, startedAt, canPresent);
-                    }}
-                  >
-                    {entry.bookmark ? `[${entry.bookmark}] ${entry.label}` : entry.label}
-                  </Button>
-                </li>
-              ))}
+              {entries.map((entry) => {
+                const text = entry.bookmark ? `[${entry.bookmark}] ${entry.label}` : entry.label;
+                return (
+                  <li key={entry.id}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      aria-label={`Fork from ${text}, history entry ${entry.id}`}
+                      onClick={() => {
+                        if (!currentPicker.history) return;
+                        const request: SessionBranch = {
+                          sessionId: currentPicker.sessionId,
+                          kind: "fork",
+                          targetId: entry.id,
+                          expectedLeafId: currentPicker.history.leafId,
+                        };
+                        const { generation: startedAt, canPresent } = currentPicker;
+                        closePicker();
+                        run(request, startedAt, canPresent);
+                      }}
+                    >
+                      {text}
+                    </Button>
+                  </li>
+                );
+              })}
             </ul>
           )}
           <DialogFooter>
             {currentPicker?.error && (
-              <Button type="button" onClick={() => loadFork(currentPicker)}>
+              <Button
+                type="button"
+                onClick={(event) => {
+                  keepRetryFocus(event.currentTarget);
+                  loadFork(currentPicker);
+                }}
+              >
                 Retry
               </Button>
             )}

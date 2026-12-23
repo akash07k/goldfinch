@@ -401,6 +401,45 @@ it("offers only eligible fork messages and warns that attachments must be reatta
   );
 });
 
+it("keeps focus and announces completion when fork history loads on retry", async () => {
+  const { control } = await setup();
+  vi.mocked(loadSessionHistory)
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValueOnce({
+      sessionId: "source",
+      leafId: "text",
+      latestUserMessageId: "text",
+      entries: [
+        {
+          id: "text",
+          parentId: null,
+          label: "user: Text",
+          bookmark: "start",
+          restoresText: true,
+          forkable: true,
+          searchText: "Text",
+          filters: ["all"],
+        },
+      ],
+    });
+  await act(async () => {
+    control.current?.show("source", "fork", undefined, () => true);
+  });
+  const retry = [...document.querySelectorAll("button")].find(
+    (item) => item.textContent === "Retry",
+  );
+  if (!retry) throw new Error("Missing Retry");
+  await act(async () => {
+    retry.focus();
+    retry.click();
+  });
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Fork session"));
+  expect(announceForeground).toHaveBeenLastCalledWith("Fork history loaded.");
+  expect(
+    document.querySelector('button[aria-label="Fork from [start] user: Text, history entry text"]'),
+  ).not.toBeNull();
+});
+
 it("saves fork text locally even after switching away", async () => {
   const { control, generation, switchSession, store } = await setup();
   let resolve!: (value: SessionBranchResult) => void;

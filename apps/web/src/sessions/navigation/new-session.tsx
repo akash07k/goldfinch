@@ -178,13 +178,14 @@ export function useNewSession({
               ref={directory}
               id="backend-working-directory"
               value={choice?.cwd ?? ""}
+              aria-describedby="backend-working-directory-description"
               disabled={!canSwitch}
               onChange={(event) => {
                 const cwd = event.currentTarget.value;
                 setChoice((previous) => (previous ? { ...previous, cwd } : previous));
               }}
             />
-            <FieldDescription>
+            <FieldDescription id="backend-working-directory-description">
               Use a path on the selected backend, not this computer.
             </FieldDescription>
           </Field>

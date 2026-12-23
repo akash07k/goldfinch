@@ -86,6 +86,18 @@ it("recovers failed cleanup after the dialog closes and the frontend reloads", a
       button("Review session deletion cleanup").click();
     });
     await act(async () => button("Check cleanup").click());
+    vi.mocked(retrySessionDeletionCleanup).mockReset().mockRejectedValueOnce(new Error("Offline"));
+    await act(async () => {
+      button("Retry cleanup").focus();
+      button("Retry cleanup").click();
+    });
+    await vi.waitFor(() => expect(document.activeElement).toBe(button("Check cleanup")));
+    vi.mocked(sessionDeletionStatus).mockResolvedValueOnce({
+      status: "cleanup-failed",
+      message: "Cannot save drafts",
+    });
+    vi.mocked(retrySessionDeletionCleanup).mockResolvedValueOnce({ ok: true });
+    await act(async () => button("Check cleanup").click());
     await act(async () => button("Retry cleanup").click());
 
     expect(recycleSession).toHaveBeenCalledTimes(1);
@@ -191,6 +203,8 @@ it("reports stale and disconnected recovery without retrying deletion or cleanup
     await act(async () => button("Forget recovery").click());
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain("does not confirm");
     expect(document.activeElement).toBe(button("Confirm forget"));
+    const warning = button("Confirm forget").getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(warning)?.textContent).toContain("does not confirm");
     await act(async () => button("Confirm forget").click());
     expect(sessionStorage.getItem("goldfinch.session-deletion-cleanup")).toBeNull();
   } finally {

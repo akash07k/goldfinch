@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { toastForeground } from "../../feedback/foreground-toast";
 import { captureRequestOwner } from "../../platform/http";
+import { useRetryFocus } from "../../settings/use-retry-focus";
 import {
   dismissSessionDeletion,
   retrySessionDeletionCleanup,
@@ -41,6 +42,10 @@ export function SessionDeletionRecovery({
   const [forget, setForget] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
   const forgetConfirm = useRef<HTMLButtonElement>(null);
+  const forgetWarning = useId();
+  const checkButton = useRef<HTMLButtonElement>(null);
+  // "Retry cleanup" and "Dismiss deletion" go away when used.
+  const keepFocus = useRetryFocus(() => checkButton.current);
   const restoreFocus = useRef(false);
   const record = recovery.record;
   useLayoutEffect(() => {
@@ -188,7 +193,7 @@ export function SessionDeletionRecovery({
             {error}
           </p>
           {forget && (
-            <p>
+            <p id={forgetWarning}>
               Forgetting removes the recovery record. It does not confirm that cleanup finished.
             </p>
           )}
@@ -197,7 +202,12 @@ export function SessionDeletionRecovery({
               Close
             </Button>
             {record && (
-              <Button type="button" disabled={!canManage || busy} onClick={() => void check()}>
+              <Button
+                ref={checkButton}
+                type="button"
+                disabled={!canManage || busy}
+                onClick={() => void check()}
+              >
                 Check cleanup
               </Button>
             )}
@@ -205,7 +215,10 @@ export function SessionDeletionRecovery({
               <Button
                 type="button"
                 disabled={!canManage || busy}
-                onClick={() => void retryCleanup()}
+                onClick={(event) => {
+                  keepFocus(event.currentTarget);
+                  void retryCleanup();
+                }}
               >
                 Retry cleanup
               </Button>
@@ -214,7 +227,10 @@ export function SessionDeletionRecovery({
               <Button
                 type="button"
                 disabled={!canManage || busy}
-                onClick={() => void dismissDeletion()}
+                onClick={(event) => {
+                  keepFocus(event.currentTarget);
+                  void dismissDeletion();
+                }}
               >
                 Dismiss deletion
               </Button>
@@ -228,6 +244,7 @@ export function SessionDeletionRecovery({
               <Button
                 ref={forgetConfirm}
                 type="button"
+                aria-describedby={forgetWarning}
                 disabled={busy}
                 onClick={() => {
                   try {

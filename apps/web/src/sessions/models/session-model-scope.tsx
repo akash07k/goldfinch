@@ -1,4 +1,4 @@
-import { useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -31,6 +31,12 @@ function modelKey(model: Catalog["all"][number]) {
   return `${model.provider}\0${model.id}`;
 }
 
+function matchesSearch(model: Catalog["all"][number], search: string) {
+  return `${model.name} ${model.provider}/${model.id} ${model.label ?? ""}`
+    .toLowerCase()
+    .includes(search.toLowerCase().trim());
+}
+
 export function SessionModelScope({
   sessionId,
   controlRef,
@@ -48,10 +54,28 @@ export function SessionModelScope({
   const currentSession = useRef(sessionId);
   const returnFocus = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
+  const searched = useRef(false);
+  const open = scope !== null && scope.sessionId === sessionId;
+  const matchCount = scope?.catalog.all.filter((model) => matchesSearch(model, search)).length ?? 0;
 
   useLayoutEffect(() => {
     currentSession.current = sessionId;
   }, [sessionId]);
+
+  useEffect(() => {
+    if (!open || !searched.current) return;
+    const timer = window.setTimeout(() => {
+      const models = `${matchCount} ${matchCount === 1 ? "model" : "models"}`;
+      announceForeground(
+        !search.trim()
+          ? `Search cleared. ${models}.`
+          : matchCount
+            ? `${models} found.`
+            : "No matching models.",
+      );
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [open, search, matchCount]);
 
   useLayoutEffect(() => {
     mounted.current = true;
@@ -85,6 +109,7 @@ export function SessionModelScope({
           .filter((key) => available.has(key));
         setError("");
         setSearch("");
+        searched.current = false;
         setScope({ sessionId: id, catalog, selected });
       })();
     },
@@ -142,10 +167,7 @@ export function SessionModelScope({
   }
 
   return (
-    <Dialog
-      open={scope !== null && scope.sessionId === sessionId}
-      onOpenChange={(open) => !open && close()}
-    >
+    <Dialog open={open} onOpenChange={(next) => !next && close()}>
       <DialogContent initialFocus={title} finalFocus={returnFocus} showCloseButton={false}>
         <DialogHeader>
           <DialogTitle ref={title} tabIndex={-1}>
@@ -172,19 +194,18 @@ export function SessionModelScope({
               <Input
                 id="scope-search"
                 value={search}
-                onChange={(event) => setSearch(event.currentTarget.value)}
+                onChange={(event) => {
+                  searched.current = true;
+                  setSearch(event.currentTarget.value);
+                }}
               />
             </Field>
+            {scope.catalog.all.length > 0 && matchCount === 0 && <p>No matching models.</p>}
             <FieldSet disabled={busy || Boolean(error)}>
               <FieldLegend>Available models</FieldLegend>
               <FieldGroup data-slot="checkbox-group" className="max-h-80 overflow-y-auto">
                 {scope.catalog.all.map((model, index) => {
-                  if (
-                    !`${model.name} ${model.provider}/${model.id} ${model.label ?? ""}`
-                      .toLowerCase()
-                      .includes(search.toLowerCase().trim())
-                  )
-                    return null;
+                  if (!matchesSearch(model, search)) return null;
                   const key = modelKey(model);
                   return (
                     <Field key={key} orientation="horizontal">
