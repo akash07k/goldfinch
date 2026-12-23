@@ -196,7 +196,7 @@ export function SettingsDialog({
       const focused = document.activeElement;
       const opener = confirmationOpener.current;
       if (focused === document.body || !focused?.isConnected)
-        (opener?.isConnected && !opener.matches(":disabled")
+        (opener?.isConnected && !opener.matches(':disabled, [aria-disabled="true"]')
           ? opener
           : closeButton.current
         )?.focus();
@@ -230,9 +230,7 @@ export function SettingsDialog({
       <Button
         type="button"
         disabled={unavailable}
-        focusableWhenDisabled
         tabIndex={unavailable ? -1 : undefined}
-        className="data-disabled:pointer-events-none data-disabled:opacity-50"
         onClick={() => void draft.save([section])}
       >
         {`Save ${draft.labels[section].toLowerCase()}`}
@@ -545,9 +543,7 @@ export function SettingsDialog({
               <Button
                 type="button"
                 disabled={disabled || !draft.dirty.length}
-                focusableWhenDisabled
                 tabIndex={disabled || !draft.dirty.length ? -1 : undefined}
-                className="data-disabled:pointer-events-none data-disabled:opacity-50"
                 onClick={() => void draft.save(draft.dirty)}
               >
                 {draft.saving ? "Saving..." : "Save all"}

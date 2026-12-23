@@ -69,7 +69,10 @@ export function InputDialog({
       const focused = document.activeElement;
       const target = opener.current;
       if (focused === title.current || focused === document.body || !focused?.isConnected)
-        (target?.isConnected && !target.matches(":disabled") ? target : title.current)?.focus();
+        (target?.isConnected && !target.matches(':disabled, [aria-disabled="true"]')
+          ? target
+          : title.current
+        )?.focus();
     }
     wasConfirming.current = confirming;
   }, [confirming]);

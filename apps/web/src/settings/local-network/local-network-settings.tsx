@@ -97,7 +97,6 @@ export function LocalNetworkSettings({
           <Button
             type="button"
             disabled={unavailable || !valid || (number === status.preference.port && !status.error)}
-            focusableWhenDisabled
             onClick={(event) => change({ enabled: true, port: number }, event.currentTarget)}
           >
             Change port
@@ -106,7 +105,6 @@ export function LocalNetworkSettings({
             type="button"
             variant="outline"
             disabled={unavailable}
-            focusableWhenDisabled
             onClick={(event) =>
               change({ enabled: false, port: status.preference.port }, event.currentTarget)
             }
@@ -118,7 +116,6 @@ export function LocalNetworkSettings({
         <Button
           type="button"
           disabled={unavailable || !valid}
-          focusableWhenDisabled
           onClick={(event) => change({ enabled: true, port: number }, event.currentTarget)}
         >
           Enable network access

@@ -170,7 +170,6 @@ export function NotificationArea({
               type="button"
               variant="outline"
               disabled={!historyFresh || clearing}
-              focusableWhenDisabled={clearing}
               onClick={() => setConfirmation(true)}
             >
               Clear all
@@ -206,7 +205,6 @@ export function NotificationArea({
                       type="button"
                       variant="outline"
                       disabled={!historyFresh || clearing}
-                      focusableWhenDisabled={clearing}
                       aria-label={`Clear notification: ${message}`}
                       onClick={(event) => {
                         const button = event.currentTarget;
@@ -253,7 +251,6 @@ export function NotificationArea({
                   type="button"
                   variant="destructive"
                   disabled={!historyFresh || clearing}
-                  focusableWhenDisabled={clearing}
                   onClick={() => {
                     void clear().then((cleared) => {
                       if (cleared && confirmOpen.current) {

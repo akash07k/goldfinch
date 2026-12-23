@@ -252,7 +252,8 @@ export function LocalDraftRecovery() {
         <DialogContent
           showCloseButton={false}
           finalFocus={() =>
-            deleteTrigger.current?.isConnected && !deleteTrigger.current.disabled
+            deleteTrigger.current?.isConnected &&
+            deleteTrigger.current.getAttribute("aria-disabled") !== "true"
               ? deleteTrigger.current
               : document.getElementById("notifications-trigger")
           }

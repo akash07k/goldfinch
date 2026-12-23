@@ -206,7 +206,6 @@ export function BackendUpdateControls({
               <Button
                 type="button"
                 disabled={busy}
-                focusableWhenDisabled
                 onClick={() => void run("check", target.includePrerelease)}
               >
                 Check for backend updates

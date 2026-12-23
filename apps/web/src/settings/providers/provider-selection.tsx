@@ -98,8 +98,6 @@ export function ProviderSelection({
                 key={method.type}
                 type="button"
                 disabled={unavailable}
-                focusableWhenDisabled
-                className="data-disabled:opacity-50"
                 onClick={() => act({ type: "login", provider: provider.id, method: method.type })}
               >
                 {hasStoredCredential(provider)

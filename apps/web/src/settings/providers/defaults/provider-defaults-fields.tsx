@@ -207,14 +207,7 @@ export function ProviderDefaultsFields({
             Revert draft
           </Button>
         )}
-        <Button
-          type="button"
-          variant="outline"
-          disabled={disabled}
-          focusableWhenDisabled
-          className="data-disabled:opacity-50"
-          onClick={onReload}
-        >
+        <Button type="button" variant="outline" disabled={disabled} onClick={onReload}>
           Reload defaults
         </Button>
       </div>

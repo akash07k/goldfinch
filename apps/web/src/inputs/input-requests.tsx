@@ -203,7 +203,7 @@ export function InputRequests({
       opener?.isConnected &&
       opener !== document.body &&
       !opener.closest("[hidden]") &&
-      !opener.matches(":disabled")
+      !opener.matches(':disabled, [aria-disabled="true"]')
         ? opener
         : (answerButton.current ?? document.getElementById("conversation-draft"));
     target?.focus();

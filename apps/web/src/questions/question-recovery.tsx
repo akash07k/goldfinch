@@ -186,12 +186,7 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
                   <p id={warningId}>
                     This answer may not be recorded in the session. Dismiss it anyway?
                   </p>
-                  <Button
-                    type="button"
-                    disabled={busy}
-                    focusableWhenDisabled
-                    onClick={() => void dismiss(record)}
-                  >
+                  <Button type="button" disabled={busy} onClick={() => void dismiss(record)}>
                     Confirm dismissal
                   </Button>
                   <Button

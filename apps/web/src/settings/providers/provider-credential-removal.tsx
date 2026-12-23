@@ -33,8 +33,6 @@ export function ProviderCredentialRemoval({
           type="button"
           variant="outline"
           disabled={unavailable}
-          focusableWhenDisabled
-          className="data-disabled:opacity-50"
           onClick={() => setConfirming(true)}
         >
           Remove stored credential
@@ -45,21 +43,13 @@ export function ProviderCredentialRemoval({
           <h4 id="credential-removal-heading" ref={heading} tabIndex={-1}>
             Remove the stored credential for {name} ({id})?
           </h4>
-          <Button
-            type="button"
-            disabled={unavailable}
-            focusableWhenDisabled
-            className="data-disabled:opacity-50"
-            onClick={onRemove}
-          >
+          <Button type="button" disabled={unavailable} onClick={onRemove}>
             Confirm credential removal
           </Button>
           <Button
             type="button"
             variant="outline"
             disabled={unavailable}
-            focusableWhenDisabled
-            className="data-disabled:opacity-50"
             onClick={() => {
               returning.current = true;
               setConfirming(false);

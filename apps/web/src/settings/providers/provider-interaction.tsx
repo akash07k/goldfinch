@@ -64,8 +64,6 @@ export function ProviderPrompt({
             ref={defaultSignIn}
             type="button"
             disabled={busy}
-            focusableWhenDisabled
-            className="data-disabled:opacity-50"
             aria-describedby={describedBy}
             onClick={() => {
               if (!busy) void submit("");
@@ -77,8 +75,6 @@ export function ProviderPrompt({
             type="button"
             variant="outline"
             disabled={busy}
-            focusableWhenDisabled
-            className="data-disabled:opacity-50"
             aria-expanded={showEnterprise}
             aria-controls={showEnterprise ? "provider-enterprise-prompt" : undefined}
             aria-describedby={describedBy}
@@ -168,12 +164,7 @@ export function ProviderPrompt({
                 <FieldLabel htmlFor="provider-show-key">Show API key</FieldLabel>
               </Field>
             )}
-            <Button
-              type="submit"
-              disabled={busy || (prompt.type === "select" && !value)}
-              focusableWhenDisabled
-              className="data-disabled:opacity-50"
-            >
+            <Button type="submit" disabled={busy || (prompt.type === "select" && !value)}>
               Continue
             </Button>
           </FieldGroup>

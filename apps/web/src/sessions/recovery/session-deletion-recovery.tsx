@@ -197,12 +197,7 @@ export function SessionDeletionRecovery({
               Close
             </Button>
             {record && (
-              <Button
-                type="button"
-                disabled={!canManage || busy}
-                focusableWhenDisabled={busy}
-                onClick={() => void check()}
-              >
+              <Button type="button" disabled={!canManage || busy} onClick={() => void check()}>
                 Check cleanup
               </Button>
             )}

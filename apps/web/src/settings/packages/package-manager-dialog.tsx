@@ -41,7 +41,7 @@ export function PackageManagerDialog({
     else if (manager.open && wasConfirming.current) {
       const focused = document.activeElement;
       if (focused === document.body || !focused?.isConnected)
-        (opener.current?.isConnected && !opener.current.matches(":disabled")
+        (opener.current?.isConnected && !opener.current.matches(':disabled, [aria-disabled="true"]')
           ? opener.current
           : title.current
         )?.focus();

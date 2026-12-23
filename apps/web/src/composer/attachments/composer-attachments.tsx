@@ -111,8 +111,8 @@ export function ComposerAttachments({
                   const current = event.currentTarget.closest("li");
                   const neighbor = current?.nextElementSibling ?? current?.previousElementSibling;
                   if (neighbor instanceof HTMLElement) neighbor.focus();
-                  else if (attachButton.current && !attachButton.current.disabled)
-                    attachButton.current.focus();
+                  else if (attachButton.current?.getAttribute("aria-disabled") !== "true")
+                    attachButton.current?.focus();
                   else editor.current?.focus();
                   remove(item.id);
                 }}

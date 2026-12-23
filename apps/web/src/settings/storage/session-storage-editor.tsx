@@ -92,8 +92,7 @@ export function SessionStorageEditor({
         ref={addButton}
         type="button"
         variant="outline"
-        disabled={disabled || remote}
-        aria-disabled={picking || undefined}
+        disabled={disabled || remote || picking}
         onClick={() => void addFolder()}
       >
         Add session storage folder

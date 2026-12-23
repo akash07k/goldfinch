@@ -32,7 +32,6 @@ export function BackendProjectFolder({
         type="button"
         variant="outline"
         disabled={disabled || !path}
-        focusableWhenDisabled
         onClick={() => onSelect(path)}
       >
         Use backend project folder

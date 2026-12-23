@@ -106,7 +106,7 @@ export function SystemPromptFields({
         <Textarea
           id="system-prompt-content"
           value={draft}
-          disabled={busy}
+          readOnly={busy}
           rows={12}
           onChange={(event) => onDraft(event.currentTarget.value)}
         />

@@ -274,13 +274,7 @@ export function ProviderEditorProvider({
         </p>
         {error && <p id="provider-editor-error">{error.message}</p>}
         <div className="flex flex-wrap gap-2">
-          <Button
-            ref={saveButton}
-            type="submit"
-            disabled={busy}
-            focusableWhenDisabled={saving}
-            className="data-disabled:opacity-50"
-          >
+          <Button ref={saveButton} type="submit" disabled={busy}>
             Save provider
           </Button>
           <Button

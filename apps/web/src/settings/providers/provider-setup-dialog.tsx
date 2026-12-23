@@ -208,16 +208,16 @@ function ProviderContents({
 
   useLayoutEffect(() => {
     if (!pendingFocus.current) return;
+    const available = (button?: HTMLButtonElement | null) =>
+      button?.isConnected && button.getAttribute("aria-disabled") !== "true" ? button : null;
     if (pendingFocus.current === "selection") selection.current?.focus();
     else if (pendingFocus.current === "editor") editorArea.current?.focus();
     else if (pendingFocus.current === "edit") {
-      const opener = editorOpener.current;
-      const fallback = editorButton.current;
-      (opener?.isConnected && !opener.disabled
-        ? opener
-        : fallback && !fallback.disabled
-          ? fallback
-          : (cancel.current ?? selection.current)
+      (
+        available(editorOpener.current) ??
+        available(editorButton.current) ??
+        cancel.current ??
+        selection.current
       )?.focus();
     } else if (pendingFocus.current === "overview") {
       const buttons =
@@ -228,7 +228,7 @@ function ProviderContents({
           : overviewOpener.current &&
             button.dataset.overviewProvider === overviewOpener.current.provider,
       );
-      (opener && !opener.disabled ? opener : overviewHeading.current)?.focus();
+      (available(opener) ?? overviewHeading.current)?.focus();
     } else cancel.current?.focus();
     pendingFocus.current = null;
   }, [state, editorProvider, adding, selected]);

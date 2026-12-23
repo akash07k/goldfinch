@@ -290,7 +290,6 @@ export function SessionTree({
         render={<Button type="button" />}
         ref={searchToggle}
         disabled={!searchAvailable}
-        focusableWhenDisabled={false}
         aria-controls="session-search"
         aria-expanded={searchOpen}
         aria-keyshortcuts="Control+K"
@@ -301,7 +300,6 @@ export function SessionTree({
       <Toolbar.Button
         render={<Button type="button" />}
         disabled={!snapshot && !otherOpen.length}
-        focusableWhenDisabled={false}
         aria-pressed={showPaths}
         onClick={() => setShowPaths((show) => !show)}
       >
@@ -566,7 +564,7 @@ export function SessionTree({
                   ref={nameInput}
                   id="session-name"
                   value={name}
-                  disabled={saving}
+                  readOnly={saving}
                   onChange={(event) => setName(event.currentTarget.value)}
                 />
               </Field>

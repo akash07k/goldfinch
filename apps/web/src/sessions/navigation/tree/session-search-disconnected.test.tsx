@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../../test-support/unavailable";
 import { SessionTree } from "./session-tree";
 
 vi.mock("../../../feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
@@ -51,7 +52,7 @@ it("returns focus to an enabled search toggle for open sessions without discover
     await act(async () =>
       search.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
     );
-    expect(toggle.disabled).toBe(false);
+    expect(unavailable(toggle)).toBe(false);
     expect(document.activeElement).toBe(toggle);
     await act(async () => toggle.click());
     expect(container.querySelector<HTMLElement>('[role="search"]')?.hidden).toBe(false);
@@ -61,7 +62,7 @@ it("returns focus to an enabled search toggle for open sessions without discover
         <SessionTree discovery={undefined} canOpen={false} canManage={false} onOpen={vi.fn()} />,
       ),
     );
-    expect(toggle.disabled).toBe(true);
+    expect(unavailable(toggle)).toBe(true);
     expect(document.activeElement).toBe(origin);
   } finally {
     await act(async () => root.unmount());
@@ -74,7 +75,7 @@ it("focuses connection recovery when search disappears and new session is disabl
   const container = document.createElement("div");
   const create = document.createElement("button");
   create.id = "new-session";
-  create.disabled = true;
+  create.setAttribute("aria-disabled", "true");
   const recovery = document.createElement("p");
   recovery.id = "session-connection-recovery";
   recovery.tabIndex = -1;

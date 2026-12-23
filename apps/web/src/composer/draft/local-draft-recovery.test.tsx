@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../test-support/unavailable";
 import { createLocalDrafts } from "./local-drafts";
 import { frontendDraftsContext } from "./frontend-drafts";
 import { LocalDraftRecovery } from "./local-draft-recovery";
@@ -23,7 +24,7 @@ afterEach(() => vi.restoreAllMocks());
 async function waitEnabled(button: HTMLButtonElement) {
   await vi.waitFor(async () => {
     await act(async () => {});
-    expect(button.disabled).toBe(false);
+    expect(unavailable(button)).toBe(false);
   });
 }
 
@@ -197,7 +198,7 @@ it("returns focus to notifications if the delete trigger becomes disabled", asyn
     );
     if (!remove) throw new Error("Missing draft deletion");
     await act(async () => remove.click());
-    remove.disabled = true;
+    remove.setAttribute("aria-disabled", "true");
     const cancel = [...document.querySelectorAll("button")].find(
       (button) => button.textContent === "Cancel",
     );

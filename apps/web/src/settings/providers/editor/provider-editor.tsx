@@ -244,7 +244,7 @@ export function ProviderEditor({
         opener.current &&
         button.getAttribute("aria-label") === opener.current.label &&
         button.textContent === opener.current.text &&
-        !button.disabled,
+        !button.matches(':disabled, [aria-disabled="true"]'),
     );
   }
 
@@ -339,8 +339,6 @@ export function ProviderEditor({
             type="button"
             variant="outline"
             disabled={unavailable}
-            focusableWhenDisabled
-            className="data-disabled:opacity-50"
             onClick={() => void reload()}
           >
             Retry
@@ -370,8 +368,6 @@ export function ProviderEditor({
             type="button"
             variant="outline"
             disabled={unavailable}
-            focusableWhenDisabled
-            className="data-disabled:opacity-50"
             onClick={() => void reload()}
           >
             Reload configuration
@@ -509,8 +505,6 @@ export function ProviderEditor({
           <Button
             type="button"
             variant="destructive"
-            focusableWhenDisabled={busy}
-            className="data-disabled:opacity-50"
             disabled={
               unavailable ||
               (view.kind === "remove-provider" && definitionValue === undefined) ||

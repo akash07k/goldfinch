@@ -103,19 +103,13 @@ export function McpSessionPanel({
         </Field>
       </FieldGroup>
       <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          disabled={disabled}
-          focusableWhenDisabled={busy}
-          onClick={() => void run("status")}
-        >
+        <Button type="button" disabled={disabled} onClick={() => void run("status")}>
           Refresh MCP status
         </Button>
         <Button
           type="button"
           variant="outline"
           disabled={disabled || invalidServer}
-          focusableWhenDisabled={busy}
           onClick={() => void run("login")}
         >
           Sign in
@@ -124,7 +118,6 @@ export function McpSessionPanel({
           type="button"
           variant="outline"
           disabled={disabled || invalidServer}
-          focusableWhenDisabled={busy}
           onClick={() => void run("logout")}
         >
           Sign out
@@ -133,7 +126,6 @@ export function McpSessionPanel({
           type="button"
           variant="outline"
           disabled={disabled || invalidServer}
-          focusableWhenDisabled={busy}
           onClick={() => void run("reconnect")}
         >
           Reconnect MCP server

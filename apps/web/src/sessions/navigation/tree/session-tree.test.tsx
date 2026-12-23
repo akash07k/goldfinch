@@ -109,7 +109,7 @@ it("uses one toolbar tab stop and retains a hidden search filter", async () => {
               <Toolbar.Button render={<Button />} id="create">
                 New session
               </Toolbar.Button>
-              <Toolbar.Button render={<Button />} disabled focusableWhenDisabled={false}>
+              <Toolbar.Button render={<Button />} disabled>
                 Unavailable
               </Toolbar.Button>
             </>
@@ -136,6 +136,10 @@ it("uses one toolbar tab stop and retains a hidden search filter", async () => {
       create.focus();
       create.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     });
+    expect(document.activeElement?.textContent).toBe("Unavailable");
+    expect(document.activeElement?.getAttribute("aria-disabled")).toBe("true");
+    const next = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true });
+    await act(async () => void document.activeElement?.dispatchEvent(next));
     expect(document.activeElement).toBe(toggle);
     await act(async () => toggle.click());
     expect(region.hidden).toBe(false);

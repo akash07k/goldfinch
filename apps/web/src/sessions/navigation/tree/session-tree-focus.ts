@@ -40,6 +40,6 @@ export function deletionFinalFocus(focus?: DeletionFocus) {
     if (item && visible(item)) return item;
   }
   const create = document.querySelector<HTMLButtonElement>("#new-session");
-  if (create && !create.disabled) return create;
+  if (create && create.getAttribute("aria-disabled") !== "true") return create;
   return document.getElementById("session-connection-recovery");
 }

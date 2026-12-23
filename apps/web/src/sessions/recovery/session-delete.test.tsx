@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../test-support/unavailable";
 import type { SessionDiscovery } from "contracts";
 import { toastForeground } from "../../feedback/foreground-toast";
 import { SessionTree } from "../navigation/tree/session-tree";
@@ -131,7 +132,7 @@ it("defaults to recycling, blocks duplicate submissions and reports the native r
     expect(
       invoke.mock.calls.filter(([command]) => command.endsWith("recycle_session")),
     ).toHaveLength(1);
-    expect(button(dialog(), "Cancel").disabled).toBe(true);
+    expect(unavailable(button(dialog(), "Cancel"))).toBe(true);
     expect(open).not.toHaveBeenCalled();
     expect(invoke).toHaveBeenCalledWith("plugin:desktop|recycle_session", {
       cwd: session.cwd,
@@ -175,7 +176,7 @@ it("cancels without deleting and requires fresh confirmation after a native erro
     button(dialog(), "Delete session").focus();
     await submit();
     expect(dialog().textContent).toContain("Restart before deleting this session.");
-    expect(button(dialog(), "Delete session").disabled).toBe(true);
+    expect(unavailable(button(dialog(), "Delete session"))).toBe(true);
     expect(document.activeElement).toBe(button(dialog(), "Cancel"));
   } finally {
     await cleanup();
@@ -325,8 +326,8 @@ it("keeps a pending deletion error visible when discovery disconnects", async ()
     await render({ type: "session-discovery-error", message: "Discovery failed." }, false);
     await act(async () => reject("Deletion failed while disconnected."));
     expect(dialog().textContent).toContain("Deletion failed while disconnected.");
-    expect(button(dialog(), "Delete session").disabled).toBe(true);
-    expect(button(dialog(), "Cancel").disabled).toBe(false);
+    expect(unavailable(button(dialog(), "Delete session"))).toBe(true);
+    expect(unavailable(button(dialog(), "Cancel"))).toBe(false);
   } finally {
     await cleanup();
   }
@@ -512,7 +513,7 @@ it("reports an uncertain preparation without attempting deletion", async () => {
       "The session may have stopped and a deletion guard may remain until restart.",
     );
     expect(document.activeElement).toBe(button(dialog(), "Cancel"));
-    expect(button(dialog(), "Delete session").disabled).toBe(true);
+    expect(unavailable(button(dialog(), "Delete session"))).toBe(true);
     expect(invoke).not.toHaveBeenCalledWith("plugin:desktop|recycle_session", expect.anything());
   } finally {
     await cleanup();
@@ -593,7 +594,7 @@ it.each([true, false])(
     window.__TAURI__ = { core: { invoke } };
     const create = document.createElement("button");
     create.id = "new-session";
-    create.disabled = !connected;
+    create.setAttribute("aria-disabled", String(!connected));
     document.body.append(create);
     const recovery = document.createElement("p");
     recovery.id = "session-connection-recovery";

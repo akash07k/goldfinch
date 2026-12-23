@@ -69,8 +69,6 @@ export function ProviderRefreshButton({
       type="button"
       variant="outline"
       disabled={disabled || refreshing}
-      focusableWhenDisabled
-      className="data-disabled:opacity-50"
       onClick={() => void refresh()}
     >
       {catalog === "llama" ? "Refresh llama.cpp models" : "Refresh providers"}

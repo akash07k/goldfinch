@@ -69,7 +69,10 @@ export function PiSettingsDialog({
       const opener = confirmationOpener.current;
       const focused = document.activeElement;
       if (focused === document.body || !focused?.isConnected)
-        (opener?.isConnected && !opener.matches(":disabled") ? opener : title.current)?.focus();
+        (opener?.isConnected && !opener.matches(':disabled, [aria-disabled="true"]')
+          ? opener
+          : title.current
+        )?.focus();
     }
     wasConfirming.current = Boolean(confirm);
   }, [confirm, open]);
@@ -177,7 +180,6 @@ export function PiSettingsDialog({
                     type="button"
                     variant="outline"
                     disabled={locked || reading || !desktopAvailable}
-                    focusableWhenDisabled={busy}
                     onClick={() => void editor.chooseFolder()}
                     aria-keyshortcuts="Alt+B"
                   >
@@ -354,7 +356,6 @@ export function PiSettingsDialog({
                   selectedChanged ||
                   Boolean(definition?.globalOnly && target.scope !== "global")
                 }
-                focusableWhenDisabled
                 onClick={editor.save}
               >
                 Save setting
@@ -370,7 +371,6 @@ export function PiSettingsDialog({
                   selectedChanged ||
                   Boolean(definition?.globalOnly && target.scope !== "global")
                 }
-                focusableWhenDisabled
                 onClick={editor.clear}
               >
                 Clear saved setting
@@ -384,7 +384,6 @@ export function PiSettingsDialog({
                 type="button"
                 variant="outline"
                 disabled={disabled || Boolean(definition?.model && !/^[^/]+\/.+$/u.test(model))}
-                focusableWhenDisabled={busy}
                 onClick={editor.reload}
               >
                 Reload setting

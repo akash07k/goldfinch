@@ -415,13 +415,7 @@ export function ProviderEditorModel({
         </FieldSet>
         {error && <p id="model-editor-error">{error.message}</p>}
         <div className="flex flex-wrap gap-2">
-          <Button
-            ref={saveButton}
-            type="submit"
-            disabled={busy}
-            focusableWhenDisabled={saving}
-            className="data-disabled:opacity-50"
-          >
+          <Button ref={saveButton} type="submit" disabled={busy}>
             Save model
           </Button>
           <Button

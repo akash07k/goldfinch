@@ -140,8 +140,6 @@ export function ProviderOperation({
           variant="outline"
           aria-keyshortcuts="Alt+C"
           disabled={busy}
-          focusableWhenDisabled
-          className="data-disabled:opacity-50"
           onClick={() => void act({ type: "cancel", id: flow.id })}
         >
           {flow.operation === "logout" ? "Cancel credential removal" : "Cancel sign-in"}

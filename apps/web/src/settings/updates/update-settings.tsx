@@ -185,7 +185,6 @@ export function UpdateSettings({
       <Button
         type="button"
         disabled={!available || busy || unsupported}
-        focusableWhenDisabled
         onClick={() => void run("check")}
       >
         Check for updates
@@ -194,7 +193,6 @@ export function UpdateSettings({
         type="button"
         variant="outline"
         disabled={!available || busy || unsupported || !update || update.downloaded}
-        focusableWhenDisabled
         onClick={() => void run("download")}
       >
         Download update
@@ -210,7 +208,6 @@ export function UpdateSettings({
           unsavedSettings ||
           Boolean(installUnavailableReason)
         }
-        focusableWhenDisabled
         onClick={() => void run("install")}
       >
         Install and restart

@@ -190,7 +190,6 @@ function RecoveryContents() {
             variant="outline"
             aria-keyshortcuts="Alt+C"
             disabled={sending || !state.operationId}
-            focusableWhenDisabled
             onClick={() => {
               if (!state.operationId) return;
               modelAction.current?.focus();
@@ -209,7 +208,6 @@ function RecoveryContents() {
         type="button"
         variant="outline"
         disabled={!state || busy}
-        focusableWhenDisabled
         onClick={() => void act({ type: "list" })}
       >
         Check router models
@@ -239,7 +237,6 @@ function RecoveryContents() {
           ref={modelAction}
           type="button"
           disabled={unavailable || (!canLoad && !canUnload)}
-          focusableWhenDisabled
           onClick={() => {
             if (canUnload) setUnloadModel(selected);
             else if (canLoad) {
@@ -348,7 +345,6 @@ function RecoveryContents() {
           type="button"
           variant="outline"
           disabled={unavailable || !canRefresh}
-          focusableWhenDisabled
           onClick={() => void act({ type: "refresh" })}
         >
           Refresh Pi catalog
@@ -363,7 +359,6 @@ function RecoveryContents() {
               ref={restoreAction}
               type="button"
               disabled={unavailable || state?.status === "uncertain"}
-              focusableWhenDisabled
               onClick={() => {
                 restoreConfirmed.current = false;
                 setRestoreChoice([...restorable]);
@@ -375,7 +370,6 @@ function RecoveryContents() {
               type="button"
               variant="outline"
               disabled={unavailable}
-              focusableWhenDisabled
               onClick={() => {
                 modelAction.current?.focus();
                 void act({ type: "dismiss-restore", modelIds: restorable });
@@ -468,7 +462,6 @@ function RecoveryContents() {
           type="submit"
           variant="outline"
           disabled={unavailable || state?.status === "uncertain" || !query.trim()}
-          focusableWhenDisabled
         >
           Search models
         </Button>
@@ -505,7 +498,6 @@ function RecoveryContents() {
               state.status === "uncertain" ||
               !state.searchResults.some((model) => model.id === searchModel)
             }
-            focusableWhenDisabled
             onClick={() => void act({ type: "details", modelId: searchModel })}
           >
             Inspect selected model
@@ -554,7 +546,6 @@ function RecoveryContents() {
               (state.details.quantizations.length > 0 &&
                 !state.details.quantizations.some((item) => item.name === quantization))
             }
-            focusableWhenDisabled
             onClick={() =>
               void act({
                 type: "download",

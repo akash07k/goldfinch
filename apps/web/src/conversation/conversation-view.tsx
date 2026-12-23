@@ -386,7 +386,6 @@ export function ConversationView({
               <Toolbar.Button
                 render={<Button id="new-session" type="button" />}
                 disabled={!canSwitch}
-                focusableWhenDisabled={false}
                 aria-keyshortcuts={canSwitch ? (hasDesktop() ? "Control+N" : "Alt+N") : undefined}
                 onClick={newSession.show}
               >

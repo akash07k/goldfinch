@@ -14,7 +14,6 @@ export function ForegroundSequenceRecovery({ failed }: { failed: boolean }) {
       type="button"
       variant="outline"
       disabled={retrying}
-      focusableWhenDisabled={retrying}
       onClick={(event) => {
         const button = event.currentTarget;
         const restoreFocus = document.activeElement === button;

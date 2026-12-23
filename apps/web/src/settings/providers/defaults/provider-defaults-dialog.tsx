@@ -60,7 +60,10 @@ export function ProviderDefaultsDialog({
       const opener = confirmationOpener.current;
       const focused = document.activeElement;
       if (focused === document.body || !focused?.isConnected)
-        (opener?.isConnected && !opener.matches(":disabled") ? opener : title.current)?.focus();
+        (opener?.isConnected && !opener.matches(':disabled, [aria-disabled="true"]')
+          ? opener
+          : title.current
+        )?.focus();
     }
     wasConfirming.current = Boolean(confirm);
   }, [confirm, open]);
