@@ -99,11 +99,14 @@ it("edits choices, numeric and boolean values, and explicit empty selections", a
     });
     const number = count.querySelector<HTMLInputElement>('input[type="number"]')!;
     expect(number.getAttribute("aria-describedby")).toContain(count.querySelector("p")?.id);
+    // The error is read through the description, not also as a live alert.
+    expect(count.querySelector('[role="alert"]')).toBeNull();
     await act(async () => change(number, "0"));
     const empty = [...fieldset("Tags").querySelectorAll("button")].find(
       (button) => button.textContent === "Select no options",
     )!;
     await act(async () => empty.click());
+    expect(announceForeground).toHaveBeenCalledWith("No options selected.");
     await act(async () => submitButton().click());
     expect(submit.mock.lastCall?.[0]).toMatchObject({
       status: "ready",

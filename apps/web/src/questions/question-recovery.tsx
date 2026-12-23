@@ -19,6 +19,13 @@ function identity(record: QuestionRecoveryRecord) {
   ]);
 }
 
+const unreadableWarning = "Some saved answers could not be read.";
+
+function savedAnswerCount(count: number) {
+  if (!count) return "No saved answers.";
+  return count === 1 ? "1 saved answer." : `${count} saved answers.`;
+}
+
 export function QuestionRecovery({ connected }: { connected: boolean }) {
   const [snapshot, setSnapshot] = useState<{ data: Recovery; owner: () => boolean }>();
   const [error, setError] = useState("");
@@ -26,6 +33,10 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<QuestionRecoveryRecord>();
+  const [checked, setChecked] = useState(false);
+  const [failedChecks, setFailedChecks] = useState(0);
+  const checking = useRef(false);
+  const unreadableShown = useRef(false);
   const generation = useRef(0);
   const pendingFocus = useRef<{ record: QuestionRecoveryRecord; target: "keep" | "dismiss" }>(
     undefined,
@@ -77,10 +88,24 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
         setSnapshot({ data: result, owner });
         setConfirm(undefined);
         setError("");
+        if (checking.current) {
+          checking.current = false;
+          setChecked(true);
+          // A newly shown unreadable warning is an alert and announces itself.
+          announceForeground(
+            result.unreadable && unreadableShown.current
+              ? `${savedAnswerCount(result.records.length)} ${unreadableWarning}`
+              : savedAnswerCount(result.records.length),
+          );
+        }
+        unreadableShown.current = result.unreadable > 0;
       },
       (failure: unknown) => {
         if (!active || !owner() || request !== generation.current) return;
         setError(failure instanceof Error ? failure.message : "Cannot load saved answers.");
+        // Remount the alert so that a repeated failure is announced again.
+        if (checking.current) setFailedChecks((value) => value + 1);
+        checking.current = false;
       },
     );
     return () => {
@@ -123,7 +148,10 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
     }
   }
 
-  if (!connected || (!recovery?.records.length && !recovery?.unreadable && !error && !notice))
+  if (
+    !connected ||
+    (!recovery?.records.length && !recovery?.unreadable && !error && !notice && !checked)
+  )
     return null;
   return (
     <section ref={sectionRef} aria-label="Saved question answers">
@@ -131,20 +159,28 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
         ref={checkRef}
         type="button"
         disabled={busy}
-        onClick={() => setRefresh((value) => value + 1)}
+        onClick={() => {
+          checking.current = true;
+          setRefresh((value) => value + 1);
+        }}
       >
         Check saved answers
       </Button>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p key={failedChecks} role="alert">
+          {error}
+        </p>
+      )}
       {notice && <p>{notice}</p>}
+      {checked && recovery && !recovery.records.length && <p>{savedAnswerCount(0)}</p>}
       {recovery?.unreadable ? (
-        <p role="alert">Some saved answers could not be read. They have not been dismissed.</p>
+        <p role="alert">{unreadableWarning} They have not been dismissed.</p>
       ) : null}
       {recovery?.records.length ? (
         <details>
           <summary>Review saved answers ({recovery.records.length})</summary>
           <p>These answers may already have reached the session. Review before using them.</p>
-          {recovery.records.map((record) => (
+          {recovery.records.map((record, index) => (
             <section key={identity(record)}>
               <h3>{record.form.message}</h3>
               <p>Session: {record.sessionId}</p>
@@ -178,7 +214,12 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
                 <summary>Show exact response</summary>
                 <pre>{JSON.stringify(record.response, null, 2)}</pre>
               </details>
-              <Button type="button" disabled={busy} onClick={() => void copy(record)}>
+              <Button
+                type="button"
+                disabled={busy}
+                aria-label={`Copy answer ${index + 1}: ${record.form.message}`}
+                onClick={() => void copy(record)}
+              >
                 Copy answer
               </Button>
               {confirm === record ? (
@@ -207,6 +248,7 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
                   ref={(button) => focusPending(button, record, "dismiss")}
                   type="button"
                   disabled={busy}
+                  aria-label={`Dismiss saved answer ${index + 1}: ${record.form.message}`}
                   onClick={() => {
                     pendingFocus.current = { record, target: "keep" };
                     setConfirm(record);

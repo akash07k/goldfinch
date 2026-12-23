@@ -72,12 +72,87 @@ it("retains a removed question while an uncertain answer can be retried", async 
     await act(async () => reject(new Error("Connection lost")));
     expect(target.textContent).toContain("The submission outcome may be unknown.");
     expect(toastForeground).not.toHaveBeenCalled();
+    const composer = document.body.appendChild(document.createElement("textarea"));
+    composer.id = "conversation-draft";
+    button("Retry submission").focus();
     await act(async () => button("Retry submission").click());
     expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
     expect(target.textContent).not.toContain("Choose");
     expect(toastForeground).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(composer);
+    composer.remove();
   } finally {
     await act(async () => root.unmount());
+    container.remove();
+    target.remove();
+    vi.resetAllMocks();
+  }
+});
+
+it("says an unknown outcome once and lets the user dismiss the question", async () => {
+  const question: QuestionFormRequest = {
+    method: "question-form",
+    id: "request",
+    sessionId: "session",
+    toolCallId: "tool",
+    form: {
+      message: "Choose",
+      requestedSchema: {
+        fieldOrder: ["enabled"],
+        properties: { enabled: { type: "boolean", default: false } },
+      },
+    },
+  };
+  vi.mocked(submitQuestionForm).mockResolvedValue("unknown");
+  vi.mocked(toastForeground).mockReturnValue(true);
+  const composer = document.body.appendChild(document.createElement("textarea"));
+  composer.id = "conversation-draft";
+  const container = document.body.appendChild(document.createElement("div"));
+  const target = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const button = (text: string) => {
+    const found = [...document.querySelectorAll("button")].find(
+      (item) => item.textContent === text,
+    );
+    if (!found) throw new Error(`Missing button: ${text}`);
+    return found;
+  };
+  try {
+    await act(async () =>
+      root.render(
+        <InputRequests
+          session={{
+            sessionId: "session",
+            cwd: "C:\\project",
+            status: "ready",
+            idle: false,
+            inputs: [],
+            questions: [question],
+            diagnostics: [],
+            entries: [],
+          }}
+          connected
+          questionPresentation="inline"
+          inlineQuestionsTarget={target}
+        />,
+      ),
+    );
+    await act(async () => button("Submit answers").click());
+    expect(target.textContent).toContain("The question outcome is unknown.");
+    expect(target.querySelector('[role="alert"]')?.textContent).toBe("");
+    expect(toastForeground).toHaveBeenCalledExactlyOnceWith(
+      "The question outcome is unknown.",
+      "info",
+    );
+    button("Dismiss").focus();
+    await act(async () => button("Dismiss").click());
+    expect(target.textContent).toBe("");
+    expect(toastForeground).toHaveBeenLastCalledWith("Question dismissed.", "info");
+    expect(toastForeground).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(composer);
+  } finally {
+    await act(async () => root.unmount());
+    composer.remove();
     container.remove();
     target.remove();
     vi.resetAllMocks();

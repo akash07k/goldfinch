@@ -26,6 +26,8 @@ export function QuestionFormRequestView({
   onAnswerStart,
   onAnswerOutcome,
   onAnswerFailure,
+  onDismiss,
+  keepFocus,
 }: {
   request: QuestionFormRequest;
   foreground: boolean;
@@ -39,11 +41,15 @@ export function QuestionFormRequestView({
   onAnswerStart: (submission: QuestionFormSubmission) => void;
   onAnswerOutcome: (status: QuestionFormSubmissionResult["status"]) => void;
   onAnswerFailure: (message: string) => void;
+  onDismiss: () => void;
+  /** Takes a clicked button that may be removed, so that its focus can be restored. */
+  keepFocus: (button: HTMLElement) => void;
 }) {
   const [draft, setDraft] = useState(() => createQuestionFormDraft(request.form));
   const [attempt, setAttempt] = useState<QuestionFormSubmission>();
   const [answering, setAnswering] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ message: string; toasted?: boolean }>();
+  const [dismissible, setDismissible] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const inFlight = useRef(false);
 
@@ -63,15 +69,20 @@ export function QuestionFormRequestView({
     inFlight.current = true;
     setAttempt(submission);
     setAnswering(true);
-    setError("");
+    // Keep Retry submission mounted and focused; emptying it lets a repeated failure be announced.
+    setError((current) => current && { message: "" });
     onAnswerStart(submission);
     try {
       const status = await submitQuestionForm(submission);
-      if (status === "unknown") setError("The question outcome is unknown.");
+      if (status === "unknown") {
+        setDismissible(true);
+        // The owner announces this outcome with a toast.
+        setError({ message: "The question outcome is unknown.", toasted: true });
+      }
       onAnswerOutcome(status);
     } catch (failure) {
       const message = failure instanceof Error ? failure.message : "Cannot answer the question.";
-      setError(message);
+      setError({ message });
       onAnswerFailure(message);
     } finally {
       setAnswering(false);
@@ -90,6 +101,12 @@ export function QuestionFormRequestView({
   }
 
   if (!foreground || (presentation === "inline" && !inlineTarget)) return null;
+  const errorText = error?.message && (
+    <>
+      <p>{error.message}</p>
+      <p>The submission outcome may be unknown. Retry the same answer to check it.</p>
+    </>
+  );
   const panel = (
     <>
       <QuestionFormPanel
@@ -113,16 +130,32 @@ export function QuestionFormRequestView({
       </QuestionFormPanel>
       {!connected && <p>Reconnect before answering this question.</p>}
       {error && (
-        <div role="alert">
-          <p>{error}</p>
-          <p>The submission outcome may be unknown. Retry the same answer to check it.</p>
+        <div>
+          <div role="alert">{!error.toasted && errorText}</div>
+          {error.toasted && errorText}
           <Button
             type="button"
             disabled={!connected || answering}
-            onClick={() => attempt && void send(attempt)}
+            onClick={(event) => {
+              keepFocus(event.currentTarget);
+              if (attempt) void send(attempt);
+            }}
           >
             Retry submission
           </Button>
+          {dismissible && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={answering}
+              onClick={(event) => {
+                keepFocus(event.currentTarget);
+                onDismiss();
+              }}
+            >
+              Dismiss
+            </Button>
+          )}
         </div>
       )}
     </>

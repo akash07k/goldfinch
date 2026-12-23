@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import {
   Field,
   FieldDescription,
-  FieldError,
   FieldGroup,
   FieldLabel,
   FieldLegend,
@@ -116,7 +115,10 @@ export function QuestionFormFieldControl({
               variant="outline"
               disabled={disabled}
               aria-describedby={describedBy}
-              onClick={() => setAnswer({ kind: "value", value: "" })}
+              onClick={() => {
+                setAnswer({ kind: "value", value: "" });
+                announceForeground("Empty value selected.");
+              }}
             >
               Answer with an empty value
             </Button>
@@ -305,15 +307,16 @@ export function QuestionFormFieldControl({
               variant="outline"
               disabled={disabled}
               aria-describedby={describedBy}
-              onClick={() =>
+              onClick={() => {
                 setAnswer({
                   kind: "multi",
                   values: [],
                   ...(answer?.kind === "multi" && answer.custom !== undefined
                     ? { custom: answer.custom }
                     : {}),
-                })
-              }
+                });
+                announceForeground("No options selected.");
+              }}
             >
               Select no options
             </Button>
@@ -366,7 +369,12 @@ export function QuestionFormFieldControl({
           </Button>
         )}
         {answer?.kind === "skipped" && <p>Skipped</p>}
-        {error && <FieldError id={errorId}>{error}</FieldError>}
+        {/* Not FieldError: its alert role repeats what aria-describedby already reads. */}
+        {error && (
+          <p id={errorId} className="text-sm font-normal text-destructive">
+            {error}
+          </p>
+        )}
       </FieldGroup>
     </FieldSet>
   );

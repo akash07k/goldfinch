@@ -56,6 +56,8 @@ it("retries an uncertain submission with the exact same identity and answer", as
           onAnswerStart={onStart}
           onAnswerOutcome={onOutcome}
           onAnswerFailure={onFailure}
+          onDismiss={() => {}}
+          keepFocus={() => {}}
         />,
       ),
     );
@@ -122,6 +124,8 @@ it.each(["modal", "inline"] as const)(
             onAnswerStart={() => {}}
             onAnswerOutcome={() => {}}
             onAnswerFailure={() => {}}
+            onDismiss={() => {}}
+            keepFocus={() => {}}
           />,
         ),
       );
@@ -180,6 +184,8 @@ it("keeps a disconnected answer editable until submission becomes available", as
         onAnswerStart={() => {}}
         onAnswerOutcome={() => {}}
         onAnswerFailure={() => {}}
+        onDismiss={() => {}}
+        keepFocus={() => {}}
       />,
     );
   try {
@@ -242,6 +248,8 @@ it("keeps a deferred answer when switching from modal to inline presentation", a
         onAnswerStart={() => {}}
         onAnswerOutcome={() => {}}
         onAnswerFailure={() => {}}
+        onDismiss={() => {}}
+        keepFocus={() => {}}
       />,
     );
   const button = (text: string) => {
@@ -327,6 +335,8 @@ it.each(["modal", "inline"] as const)(
             onAnswerStart={() => {}}
             onAnswerOutcome={() => {}}
             onAnswerFailure={() => {}}
+            onDismiss={() => {}}
+            keepFocus={() => {}}
           />,
         ),
       );

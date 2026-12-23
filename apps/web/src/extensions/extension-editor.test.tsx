@@ -6,6 +6,7 @@ import type { ConversationState, EditorAction } from "contracts";
 import { ConversationDraft } from "../composer/conversation-draft";
 import { acknowledgeEditorAction, claimEditorAction } from "./extension-editor-api";
 import { toastForeground } from "../feedback/foreground-toast";
+import { announceForeground } from "../feedback/foreground-announcement";
 import { chooseAttachments } from "../platform/platform";
 import { setRemoteController, setRemoteMode } from "../platform/http";
 
@@ -285,4 +286,10 @@ it("reports an uncertain update and a failed review without reapplying it", asyn
   await act(async () => review.click());
   expect(toastForeground).toHaveBeenLastCalledWith("Cannot confirm review", "error");
   expect(editor().value).toBe("hello world");
+  vi.mocked(acknowledgeEditorAction).mockResolvedValue();
+  review.focus();
+  await act(async () => review.click());
+  expect(announceForeground).toHaveBeenCalledWith("Extension editor update dismissed.");
+  expect(review.isConnected).toBe(false);
+  expect(document.activeElement).toBe(editor());
 });

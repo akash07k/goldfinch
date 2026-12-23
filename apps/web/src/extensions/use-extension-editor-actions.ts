@@ -249,6 +249,10 @@ export function useExtensionEditorActions({
         clearPendingToast();
         setIssue(undefined);
         setUncertain(undefined);
+        const message = "Extension editor update dismissed.";
+        if (current.current.active && availability.current.sessionId === sessionId)
+          announceForeground(message);
+        else toastForeground(`Session ${label()}: ${message}`, "info");
       }
     } catch (error) {
       if (mounted.current && availability.current.actionId === action.id) {

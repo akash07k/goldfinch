@@ -70,9 +70,11 @@ it("defers without answering and restores a partial answer on return", async () 
     await act(async () => button("Handle later").click());
     expect(respondToInput).not.toHaveBeenCalled();
     expect(document.querySelector("#request-text")).toBeNull();
+    await vi.waitFor(() => expect(document.activeElement).toBe(button("Answer pending input")));
     await act(async () => button("Answer pending input").click());
     expect(document.querySelector<HTMLInputElement>("#request-text")?.value).toBe("partial answer");
     await act(async () => button("Handle later").click());
+    await vi.waitFor(() => expect(document.activeElement).toBe(button("Answer pending input")));
     await act(async () =>
       root.render(
         <InputRequests session={session("second")} background={background([request])} connected />,
@@ -96,6 +98,34 @@ it("defers without answering and restores a partial answer on return", async () 
     vi.resetAllMocks();
   }
 });
+
+it.each(["opened automatically", "reopened from its button"] as const)(
+  "focuses the draft after answering a request %s",
+  async (opened) => {
+    vi.mocked(respondToInput).mockResolvedValue();
+    const composer = document.body.appendChild(document.createElement("textarea"));
+    composer.id = "conversation-draft";
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(<InputRequests session={session("first", [request])} connected />),
+      );
+      if (opened === "reopened from its button") {
+        await act(async () => button("Handle later").click());
+        await act(async () => button("Answer pending input").click());
+      }
+      await act(async () => button("Submit").click());
+      await act(async () => root.render(<InputRequests session={session("first")} connected />));
+      await vi.waitFor(() => expect(document.activeElement).toBe(composer));
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      composer.remove();
+      vi.resetAllMocks();
+    }
+  },
+);
 
 it("shows a sign-in link from a pending snapshot after reopening the frontend", async () => {
   const pending: InputRequest = {

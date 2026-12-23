@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { DialogTitle } from "@/components/ui/dialog";
 import { isUnhandledEscape } from "../escape-key";
 import { handleActionShortcut } from "../action-shortcuts";
+import { announceForeground } from "../feedback/foreground-announcement";
 import { prepareQuestionFormResponse, type QuestionFormDraft } from "./question-form-draft";
 import { QuestionFormFieldControl } from "./question-form-field";
 import { questionAnswerText } from "./question-answer-text";
@@ -75,11 +76,15 @@ export function QuestionFormPanel({
       setErrors(result.errors);
       setReview(false);
       setConfirming(undefined);
-      requestAnimationFrame(() =>
-        content.current
-          ?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)')
-          ?.focus(),
-      );
+      requestAnimationFrame(() => {
+        const invalid = content.current?.querySelector<HTMLElement>(
+          '[aria-invalid="true"]:not(:disabled)',
+        );
+        // Focusing the already focused control would not read its error again.
+        if (!invalid || invalid === document.activeElement)
+          announceForeground(Object.values(result.errors).join(" "));
+        else invalid.focus();
+      });
       return;
     }
     setErrors({});

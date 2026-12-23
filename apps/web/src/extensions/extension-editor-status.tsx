@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { useRetryFocus } from "../settings/use-retry-focus";
 import type { useExtensionEditor } from "./use-extension-editor";
 
 export function ExtensionEditorStatus({
@@ -6,6 +7,8 @@ export function ExtensionEditorStatus({
 }: {
   control: ReturnType<typeof useExtensionEditor>;
 }) {
+  // Each of these buttons removes itself once it has worked.
+  const keepFocus = useRetryFocus(() => document.getElementById("conversation-draft"));
   return (
     <>
       {control.notice && <p>{control.notice}</p>}
@@ -18,7 +21,14 @@ export function ExtensionEditorStatus({
               : "Paste into your draft:"}
           </p>
           <pre>{control.claimAction?.text}</pre>
-          <Button type="button" disabled={!control.canClaim} onClick={control.claim}>
+          <Button
+            type="button"
+            disabled={!control.canClaim}
+            onClick={(event) => {
+              keepFocus(event.currentTarget);
+              control.claim();
+            }}
+          >
             Claim editor update
           </Button>
         </div>
@@ -29,12 +39,24 @@ export function ExtensionEditorStatus({
           {control.uncertain ? (
             <>
               <pre>{control.uncertainAction?.text}</pre>
-              <Button type="button" onClick={() => void control.dismissUncertain()}>
+              <Button
+                type="button"
+                onClick={(event) => {
+                  keepFocus(event.currentTarget);
+                  void control.dismissUncertain();
+                }}
+              >
                 I reviewed this update
               </Button>
             </>
           ) : !control.claimNeeded ? (
-            <Button type="button" onClick={control.retry}>
+            <Button
+              type="button"
+              onClick={(event) => {
+                keepFocus(event.currentTarget);
+                control.retry();
+              }}
+            >
               Retry editor update
             </Button>
           ) : null}

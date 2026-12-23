@@ -4,12 +4,14 @@ import { createRoot } from "react-dom/client";
 import { questionFormFromToolArguments, validateQuestionRecoveryRecord } from "contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { writeClipboardText } from "../platform/clipboard";
+import { announceForeground } from "../feedback/foreground-announcement";
 import { setRemoteController, setRemoteMode } from "../platform/http";
 import { dismissQuestionRecovery, loadQuestionRecovery } from "./question-recovery-api";
 import { QuestionRecovery } from "./question-recovery";
 import { publishQuestionRecoveryChange } from "./question-recovery-events";
 
 vi.mock("../platform/clipboard", () => ({ writeClipboardText: vi.fn() }));
+vi.mock("../feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
 vi.mock("./question-recovery-api", () => ({
   dismissQuestionRecovery: vi.fn(),
   loadQuestionRecovery: vi.fn(),
@@ -104,6 +106,12 @@ it("retains saved answers when a refresh fails and permits retry", async () => {
     await act(async () => retry.click());
     expect(container.textContent).not.toContain("Refresh failed");
     expect(container.textContent).toContain("Review saved answers (1)");
+    expect(announceForeground).toHaveBeenCalledExactlyOnceWith("1 saved answer.");
+    expect(
+      [...container.querySelectorAll("details button")].map((item) =>
+        item.getAttribute("aria-label"),
+      ),
+    ).toEqual(["Copy answer 1: Question", "Dismiss saved answer 1: Question"]);
   } finally {
     await act(async () => root.unmount());
     container.remove();

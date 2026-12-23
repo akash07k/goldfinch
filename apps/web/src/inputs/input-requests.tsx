@@ -16,6 +16,7 @@ import { useDeferredInput } from "./deferred-input-context";
 import { isUnhandledEscape } from "../escape-key";
 import { QuestionFormRequestView } from "../questions/question-form-request";
 import { modalOpen } from "../sessions/session-shortcuts";
+import { useRetryFocus } from "../settings/use-retry-focus";
 
 function PendingRequest({
   request,
@@ -59,6 +60,15 @@ function PendingRequest({
   );
 }
 
+/** Focuses the target once a closing dialog is done; unforced, only when focus was lost. */
+function focusAfterDialog(target: () => HTMLElement | null, force: boolean) {
+  queueMicrotask(() => {
+    const focused = document.activeElement;
+    if (!modalOpen() && (force || !focused?.isConnected || focused === document.body))
+      target()?.focus();
+  });
+}
+
 function ForegroundRequest({
   request,
   connected,
@@ -85,6 +95,10 @@ function ForegroundRequest({
   onAnswerFailure: (message: string) => void;
 }) {
   const [deferred, setDeferred] = useState(initiallyDeferred);
+  const laterButton = useRef<HTMLButtonElement>(null);
+  const openedFromButton = useRef(false);
+  const handledLater = useRef(false);
+  const answered = useRef(false);
   const register = useDeferredInput()?.register;
   const mcpAuthorizationUrl = request.method === "input" ? request.mcpAuthorizationUrl : undefined;
   const resume = useCallback(() => {
@@ -100,9 +114,33 @@ function ForegroundRequest({
       ...(mcpAuthorizationUrl && { mcpAuthorizationUrl }),
     });
   }, [deferred, register, request.sessionId, request.id, mcpAuthorizationUrl, resume]);
+  useLayoutEffect(() => {
+    if (!deferred || !handledLater.current) return;
+    handledLater.current = false;
+    focusAfterDialog(() => laterButton.current, openedFromButton.current);
+    openedFromButton.current = false;
+  }, [deferred]);
+  useLayoutEffect(
+    () => () => {
+      if (!answered.current) return;
+      const fromButton = openedFromButton.current;
+      // This cleanup runs before the dialog's own, so queue behind its focus restore.
+      queueMicrotask(() =>
+        focusAfterDialog(() => document.getElementById("conversation-draft"), fromButton),
+      );
+    },
+    [],
+  );
   if (deferred) {
     return (
-      <Button type="button" onClick={resume}>
+      <Button
+        ref={laterButton}
+        type="button"
+        onClick={() => {
+          openedFromButton.current = true;
+          resume();
+        }}
+      >
         Answer pending input
       </Button>
     );
@@ -117,10 +155,19 @@ function ForegroundRequest({
       warned={warned}
       draft={draft}
       onDraftChange={onDraftChange}
-      onHandleLater={() => setDeferred(true)}
-      onAnswerStart={onAnswerStart}
+      onHandleLater={() => {
+        handledLater.current = true;
+        setDeferred(true);
+      }}
+      onAnswerStart={(noticeReported) => {
+        answered.current = true;
+        onAnswerStart(noticeReported);
+      }}
       onAnswerSuccess={onAnswerSuccess}
-      onAnswerFailure={onAnswerFailure}
+      onAnswerFailure={(message) => {
+        answered.current = false;
+        onAnswerFailure(message);
+      }}
     />
   );
 }
@@ -153,6 +200,9 @@ export function InputRequests({
   const [submittedForms, setSubmittedForms] = useState<Map<string, QuestionFormRequest>>(
     () => new Map(),
   );
+  // An unknown outcome can leave a form that only the user can remove.
+  const [dismissedForms, setDismissedForms] = useState<ReadonlySet<string>>(() => new Set());
+  const keepFocus = useRetryFocus(() => document.getElementById("conversation-draft"));
   const { report: reportAnswerFailure } = useDeferredErrorToast();
   const activeSession = useRef(session?.sessionId);
   const [openQuestion, setOpenQuestion] = useState<string>();
@@ -177,7 +227,7 @@ export function InputRequests({
   const forms = [
     ...liveForms,
     ...[...submittedForms.values()].filter((item) => !liveFormIds.has(item.id)),
-  ];
+  ].filter((item) => !dismissedForms.has(item.id));
   const questions = forms.filter((request) => request.sessionId === session?.sessionId);
   const questionOpen =
     questionPresentation === "modal" && questions.some((request) => request.id === openQuestion);
@@ -219,6 +269,14 @@ export function InputRequests({
     const target = returnToList ? returnFocus.current : listHeading.current;
     (target?.isConnected ? target : listHeading.current)?.focus();
   }, [showList, returnToList]);
+
+  function forgetSubmitted(id: string) {
+    setSubmittedForms((current) => {
+      const next = new Map(current);
+      next.delete(id);
+      return next;
+    });
+  }
 
   function chooseQuestion(request: Pick<InputRequest, "id">, opener?: HTMLElement) {
     if (modalOpen()) {
@@ -466,11 +524,7 @@ export function InputRequests({
               return;
             }
             formHandled.current.add(request.id);
-            setSubmittedForms((current) => {
-              const next = new Map(current);
-              next.delete(request.id);
-              return next;
-            });
+            forgetSubmitted(request.id);
             if (status === "settled")
               reportFormNotice(
                 request.id,
@@ -484,6 +538,15 @@ export function InputRequests({
             else deferredFormNotices.current.delete(request.id);
           }}
           onAnswerFailure={() => {}}
+          keepFocus={keepFocus}
+          onDismiss={() => {
+            returnFocus.current = null;
+            formHandled.current.add(request.id);
+            setDismissedForms((current) => new Set(current).add(request.id));
+            forgetSubmitted(request.id);
+            setOpenQuestion(undefined);
+            reportFormNotice(request.id, "Question dismissed.");
+          }}
         />
       ))}
     </>
