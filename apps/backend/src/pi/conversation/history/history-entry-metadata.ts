@@ -35,6 +35,8 @@ export function historyEntryMetadata(
       parts.push(entry.message.role);
       if (tool) parts.push(tool);
       if ("content" in entry.message) parts.push(textContent(entry.message.content).slice(0, 200));
+      if (entry.message.role === "assistant" && entry.message.errorMessage)
+        parts.push(entry.message.errorMessage.slice(0, 200));
       if (
         entry.message.role === "bashExecution" &&
         "command" in entry.message &&

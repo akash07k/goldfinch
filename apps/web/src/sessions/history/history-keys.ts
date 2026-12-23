@@ -37,9 +37,13 @@ export function adjacentSplit(tree: HTMLElement, from: HTMLElement, step: -1 | 1
     if (items[index]!.dataset.split !== undefined) return items[index];
 }
 
+let latestCopy = 0;
+
 export async function copyHistoryText(sessionId: string, targetId: string) {
+  const copy = ++latestCopy;
   try {
     const text = await loadHistoryText(sessionId, targetId);
+    if (copy !== latestCopy) return;
     if (!text) announceForeground("This entry has no text to copy.");
     else if (await writeClipboardText(text)) announceForeground("Entry text copied.");
   } catch (error) {

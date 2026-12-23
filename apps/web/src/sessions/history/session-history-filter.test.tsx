@@ -223,6 +223,24 @@ it("copies, finds branch points and filters with keys on a history entry", async
     expect(writeClipboardText).toHaveBeenCalledWith("full text");
     expect(announceForeground).toHaveBeenCalledWith("Entry text copied.");
 
+    // A slow earlier copy must not replace a later one.
+    let finish!: (text: string) => void;
+    vi.mocked(loadHistoryText).mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    await press("c");
+    // Text still selected behind the dialog does not take over Ctrl+C.
+    const outside = document.body.appendChild(document.createElement("p"));
+    outside.textContent = "selected elsewhere";
+    window.getSelection()!.selectAllChildren(outside);
+    await press("c");
+    await act(async () => finish("stale text"));
+    window.getSelection()!.removeAllRanges();
+    outside.remove();
+    expect(loadHistoryText).toHaveBeenCalledTimes(3);
+    expect(writeClipboardText).toHaveBeenCalledTimes(2);
+    expect(writeClipboardText).not.toHaveBeenCalledWith("stale text");
+
     vi.useFakeTimers();
     await press("u");
     expect(document.querySelectorAll('[role="treeitem"]')).toHaveLength(1);

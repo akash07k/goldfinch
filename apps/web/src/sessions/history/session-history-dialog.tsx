@@ -279,8 +279,10 @@ export function SessionHistoryDialog({
       if (split) split.focus();
       else announceForeground(`No ${earlier ? "earlier" : "later"} entry with other branches.`);
     } else if (key === "c") {
-      // Selected text keeps the browser's own copy.
-      if (window.getSelection()?.toString()) return;
+      // Text selected in the dialog keeps the browser's own copy.
+      const selection = window.getSelection();
+      const dialog = event.currentTarget.closest('[role="dialog"]');
+      if (selection?.toString() && dialog?.contains(selection.anchorNode)) return;
       const entry = history.entries.find(
         (candidate) => `history-${encodeURIComponent(candidate.id)}` === item.id,
       );

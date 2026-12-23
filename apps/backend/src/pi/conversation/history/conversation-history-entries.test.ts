@@ -51,6 +51,7 @@ it("describes tool results and failed replies, and returns an entry's full text"
     expect(entry(result)?.searchText).toContain("read src/main.ts");
     expect(entry(stopped)?.label).toBe("assistant: (stopped)");
     expect(entry(failed)?.label).toBe("assistant: Error: Overloaded");
+    expect(entry(failed)?.searchText).toContain("Overloaded");
     expect((await text(user)).body).toEqual({ sessionId: manager.getSessionId(), text: long });
     expect((await text(failed)).body).toEqual({
       sessionId: manager.getSessionId(),
