@@ -1,4 +1,4 @@
-// Builds the latest stable Prism speech library from source and keeps only the DLL and its import library.
+// Builds the Prism speech library and keeps only the DLL and its import library.
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -20,17 +20,23 @@ async function run(command: string[], cwd: string) {
   if (status !== 0) throw new Error(`${command[0]} failed with exit code ${status}`);
 }
 
-const tags = await capture([
-  "git",
-  "ls-remote",
-  "--tags",
-  "--refs",
-  "--sort=-v:refname",
-  repository,
-]);
-// Release candidates such as v1.0.0-rc1 do not match.
-const tag = /refs\/tags\/(v\d+\.\d+\.\d+)$/m.exec(tags)?.[1];
-if (!tag) throw new Error(`No stable Prism release found at ${repository}.`);
+async function latestStableTag() {
+  const tags = await capture([
+    "git",
+    "ls-remote",
+    "--tags",
+    "--refs",
+    "--sort=-v:refname",
+    repository,
+  ]);
+  // Release candidates such as v1.0.0-rc1 do not match.
+  const tag = /refs\/tags\/(v\d+\.\d+\.\d+)$/m.exec(tags)?.[1];
+  if (!tag) throw new Error(`No stable Prism release found at ${repository}.`);
+  return tag;
+}
+
+// `--source` builds the newest upstream commit instead of the latest stable release.
+const tag = Bun.argv.includes("--source") ? undefined : await latestStableTag();
 
 const visualStudio = (
   await capture([
@@ -53,7 +59,6 @@ if (!visualStudio) throw new Error("Building Prism requires the Visual Studio C+
 
 const work = await mkdtemp(join(tmpdir(), "gf-prism-"));
 try {
-  console.log(`Building Prism ${tag}.`);
   await run(
     [
       "git",
@@ -63,13 +68,16 @@ try {
       "--quiet",
       "--depth",
       "1",
-      "--branch",
-      tag,
+      ...(tag ? ["--branch", tag] : []),
       repository,
       "source",
     ],
     work,
   );
+  const version =
+    tag ??
+    (await capture(["git", "-C", join(work, "source"), "rev-parse", "--short", "HEAD"])).trim();
+  console.log(`Building Prism ${version}.`);
   await writeFile(
     join(work, "build.cmd"),
     [
@@ -87,7 +95,7 @@ try {
   for (const name of ["prism.lib", "prism.dll"]) {
     await copyFile(join(work, "build", name), join(output, name));
   }
-  console.log(`Prism ${tag}: ${output}`);
+  console.log(`Prism ${version}: ${output}`);
 } finally {
   await rm(work, { recursive: true, force: true });
 }

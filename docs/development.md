@@ -40,6 +40,16 @@ from the current latest stable release, run:
 vp run release:prism
 ```
 
+To try changes that are not in a stable release yet, build the newest upstream
+source instead:
+
+```text
+vp run release:prism:source
+```
+
+That DLL stays in use until you run `vp run release:prism` again or
+`cargo clean`. Builds from a clean checkout use the stable release.
+
 Debug builds are compiled without debug information or PDB files, so a native
 debugger cannot step through the Rust source.
 

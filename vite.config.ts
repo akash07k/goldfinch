@@ -50,6 +50,10 @@ export default defineConfig({
         command: `bun --no-install "${join("tools", "prism", "build.ts")}"`,
         cache: false,
       },
+      "release:prism:source": {
+        command: `bun --no-install "${join("tools", "prism", "build.ts")}" --source`,
+        cache: false,
+      },
       "build:portable": {
         command: 'bun --no-install "tools\\portable\\build.ts"',
         cache: false,
