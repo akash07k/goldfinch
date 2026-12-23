@@ -211,7 +211,7 @@ it("reports a failed automatic compaction", async () => {
   const f = await setup(true);
   try {
     const { fauxAssistantMessage } = await loadFaux();
-    const overflow = () =>
+    const overflow = async () =>
       fauxAssistantMessage("", { stopReason: "error", errorMessage: "too many tokens" });
     // Factories, so each reply is stamped after the previous compaction.
     f.provider.setResponses([overflow, overflow]);
