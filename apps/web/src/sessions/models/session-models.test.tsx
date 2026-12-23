@@ -114,6 +114,9 @@ it("opens scoped search, switches scope, and selects only on explicit confirmati
     expect(document.activeElement).toBe(search);
     // Typing must replace the current model label rather than extend it.
     expect([search.selectionStart, search.selectionEnd]).toEqual([0, search.value.length]);
+    search.setSelectionRange(2, 2);
+    await act(async () => search.click());
+    expect([search.selectionStart, search.selectionEnd]).toEqual([0, search.value.length]);
     expect(loadModels).toHaveBeenCalledWith("one");
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.body.textContent).toContain("Show all configured models");

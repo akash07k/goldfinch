@@ -373,6 +373,9 @@ export function SessionModels({
           showTrigger={false}
           aria-keyshortcuts="Control+L"
           placeholder="Search models"
+          onClick={(event) => {
+            if (event.currentTarget.value === selectedModelLabel) event.currentTarget.select();
+          }}
         />
         <ComboboxContent>
           {loading && <p>Loading models...</p>}
