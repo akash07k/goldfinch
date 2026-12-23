@@ -188,6 +188,10 @@ it("requires review of receipts already present after reload", async () => {
   await act(async () => button("Already in draft").click());
   expect(editor().value).toBe("existing draft");
   expect(acknowledgeQueueRecall).toHaveBeenCalledWith("session", "recall");
+  expect(announceForeground).toHaveBeenCalledWith(
+    "Queue recall cleared. The draft was not changed.",
+  );
+  expect(document.activeElement).toBe(editor());
 });
 
 it("keeps a failed acknowledgement recoverable without adding the same text twice", async () => {

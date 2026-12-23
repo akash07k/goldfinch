@@ -166,6 +166,7 @@ export function useQueueRecalls(
           setReview((items) => items.filter((item) => item.receipt.id !== receipt.id));
           setError("");
         }
+        return true;
       } catch (failure) {
         const error =
           failure instanceof Error ? failure : new Error("Cannot save recalled messages.");
