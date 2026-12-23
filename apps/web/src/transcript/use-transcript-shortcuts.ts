@@ -10,7 +10,7 @@ import {
 import { resolveReadingSettings, type ReadingSettings } from "contracts";
 import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
-import { messageTime, relativeMessageTime } from "../message-time";
+import { timeDescription } from "../message-time";
 import { modalOpen, sessionShortcutFor } from "../sessions/session-shortcuts";
 import { writeClipboardText } from "../platform/clipboard";
 import { handleActionShortcut } from "../action-shortcuts";
@@ -40,22 +40,8 @@ function descriptor(message: TranscriptMessage, reading?: ReadingSettings) {
   const truncated = settings.previewMode === "words" && words.length > settings.previewWordLimit;
   const preview = truncated ? words.slice(0, settings.previewWordLimit).join(" ") : text;
   const sender = message.role === "user" ? "You" : message.role === "shell" ? "Shell" : "Assistant";
-  let time = "";
-  if (message.timestamp !== undefined) {
-    if (settings.previewTime === "clock") {
-      time = `, ${messageTime(message.timestamp)}`;
-    } else {
-      const now = Date.now();
-      time = `, ${relativeMessageTime(message.timestamp, now)}`;
-      const age = now - message.timestamp;
-      const recent =
-        settings.previewClockExcludeRecent &&
-        age >= 0 &&
-        age / 3_600_000 < settings.previewClockRecentHours;
-      if (settings.previewClockWithRelative && !recent)
-        time += `, ${messageTime(message.timestamp)}`;
-    }
-  }
+  const time =
+    message.timestamp === undefined ? "" : `, ${timeDescription(message.timestamp, reading)}`;
   const count = truncated && settings.announceWordCount ? `, ${words.length} words` : "";
   const remainder = truncated
     ? `${/[.!?]$/u.test(preview) ? " " : ", "}${words.length - settings.previewWordLimit} words remaining`

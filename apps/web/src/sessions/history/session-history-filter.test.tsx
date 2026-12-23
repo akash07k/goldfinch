@@ -46,6 +46,7 @@ it("filters and searches Pi history while preserving visible branches and positi
         restoresText: true,
         searchText: "milestone user Alternate",
         bookmark: "milestone",
+        bookmarkTime: Date.now() - 7_200_000,
         filters: ["default", "no-tools", "user-only", "labeled-only", "all"],
       },
       {
@@ -128,6 +129,9 @@ it("filters and searches Pi history while preserving visible branches and positi
     expect(announceForeground).toHaveBeenCalledWith("Search cleared. 2 history entries.");
     await setFilter("labeled-only");
     expect(document.querySelector("#history-alternate")?.textContent).toContain("[milestone]");
+    expect(document.querySelector("#history-alternate")?.textContent).toContain(
+      "- labelled 2 hours",
+    );
     expect(document.querySelectorAll('[role="treeitem"]')).toHaveLength(1);
     await act(async () => vi.advanceTimersByTime(500));
     expect(announceForeground).toHaveBeenCalledWith("1 history entry found.");

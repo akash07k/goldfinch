@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { TreeView } from "@primer/react";
-import type { SessionHistory } from "contracts";
+import type { ReadingSettings, SessionHistory } from "contracts";
 import { cancelIgnoredEscape } from "../../escape-key";
+import { timeDescription } from "../../message-time";
 import type { HistoryNode } from "./history-tree";
 
 type Entry = SessionHistory["entries"][number];
@@ -11,6 +12,7 @@ export function HistoryItem({
   node,
   currentId,
   busy,
+  reading,
   isExpanded,
   onExpandedChange,
   onSelect,
@@ -20,6 +22,7 @@ export function HistoryItem({
   node: HistoryNode;
   currentId: string | null;
   busy: boolean;
+  reading?: ReadingSettings;
   isExpanded: (id: string) => boolean;
   onExpandedChange: (id: string, expanded: boolean) => void;
   onSelect: (entry: Entry) => void;
@@ -87,6 +90,8 @@ export function HistoryItem({
               ? `[${node.entry.bookmark}] ${node.entry.label}`
               : node.entry.label}
             {others > 0 && ` (${others} other ${others === 1 ? "branch" : "branches"})`}
+            {node.entry.bookmarkTime !== undefined &&
+              ` - labelled ${timeDescription(node.entry.bookmarkTime, reading)}`}
             {node.children.length > 0 && (
               <TreeView.SubTree>
                 {node.children.map((child) => (
@@ -95,6 +100,7 @@ export function HistoryItem({
                     node={child}
                     currentId={currentId}
                     busy={busy}
+                    reading={reading}
                     isExpanded={isExpanded}
                     onExpandedChange={onExpandedChange}
                     onSelect={onSelect}

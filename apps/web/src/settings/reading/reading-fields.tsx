@@ -35,7 +35,7 @@ export function ReadingFields({
   return (
     <FieldGroup>
       <FieldSet>
-        <FieldLegend>Message preview time</FieldLegend>
+        <FieldLegend>Message and label time</FieldLegend>
         <FieldGroup>
           <Field orientation="horizontal">
             <input

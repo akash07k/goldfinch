@@ -11,6 +11,7 @@ import type {
   ComposerSendKey,
   ConversationSelection,
   ConversationState,
+  ReadingSettings,
 } from "contracts";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
@@ -62,6 +63,7 @@ export function ConversationDraft({
   historyRequest,
   onSessionControl,
   editorSession,
+  reading,
 }: {
   selection: ConversationSelection;
   active: boolean;
@@ -81,6 +83,7 @@ export function ConversationDraft({
   historyRequest?: { sessionId: string; key: number };
   onSessionControl?: SessionControlHandler;
   editorSession?: Pick<NonNullable<Session>, "sessionId" | "editorActions">;
+  reading?: ReadingSettings;
 }) {
   const deletionDraft = deletionDraftHooks.useDeletionDraftPause(isSessionSwitchPaused);
   const switching = sessionSwitching || deletionDraft.paused;
@@ -571,6 +574,7 @@ export function ConversationDraft({
       />
       <SessionHistoryDialog
         {...history}
+        reading={reading}
         onClose={history.close}
         onSelect={history.select}
         onCancelSummary={() => void history.cancelSummary()}

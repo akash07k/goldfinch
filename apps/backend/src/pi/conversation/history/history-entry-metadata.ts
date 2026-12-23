@@ -1,7 +1,10 @@
 import type { SessionTreeNode } from "@earendil-works/pi-coding-agent";
 import type { SessionHistory } from "contracts";
 
-type Metadata = Pick<SessionHistory["entries"][number], "searchText" | "filters" | "bookmark">;
+type Metadata = Pick<
+  SessionHistory["entries"][number],
+  "searchText" | "filters" | "bookmark" | "bookmarkTime"
+>;
 
 function textContent(content: unknown) {
   if (typeof content === "string") return content;
@@ -104,6 +107,11 @@ export function historyEntryMetadata(
   return {
     searchText: parts.join(" "),
     filters,
-    ...(node.label !== undefined ? { bookmark: node.label } : {}),
+    ...(node.label !== undefined
+      ? {
+          bookmark: node.label,
+          ...(node.labelTimestamp ? { bookmarkTime: Date.parse(node.labelTimestamp) } : {}),
+        }
+      : {}),
   };
 }

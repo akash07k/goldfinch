@@ -1,3 +1,20 @@
+import { resolveReadingSettings, type ReadingSettings } from "contracts";
+
+export function timeDescription(timestamp: number, reading?: ReadingSettings) {
+  const settings = resolveReadingSettings(reading);
+  if (settings.previewTime === "clock") return messageTime(timestamp);
+  const now = Date.now();
+  const relative = relativeMessageTime(timestamp, now);
+  const age = now - timestamp;
+  const recent =
+    settings.previewClockExcludeRecent &&
+    age >= 0 &&
+    age / 3_600_000 < settings.previewClockRecentHours;
+  return settings.previewClockWithRelative && !recent
+    ? `${relative}, ${messageTime(timestamp)}`
+    : relative;
+}
+
 export function messageTime(timestamp: number) {
   const date = new Date(timestamp);
   const today = new Date();

@@ -26,6 +26,7 @@ export const sessionHistorySchema = Type.Object(
           searchText: Type.String(),
           filters: Type.Array(historyFilter),
           bookmark: Type.Optional(Type.String()),
+          bookmarkTime: Type.Optional(Type.Number()),
         },
         { additionalProperties: false },
       ),

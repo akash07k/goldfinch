@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { TreeView } from "@primer/react";
-import type { SessionHistory } from "contracts";
+import type { ReadingSettings, SessionHistory } from "contracts";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -31,6 +31,7 @@ export function SessionHistoryDialog({
   history,
   loading,
   busy,
+  reading,
   error,
   confirming = false,
   confirmingAttachments = [],
@@ -47,6 +48,7 @@ export function SessionHistoryDialog({
   history?: SessionHistory;
   loading: boolean;
   busy: boolean;
+  reading?: ReadingSettings;
   error: string;
   confirming?: boolean;
   confirmingAttachments?: string[];
@@ -396,6 +398,7 @@ export function SessionHistoryDialog({
                       node={node}
                       currentId={currentId}
                       busy={busy}
+                      reading={reading}
                       isExpanded={(id) => toggled.get(id) ?? searching}
                       onExpandedChange={(id, expanded) =>
                         setToggled((current) => new Map(current).set(id, expanded))

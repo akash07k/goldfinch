@@ -32,6 +32,7 @@ it("follows Pi's filters and searches entry content beyond the display label", a
   const metadata = (id: string) => historyEntryMetadata(nodes.get(id)!, manager.getLeafId());
   expect(metadata(user)).toMatchObject({
     bookmark: "bookmark",
+    bookmarkTime: expect.any(Number),
     filters: ["default", "no-tools", "user-only", "labeled-only", "all"],
   });
   expect(metadata(user).searchText).toContain("needle");

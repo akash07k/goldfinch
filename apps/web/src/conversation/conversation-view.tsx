@@ -555,6 +555,7 @@ export function ConversationView({
             registerSwitchDraft={registerSwitchDraft}
             isSwitchPaused={isSwitchPaused}
             historyRequest={historyRequest}
+            reading={reading}
             onSessionControl={(id, control, argument, canPresent) => {
               if (control === "hand-off")
                 return sessionHandoff.current?.show(id, argument, canPresent) ?? false;
