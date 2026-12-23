@@ -205,6 +205,39 @@ it("keeps search focusable while busy and announces a dismissed restoration", as
   }
 });
 
+it("does not re-announce an earlier completion, keeps the select enabled and focus on cancel", async () => {
+  vi.useFakeTimers();
+  const models = [{ id: "fixture", status: "unloaded" as const }];
+  let state: LlamaRecoveryState = { status: "complete", models, message: "Model loaded." };
+  vi.mocked(loadLlamaRecovery).mockImplementation(async () => structuredClone(state));
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<LlamaRecoveryDialog />));
+    await act(async () => button("Manage llama.cpp models").click());
+    expect(document.body.textContent).toContain("Model loaded.");
+    expect(announceForeground).not.toHaveBeenCalled();
+
+    const select = document.querySelector<HTMLSelectElement>("#llama-recovery-model")!;
+    select.focus();
+    state = { status: "loading", models, operationId: "one", modelId: "fixture" };
+    await act(async () => vi.advanceTimersByTimeAsync(1100));
+    expect(select.disabled).toBe(false);
+    expect(document.activeElement).toBe(select);
+
+    button("Cancel load").focus();
+    state = { status: "complete", models, message: "Model loaded again." };
+    await act(async () => vi.advanceTimersByTimeAsync(1100));
+    expect(announceForeground).toHaveBeenCalledWith("Model loaded again.");
+    expect(document.activeElement?.textContent).toBe("Load or unload selected model");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.useRealTimers();
+    vi.resetAllMocks();
+  }
+});
+
 it("keeps a failed action's message after later status checks", async () => {
   vi.useFakeTimers();
   recoveryFixture();

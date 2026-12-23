@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
@@ -23,7 +24,7 @@ import { loadProviderEditor, sendProviderEdit } from "../provider-api";
 import { useLatestRead } from "../../use-latest-read";
 import { useRetryFocus } from "../../use-retry-focus";
 import { ProviderEditorModel } from "./provider-editor-model";
-import { ProviderEditorModels } from "./provider-editor-models";
+import { ProviderEditorModels, type DiscoveredModel } from "./provider-editor-models";
 import { ProviderEditorProvider } from "./provider-editor-provider";
 import { record } from "./provider-editor-values";
 
@@ -75,6 +76,8 @@ export function ProviderEditor({
     start === "new-provider" ? { kind: "provider", id: "" } : { kind: start },
   );
   const [discoveryGeneration, setDiscoveryGeneration] = useState(0);
+  // Held here so the list survives opening a model form.
+  const [discovered, setDiscovered] = useState<{ provider: string; models: DiscoveredModel[] }>();
   const [error, setError] = useState("");
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -91,7 +94,10 @@ export function ProviderEditor({
   const heading = useRef<HTMLHeadingElement>(null);
   const editor = useRef<HTMLElement>(null);
   const opener = useRef<{ label: string | null; text: string | null } | null>(null);
-  const confirmHeading = useRef<HTMLHeadingElement>(null);
+  const confirmKeep = useRef<HTMLButtonElement>(null);
+  const cancelRemoval = useRef<HTMLButtonElement>(null);
+  const confirmId = useId();
+  const removalId = useId();
   const returnFocus = useRef<HTMLElement | null>(null);
   const confirmAction = useRef<(() => Promise<boolean>) | null>(null);
   const loaded = Boolean(state);
@@ -229,6 +235,7 @@ export function ProviderEditor({
     const operation = startRead();
     setBusy(true);
     setDiscoveryGeneration((generation) => generation + 1);
+    setDiscovered(undefined);
     const loaded = await load(false, operation.active);
     if (!operation.active()) return;
     operation.finish();
@@ -272,7 +279,8 @@ export function ProviderEditor({
     ) {
       const target = view.kind === "overview" && overviewOpener();
       if (target) target.focus();
-      else heading.current?.focus();
+      else if (view.kind === "overview") heading.current?.focus();
+      else cancelRemoval.current?.focus();
     }
   }, [view.kind, loaded, confirming]);
 
@@ -304,6 +312,7 @@ export function ProviderEditor({
     if (alive.current) {
       const reloaded = await load(true);
       if (alive.current) {
+        if (action.type === "save-provider") setDiscovered(undefined);
         setDirty(false);
         setBusy(false);
         setView({ kind: "overview" });
@@ -416,6 +425,8 @@ export function ProviderEditor({
                     provider={provider}
                     definition={definition}
                     busy={editingUnavailable}
+                    discovered={discovered?.provider === provider ? discovered.models : undefined}
+                    onDiscovered={(models) => setDiscovered(models && { provider, models })}
                     edit={(target, id, model) =>
                       setView({ kind: "model", target, id, definition: model })
                     }
@@ -478,21 +489,25 @@ export function ProviderEditor({
       )}
       {state && (view.kind === "remove-provider" || view.kind === "remove-model") && (
         <section aria-label="Confirm removal">
-          <h3 ref={heading} tabIndex={-1}>
+          <h3 id={`${removalId}-question`} ref={heading} tabIndex={-1}>
             Confirm removal
           </h3>
           {view.kind === "remove-provider" && definitionValue === undefined ? (
-            <p>This provider definition no longer exists. Reload the provider list.</p>
+            <p id={`${removalId}-warning`}>
+              This provider definition no longer exists. Reload the provider list.
+            </p>
           ) : view.kind === "remove-provider" ? (
             <>
-              <p>
-                Remove the {provider} definition, including its inline API key, headers, custom
-                models and overrides? A built-in or extension provider can remain available.
-              </p>
-              <p>
-                Environment variables remain unchanged. Removing a stored credential does not revoke
-                it remotely.
-              </p>
+              <div id={`${removalId}-warning`}>
+                <p>
+                  Remove the {provider} definition, including its inline API key, headers, custom
+                  models and overrides? A built-in or extension provider can remain available.
+                </p>
+                <p>
+                  Environment variables remain unchanged. Removing a stored credential does not
+                  revoke it remotely.
+                </p>
+              </div>
               {storedCredential && (
                 <Field orientation="horizontal">
                   <input
@@ -509,12 +524,12 @@ export function ProviderEditor({
               )}
             </>
           ) : (
-            <p>
+            <p id={`${removalId}-warning`}>
               Remove the {view.target === "custom" ? "custom model definition" : "model override"}{" "}
               for {view.id}? A built-in or extension model can remain available.
             </p>
           )}
-          <p>
+          <p id={`${removalId}-references`}>
             Saved defaults, scopes and conversations may still refer to it; you may need to select
             another model.
           </p>
@@ -548,9 +563,11 @@ export function ProviderEditor({
             Confirm removal
           </Button>{" "}
           <Button
+            ref={cancelRemoval}
             type="button"
             variant="outline"
             aria-keyshortcuts="Alt+C"
+            aria-describedby={`${removalId}-question ${removalId}-warning ${removalId}-references`}
             disabled={unavailable}
             onClick={overview}
           >
@@ -565,7 +582,7 @@ export function ProviderEditor({
         }}
       >
         <DialogContent
-          initialFocus={confirmHeading}
+          initialFocus={confirmKeep}
           finalFocus={() =>
             returnFocus.current?.isConnected
               ? returnFocus.current
@@ -575,13 +592,15 @@ export function ProviderEditor({
           }
           showCloseButton={false}
         >
-          <DialogTitle ref={confirmHeading} tabIndex={-1}>
-            Discard the unsaved draft?
-          </DialogTitle>
-          <DialogDescription>Copy anything you want to keep before continuing.</DialogDescription>
+          <DialogTitle id={`${confirmId}-question`}>Discard the unsaved draft?</DialogTitle>
+          <DialogDescription id={`${confirmId}-warning`}>
+            Copy anything you want to keep before continuing.
+          </DialogDescription>
           <Button
+            ref={confirmKeep}
             type="button"
             aria-keyshortcuts="Alt+C"
+            aria-describedby={`${confirmId}-question ${confirmId}-warning`}
             disabled={confirmingBusy || quitPaused}
             onClick={() => setConfirming(false)}
           >

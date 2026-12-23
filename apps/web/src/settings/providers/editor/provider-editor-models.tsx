@@ -10,12 +10,15 @@ import { record } from "./provider-editor-values";
 import { providerSelectClass } from "../provider-interaction";
 
 type ModelTarget = "custom" | "override";
+export type DiscoveredModel = { id: string; name: string };
 
 export function ProviderEditorModels({
   state,
   provider,
   definition,
   busy,
+  discovered: initialDiscovered,
+  onDiscovered,
   edit,
   remove,
 }: {
@@ -23,12 +26,14 @@ export function ProviderEditorModels({
   provider: string;
   definition?: Record<string, unknown>;
   busy: boolean;
+  discovered?: DiscoveredModel[];
+  onDiscovered?: (models?: DiscoveredModel[]) => void;
   edit: (target: ModelTarget, id: string, definition?: Record<string, unknown>) => void;
   remove: (target: ModelTarget, id: string) => void;
 }) {
   const [selected, setSelected] = useState("");
   const [discovering, setDiscovering] = useState(false);
-  const [discovered, setDiscovered] = useState<{ id: string; name: string }[]>();
+  const [discovered, setDiscovered] = useState(initialDiscovered);
   const [discoveryError, setDiscoveryError] = useState("");
   const alive = useRef(true);
   const models = state.models.filter((model) => model.provider === provider);
@@ -47,11 +52,13 @@ export function ProviderEditorModels({
     if (unavailable) return;
     setDiscovering(true);
     setDiscovered(undefined);
+    onDiscovered?.(undefined);
     setDiscoveryError("");
     try {
       const result = await discoverProviderModels({ revision: state.revision, provider });
       if (!alive.current) return;
       setDiscovered(result.models);
+      onDiscovered?.(result.models);
       announceForeground(`Found ${result.models.length} models. Review them before adding.`);
     } catch (reason) {
       if (!alive.current) return;

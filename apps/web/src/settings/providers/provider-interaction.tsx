@@ -33,12 +33,15 @@ export function ProviderPrompt({
   const input = useRef<HTMLInputElement>(null);
   const select = useRef<HTMLSelectElement>(null);
   const defaultSignIn = useRef<HTMLButtonElement>(null);
+  const toggled = useRef(false);
   const required = prompt.type !== "select" && prompt.required === true;
   const inputDescription =
     [describedBy, error ? "provider-answer-error" : undefined].filter(Boolean).join(" ") ||
     undefined;
 
   useEffect(() => {
+    // Collapsing the URL field leaves focus on its toggle, so Enter cannot start sign-in.
+    if (githubEnterprise && !showEnterprise && toggled.current) return;
     const field =
       githubEnterprise && !showEnterprise
         ? defaultSignIn.current
@@ -80,7 +83,9 @@ export function ProviderPrompt({
             aria-controls={showEnterprise ? "provider-enterprise-prompt" : undefined}
             aria-describedby={describedBy}
             onClick={() => {
-              if (!busy) setShowEnterprise((show) => !show);
+              if (busy) return;
+              toggled.current = true;
+              setShowEnterprise((show) => !show);
             }}
           >
             Enter a custom GitHub Enterprise URL

@@ -26,6 +26,10 @@ export function ReadingFields({
   disabled: boolean;
 }) {
   const [retainRecentHours, setRetainRecentHours] = useState(false);
+  // Keeps the field mounted while an invalid value is corrected in full-message mode.
+  const [retainWordLimit, setRetainWordLimit] = useState(false);
+  const showWordLimit =
+    value.previewMode === "words" || Boolean(errors.previewWordLimit) || retainWordLimit;
   const showRecentHours =
     (value.previewTime === "relative" &&
       value.previewClockWithRelative &&
@@ -133,6 +137,7 @@ export function ReadingFields({
           disabled={disabled}
           onChange={(event) => {
             const previewMode = event.currentTarget.value;
+            setRetainWordLimit(false);
             if (previewMode === "words" || previewMode === "full")
               onChange({ ...value, previewMode });
           }}
@@ -141,35 +146,44 @@ export function ReadingFields({
           <option value="full">Full message</option>
         </NativeSelect>
       </Field>
-      <Field data-invalid={Boolean(errors.previewWordLimit)}>
-        <FieldLabel htmlFor="preview-words">Preview limit (words)</FieldLabel>
-        <Input
-          id="preview-words"
-          type="number"
-          min={1}
-          step={1}
-          value={value.previewWordLimit}
-          disabled={disabled}
-          aria-invalid={Boolean(errors.previewWordLimit)}
-          aria-describedby={errors.previewWordLimit ? "preview-words-error" : undefined}
-          onChange={(event) => onChange({ ...value, previewWordLimit: event.currentTarget.value })}
-        />
-        {errors.previewWordLimit && (
-          <FieldDescription id="preview-words-error">{errors.previewWordLimit}</FieldDescription>
-        )}
-      </Field>
-      <Field orientation="horizontal">
-        <input
-          id="announce-word-count"
-          type="checkbox"
-          checked={value.announceWordCount}
-          disabled={disabled}
-          onChange={(event) =>
-            onChange({ ...value, announceWordCount: event.currentTarget.checked })
-          }
-        />
-        <FieldLabel htmlFor="announce-word-count">Announce total word count</FieldLabel>
-      </Field>
+      {showWordLimit && (
+        <>
+          <Field data-invalid={Boolean(errors.previewWordLimit)}>
+            <FieldLabel htmlFor="preview-words">Preview limit (words)</FieldLabel>
+            <Input
+              id="preview-words"
+              type="number"
+              min={1}
+              step={1}
+              value={value.previewWordLimit}
+              disabled={disabled}
+              aria-invalid={Boolean(errors.previewWordLimit)}
+              aria-describedby={errors.previewWordLimit ? "preview-words-error" : undefined}
+              onChange={(event) => {
+                if (value.previewMode === "full") setRetainWordLimit(true);
+                onChange({ ...value, previewWordLimit: event.currentTarget.value });
+              }}
+            />
+            {errors.previewWordLimit && (
+              <FieldDescription id="preview-words-error">
+                {errors.previewWordLimit}
+              </FieldDescription>
+            )}
+          </Field>
+          <Field orientation="horizontal">
+            <input
+              id="announce-word-count"
+              type="checkbox"
+              checked={value.announceWordCount}
+              disabled={disabled}
+              onChange={(event) =>
+                onChange({ ...value, announceWordCount: event.currentTarget.checked })
+              }
+            />
+            <FieldLabel htmlFor="announce-word-count">Announce total word count</FieldLabel>
+          </Field>
+        </>
+      )}
       <Field data-invalid={Boolean(errors.transcriptLoadSize)}>
         <FieldLabel htmlFor="transcript-load-size">Transcript load size (messages)</FieldLabel>
         <Input

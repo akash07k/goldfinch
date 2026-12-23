@@ -63,6 +63,31 @@ it("retains and describes invalid reading input", async () => {
   }
 });
 
+it("offers the word limit only for limited previews", async () => {
+  function Example() {
+    const [value, setValue] = useState(readingDraft());
+    const { errors } = parseReadingDraft(value);
+    return <ReadingFields value={value} onChange={setValue} errors={errors} disabled={false} />;
+  }
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<Example />));
+    const mode = container.querySelector<HTMLSelectElement>("#preview-mode")!;
+    expect(container.querySelector("#preview-words")).not.toBeNull();
+    await act(async () => {
+      mode.value = "full";
+      mode.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(container.querySelector("#preview-words")).toBeNull();
+    expect(container.querySelector("#announce-word-count")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 it("shows dependent preview-time controls and preserves their hidden values", async () => {
   let saved: ReturnType<typeof parseReadingDraft> | undefined;
   function Example() {

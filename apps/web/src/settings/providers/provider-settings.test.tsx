@@ -51,6 +51,12 @@ it("saves the automatic catalog setting and reports save failures", async () => 
     );
     await act(async () => checkbox.click());
     expect(save).toHaveBeenCalledTimes(2);
+    expect(announceForeground).toHaveBeenCalledWith("Automatic catalog refresh off.");
+    let finish!: () => void;
+    save.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+    await act(async () => checkbox.click());
+    expect(checkbox.checked).toBe(false);
+    await act(async () => finish());
     await act(async () => root.render(render(false)));
     expect(checkbox.checked).toBe(false);
     expect(container.textContent).not.toContain("Cannot save automatic catalog refresh setting.");
@@ -180,7 +186,25 @@ it("identifies remaining external authentication after signing out", async () =>
     );
     if (!removeCredential) throw new Error("Missing credential removal button");
     await act(async () => removeCredential.click());
-    expect(document.activeElement?.textContent).toBe("Remove the stored credential for One (one)?");
+    const keep = document.activeElement as HTMLElement;
+    expect(keep.textContent).toBe("Keep credential");
+    expect(
+      keep
+        .getAttribute("aria-describedby")
+        ?.split(" ")
+        .map((id) => document.getElementById(id)?.textContent),
+    ).toEqual([
+      "Remove the stored credential for One (one)?",
+      expect.stringContaining("does not revoke it remotely"),
+    ]);
+    await act(async () => {
+      keep.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(document.activeElement).toBe(removeCredential);
+    expect(document.querySelector("#provider-selection")).not.toBeNull();
+    await act(async () => removeCredential.click());
     const confirm = [...document.querySelectorAll("button")].find(
       (item) => item.textContent === "Confirm credential removal",
     );

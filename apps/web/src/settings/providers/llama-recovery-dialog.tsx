@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { LlamaRecoveryAction, LlamaRecoveryState } from "contracts";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,8 +32,15 @@ function RecoveryContents() {
   const alive = useRef(true);
   const pending = useRef(false);
   const generation = useRef(0);
-  const announced = useRef("");
+  const announced = useRef<string>(undefined);
   const modelAction = useRef<HTMLButtonElement>(null);
+  // The cancel button disappears when its operation ends.
+  const cancelOperation = useCallback((node: HTMLButtonElement | null) => {
+    if (!node) return;
+    return () => {
+      if (document.activeElement === node) modelAction.current?.focus();
+    };
+  }, []);
   const cancelUnload = useRef<HTMLButtonElement>(null);
   const cancelLoad = useRef<HTMLButtonElement>(null);
   const restoreAction = useRef<HTMLButtonElement>(null);
@@ -100,11 +107,13 @@ function RecoveryContents() {
                       : (state?.message ?? "");
 
   useEffect(() => {
-    if (status && status !== announced.current) {
-      announced.current = status;
-      announceForeground(status);
-    }
-  }, [status]);
+    if (!state) return;
+    const previous = announced.current;
+    announced.current = status || (previous ?? "");
+    // A result that finished while the dialog was closed is not announced on opening.
+    const old = previous === undefined && ["idle", "ready", "complete"].includes(state.status);
+    if (status && status !== previous && !old) announceForeground(status);
+  }, [state, status]);
 
   async function act(action: LlamaRecoveryAction) {
     if (pending.current) return;
@@ -187,6 +196,7 @@ function RecoveryContents() {
           />
           {state.progress !== undefined && <span> {Math.round(state.progress * 100)}%</span>}
           <Button
+            ref={cancelOperation}
             type="button"
             variant="outline"
             aria-keyshortcuts="Alt+C"
@@ -219,7 +229,6 @@ function RecoveryContents() {
           <NativeSelect
             id="llama-recovery-model"
             value={model ? selected : ""}
-            disabled={unavailable}
             onChange={(event) => setSelected(event.currentTarget.value)}
           >
             <option value="">Choose a model</option>
@@ -479,7 +488,6 @@ function RecoveryContents() {
                 value={
                   state.searchResults.some((model) => model.id === searchModel) ? searchModel : ""
                 }
-                disabled={unavailable}
                 onChange={(event) => setSearchModel(event.currentTarget.value)}
               >
                 <option value="">Choose a model</option>
@@ -524,7 +532,6 @@ function RecoveryContents() {
                     ? quantization
                     : ""
                 }
-                disabled={unavailable}
                 onChange={(event) => setQuantization(event.currentTarget.value)}
               >
                 <option value="">Choose a quantization</option>

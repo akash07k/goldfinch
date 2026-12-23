@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { isUnhandledEscape } from "@/escape-key";
 
 export function ProviderCredentialRemoval({
   name,
@@ -14,16 +15,23 @@ export function ProviderCredentialRemoval({
 }) {
   const [confirming, setConfirming] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
+  const keep = useRef<HTMLButtonElement>(null);
   const returning = useRef(false);
+  const questionId = useId();
+  const warningId = useId();
 
   useLayoutEffect(() => {
-    if (confirming) heading.current?.focus();
+    if (confirming) keep.current?.focus();
     else if (returning.current) {
       trigger.current?.focus();
       returning.current = false;
     }
   }, [confirming]);
+
+  function cancel() {
+    returning.current = true;
+    setConfirming(false);
+  }
 
   return (
     <div data-credential-provider={id}>
@@ -39,27 +47,35 @@ export function ProviderCredentialRemoval({
         </Button>
       </div>
       {confirming && (
-        <section aria-labelledby="credential-removal-heading">
-          <h4 id="credential-removal-heading" ref={heading} tabIndex={-1}>
+        <section
+          aria-labelledby={questionId}
+          onKeyDown={(event) => {
+            if (unavailable || !isUnhandledEscape(event.nativeEvent)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            cancel();
+          }}
+        >
+          <h4 id={questionId}>
             Remove the stored credential for {name} ({id})?
           </h4>
           <Button type="button" disabled={unavailable} onClick={onRemove}>
             Confirm credential removal
           </Button>
           <Button
+            ref={keep}
             type="button"
             variant="outline"
+            aria-keyshortcuts="Alt+C"
+            aria-describedby={`${questionId} ${warningId}`}
             disabled={unavailable}
-            onClick={() => {
-              returning.current = true;
-              setConfirming(false);
-            }}
+            onClick={cancel}
           >
             Keep credential
           </Button>
         </section>
       )}
-      <p className="text-sm text-muted-foreground">
+      <p id={warningId} className="text-sm text-muted-foreground">
         Removing the stored auth.json credential does not revoke it remotely. Environment or
         models.json configuration may still authenticate this provider.
       </p>

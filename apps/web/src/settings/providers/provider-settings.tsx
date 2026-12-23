@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FeedbackSettings, ProviderSetupState } from "contracts";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { announceForeground } from "../../feedback/foreground-announcement";
 import { toastForeground } from "../../feedback/foreground-toast";
 import { ConfiguredProviders } from "./configured-providers";
 import { loadProviderSetup, sendProviderAction } from "./provider-api";
@@ -26,7 +27,8 @@ export function ProviderSettings({
   const [state, setState] = useState<ProviderSetupState>();
   const [error, setError] = useState("");
   const [refreshError, setRefreshError] = useState("");
-  const [savingAutomatic, setSavingAutomatic] = useState(false);
+  const [pendingAutomatic, setPendingAutomatic] = useState<boolean>();
+  const savingAutomatic = pendingAutomatic !== undefined;
   const [automaticError, setAutomaticError] = useState("");
   const manager = useRef<{ open: (provider?: string) => boolean }>(null);
 
@@ -82,7 +84,7 @@ export function ProviderSettings({
         <input
           id="automatic-catalog-refresh"
           type="checkbox"
-          checked={automaticCatalogRefresh}
+          checked={pendingAutomatic ?? automaticCatalogRefresh}
           disabled={!available || !saveAutomaticCatalogRefresh}
           aria-disabled={savingAutomatic || undefined}
           aria-describedby={
@@ -92,15 +94,19 @@ export function ProviderSettings({
           }
           onChange={(event) => {
             if (!saveAutomaticCatalogRefresh || savingAutomatic) return;
-            setSavingAutomatic(true);
+            const enabled = event.currentTarget.checked;
+            setPendingAutomatic(enabled);
             setAutomaticError("");
-            void saveAutomaticCatalogRefresh(event.currentTarget.checked)
+            void saveAutomaticCatalogRefresh(enabled)
+              .then(() =>
+                announceForeground(`Automatic catalog refresh ${enabled ? "on" : "off"}.`),
+              )
               .catch(() => {
                 const message = "Cannot save automatic catalog refresh setting.";
                 setAutomaticError(message);
                 toastForeground(message, "error");
               })
-              .finally(() => setSavingAutomatic(false));
+              .finally(() => setPendingAutomatic(undefined));
           }}
         />
         <FieldDescription id="automatic-refresh-help">

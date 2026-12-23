@@ -76,6 +76,10 @@ it("offers the standard GitHub sign-in before revealing the enterprise URL field
         ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
     );
     expect(submit).toHaveBeenCalledWith("company.ghe.com");
+    custom.focus();
+    await act(async () => custom.click());
+    await act(async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    expect(document.activeElement).toBe(custom);
   } finally {
     await act(async () => root.unmount());
     focused.mockRestore();
