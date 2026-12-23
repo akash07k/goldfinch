@@ -45,8 +45,11 @@ it("offers force quit only on the shutdown recovery screen", async () => {
   expect(toast.textContent).toContain("The backend is still shutting down.");
   (document.getElementById("logs") as HTMLButtonElement).click();
   await vi.waitFor(() => expect(toast.textContent).toContain("Cannot open logs."));
-  (document.getElementById("dismiss-toast") as HTMLButtonElement).click();
+  const dismiss = document.getElementById("dismiss-toast") as HTMLButtonElement;
+  dismiss.focus();
+  dismiss.click();
   expect(toast.hidden).toBe(true);
+  expect(document.activeElement).toBe(document.getElementById("heading"));
   await vi.advanceTimersByTimeAsync(250);
   expect(toast.hidden).toBe(true);
   force.click();

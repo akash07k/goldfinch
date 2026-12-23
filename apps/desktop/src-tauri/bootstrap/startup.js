@@ -182,7 +182,10 @@ quit.addEventListener("click", async () => {
   quit.disabled = true;
   if (!(await action("bootstrap_quit"))) quit.disabled = false;
 });
-dismissToast.addEventListener("click", clearToast);
+dismissToast.addEventListener("click", () => {
+  clearToast();
+  heading.focus();
+});
 
 async function poll() {
   try {
