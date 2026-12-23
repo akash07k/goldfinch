@@ -173,7 +173,7 @@ async function build() {
     await stagePortable(destination, {
       shell: join(nativeOutput, "goldfinch.exe"),
       backend: join(nativeOutput, "backend.exe"),
-      speech: join(nativeOutput, "prism.dll"),
+      speech: join(nativeOutput, "speech"),
       resources: { template: resources, output: nativeOutput },
       license: join(root, "LICENSE"),
       credits: join(root, "CREDITS.md"),

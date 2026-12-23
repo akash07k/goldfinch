@@ -33,7 +33,9 @@ Goldfinch speaks through [Prism](https://github.com/ethindp/prism), which Cargo
 does not compile. A native build that finds no `target\prism\prism.dll`
 downloads the latest stable Prism release and builds it there; later builds
 reuse it. This needs Git, network access, and the C++ CMake tools component of
-the Visual Studio build tools, which provides CMake and Ninja. To rebuild Prism
+the Visual Studio build tools, which provides CMake and Ninja. Builds copy the
+DLL and its `speech.manifest` into a `speech` folder beside `goldfinch.exe`,
+whose embedded manifest tells Windows to load it from there. To rebuild Prism
 from the current latest stable release, run:
 
 ```text
@@ -138,7 +140,8 @@ missing dependencies, `cargo fetch --locked` can populate its cache before
 retrying; fetching may use the network.
 
 The builder replaces all generated package files while preserving `data`.
-The package includes `prism.dll` and Goldfinch's `LICENSE` and `CREDITS.md`.
+The package includes the `speech` folder and Goldfinch's `LICENSE` and
+`CREDITS.md`.
 Quit Goldfinch completely
 before rebuilding; closing the window only hides it to the tray.
 If replacement is interrupted, rebuild before using the package. Concurrent

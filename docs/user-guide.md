@@ -1011,6 +1011,7 @@ app\manifest.json   payload compatibility and version information
 app\backend\sounds\ bundled sounds
 pi\                 bundled Pi resources and provider
 photon\             image-processing WASM
+speech\             screen reader and speech library
 LICENSE             Goldfinch license
 CREDITS.md          Pi license notice
 portable            selects adjacent portable data

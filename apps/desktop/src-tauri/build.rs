@@ -6,7 +6,7 @@ use std::{
     process::Command,
 };
 
-/// Builds Prism only when its DLL is absent, then puts a copy beside the executables.
+/// Builds Prism only when its DLL is absent, then puts a copy in the executables' `speech` folder.
 fn provide_prism() {
     let library =
         PathBuf::from(env::var_os("PRISM_LIB_DIR").expect(".cargo/config.toml sets PRISM_LIB_DIR"));
@@ -26,14 +26,41 @@ fn provide_prism() {
         .find(|path| path.file_name().is_some_and(|name| name == "build"))
         .and_then(Path::parent)
         .expect("OUT_DIR is inside the profile's build directory");
-    fs::copy(&dll, profile.join("prism.dll")).expect("failed to copy prism.dll");
+    let speech = profile.join("speech");
+    fs::create_dir_all(&speech).expect("failed to create the speech folder");
+    fs::copy(&dll, speech.join("prism.dll")).expect("failed to copy prism.dll");
+    fs::write(
+        speech.join("speech.manifest"),
+        include_str!("speech.manifest"),
+    )
+    .expect("failed to write speech.manifest");
+    // Cargo puts this folder on PATH for test executables, which have no `speech` dependency.
+    println!("cargo:rustc-link-search=native={}", speech.display());
+}
+
+/// Writes the Windows manifest with the linker, so that only the application looks in `speech`.
+/// Tauri would link one manifest into the test executables too, which have no such folder.
+fn link_manifest() {
+    for argument in [
+        "/MANIFEST:EMBED",
+        "/MANIFESTUAC:NO",
+        "/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'",
+    ] {
+        println!("cargo:rustc-link-arg={argument}");
+    }
+    println!(
+        "cargo:rustc-link-arg-bins=/MANIFESTDEPENDENCY:type='win32' name='speech' version='1.0.0.0'"
+    );
 }
 
 fn main() {
     if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {
         provide_prism();
+        link_manifest();
     }
-    tauri_build::try_build(tauri_build::Attributes::new().plugin(
+    let windows = tauri_build::WindowsAttributes::new_without_app_manifest();
+    let attributes = tauri_build::Attributes::new().windows_attributes(windows);
+    tauri_build::try_build(attributes.plugin(
         "desktop",
         tauri_build::InlinedPlugin::new().commands(&[
             "action",

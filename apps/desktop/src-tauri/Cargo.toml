@@ -16,6 +16,12 @@ workspace = true
 [lib]
 name = "app_lib"
 
+[[bin]]
+name = "goldfinch"
+path = "src/main.rs"
+# It has no tests, and a test build of it would look for the `speech` folder.
+test = false
+
 [features]
 custom-protocol = ["tauri/custom-protocol"]
 
