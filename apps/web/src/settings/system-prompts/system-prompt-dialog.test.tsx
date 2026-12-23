@@ -574,13 +574,18 @@ it("ignores a read interrupted by disconnection and allows a retry", async () =>
     await act(async () => root.render(<SystemPromptDialog available={false} />));
     expect(document.body.textContent).toContain("Connection changed.");
     await act(async () => root.render(<SystemPromptDialog available />));
-    await act(async () => button("Retry").click());
+    const retry = button("Retry");
+    retry.focus();
+    await act(async () => retry.click());
     await act(async () => pending[0]!({ ...snapshot, content: "old" }));
     expect(document.querySelector("#system-prompt-content")).toBeNull();
+    expect(document.activeElement).toBe(retry);
     await act(async () => pending[1]!(snapshot));
     expect(document.querySelector<HTMLTextAreaElement>("#system-prompt-content")?.value).toBe(
       "current",
     );
+    expect(document.activeElement?.textContent).toBe("System prompts");
+    expect(document.body.textContent).not.toContain("Connection changed.");
   } finally {
     await act(async () => root.unmount());
     element.remove();

@@ -17,6 +17,7 @@ import { changeSystemPrompt, loadSystemPrompt } from "./system-prompt-api";
 import { EffectiveSystemPromptView } from "./effective-system-prompt";
 import { SystemPromptFields } from "./system-prompt-fields";
 import { useLatestRead } from "../use-latest-read";
+import { useRetryFocus } from "../use-retry-focus";
 
 type Selection = Pick<SystemPromptResult, "scope" | "file" | "sessionId">;
 type Confirmation = "remove" | "revert" | "close" | "reload";
@@ -47,6 +48,7 @@ export function SystemPromptDialog({
   const trigger = useRef<HTMLButtonElement>(null);
   const wasConfirming = useRef(false);
   const confirmationOpener = useRef<HTMLElement>(null);
+  const keepFocus = useRetryFocus(() => title.current);
   const dirty = Boolean(state && draft !== (state.content ?? ""));
   const sessionChanged = state?.scope === "project" && state.sessionId !== sessionId;
 
@@ -98,13 +100,15 @@ export function SystemPromptDialog({
     readSession.current = selection.scope === "project" ? selection.sessionId : undefined;
     setRequested(selection);
     const operation = startRead();
-    setError("");
+    // Keep the failure and its Retry button in place until the retry has a result.
+    if (state) setError("");
     void loadSystemPrompt(selection)
       .then((loaded) => {
         if (!operation.active()) return;
         setState(loaded);
         setDraft(loaded.content ?? "");
         setNeedsReload(false);
+        setError("");
         setNotice(successMessage ?? "");
         if (successMessage) announceForeground(successMessage);
       })
@@ -209,6 +213,7 @@ export function SystemPromptDialog({
           setConfirm(undefined);
           setNeedsReload(false);
           setNotice("");
+          setError("");
           select({ scope: "global", file: "replacement" }, "Prompt file loaded.");
         }}
       >
@@ -282,14 +287,15 @@ export function SystemPromptDialog({
             {error && <p>{error}</p>}
             {notice && <p>{notice}</p>}
             {!available && <p>Reconnect before changing prompt files. Your draft is retained.</p>}
-            {!state && !error && <p>Loading prompt file...</p>}
+            {!state && (!error || reading) && <p>Loading prompt file...</p>}
             {!state && error && (
               <Button
                 type="button"
                 disabled={busy || reading || !available}
-                onClick={() =>
-                  select({ scope: "global", file: "replacement" }, "Prompt file loaded.")
-                }
+                onClick={(event) => {
+                  keepFocus(event.currentTarget);
+                  select({ scope: "global", file: "replacement" }, "Prompt file loaded.");
+                }}
               >
                 Retry
               </Button>

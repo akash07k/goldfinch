@@ -3,6 +3,7 @@ import type { LocalNetworkSettings, LocalNetworkStatus } from "contracts";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { useRetryFocus } from "../use-retry-focus";
 
 export function LocalNetworkSettings({
   status,
@@ -24,6 +25,7 @@ export function LocalNetworkSettings({
   const initiating = useRef<HTMLButtonElement>(null);
   const portInput = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const keepFocus = useRetryFocus(() => heading.current);
   const port = edited && edited.savedPort === savedPort ? edited.value : String(savedPort ?? "");
   const number = Number(port);
   const valid = /^\d+$/u.test(port) && Number.isInteger(number) && number >= 1 && number <= 65535;
@@ -60,7 +62,14 @@ export function LocalNetworkSettings({
       {status && <p>Network access is {status.active ? "enabled" : "disabled"}.</p>}
       {(error || status?.error) && <p>Local network access error: {error || status?.error}</p>}
       {!status && error && (
-        <Button type="button" disabled={disabled} onClick={refresh}>
+        <Button
+          type="button"
+          disabled={disabled}
+          onClick={(event) => {
+            keepFocus(event.currentTarget);
+            refresh();
+          }}
+        >
           Retry network status
         </Button>
       )}

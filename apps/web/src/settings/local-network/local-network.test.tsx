@@ -221,6 +221,34 @@ it.each(["stays", "moves"] as const)(
   },
 );
 
+it("focuses the section heading after a successful status retry", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(new Response(JSON.stringify(disabled))),
+  );
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  function Example() {
+    const network = useLocalNetwork(true);
+    return <LocalNetworkSettings {...network} disabled={false} />;
+  }
+  try {
+    await act(async () => root.render(<Example />));
+    const retry = [...container.querySelectorAll("button")].find(
+      (item) => item.textContent === "Retry network status",
+    )!;
+    retry.focus();
+    await act(async () => retry.click());
+    expect(document.activeElement?.textContent).toBe("Local network access");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 it("reports confirmed port changes and disabling, but not mismatched responses", async () => {
   const changed: LocalNetworkStatus = {
     ...enabled,

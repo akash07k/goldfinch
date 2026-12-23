@@ -11,6 +11,7 @@ import {
 import { ProviderDefaultsFields } from "./provider-defaults-fields";
 import { ProviderDefaultsSummary } from "./provider-defaults-summary";
 import { useProviderDefaults } from "./use-provider-defaults";
+import { useRetryFocus } from "../../use-retry-focus";
 
 export function ProviderDefaultsDialog({
   sessionId,
@@ -53,6 +54,7 @@ export function ProviderDefaultsDialog({
   const confirmation = useRef<HTMLHeadingElement>(null);
   const wasConfirming = useRef(false);
   const confirmationOpener = useRef<HTMLElement>(null);
+  const keepFocus = useRetryFocus(() => title.current);
 
   useLayoutEffect(() => {
     if (confirm) confirmation.current?.focus();
@@ -181,14 +183,28 @@ export function ProviderDefaultsDialog({
             {error && <p>{error}</p>}
             {notice && <p>{notice}</p>}
             {!available && <p>Reconnect before changing defaults. Your draft is retained.</p>}
-            {!state && !error && <p>Loading defaults...</p>}
+            {!state && (!error || busy) && <p>Loading defaults...</p>}
             {!state && error && (
               <>
-                <Button type="button" disabled={busy || !available} onClick={retry}>
+                <Button
+                  type="button"
+                  disabled={busy || !available}
+                  onClick={(event) => {
+                    keepFocus(event.currentTarget);
+                    retry();
+                  }}
+                >
                   Retry
                 </Button>
                 {sessionId && (
-                  <Button type="button" disabled={busy || !available} onClick={globalOnly}>
+                  <Button
+                    type="button"
+                    disabled={busy || !available}
+                    onClick={(event) => {
+                      keepFocus(event.currentTarget);
+                      globalOnly();
+                    }}
+                  >
                     Edit global defaults without project context
                   </Button>
                 )}

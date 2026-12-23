@@ -447,11 +447,17 @@ it("ignores a read interrupted by disconnection and allows a retry", async () =>
     await app.render(undefined, true, false);
     expect(document.body.textContent).toContain("Connection changed.");
     await app.render();
+    const retry = [...document.querySelectorAll("button")].find(
+      (item) => item.textContent === "Retry",
+    )!;
+    retry.focus();
     await click("Retry");
+    expect(document.activeElement).toBe(retry);
     await act(async () => pending[0]!(state({ scope: "global" })));
     expect(document.querySelector("#defaults-provider")).toBeNull();
     await act(async () => pending[1]!(state({ scope: "global" })));
     expect(document.querySelector("#defaults-provider")).toBeTruthy();
+    expect(document.activeElement?.textContent).toBe("Default provider and model");
   } finally {
     await app.dispose();
   }

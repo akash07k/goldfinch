@@ -21,6 +21,7 @@ import {
 } from "../../../platform/quit-draft";
 import { loadProviderEditor, sendProviderEdit } from "../provider-api";
 import { useLatestRead } from "../../use-latest-read";
+import { useRetryFocus } from "../../use-retry-focus";
 import { ProviderEditorModel } from "./provider-editor-model";
 import { ProviderEditorModels } from "./provider-editor-models";
 import { ProviderEditorProvider } from "./provider-editor-provider";
@@ -87,6 +88,7 @@ export function ProviderEditor({
   const returnFocus = useRef<HTMLElement | null>(null);
   const confirmAction = useRef<(() => Promise<boolean>) | null>(null);
   const loaded = Boolean(state);
+  const keepFocus = useRetryFocus(() => heading.current ?? editor.current);
 
   useLayoutEffect(() => {
     const focused = document.activeElement;
@@ -339,7 +341,10 @@ export function ProviderEditor({
             type="button"
             variant="outline"
             disabled={unavailable}
-            onClick={() => void reload()}
+            onClick={(event) => {
+              keepFocus(event.currentTarget);
+              void reload();
+            }}
           >
             Retry
           </Button>

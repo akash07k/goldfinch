@@ -100,11 +100,13 @@ export function useProviderDefaults(sessionId: string | undefined, available: bo
       target.project?.kind === "selected" ? target.project.sessionId : undefined;
     setRequested(target);
     const operation = startRead();
-    setError("");
+    // Keep the failure and its Retry button in place until the retry has a result.
+    if (state) setError("");
     try {
       const loaded = await loadProviderDefaults(target);
       if (!operation.active()) return;
       accept(loaded);
+      setError("");
       const message = notify ? "Pi defaults reloaded." : "Pi defaults loaded.";
       setNotice(message);
       announceForeground(message);
@@ -139,6 +141,7 @@ export function useProviderDefaults(sessionId: string | undefined, available: bo
     setConfirm(undefined);
     setNeedsReload(false);
     setNotice("");
+    setError("");
     void load({
       scope: "global",
       ...(sessionId ? { project: { kind: "selected", sessionId } } : {}),
