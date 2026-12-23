@@ -32,9 +32,9 @@ it("identifies malformed skill files at startup and after reload", async () => {
     );
     await conversation.reload(manager.getSessionId());
     const reloaded = conversation.snapshot().session?.diagnostics ?? [];
-    expect(
-      reloaded.some((entry) => entry.type === "warning" && entry.message.includes(skill)),
-    ).toBe(true);
+    expect(reloaded.filter((entry) => entry.message.includes(skill))).toEqual([
+      expect.objectContaining({ type: "warning" }),
+    ]);
   } finally {
     await conversation.close();
   }

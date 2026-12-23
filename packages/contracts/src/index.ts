@@ -191,7 +191,10 @@ export type {
   StopConversation,
   ThinkingSelection,
 } from "./conversation/conversation.js";
-export { createConversationAnnouncements } from "./conversation/conversation-announcements.js";
+export {
+  addedDiagnostics,
+  createConversationAnnouncements,
+} from "./conversation/conversation-announcements.js";
 export type {
   ClassifiedFeedback,
   ClassifiedConversationFeedback,

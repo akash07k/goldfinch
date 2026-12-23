@@ -39,13 +39,24 @@ it("records backend inputs, outcomes, diagnostics, and notices once without clie
   };
   recorder.receive(settled);
   recorder.receive(settled);
+  // A reload can replace a diagnostic without changing the list length.
+  recorder.receive({
+    type: "conversation-state",
+    session: { ...settled.session!, diagnostics: [{ type: "warning", message: "Replaced" }] },
+  });
   recorder.receive({
     type: "conversation-notice",
     sessionId: "session",
     level: "info",
     message: 'Sign in to MCP server "test" in your browser:\nhttps://example.test/secret',
   });
-  expect(entries.map((entry) => entry.kind)).toEqual(["input", "warning", "completion", "info"]);
+  expect(entries.map((entry) => entry.kind)).toEqual([
+    "input",
+    "warning",
+    "completion",
+    "warning",
+    "info",
+  ]);
   expect(entries[0]?.message).toBe("Session session: Input requested.");
   expect(JSON.stringify(entries)).not.toContain("Sensitive prompt-derived name");
   expect(JSON.stringify(entries)).not.toContain("https://example.test/secret");

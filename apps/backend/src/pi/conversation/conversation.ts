@@ -462,6 +462,7 @@ export function createConversation(
         }
         if (closed) return false;
         record.diagnostics.push(...result.diagnostics);
+        record.reloadDiagnostics = result.resourceDiagnostics;
         record.preparingDestination = false;
         providerRefresh.opened(record);
         logger?.debug("Session startup completed");

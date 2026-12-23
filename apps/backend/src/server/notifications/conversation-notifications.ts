@@ -1,4 +1,5 @@
 import {
+  addedDiagnostics,
   createConversationAnnouncements,
   mcpSignInUrl,
   type ConversationEvent,
@@ -21,7 +22,7 @@ export function pendingNotifications(state: ConversationState) {
 }
 
 export function createConversationNotifications(record: (entry: NotificationDraft) => void) {
-  const diagnostics = new Map<string, number>();
+  const diagnostics = new Map<string, NonNullable<ConversationState["session"]>["diagnostics"]>();
   const classifier = createConversationAnnouncements(() => {}, {
     sessionLabel: (sessionId) => sessionId,
     onFeedback(event) {
@@ -53,8 +54,8 @@ export function createConversationNotifications(record: (entry: NotificationDraf
         ...(event.session ? [event.session] : []),
         ...(event.background ?? []),
       ]) {
-        const seen = Math.min(diagnostics.get(session.sessionId) ?? 0, session.diagnostics.length);
-        for (const item of session.diagnostics.slice(seen)) {
+        const previous = diagnostics.get(session.sessionId) ?? [];
+        for (const item of addedDiagnostics(previous, session.diagnostics)) {
           if (item.type === "warning" && item.message.trim()) {
             record({
               source: "backend",
@@ -64,7 +65,7 @@ export function createConversationNotifications(record: (entry: NotificationDraf
             });
           }
         }
-        diagnostics.set(session.sessionId, session.diagnostics.length);
+        diagnostics.set(session.sessionId, [...session.diagnostics]);
       }
     },
   };

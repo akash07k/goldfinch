@@ -2,14 +2,31 @@ import { Type, type Static } from "typebox";
 import type { ConversationEvent } from "./conversation.js";
 import { resolveFeedbackSettings, type FeedbackSettings } from "../settings/settings.js";
 
+type Diagnostic = { type: string; message: string };
+
 type SeenSession = {
   name?: string;
   inputs: Set<string>;
-  diagnostics: number;
+  diagnostics: Diagnostic[];
   outcomeId?: string;
   reconnecting: boolean;
   observedSettlement: boolean;
 };
+
+// Counts occurrences because a reload can replace entries without changing the list length.
+export function addedDiagnostics<T extends Diagnostic>(
+  previous: readonly Diagnostic[],
+  current: readonly T[],
+) {
+  const remaining = new Map<string, number>();
+  const key = ({ type, message }: Diagnostic) => `${type}\n${message}`;
+  for (const item of previous) remaining.set(key(item), (remaining.get(key(item)) ?? 0) + 1);
+  return current.filter((item) => {
+    const left = remaining.get(key(item)) ?? 0;
+    remaining.set(key(item), left - 1);
+    return left <= 0;
+  });
+}
 
 export const classifiedConversationFeedbackSchema = Type.Object(
   {
@@ -200,7 +217,7 @@ export function createConversationAnnouncements(
         if (!item) {
           item = {
             inputs: new Set(),
-            diagnostics: 0,
+            diagnostics: [],
             outcomeId: session.responseOutcome?.id,
             reconnecting: false,
             observedSettlement: false,
@@ -215,12 +232,11 @@ export function createConversationAnnouncements(
             emit("input", session.sessionId, `${prefix}Input requested.`);
           }
         }
-        const seenDiagnostics = Math.min(item.diagnostics, session.diagnostics.length);
-        for (const diagnostic of session.diagnostics.slice(seenDiagnostics)) {
+        for (const diagnostic of addedDiagnostics(item.diagnostics, session.diagnostics)) {
           if (diagnostic.type === "error")
             emit("error", session.sessionId, `${prefix}${diagnostic.message}`);
         }
-        item.diagnostics = session.diagnostics.length;
+        item.diagnostics = [...session.diagnostics];
         if (session.idle) {
           const outcome = session.responseOutcome;
           if (outcome && outcome.id !== item.outcomeId) {

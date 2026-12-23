@@ -20,7 +20,7 @@ import { llamaExtension } from "../providers/builtin/llama";
 import type { createQuestionFormTool } from "../extensions/question-form-tool";
 import type { createQuestionRelayTools } from "../conversation/questions/question-relay-tools";
 import { resolveProjectTrust, type ProjectTrustAnswer } from "./trust";
-import { resourceDiagnostic } from "./resource-diagnostic";
+import { loaderDiagnostics } from "./resource-diagnostic";
 
 type Bindings = Parameters<AgentSession["bindExtensions"]>[0];
 type RequiredBindings = Bindings & { onError: NonNullable<Bindings["onError"]> };
@@ -42,7 +42,14 @@ export async function startPiSession(options: {
   onModelRuntime?: (runtime: ModelRuntime) => Promise<void>;
   askUserTool?: ReturnType<typeof createQuestionFormTool>;
   questionRelayTools?: ReturnType<typeof createQuestionRelayTools>;
-}): Promise<{ session: AgentSession; diagnostics: AgentSessionRuntimeDiagnostic[] } | undefined> {
+}): Promise<
+  | {
+      session: AgentSession;
+      diagnostics: AgentSessionRuntimeDiagnostic[];
+      resourceDiagnostics: AgentSessionRuntimeDiagnostic[];
+    }
+  | undefined
+> {
   const cwd = options.sessionManager.getCwd();
   if (!isAbsolute(cwd) || !(await stat(cwd)).isDirectory()) {
     throw new Error(`Pi working directory is not an absolute directory: ${cwd}`);
@@ -74,26 +81,14 @@ export async function startPiSession(options: {
   const modelRuntime = services.modelRuntime;
   options.onCredentialWrites?.(() => modelRuntime.settleCredentialWrites());
   await options.onModelRuntime?.(modelRuntime);
-  const extensions = services.resourceLoader.getExtensions();
+  const resourceDiagnostics = loaderDiagnostics(services.resourceLoader);
   const diagnostics: AgentSessionRuntimeDiagnostic[] = [
     ...services.diagnostics,
     ...settingsManager.drainErrors().map(({ scope, path, error }) => ({
       type: "error" as const,
       message: `Cannot load ${scope} Pi settings${path ? ` (${path})` : ""}: ${error.message}`,
     })),
-    ...extensions.errors.map(({ path, error }) => ({
-      type: "error" as const,
-      message: `Cannot load extension "${path}": ${error}`,
-    })),
-    ...(extensions.warnings ?? []).map(({ path, warning }) => ({
-      type: "warning" as const,
-      message: `Extension "${path}": ${warning}`,
-    })),
-    ...[
-      ...services.resourceLoader.getSkills().diagnostics,
-      ...services.resourceLoader.getPrompts().diagnostics,
-      ...services.resourceLoader.getThemes().diagnostics,
-    ].map(resourceDiagnostic),
+    ...resourceDiagnostics,
   ];
   if (!trusted) {
     diagnostics.push({
@@ -209,7 +204,7 @@ export async function startPiSession(options: {
       options.sessionManager.appendModelChange(requested.provider, requested.modelId);
       options.sessionManager.appendThinkingLevelChange(requested.thinkingLevel);
     }
-    return { session, diagnostics };
+    return { session, diagnostics, resourceDiagnostics };
   } catch (error) {
     session.dispose();
     throw error;

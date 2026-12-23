@@ -21,7 +21,7 @@ import {
 } from "../lifecycle/conversation-runtime";
 import { suggestPaths } from "./conversation-paths";
 import { assertRetainedHistory } from "../../sessions/manager";
-import { resourceDiagnostic } from "../../sessions/resource-diagnostic";
+import { loaderDiagnostics } from "../../sessions/resource-diagnostic";
 import { exportBranch, exportPath } from "../transfer/conversation-export";
 import { prepareSessionImport } from "../transfer/conversation-import";
 import { cacheRebilling, usageBreakdown } from "../../sessions/session-statistics";
@@ -258,21 +258,8 @@ export function createCommandServices(
       const pending = Promise.resolve().then(async () => {
         record.extensionText.reset();
         await session.reload({ beforeSessionStart: () => record.extensionText.reset() });
-        const extensions = session.resourceLoader.getExtensions();
         const issues = [
-          ...extensions.errors.map(({ path, error }) => ({
-            type: "error" as const,
-            message: `Cannot load extension "${path}": ${error}`,
-          })),
-          ...(extensions.warnings ?? []).map(({ path, warning }) => ({
-            type: "warning" as const,
-            message: `Extension "${path}": ${warning}`,
-          })),
-          ...[
-            ...session.resourceLoader.getSkills().diagnostics,
-            ...session.resourceLoader.getPrompts().diagnostics,
-            ...session.resourceLoader.getThemes().diagnostics,
-          ].map(resourceDiagnostic),
+          ...loaderDiagnostics(session.resourceLoader),
           ...session.settingsManager.drainErrors().map(({ scope, path, error }) => ({
             type: "error" as const,
             message: `Cannot load ${scope} Pi settings${path ? ` (${path})` : ""}: ${error.message}`,
