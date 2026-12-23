@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { ProviderEditorProvider } from "./provider-editor-provider";
+import { announceForeground } from "../../../feedback/foreground-announcement";
 
 vi.mock("../../../feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -149,6 +150,14 @@ it("focuses and associates invalid headers while keeping secrets masked", async 
     expect(
       document.getElementById(headers.getAttribute("aria-describedby")!)?.textContent,
     ).toContain("Headers must be a JSON object");
+    expect(announceForeground).not.toHaveBeenCalled();
+    await act(async () => element.querySelector("form")!.requestSubmit());
+    expect(announceForeground).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("Headers must be a JSON object"),
+    );
+    expect(
+      element.querySelector("#provider-editor-url")?.getAttribute("aria-describedby"),
+    ).toContain("provider-editor-url-description");
   } finally {
     await act(async () => root.unmount());
     element.remove();

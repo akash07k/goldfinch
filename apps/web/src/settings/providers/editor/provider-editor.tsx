@@ -46,6 +46,13 @@ export type ProviderEditorControl = {
 
 export type ProviderEditorStart = "overview" | "new-provider" | "remove-provider";
 
+const savedMessages: Record<ProviderEditorAction["type"], string> = {
+  "save-provider": "Provider saved.",
+  "save-model": "Model saved.",
+  "remove-provider": "Provider removed.",
+  "remove-model": "Model removed.",
+};
+
 export function ProviderEditor({
   provider,
   storedCredential,
@@ -292,12 +299,13 @@ export function ProviderEditor({
       return false;
     }
     if (alive.current) {
-      await load(true);
+      const reloaded = await load(true);
       if (alive.current) {
         setDirty(false);
         setBusy(false);
         setView({ kind: "overview" });
         changed(action.provider);
+        if (reloaded) announceForeground(savedMessages[action.type]);
       }
     }
     pending.current = false;

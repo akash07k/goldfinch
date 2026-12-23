@@ -191,11 +191,12 @@ export function PackageManagerDialog({
                     disabled={manager.locked || !desktopAvailable}
                     onClick={() => void manager.chooseFolder()}
                     aria-keyshortcuts="Alt+B"
+                    aria-describedby={desktopAvailable ? undefined : "package-folder-unavailable"}
                   >
                     Choose project folder
                   </Button>
                   {!desktopAvailable && (
-                    <FieldDescription>
+                    <FieldDescription id="package-folder-unavailable">
                       Project folder selection requires the desktop app.
                     </FieldDescription>
                   )}
@@ -210,9 +211,12 @@ export function PackageManagerDialog({
                   id="package-source"
                   value={manager.source}
                   disabled={blocked}
+                  aria-describedby="package-source-description"
                   onChange={(event) => manager.setSource(event.currentTarget.value)}
                 />
-                <FieldDescription>Use a Pi npm, Git, or local source.</FieldDescription>
+                <FieldDescription id="package-source-description">
+                  Use a Pi npm, Git, or local source.
+                </FieldDescription>
                 <Button
                   type="button"
                   disabled={blocked || !manager.source.trim()}

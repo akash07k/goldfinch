@@ -5,6 +5,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
+import { announceForeground } from "../../../feedback/foreground-announcement";
 import { toastForeground } from "../../../feedback/foreground-toast";
 import { useProviderEditorDirty } from "./provider-editor-dirty";
 import { useProviderEditorFocus } from "./provider-editor-focus";
@@ -58,10 +59,12 @@ export function ProviderEditorProvider({
     if (error?.field) document.getElementById(error.field)?.focus();
   }, [error]);
 
-  function invalid(field: string) {
+  function invalid(field: string, description?: string) {
+    const failed = error?.field === field;
     return {
-      "aria-invalid": error?.field === field || undefined,
-      "aria-describedby": error?.field === field ? "provider-editor-error" : undefined,
+      "aria-invalid": failed || undefined,
+      "aria-describedby":
+        [description, failed && "provider-editor-error"].filter(Boolean).join(" ") || undefined,
     };
   }
 
@@ -128,6 +131,8 @@ export function ProviderEditorProvider({
       const message = reason instanceof Error ? reason.message : "Cannot validate the provider.";
       setError({ message, field });
       if (!field) toastForeground(message, "error");
+      // Focusing the already focused field would not read its new error.
+      else if (document.activeElement?.id === field) announceForeground(message);
     }
   }
 
@@ -147,7 +152,7 @@ export function ProviderEditorProvider({
           <Input
             ref={fixedId ? undefined : first}
             id="provider-editor-id"
-            {...invalid("provider-editor-id")}
+            {...invalid("provider-editor-id", "provider-editor-id-description")}
             value={id}
             readOnly={fixedId}
             disabled={saving}
@@ -156,7 +161,7 @@ export function ProviderEditorProvider({
               setConfirmed(false);
             }}
           />
-          <FieldDescription>
+          <FieldDescription id="provider-editor-id-description">
             Saved IDs cannot be renamed. Use a new ID for an independent connection.
           </FieldDescription>
         </Field>
@@ -189,11 +194,12 @@ export function ProviderEditorProvider({
           <FieldLabel htmlFor="provider-editor-url">Base URL</FieldLabel>
           <Input
             id="provider-editor-url"
+            aria-describedby="provider-editor-url-description"
             value={baseUrl}
             disabled={saving}
             onChange={(event) => setBaseUrl(event.currentTarget.value)}
           />
-          <FieldDescription>
+          <FieldDescription id="provider-editor-url-description">
             Use the endpoint's API base URL, such as http://localhost:1234/v1.
           </FieldDescription>
         </Field>
@@ -225,13 +231,14 @@ export function ProviderEditorProvider({
           <FieldLabel htmlFor="provider-editor-key">API key or credential reference</FieldLabel>
           <Input
             id="provider-editor-key"
+            aria-describedby="provider-editor-key-description"
             type={showSecrets ? "text" : "password"}
             autoComplete="off"
             value={apiKey}
             disabled={saving}
             onChange={(event) => setApiKey(event.currentTarget.value)}
           />
-          <FieldDescription>
+          <FieldDescription id="provider-editor-key-description">
             Pi uses stored auth.json credentials before this key. Some keyless servers accept a
             placeholder such as EMPTY; endpoint behavior varies.
           </FieldDescription>

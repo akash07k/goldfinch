@@ -274,7 +274,10 @@ export function useProviderDefaults(sessionId: string | undefined, available: bo
     chooseFolder,
     change,
     close,
-    revert: () => setDraft(saved),
+    revert: () => {
+      setDraft(saved);
+      announceForeground("Draft reverted.");
+    },
     reload: () => (dirty || needsReload ? setConfirm("reload") : reload()),
     discard: () => {
       const action = confirm;

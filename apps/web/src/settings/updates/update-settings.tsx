@@ -161,6 +161,7 @@ export function UpdateSettings({
           id="desktop-update-channel"
           value={channel}
           disabled={!available || busy || unsupported}
+          aria-describedby="desktop-update-channel-description"
           onChange={(event) => {
             const value = event.currentTarget.value;
             if (value !== "installed" && value !== "stable" && value !== "prerelease") {
@@ -178,7 +179,7 @@ export function UpdateSettings({
           <option value="stable">Stable only</option>
           <option value="prerelease">Include prereleases</option>
         </NativeSelect>
-        <FieldDescription>
+        <FieldDescription id="desktop-update-channel-description">
           Following the installed version includes prereleases until a stable version is installed.
         </FieldDescription>
       </Field>

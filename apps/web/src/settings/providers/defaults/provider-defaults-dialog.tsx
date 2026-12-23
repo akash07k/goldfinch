@@ -230,7 +230,12 @@ export function ProviderDefaultsDialog({
                   dirty={dirty}
                   needsReload={needsReload}
                   onMode={select}
-                  onChooseFolder={(path) => void chooseFolder(path)}
+                  onChooseFolder={(path) => {
+                    // A folder whose defaults fail to load removes the fields.
+                    if (document.activeElement instanceof HTMLElement)
+                      keepFocus(document.activeElement);
+                    void chooseFolder(path);
+                  }}
                   onDraft={setDraft}
                   onSave={() => void change(draft, "ask")}
                   onClear={() => setConfirm("clear")}

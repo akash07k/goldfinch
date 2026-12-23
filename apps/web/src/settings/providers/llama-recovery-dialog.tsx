@@ -117,6 +117,7 @@ function RecoveryContents() {
       if (alive.current && request === generation.current) {
         setState(next);
         setError("");
+        if (action.type === "dismiss-restore") announceForeground("Restoration dismissed.");
       }
     } catch (failure) {
       if (alive.current && request === generation.current) {
@@ -445,7 +446,7 @@ function RecoveryContents() {
         className="flex flex-col gap-2"
         onSubmit={(event) => {
           event.preventDefault();
-          if (query.trim()) void act({ type: "search", query: query.trim() });
+          if (!unavailable && query.trim()) void act({ type: "search", query: query.trim() });
         }}
       >
         <Field>
@@ -454,7 +455,9 @@ function RecoveryContents() {
             id="llama-search"
             value={query}
             maxLength={200}
-            disabled={unavailable || state?.status === "uncertain"}
+            disabled={!state || state.status === "uncertain"}
+            // Disabling natively while busy would drop focus on every search.
+            readOnly={unavailable}
             onChange={(event) => setQuery(event.currentTarget.value)}
           />
         </Field>

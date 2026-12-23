@@ -18,6 +18,7 @@ import { parsePiSetting } from "./pi-settings-draft";
 import { usePiSettings } from "./use-pi-settings";
 import { isRemoteMode } from "../../platform/http";
 import { BackendProjectFolder } from "../backend-project-folder";
+import { useRetryFocus } from "../use-retry-focus";
 
 const groups = [...new Set(piSettingsFields.map((field) => field.group))];
 
@@ -53,6 +54,7 @@ export function PiSettingsDialog({
   const confirmation = useRef<HTMLHeadingElement>(null);
   const wasConfirming = useRef(false);
   const confirmationOpener = useRef<HTMLElement>(null);
+  const keepFocus = useRetryFocus(() => document.getElementById("pi-setting-value"));
   const definition = getPiSettingsField(field);
   const saved = state?.target.scope === "global" ? state.global : state?.project;
   const valid = parsePiSetting(field, draft) !== undefined;
@@ -182,11 +184,12 @@ export function PiSettingsDialog({
                     disabled={locked || reading || !desktopAvailable}
                     onClick={() => void editor.chooseFolder()}
                     aria-keyshortcuts="Alt+B"
+                    aria-describedby={desktopAvailable ? undefined : "pi-folder-unavailable"}
                   >
                     Choose project folder
                   </Button>
                   {!desktopAvailable && (
-                    <FieldDescription>
+                    <FieldDescription id="pi-folder-unavailable">
                       Project folder selection requires the desktop app.
                     </FieldDescription>
                   )}
@@ -376,7 +379,15 @@ export function PiSettingsDialog({
                 Clear saved setting
               </Button>
               {dirty && !needsReload && (
-                <Button type="button" variant="outline" disabled={disabled} onClick={editor.revert}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={disabled}
+                  onClick={(event) => {
+                    keepFocus(event.currentTarget);
+                    editor.revert();
+                  }}
+                >
                   Revert draft
                 </Button>
               )}

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -8,18 +8,22 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { announceForeground } from "../../feedback/foreground-announcement";
+
+const message =
+  "The connected backend version changed. This browser may still be using an older frontend. Save or copy unsent work before reloading.";
 
 export function BrowserReloadNotice() {
   const [open, setOpen] = useState(false);
   const keepWorking = useRef<HTMLButtonElement>(null);
 
+  // A status region inserted with its text is often not read.
+  useEffect(() => announceForeground(message), []);
+
   return (
     <>
-      <div role="status">
-        <p>
-          The connected backend version changed. This browser may still be using an older frontend.
-          Save or copy unsent work before reloading.
-        </p>
+      <div>
+        <p>{message}</p>
         <Button type="button" onClick={() => setOpen(true)}>
           Review reload
         </Button>

@@ -39,6 +39,7 @@ import {
   type AttachmentDraft,
 } from "../../platform/quit-draft";
 import { providerSelectClass } from "../providers/provider-interaction";
+import { useRetryFocus } from "../use-retry-focus";
 import { ProxySignIn } from "./proxy-sign-in";
 
 type SwitchWarning = { attachments: AttachmentDraft[]; unsavedDrafts: string[] };
@@ -88,6 +89,7 @@ export function ConnectionDialog() {
   const selection = useRef<HTMLSelectElement>(null);
   const wasEditing = useRef(false);
   const wasWarning = useRef(false);
+  const keepFocus = useRetryFocus(() => selection.current);
   const quitPaused = useSyncExternalStore(subscribeQuitDraft, isQuitDraftPaused, isQuitDraftPaused);
 
   useLayoutEffect(() => {
@@ -377,7 +379,13 @@ export function ConnectionDialog() {
               {resetPending && <p>Saved connections reset. Reconnect to apply them.</p>}
               {error && <p id="connection-error">{error}</p>}
               {!settings && fallback && (
-                <Button type="button" onClick={reset}>
+                <Button
+                  type="button"
+                  onClick={(event) => {
+                    keepFocus(event.currentTarget);
+                    reset();
+                  }}
+                >
                   Reset saved connections
                 </Button>
               )}
@@ -449,14 +457,16 @@ export function ConnectionDialog() {
                             value={endpoint}
                             aria-invalid={isAddressError(error) || undefined}
                             aria-describedby={
-                              isAddressError(error) ? "connection-error" : undefined
+                              isAddressError(error)
+                                ? "connection-address-description connection-error"
+                                : "connection-address-description"
                             }
                             onChange={(event) => {
                               setEndpoint(event.currentTarget.value);
                               setError("");
                             }}
                           />
-                          <FieldDescription>
+                          <FieldDescription id="connection-address-description">
                             Use HTTP or HTTPS without credentials.
                           </FieldDescription>
                         </Field>

@@ -328,6 +328,11 @@ it("retains the draft after a rejected save and permits retry", async () => {
     await app.render();
     await click("Edit Pi settings");
     await change("pi-setting-value", "false");
+    button("Revert draft").focus();
+    await click("Revert draft");
+    expect(announceForeground).toHaveBeenCalledWith("Draft reverted.");
+    expect(document.activeElement).toBe(document.getElementById("pi-setting-value"));
+    await change("pi-setting-value", "false");
     app.failNextSave("rejected");
     await click("Save setting");
     expect(document.body.textContent).toContain("Another change is in progress.");

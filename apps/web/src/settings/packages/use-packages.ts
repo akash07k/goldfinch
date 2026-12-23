@@ -137,6 +137,7 @@ export function usePackages(sessionId: string | undefined, available: boolean) {
       setOwner(() => ownerIsCurrent);
       setNeedsReload(false);
       if (clearUncertainty) setUncertain(false);
+      announceForeground("Package declarations loaded.");
     } catch (reason) {
       if (active())
         report(reason instanceof Error ? reason.message : "Cannot inspect Pi packages.");
@@ -218,6 +219,7 @@ export function usePackages(sessionId: string | undefined, available: boolean) {
       setNeedsReload(true);
       seenRunning.current = next.id;
       if (action === "install") setSource("");
+      announceForeground("Package operation started.");
     } catch (reason) {
       const known = reason instanceof HttpError && reason.status >= 400 && reason.status < 500;
       const detail = reason instanceof Error ? reason.message : "Cannot start package operation.";

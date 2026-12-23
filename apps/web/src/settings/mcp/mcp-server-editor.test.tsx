@@ -1,9 +1,12 @@
 // @vitest-environment happy-dom
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
+import { announceForeground } from "../../feedback/foreground-announcement";
 import { unavailable } from "../../test-support/unavailable";
 import { McpServerEditor } from "./mcp-server-editor";
+
+vi.mock("../../feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -42,6 +45,9 @@ it("edits enabled and tool exposure without dropping server fields", async () =>
       exposure.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await act(async () => element.querySelector("button")!.click());
+    expect(announceForeground).toHaveBeenCalledExactlyOnceWith(
+      "Tool exposure for original-tool updated in the draft.",
+    );
     const text = element.querySelector<HTMLTextAreaElement>("#mcp-server-json")!.value;
     expect(JSON.parse(text)).toEqual({
       command: "run",

@@ -173,6 +173,38 @@ it("opens the same recovery interface from llama.cpp provider setup", async () =
   }
 });
 
+it("keeps search focusable while busy and announces a dismissed restoration", async () => {
+  let release!: (state: LlamaRecoveryState) => void;
+  const failed: LlamaRecoveryState = { status: "failed", models: [], restoreModels: ["fixture"] };
+  vi.mocked(loadLlamaRecovery).mockResolvedValue(failed);
+  vi.mocked(sendLlamaRecovery)
+    .mockReturnValueOnce(new Promise((resolve) => (release = resolve)))
+    .mockResolvedValueOnce({ status: "idle", models: [] });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<LlamaRecoveryDialog />));
+    await act(async () => button("Manage llama.cpp models").click());
+    const input = document.querySelector<HTMLInputElement>("#llama-search")!;
+    await act(async () => {
+      Reflect.set(HTMLInputElement.prototype, "value", "qwen", input);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    input.focus();
+    await act(async () => input.form!.requestSubmit());
+    expect(input.readOnly).toBe(true);
+    expect(input.disabled).toBe(false);
+    expect(document.activeElement).toBe(input);
+    await act(async () => release(failed));
+    await act(async () => button("Do not restore").click());
+    expect(announceForeground).toHaveBeenCalledWith("Restoration dismissed.");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.clearAllMocks();
+  }
+});
+
 it("keeps a failed action's message after later status checks", async () => {
   vi.useFakeTimers();
   recoveryFixture();

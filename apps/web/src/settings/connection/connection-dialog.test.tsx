@@ -231,7 +231,9 @@ it("associates a duplicate backend address with its field", async () => {
     const address = document.querySelector<HTMLInputElement>("#connection-address")!;
     expect(document.activeElement).toBe(address);
     expect(address.getAttribute("aria-invalid")).toBe("true");
-    expect(address.getAttribute("aria-describedby")).toBe("connection-error");
+    expect(address.getAttribute("aria-describedby")).toBe(
+      "connection-address-description connection-error",
+    );
     expect(document.querySelector("#connection-error")?.textContent).toContain("must be unique");
     expect(document.querySelector<HTMLInputElement>("#connection-name")?.value).toBe("Duplicate");
     expect(address.value).toBe("https://home.example/");
@@ -358,8 +360,10 @@ it("allows reconnecting after invalid browser connection settings are reset", as
       loadError.textContent,
     );
     expect(document.body.textContent).not.toContain("Saved connections reset.");
+    button("Reset saved connections").focus();
     await click("Reset saved connections");
     expect(document.body.textContent).toContain("Reconnect to apply them.");
+    expect(document.activeElement).toBe(document.getElementById("connection-selection"));
     await click("Close");
     await click("Connections");
     await click("Reconnect");

@@ -3,6 +3,7 @@ import type { ProviderSetupState } from "contracts";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { announceForeground } from "../../feedback/foreground-announcement";
 import { toastFrontend } from "../../feedback/frontend-toast";
 import { toastForeground } from "../../feedback/foreground-toast";
 import { writeClipboardText } from "../../platform/clipboard";
@@ -93,8 +94,11 @@ export function ProviderPrompt({
             event.preventDefault();
             if (busy) return;
             if (required && !value.trim()) {
-              setError("API key is required.");
-              input.current?.focus();
+              const message = "API key is required.";
+              setError(message);
+              // Focusing the already focused input would not read the error.
+              if (document.activeElement === input.current) announceForeground(message);
+              else input.current?.focus();
               return;
             }
             const answer = value;

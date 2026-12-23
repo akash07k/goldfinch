@@ -19,6 +19,7 @@ export function useLocalNetwork(available: boolean) {
   const [revision, setRevision] = useState(0);
   const generation = useRef(0);
   const inFlight = useRef(false);
+  const retried = useRef(false);
   const current = available && result?.ownsRequest() ? result : undefined;
   const saving = available && Boolean(pending?.());
 
@@ -33,10 +34,14 @@ export function useLocalNetwork(available: boolean) {
         if (currentGeneration.current === requestGeneration && ownsRequest()) {
           setResult({ status: value, error: "", ownsRequest });
           if (value.error) toastForeground(`Local network access: ${value.error}`, "error");
+          else if (retried.current)
+            announceForeground(`Local network access ${value.active ? "enabled" : "disabled"}.`);
+          retried.current = false;
         }
       },
       (failure: unknown) => {
         if (currentGeneration.current === requestGeneration && ownsRequest()) {
+          retried.current = false;
           setResult({ error: detail(failure), ownsRequest });
           toastForeground(`Local network access: ${detail(failure)}`, "error");
         }
@@ -99,6 +104,9 @@ export function useLocalNetwork(available: boolean) {
     error: current?.error ?? "",
     saving,
     save,
-    refresh: () => setRevision((value) => value + 1),
+    refresh: () => {
+      retried.current = true;
+      setRevision((value) => value + 1);
+    },
   };
 }

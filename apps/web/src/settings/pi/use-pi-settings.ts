@@ -320,7 +320,11 @@ export function usePiSettings(sessionId: string | undefined, available: boolean)
     loadModel: () => void load(target, field, model, "Model setting loaded."),
     save: () => void change(false),
     clear: () => (dirty ? setConfirm("clear") : void change(true)),
-    revert: () => state && setDraft(draftFor(state)),
+    revert: () => {
+      if (!state) return;
+      setDraft(draftFor(state));
+      announceForeground("Draft reverted.");
+    },
     close: () => {
       if (pending.current) return;
       if (isReading()) invalidateRead();

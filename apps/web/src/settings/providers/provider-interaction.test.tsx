@@ -206,6 +206,7 @@ it("focuses a required key and lets the user show it without accepting blank inp
     );
     expect(container.textContent).toContain("API key is required");
     expect(document.activeElement).toBe(input);
+    expect(announceForeground).toHaveBeenCalledWith("API key is required.");
   } finally {
     await act(async () => root.unmount());
     container.remove();

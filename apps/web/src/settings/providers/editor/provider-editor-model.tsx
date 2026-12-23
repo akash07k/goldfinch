@@ -12,6 +12,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
+import { announceForeground } from "../../../feedback/foreground-announcement";
 import { toastForeground } from "../../../feedback/foreground-toast";
 import { useProviderEditorDirty } from "./provider-editor-dirty";
 import { useProviderEditorFocus } from "./provider-editor-focus";
@@ -106,10 +107,12 @@ export function ProviderEditorModel({
     if (error?.field) document.getElementById(error.field)?.focus();
   }, [error]);
 
-  function invalid(field: string) {
+  function invalid(field: string, description?: string) {
+    const failed = error?.field === field;
     return {
-      "aria-invalid": error?.field === field || undefined,
-      "aria-describedby": error?.field === field ? "model-editor-error" : undefined,
+      "aria-invalid": failed || undefined,
+      "aria-describedby":
+        [description, failed && "model-editor-error"].filter(Boolean).join(" ") || undefined,
     };
   }
 
@@ -198,6 +201,8 @@ export function ProviderEditorModel({
       const message = reason instanceof Error ? reason.message : "Cannot validate the model.";
       setError({ message, field });
       if (!field) toastForeground(message, "error");
+      // Focusing the already focused field would not read its new error.
+      else if (document.activeElement?.id === field) announceForeground(message);
     }
   }
 
@@ -227,7 +232,7 @@ export function ProviderEditorModel({
           <Input
             ref={fixedId ? undefined : first}
             id="model-editor-id"
-            {...invalid("model-editor-id")}
+            {...invalid("model-editor-id", "model-editor-id-description")}
             value={id}
             readOnly={fixedId}
             disabled={saving}
@@ -236,7 +241,9 @@ export function ProviderEditorModel({
               setConfirmed(false);
             }}
           />
-          <FieldDescription>Saved IDs cannot be renamed.</FieldDescription>
+          <FieldDescription id="model-editor-id-description">
+            Saved IDs cannot be renamed.
+          </FieldDescription>
         </Field>
         {collision && (
           <Field orientation="horizontal">
@@ -267,13 +274,13 @@ export function ProviderEditorModel({
           <FieldLabel htmlFor="model-editor-context">Context window</FieldLabel>
           <Input
             id="model-editor-context"
-            {...invalid("model-editor-context")}
+            {...invalid("model-editor-context", "model-editor-context-description")}
             inputMode="numeric"
             value={context}
             disabled={saving}
             onChange={(event) => setContext(event.currentTarget.value)}
           />
-          <FieldDescription>
+          <FieldDescription id="model-editor-context-description">
             This is Pi model metadata; it does not change the server's configured capacity.
           </FieldDescription>
         </Field>
@@ -302,11 +309,11 @@ export function ProviderEditorModel({
             <option value="no">No</option>
           </NativeSelect>
         </Field>
-        <FieldSet>
+        <FieldSet aria-describedby={target === "override" ? "model-input-description" : undefined}>
           <FieldLegend>Input capabilities</FieldLegend>
           {target === "override" && (
             <>
-              <FieldDescription>
+              <FieldDescription id="model-input-description">
                 Unless overridden, input capabilities are inherited from Pi's managed model.
               </FieldDescription>
               <Field orientation="horizontal">
@@ -358,9 +365,9 @@ export function ProviderEditorModel({
             </>
           )}
         </FieldSet>
-        <FieldSet>
+        <FieldSet aria-describedby="model-sampling-description">
           <FieldLegend>Sampling defaults</FieldLegend>
-          <FieldDescription>
+          <FieldDescription id="model-sampling-description">
             Pi applies sampling defaults only to supported OpenAI-compatible APIs. Endpoints may
             reject or ignore them; thinking-level and request values can override them.
           </FieldDescription>

@@ -4,6 +4,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
+import { announceForeground } from "../../feedback/foreground-announcement";
 import {
   parseMcpServerDraft,
   setMcpServerField,
@@ -184,11 +185,12 @@ export function McpServerEditor({
           type="button"
           variant="outline"
           disabled={disabled || !config || !validToolExposure || !tool}
-          onClick={() =>
+          onClick={() => {
             onText(
               setMcpToolExposure(text, tool, toolExposure === "default" ? undefined : toolExposure),
-            )
-          }
+            );
+            announceForeground(`Tool exposure for ${tool} updated in the draft.`);
+          }}
         >
           Apply tool exposure
         </Button>

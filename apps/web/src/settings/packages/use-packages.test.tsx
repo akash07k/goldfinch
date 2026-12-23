@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import { inspectPackages, readPackageOperation, startPackageOperation } from "./package-api";
 import { usePackages } from "./use-packages";
 import { toastForeground } from "../../feedback/foreground-toast";
+import { announceForeground } from "../../feedback/foreground-announcement";
 
 vi.mock("./package-api", () => ({
   inspectPackages: vi.fn(),
@@ -115,9 +116,11 @@ it("ignores an older poll that returns after a new operation starts", async () =
   try {
     await app.render();
     await act(async () => app.state.openDialog());
+    expect(announceForeground).toHaveBeenCalledWith("Package declarations loaded.");
     await act(async () => app.state.setSource("npm:example"));
     await act(async () => vi.advanceTimersByTimeAsync(1000));
     await act(async () => app.state.install());
+    expect(announceForeground).toHaveBeenCalledWith("Package operation started.");
     await act(async () => release(null));
     expect(app.state.operation?.id).toBe("new");
     expect(app.state.operation?.status).toBe("running");

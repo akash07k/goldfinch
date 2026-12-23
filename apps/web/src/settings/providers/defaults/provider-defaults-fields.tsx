@@ -6,6 +6,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { providerSelectClass } from "../provider-interaction";
 import { isRemoteMode } from "../../../platform/http";
 import { BackendProjectFolder } from "../../backend-project-folder";
+import { useRetryFocus } from "../../use-retry-focus";
 
 export type DefaultDraft = { provider: string; model: string };
 export type DefaultTargetMode = "global" | "selected" | "folder";
@@ -55,6 +56,7 @@ export function ProviderDefaultsFields({
   const hasSaved = saved && (saved.provider.source !== "none" || saved.model.source !== "none");
   const providers = [...new Set(state.models.map((model) => model.provider))];
   const models = state.models.filter((model) => model.provider === draft.provider);
+  const keepFocus = useRetryFocus(() => document.getElementById("defaults-provider"));
   return (
     <>
       <FieldGroup>
@@ -92,13 +94,14 @@ export function ProviderDefaultsFields({
               type="button"
               variant="outline"
               aria-keyshortcuts="Alt+B"
+              aria-describedby={desktopAvailable ? undefined : "defaults-folder-unavailable"}
               disabled={disabled || !desktopAvailable || dirty || needsReload}
               onClick={() => onChooseFolder()}
             >
               Choose project folder
             </Button>
             {!desktopAvailable && (
-              <FieldDescription>
+              <FieldDescription id="defaults-folder-unavailable">
                 Project folder selection requires the desktop app.
               </FieldDescription>
             )}
@@ -203,7 +206,15 @@ export function ProviderDefaultsFields({
           Clear saved default
         </Button>
         {dirty && !needsReload && (
-          <Button type="button" variant="outline" disabled={disabled} onClick={onRevert}>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={disabled}
+            onClick={(event) => {
+              keepFocus(event.currentTarget);
+              onRevert();
+            }}
+          >
             Revert draft
           </Button>
         )}

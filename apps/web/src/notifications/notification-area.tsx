@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { announceForeground } from "../feedback/foreground-announcement";
 import type { Connection } from "../platform/foundation";
 import { sessionMessage, sessionNames, sessionReference } from "../sessions/session-names";
 import { modalOpen } from "../sessions/session-shortcuts";
@@ -46,6 +47,13 @@ export function NotificationArea({
   useLayoutEffect(() => {
     if (open) heading.current?.focus();
   }, [open]);
+  // A status region inserted with its text is often not read.
+  useEffect(() => {
+    if (delivery.message) announceForeground(delivery.message);
+  }, [delivery.message]);
+  useEffect(() => {
+    if (backendError) announceForeground(backendError);
+  }, [backendError]);
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (
@@ -90,8 +98,8 @@ export function NotificationArea({
       >
         Notifications{pendingFresh && pending.length ? ` (${pending.length} pending)` : ""}
       </Button>
-      {delivery.message && <p role="status">{delivery.message}</p>}
-      {backendError && <p role="status">{backendError}</p>}
+      {delivery.message && <p>{delivery.message}</p>}
+      {backendError && <p>{backendError}</p>}
       {open && (
         <section
           ref={panel}

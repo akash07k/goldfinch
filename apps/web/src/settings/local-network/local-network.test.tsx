@@ -243,6 +243,7 @@ it("focuses the section heading after a successful status retry", async () => {
     retry.focus();
     await act(async () => retry.click());
     expect(document.activeElement?.textContent).toBe("Local network access");
+    expect(announceForeground).toHaveBeenCalledExactlyOnceWith("Local network access disabled.");
   } finally {
     await act(async () => root.unmount());
     container.remove();

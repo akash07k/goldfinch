@@ -163,7 +163,8 @@ it.each([
     expect(document.activeElement).toBe(input);
     expect(input.getAttribute("aria-invalid")).toBe("true");
     expect(
-      document.getElementById(input.getAttribute("aria-describedby")!)?.textContent,
+      document.getElementById(input.getAttribute("aria-describedby")!.split(" ").at(-1)!)
+        ?.textContent,
     ).toBeTruthy();
   } finally {
     await act(async () => root.unmount());
