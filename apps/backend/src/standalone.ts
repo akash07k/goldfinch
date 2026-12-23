@@ -40,8 +40,6 @@ try {
     if (state.drafts.status === "error") {
       console.error(`Cannot inspect drafts before shutdown: ${state.drafts.message}`);
       process.exitCode = 1;
-    } else if (state.drafts.atRisk) {
-      console.error(`Shutdown requested with ${state.drafts.atRisk} drafts at risk.`);
     }
   } catch (error) {
     shutdownError = error;

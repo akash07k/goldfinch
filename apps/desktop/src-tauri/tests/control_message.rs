@@ -157,7 +157,7 @@ fn accepts_supported_backend_messages() {
 fn accepts_supported_quit_and_startup_messages() {
     assert!(matches!(
         BackendControl::parse(
-            br#"{"type":"quit-state","sessions":[],"drafts":{"status":"ready","atRisk":0},"pendingDeletionShutdown":true}"#
+            br#"{"type":"quit-state","sessions":[],"drafts":{"status":"ready"},"pendingDeletionShutdown":true}"#
         )
         .unwrap(),
         BackendControl::QuitState {
@@ -167,20 +167,20 @@ fn accepts_supported_quit_and_startup_messages() {
     ));
     assert!(matches!(
         BackendControl::parse(
-            br#"{"type":"quit-state","sessions":[],"omitted":{"sessions":180,"queued":90},"drafts":{"status":"ready","atRisk":3}}"#
+            br#"{"type":"quit-state","sessions":[],"omitted":{"sessions":180,"queued":90},"drafts":{"status":"ready"}}"#
         ),
         Ok(BackendControl::QuitState { omitted: Some(omitted), .. })
             if omitted.sessions == 180 && omitted.queued == 90
     ));
     assert_eq!(
         BackendControl::parse(
-            br#"{"type":"quit-state","sessions":[],"drafts":{"status":"ready","atRisk":2}}"#
+            br#"{"type":"quit-state","sessions":[],"drafts":{"status":"ready"}}"#
         )
         .unwrap(),
         BackendControl::QuitState {
             sessions: vec![],
             omitted: None,
-            drafts: QuitDraftState::Ready { at_risk: 2 },
+            drafts: QuitDraftState::Ready {},
             pending_deletion_shutdown: false,
             connected_frontends: 0,
         }
@@ -251,15 +251,15 @@ fn rejects_malformed_known_messages_and_unsupported_values() {
         r#"{"type":"conversation-feedback","feedback":{"kind":"input","sessionId":"s","message":"","completion":false,"speech":true,"sound":true,"soundOrder":"sound-first","soundTheme":""}}"#,
         r#"{"type":"quit-state"}"#,
         r#"{"type":"quit-state","sessions":[]}"#,
-        r#"{"type":"quit-state","sessions":[],"drafts":{"status":"ready","atRisk":-1}}"#,
+        r#"{"type":"quit-state","sessions":[],"drafts":{"status":"ready","extra":true}}"#,
         r#"{"type":"quit-state","sessions":[],"drafts":{"status":"error","message":""}}"#,
-        r#"{"type":"quit-state","sessions":[],"omitted":{"sessions":0,"queued":0},"drafts":{"status":"ready","atRisk":0}}"#,
-        r#"{"type":"quit-state","sessions":[],"omitted":{"sessions":1,"queued":2},"drafts":{"status":"ready","atRisk":0}}"#,
-        r#"{"type":"quit-state","session":null,"drafts":{"status":"ready","atRisk":0}}"#,
-        r#"{"type":"quit-state","sessions":[{"sessionId":"","cwd":"c"}],"drafts":{"status":"ready","atRisk":0}}"#,
-        r#"{"type":"quit-state","sessions":[{"sessionId":"a","cwd":"c","name":null}],"drafts":{"status":"ready","atRisk":0}}"#,
-        r#"{"type":"quit-state","sessions":[{"sessionId":"a","cwd":"c","queued":null}],"drafts":{"status":"ready","atRisk":0}}"#,
-        r#"{"type":"quit-state","sessions":[{"sessionId":"a","cwd":"c","extra":true}],"drafts":{"status":"ready","atRisk":0}}"#,
+        r#"{"type":"quit-state","sessions":[],"omitted":{"sessions":0,"queued":0},"drafts":{"status":"ready"}}"#,
+        r#"{"type":"quit-state","sessions":[],"omitted":{"sessions":1,"queued":2},"drafts":{"status":"ready"}}"#,
+        r#"{"type":"quit-state","session":null,"drafts":{"status":"ready"}}"#,
+        r#"{"type":"quit-state","sessions":[{"sessionId":"","cwd":"c"}],"drafts":{"status":"ready"}}"#,
+        r#"{"type":"quit-state","sessions":[{"sessionId":"a","cwd":"c","name":null}],"drafts":{"status":"ready"}}"#,
+        r#"{"type":"quit-state","sessions":[{"sessionId":"a","cwd":"c","queued":null}],"drafts":{"status":"ready"}}"#,
+        r#"{"type":"quit-state","sessions":[{"sessionId":"a","cwd":"c","extra":true}],"drafts":{"status":"ready"}}"#,
         r#"{"type":"session-deletion-begun","requestId":"1","result":{"status":"ready","token":""}}"#,
         r#"{"type":"session-deletion-finished","requestId":"","result":{"status":"finished"}}"#,
         r#"{"type":"session-deletion-finished","requestId":"1","result":{"status":"error","message":""}}"#,

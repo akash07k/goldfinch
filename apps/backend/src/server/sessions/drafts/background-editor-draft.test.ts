@@ -93,7 +93,7 @@ it("delivers a background extension editor action without backend draft persiste
         .status,
     ).toBe(200);
     expect(first.conversation.prepareQuit()).toEqual([]);
-    expect(await first.prepareDraftQuit()).toBe(0);
+    await expect(first.prepareDraftQuit()).resolves.toBeUndefined();
     first.conversation.cancelQuit();
   } finally {
     try {

@@ -24,6 +24,7 @@ import { createUploads } from "./connection/uploads";
 import { createLocalNetwork } from "./connection/local-network";
 import { localNetworkRoute } from "./connection/local-network-route";
 import { apiOrigin } from "./api-origin";
+import { requireJson } from "./require-json";
 import { beginSessionDeletion } from "./sessions/session-routes";
 import { backendUpdates } from "./backend-updates";
 import type { BackendLogger } from "../diagnostics/logging";
@@ -148,6 +149,7 @@ export async function startFoundationListener(
     localApp.use(
       "/api/local-network",
       apiOrigin(() => endpoint),
+      requireJson,
     );
     localApp.route("/api/local-network", localNetworkRoute(localNetwork));
   }
@@ -298,11 +300,12 @@ export async function startFoundationListener(
       const pendingDeletionShutdown = handler.conversation.hasPendingDeletionShutdown();
       const connectedFrontends = controller.count(performance.now());
       try {
+        await handler.prepareDraftQuit();
         return {
           sessions,
           ...(connectedFrontends ? { connectedFrontends } : {}),
           ...(pendingDeletionShutdown ? { pendingDeletionShutdown: true } : {}),
-          drafts: { status: "ready" as const, atRisk: await handler.prepareDraftQuit() },
+          drafts: { status: "ready" as const },
         };
       } catch (error) {
         return {

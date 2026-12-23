@@ -104,7 +104,7 @@ it("deletes history and permits Quit without processing legacy draft records", a
     expect((await post({ action: "delete-permanently", ...identity, token })).status).toBe(200);
     expect(await Bun.file(sessionFile).exists()).toBe(false);
     app.conversation.prepareQuit();
-    expect(await app.prepareDraftQuit()).toBe(0);
+    await expect(app.prepareDraftQuit()).resolves.toBeUndefined();
     app.conversation.cancelQuit();
   } finally {
     await app.close();

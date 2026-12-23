@@ -5,7 +5,7 @@ use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
     utils::config::WindowConfig,
-    webview::PageLoadEvent,
+    webview::{NewWindowResponse, PageLoadEvent},
 };
 use windows_sys::Win32::UI::{
     Input::KeyboardAndMouse::{MOD_ALT, MOD_NOREPEAT, MOD_SHIFT},
@@ -28,9 +28,8 @@ use crate::{
 mod quit_dialog;
 pub use quit_dialog::{
     active_quit_message, confirm_active_quit, confirm_attachment_quit,
-    confirm_connected_frontends_quit, confirm_draft_quit, confirm_local_draft_quit,
-    confirm_pending_deletion_quit, confirm_stalled_shutdown_force,
-    confirm_unchecked_local_drafts_quit, confirm_unresponsive_quit,
+    confirm_connected_frontends_quit, confirm_local_draft_quit, confirm_pending_deletion_quit,
+    confirm_stalled_shutdown_force, confirm_unchecked_local_drafts_quit, confirm_unresponsive_quit,
     confirm_unresponsive_settlement,
 };
 
@@ -178,34 +177,26 @@ pub fn close_to_tray(window: &tauri::Window, event: &WindowEvent) {
             Ok(window_owner::is_foreground(hwnd.0.addr().cast_signed()))
         })
     {
-        report_failure(&format!("Cannot resume generation sound: {error}"));
+        // A modal box would take focus and raise this event again when closed.
+        bootstrap.feedback().report(
+            "generation-sound-focus",
+            format!("Cannot resume generation sound: {error}"),
+        );
     }
     if window.label() == "main"
         && matches!(event, WindowEvent::Focused(false))
         && let Some(bootstrap) = window.try_state::<Bootstrap>()
         && let Err(error) = bootstrap.feedback().focus_lost()
     {
-        report_failure(&format!("Cannot transfer foreground feedback: {error}"));
+        bootstrap.feedback().report(
+            "foreground-feedback-transfer",
+            format!("Cannot transfer foreground feedback: {error}"),
+        );
     }
     if window.label() == "main"
         && let WindowEvent::CloseRequested { api, .. } = event
     {
         api.prevent_close();
-        if let Some(bootstrap) = window.try_state::<Bootstrap>() {
-            match bootstrap.deletion_active() {
-                Ok(true) => {
-                    if let Err(error) = show_main(window.app_handle()) {
-                        report_failure(&format!("Cannot show the deletion warning: {error}"));
-                    }
-                    return;
-                }
-                Err(error) => {
-                    report_failure(&error.to_string());
-                    return;
-                }
-                Ok(false) => {}
-            }
-        }
         if let Err(error) = window.hide() {
             report_failure(&format!("Cannot hide the window: {error}"));
         } else if let Some(bootstrap) = window.try_state::<Bootstrap>()
@@ -337,7 +328,17 @@ pub fn create_owner_window(
     marker: &str,
 ) -> Result<(), Box<dyn Error>> {
     let handle = app.handle().clone();
+    let link_handle = app.handle().clone();
     let window = WebviewWindowBuilder::from_config(app, config)?
+        // Page links open in the default apps, never in another window of this app.
+        .on_new_window(move |url, _features| {
+            if let Err(error) = frontend::open_link(&url)
+                && let Some(bootstrap) = link_handle.try_state::<Bootstrap>()
+            {
+                bootstrap.feedback().report("open-link", error);
+            }
+            NewWindowResponse::Deny
+        })
         .on_navigation(move |url| {
             if !allow_navigation(&handle, url) {
                 return false;
@@ -430,7 +431,7 @@ pub fn report_failure(detail: &str) {
             ptr::null_mut(),
             message.as_ptr(),
             title.as_ptr(),
-            MB_OK | MB_ICONERROR,
+            MB_OK | MB_ICONERROR | MB_SETFOREGROUND,
         )
     } == 0
     {

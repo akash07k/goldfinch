@@ -65,7 +65,7 @@ it("retries failed deletion cleanup without touching a recreated history file", 
     await unlink(sessionFile);
     expect((await post({ action: "retry-cleanup", token })).status).toBe(200);
     app.conversation.prepareQuit();
-    expect(await app.prepareDraftQuit()).toBe(0);
+    await expect(app.prepareDraftQuit()).resolves.toBeUndefined();
     app.conversation.cancelQuit();
     expect(await createSessionVisits(root).load()).toEqual([]);
     expect(settings.settings.navigation?.pinnedSessions).toEqual([]);

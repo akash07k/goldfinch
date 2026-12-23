@@ -156,7 +156,7 @@ it("retains runtimes and routes pending input after switching sessions", async (
           JSON.stringify({
             type: "quit-state",
             sessions: active,
-            drafts: { status: "ready", atRisk: 0 },
+            drafts: { status: "ready" },
           }),
         ),
       ),

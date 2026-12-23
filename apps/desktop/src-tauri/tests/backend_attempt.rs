@@ -192,7 +192,7 @@ fn launches_the_real_backend_and_observes_graceful_exit() {
                 assert_eq!(state.sessions, Vec::new());
                 assert_eq!(
                     state.drafts,
-                    app_lib::control_message::QuitDraftState::Ready { at_risk: 0 }
+                    app_lib::control_message::QuitDraftState::Ready {}
                 );
                 attempt.cancel_quit().unwrap();
             }

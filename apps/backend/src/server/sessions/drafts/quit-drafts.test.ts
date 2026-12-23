@@ -22,11 +22,11 @@ it("reports retained history conflicts but allows never-sent sessions", async ()
         ? [{ path: sessionFile, kind: "external-change" as const, message: "History unavailable" }]
         : [],
   };
-  expect(await inspectQuitDrafts(conversation)).toBe(0);
+  await expect(inspectQuitDrafts(conversation)).resolves.toBeUndefined();
   conflict = true;
   await rejects(inspectQuitDrafts(conversation), /History unavailable/);
   conflict = false;
-  expect(await inspectQuitDrafts(conversation)).toBe(0);
+  await expect(inspectQuitDrafts(conversation)).resolves.toBeUndefined();
 });
 
 it("does not bypass unfinished editor operations", async () => {

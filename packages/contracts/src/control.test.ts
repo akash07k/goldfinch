@@ -151,9 +151,9 @@ describe("native control messages", () => {
       validateBackendControl({
         type: "quit-state",
         sessions: [],
-        drafts: { status: "ready", atRisk: 2 },
+        drafts: { status: "ready" },
       }),
-    ).toEqual({ type: "quit-state", sessions: [], drafts: { status: "ready", atRisk: 2 } });
+    ).toEqual({ type: "quit-state", sessions: [], drafts: { status: "ready" } });
     expect(
       validateBackendControl({
         type: "quit-state",
@@ -168,7 +168,7 @@ describe("native control messages", () => {
       validateBackendControl({
         type: "quit-state",
         sessions: [],
-        drafts: { status: "ready", atRisk: 0 },
+        drafts: { status: "ready" },
         pendingDeletionShutdown: true,
         connectedFrontends: 2,
       }),
@@ -178,7 +178,7 @@ describe("native control messages", () => {
         type: "quit-state",
         sessions: [],
         omitted: { sessions: 180, queued: 90 },
-        drafts: { status: "ready", atRisk: 3 },
+        drafts: { status: "ready" },
       }),
     ).toMatchObject({ omitted: { sessions: 180, queued: 90 } });
   });
@@ -188,7 +188,7 @@ describe("native control messages", () => {
     {
       type: "quit-state",
       sessions: [],
-      drafts: { status: "ready", atRisk: 0 },
+      drafts: { status: "ready" },
       connectedFrontends: -1,
     },
     { type: "ready", protocolVersion: 2, endpoint: "http://127.0.0.1:42" },
@@ -199,35 +199,34 @@ describe("native control messages", () => {
     { type: "startup-failure", kind: "unknown", message: "failure" },
     { type: "log-level", debug: "yes" },
     { type: "quit-state", sessions: [] },
-    { type: "quit-state", sessions: [], drafts: { status: "ready", atRisk: -1 } },
     { type: "quit-state", sessions: [], drafts: { status: "error", message: "" } },
     {
       type: "quit-state",
       sessions: [],
       omitted: { sessions: 1, queued: 2 },
-      drafts: { status: "ready", atRisk: 0 },
+      drafts: { status: "ready" },
     },
     {
       type: "quit-state",
       sessions: [],
-      drafts: { status: "ready", atRisk: 0 },
+      drafts: { status: "ready" },
       pendingDeletionShutdown: "yes",
     },
-    { type: "quit-state", session: null, drafts: { status: "ready", atRisk: 0 } },
+    { type: "quit-state", session: null, drafts: { status: "ready" } },
     {
       type: "quit-state",
       sessions: [{ sessionId: "a", cwd: "c", name: null }],
-      drafts: { status: "ready", atRisk: 0 },
+      drafts: { status: "ready" },
     },
     {
       type: "quit-state",
       sessions: [{ sessionId: "a", cwd: "c", queued: null }],
-      drafts: { status: "ready", atRisk: 0 },
+      drafts: { status: "ready" },
     },
     {
       type: "quit-state",
       sessions: [{ sessionId: "", cwd: "c" }],
-      drafts: { status: "ready", atRisk: 0 },
+      drafts: { status: "ready" },
     },
     { type: "session-deletion-begun", requestId: "1", result: { status: "ready", token: "" } },
     { type: "session-deletion-finished", requestId: "", result: { status: "finished" } },

@@ -72,7 +72,7 @@ describe("owned backend lifecycle", () => {
     const state = {
       type: "quit-state" as const,
       sessions: [session],
-      drafts: { status: "ready" as const, atRisk: 0 },
+      drafts: { status: "ready" as const },
     };
     const base = Buffer.byteLength(JSON.stringify(state), "utf8");
     session.name = "x".repeat(16 * 1024 - base);
@@ -117,7 +117,7 @@ describe("owned backend lifecycle", () => {
         debug: false,
         async prepareQuit() {
           paused = true;
-          return { sessions, drafts: { status: "ready" as const, atRisk: 3 } };
+          return { sessions, drafts: { status: "ready" as const } };
         },
         cancelQuit() {
           paused = false;
@@ -145,7 +145,7 @@ describe("owned backend lifecycle", () => {
           throw new Error("Backend stopped before Quit confirmation");
         }),
       ]);
-      expect(state.drafts).toEqual({ status: "ready", atRisk: 3 });
+      expect(state.drafts).toEqual({ status: "ready" });
       expect(state.sessions.length).toBeLessThan(sessions.length);
       expect(state).toMatchObject({
         omitted: {
@@ -401,7 +401,7 @@ describe("owned backend lifecycle", () => {
             { sessionId: "session", cwd: "project" },
             { sessionId: "second", cwd: "project", name: "Second" },
           ],
-          drafts: { status: "ready" as const, atRisk: 2 },
+          drafts: { status: "ready" as const },
           pendingDeletionShutdown: true,
         };
       },
@@ -422,7 +422,7 @@ describe("owned backend lifecycle", () => {
         { sessionId: "session", cwd: "project" },
         { sessionId: "second", cwd: "project", name: "Second" },
       ],
-      drafts: { status: "ready", atRisk: 2 },
+      drafts: { status: "ready" },
       pendingDeletionShutdown: true,
     });
     test.input.write(frame({ type: "cancel-quit" }));

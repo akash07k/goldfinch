@@ -103,20 +103,6 @@ pub fn confirm_unchecked_local_drafts_quit(app: &AppHandle) -> io::Result<bool> 
     )
 }
 
-/// Asks whether to quit despite unsent drafts at risk.
-///
-/// # Errors
-///
-/// Returns an error if the confirmation cannot be displayed.
-pub fn confirm_draft_quit(app: &AppHandle, at_risk: u32) -> io::Result<bool> {
-    confirm_quit_warning(
-        app,
-        &format!(
-            "{at_risk} other unsent draft(s) may not be restored after restart. Only the most recently visited unsent draft is guaranteed to be restored.\n\nQuit Goldfinch anyway?"
-        ),
-    )
-}
-
 /// Asks whether to quit when local drafts may require manual recovery.
 ///
 /// # Errors

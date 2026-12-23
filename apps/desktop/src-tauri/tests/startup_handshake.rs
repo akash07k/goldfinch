@@ -18,7 +18,7 @@ fn quit_state() -> BackendControl {
     BackendControl::QuitState {
         sessions: vec![],
         omitted: None,
-        drafts: QuitDraftState::Ready { at_risk: 0 },
+        drafts: QuitDraftState::Ready {},
         pending_deletion_shutdown: false,
         connected_frontends: 2,
     }
@@ -196,7 +196,7 @@ fn owner_must_be_held_before_start_and_readiness() {
         HandshakeAction::QuitState(QuitState {
             sessions: vec![],
             omitted: None,
-            drafts: QuitDraftState::Ready { at_risk: 0 },
+            drafts: QuitDraftState::Ready {},
             pending_deletion_shutdown: false,
             connected_frontends: 2,
         })

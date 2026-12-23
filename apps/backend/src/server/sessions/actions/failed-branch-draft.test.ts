@@ -81,7 +81,7 @@ it("makes a failed branch's extension editor action available to the frontend", 
     expect((await loadSelection(root))?.draft).toBe("Source draft");
     expect((await post("open", { cwd, sessionFile: sourceFile })).status).toBe(202);
     expect((await loadSelection(root))?.draft).toBe("Source draft");
-    expect(await app.prepareDraftQuit()).toBe(0);
+    await expect(app.prepareDraftQuit()).resolves.toBeUndefined();
   } finally {
     await app.close();
   }

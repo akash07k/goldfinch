@@ -294,7 +294,7 @@ it("leaves frontend draft counting to the client and preserves state when Quit i
     expect((await app.open(cwd)).status).toBe(202);
     await waitReady(app.instance);
     expect(app.instance.conversation.prepareQuit()).toEqual([]);
-    expect(await app.instance.prepareDraftQuit()).toBe(0);
+    await expect(app.instance.prepareDraftQuit()).resolves.toBeUndefined();
     app.instance.conversation.cancelQuit();
     expect((await app.open(cwd, first.sessionFile!)).status).toBe(202);
     expect((await waitReady(app.instance)).sessionId).toBe(first.sessionId);

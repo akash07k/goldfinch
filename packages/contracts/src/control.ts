@@ -95,13 +95,7 @@ export const backendControlSchema = Type.Union([
         ),
       ),
       drafts: Type.Union([
-        Type.Object(
-          {
-            status: Type.Literal("ready"),
-            atRisk: Type.Integer({ minimum: 0, maximum: 4294967295 }),
-          },
-          options,
-        ),
+        Type.Object({ status: Type.Literal("ready") }, options),
         Type.Object({ status: Type.Literal("error"), message: text }, options),
       ]),
     },

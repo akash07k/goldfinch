@@ -272,19 +272,15 @@ fn check_and_confirm_quit(app: &AppHandle, runtime: &DesktopRuntime) -> io::Resu
         }
         Err(error) => return Err(error),
     };
-    let at_risk = match state.drafts {
-        crate::control_message::QuitDraftState::Ready { at_risk } => at_risk,
-        crate::control_message::QuitDraftState::Error { message } => {
-            let detail =
-                format!("Cannot check drafts or session history. Quit canceled.\n\n{message}");
-            return match runtime.cancel_quit() {
-                Ok(()) => Err(io::Error::other(detail)),
-                Err(error) => Err(io::Error::other(format!(
-                    "{detail}; cannot restore conversation admission: {error}"
-                ))),
-            };
-        }
-    };
+    if let crate::control_message::QuitDraftState::Error { message } = state.drafts {
+        let detail = format!("Cannot check drafts or session history. Quit canceled.\n\n{message}");
+        return match runtime.cancel_quit() {
+            Ok(()) => Err(io::Error::other(detail)),
+            Err(error) => Err(io::Error::other(format!(
+                "{detail}; cannot restore conversation admission: {error}"
+            ))),
+        };
+    }
     let confirm = || -> io::Result<bool> {
         if state.connected_frontends > 0
             && !crate::desktop_startup::confirm_connected_frontends_quit(
@@ -306,9 +302,6 @@ fn check_and_confirm_quit(app: &AppHandle, runtime: &DesktopRuntime) -> io::Resu
                 state.omitted.as_ref(),
             )?
         {
-            return Ok(false);
-        }
-        if at_risk > 0 && !crate::desktop_startup::confirm_draft_quit(app, at_risk)? {
             return Ok(false);
         }
         Ok(true)

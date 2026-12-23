@@ -76,7 +76,7 @@ it("does not recover a handoff draft from the backend after a normal quit", asyn
     expect(existsSync(destinationFile)).toBe(false);
     expect(first.instance.conversation.snapshot().session?.sessionId).toBe(session.sessionId);
     expect(first.instance.conversation.prepareQuit()).toEqual([]);
-    expect(await first.instance.prepareDraftQuit()).toBe(0);
+    await expect(first.instance.prepareDraftQuit()).resolves.toBeUndefined();
   } finally {
     await first.instance.close();
   }

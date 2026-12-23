@@ -50,7 +50,7 @@ pub enum BackendControl {
         /// Counts omitted from the session list, if any.
         #[serde(default)]
         omitted: Option<QuitOmitted>,
-        /// Status of drafts at risk during shutdown.
+        /// Status of the backend draft and history check.
         drafts: QuitDraftState,
         /// Whether shutdown is waiting for session deletion.
         #[serde(default, rename = "pendingDeletionShutdown")]
@@ -137,11 +137,7 @@ pub struct QuitOmitted {
 #[serde(tag = "status", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum QuitDraftState {
     /// Draft information is available.
-    Ready {
-        /// Number of drafts at risk.
-        #[serde(rename = "atRisk")]
-        at_risk: u32,
-    },
+    Ready {},
     /// Draft status could not be determined.
     Error {
         /// Description of the error.
@@ -340,7 +336,7 @@ impl BackendControl {
                     .as_ref()
                     .is_none_or(|value| value.sessions > 0 && value.queued <= value.sessions)
                     && match drafts {
-                        QuitDraftState::Ready { .. } => true,
+                        QuitDraftState::Ready {} => true,
                         QuitDraftState::Error { message } => !message.is_empty(),
                     }
             }

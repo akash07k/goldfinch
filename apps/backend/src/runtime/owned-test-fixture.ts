@@ -17,7 +17,7 @@ export const start: Extract<ParentControl, { type: "start" }> = {
   appVersion: "0.1.0",
 };
 export const idleQuit = {
-  prepareQuit: async () => ({ sessions: [], drafts: { status: "ready" as const, atRisk: 0 } }),
+  prepareQuit: async () => ({ sessions: [], drafts: { status: "ready" as const } }),
   cancelQuit: () => {},
   beginDeletion: () => {
     throw new Error("Unexpected session deletion");

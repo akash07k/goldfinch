@@ -211,7 +211,7 @@ describe("foundation listener", () => {
     try {
       expect(await listener.prepareQuit()).toEqual({
         sessions: [],
-        drafts: { status: "ready", atRisk: 0 },
+        drafts: { status: "ready" },
       });
       listener.cancelQuit();
       const path = join(root, "unsent-draft.toml");
@@ -220,7 +220,7 @@ describe("foundation listener", () => {
       await writeFile(recoveryPath, "{invalid");
       expect(await listener.prepareQuit()).toEqual({
         sessions: [],
-        drafts: { status: "ready", atRisk: 0 },
+        drafts: { status: "ready" },
       });
       listener.cancelQuit();
       expect(await readFile(path, "utf8")).toBe("invalid = [");
