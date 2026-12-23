@@ -1,22 +1,24 @@
-import { Type, type Static } from "@sinclair/typebox";
-import { Value } from "@sinclair/typebox/value";
+import { Type, type Static } from "typebox";
+import { Value } from "../schema-value.js";
 
 const strict = { additionalProperties: false };
 const id = Type.String({ minLength: 1 });
 const method = Type.Union([Type.Literal("api_key"), Type.Literal("oauth")]);
+const inputPrompt = <const PromptType extends string>(type: PromptType) =>
+  Type.Object(
+    {
+      type: Type.Literal(type),
+      id,
+      message: Type.String(),
+      placeholder: Type.Optional(Type.String()),
+      required: Type.Optional(Type.Boolean()),
+    },
+    strict,
+  );
 const prompt = Type.Union([
-  ...(["text", "secret", "manual_code"] as const).map((type) =>
-    Type.Object(
-      {
-        type: Type.Literal(type),
-        id,
-        message: Type.String(),
-        placeholder: Type.Optional(Type.String()),
-        required: Type.Optional(Type.Boolean()),
-      },
-      strict,
-    ),
-  ),
+  inputPrompt("text"),
+  inputPrompt("secret"),
+  inputPrompt("manual_code"),
   Type.Object(
     {
       type: Type.Literal("select"),

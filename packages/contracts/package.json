@@ -19,7 +19,7 @@
     "check": "vp check"
   },
   "dependencies": {
-    "@sinclair/typebox": "0.34.52"
+    "typebox": "1.4.12"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

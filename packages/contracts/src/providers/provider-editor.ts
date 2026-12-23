@@ -1,5 +1,5 @@
-import { Type, type Static } from "@sinclair/typebox";
-import { Value } from "@sinclair/typebox/value";
+import { Type, type Static } from "typebox";
+import { Value } from "../schema-value.js";
 import { json } from "../json.js";
 
 const strict = { additionalProperties: false };
@@ -8,38 +8,34 @@ const optionalText = Type.Union([Type.String(), Type.Null()]);
 const optionalInteger = Type.Union([Type.Integer({ minimum: 1 }), Type.Null()]);
 const optionalBoolean = Type.Union([Type.Boolean(), Type.Null()]);
 const providerFields = Type.Partial(
-  Type.Object(
-    {
-      name: optionalText,
-      baseUrl: optionalText,
-      api: Type.Union([
-        Type.Literal("openai-completions"),
-        Type.Literal("openai-responses"),
-        Type.Literal("anthropic-messages"),
-        Type.Literal("google-generative-ai"),
-        Type.Null(),
-      ]),
-      apiKey: optionalText,
-      headers: Type.Union([Type.Record(Type.String(), Type.String()), Type.Null()]),
-      authHeader: optionalBoolean,
-    },
-    strict,
-  ),
+  Type.Object({
+    name: optionalText,
+    baseUrl: optionalText,
+    api: Type.Union([
+      Type.Literal("openai-completions"),
+      Type.Literal("openai-responses"),
+      Type.Literal("anthropic-messages"),
+      Type.Literal("google-generative-ai"),
+      Type.Null(),
+    ]),
+    apiKey: optionalText,
+    headers: Type.Union([Type.Record(Type.String(), Type.String()), Type.Null()]),
+    authHeader: optionalBoolean,
+  }),
+  strict,
 );
 const modelFields = Type.Partial(
-  Type.Object(
-    {
-      name: optionalText,
-      contextWindow: optionalInteger,
-      maxTokens: optionalInteger,
-      reasoning: optionalBoolean,
-      input: Type.Union([
-        Type.Array(Type.Union([Type.Literal("text"), Type.Literal("image")]), { minItems: 1 }),
-        Type.Null(),
-      ]),
-    },
-    strict,
-  ),
+  Type.Object({
+    name: optionalText,
+    contextWindow: optionalInteger,
+    maxTokens: optionalInteger,
+    reasoning: optionalBoolean,
+    input: Type.Union([
+      Type.Array(Type.Union([Type.Literal("text"), Type.Literal("image")]), { minItems: 1 }),
+      Type.Null(),
+    ]),
+  }),
+  strict,
 );
 const sampling = Type.Object(
   { set: Type.Record(Type.String({ minLength: 1 }), json), remove: Type.Array(id) },

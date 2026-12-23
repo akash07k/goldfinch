@@ -1,7 +1,7 @@
-import { Type, type Static } from "@sinclair/typebox";
-import { ValueErrorType } from "@sinclair/typebox/errors";
-import { Value } from "@sinclair/typebox/value";
+import { Type, type Static } from "typebox";
+import { Value } from "../schema-value.js";
 import { sessionVisitSchema } from "../conversation/conversation.js";
+import { firstSchemaError } from "../schema-error.js";
 
 export const composerSendKeySchema = Type.Union([
   Type.Literal("enter"),
@@ -17,62 +17,57 @@ export const questionPresentationSchema = Type.Union([
 export type QuestionPresentation = Static<typeof questionPresentationSchema>;
 
 export const readingSettingsSchema = Type.Partial(
-  Type.Object(
-    {
-      previewMode: Type.Union([Type.Literal("words"), Type.Literal("full")]),
-      previewTime: Type.Union([Type.Literal("relative"), Type.Literal("clock")]),
-      previewClockWithRelative: Type.Boolean(),
-      previewClockExcludeRecent: Type.Boolean(),
-      previewClockRecentHours: Type.Number({ exclusiveMinimum: 0 }),
-      previewWordLimit: Type.Integer({ minimum: 1 }),
-      announceWordCount: Type.Boolean(),
-      transcriptLoadSize: Type.Integer({ minimum: 1 }),
-      respectPiReasoningVisibility: Type.Boolean(),
-      headingLevels: Type.Union([Type.Literal("nested"), Type.Literal("authored")]),
-      doublePressIntervalMs: Type.Number({ exclusiveMinimum: 0 }),
-    },
-    { additionalProperties: false },
-  ),
+  Type.Object({
+    previewMode: Type.Union([Type.Literal("words"), Type.Literal("full")]),
+    previewTime: Type.Union([Type.Literal("relative"), Type.Literal("clock")]),
+    previewClockWithRelative: Type.Boolean(),
+    previewClockExcludeRecent: Type.Boolean(),
+    previewClockRecentHours: Type.Number({ exclusiveMinimum: 0 }),
+    previewWordLimit: Type.Integer({ minimum: 1 }),
+    announceWordCount: Type.Boolean(),
+    transcriptLoadSize: Type.Integer({ minimum: 1 }),
+    respectPiReasoningVisibility: Type.Boolean(),
+    headingLevels: Type.Union([Type.Literal("nested"), Type.Literal("authored")]),
+    doublePressIntervalMs: Type.Number({ exclusiveMinimum: 0 }),
+  }),
+  { additionalProperties: false },
 );
 export type ReadingSettings = Static<typeof readingSettingsSchema>;
 
 const eventFeedbackSchema = Type.Partial(
-  Type.Object({ speech: Type.Boolean(), sound: Type.Boolean() }, { additionalProperties: false }),
+  Type.Object({ speech: Type.Boolean(), sound: Type.Boolean() }),
+  { additionalProperties: false },
 );
 const feedbackEventsSchema = Type.Partial(
-  Type.Object(
-    {
-      submission: eventFeedbackSchema,
-      thinking: eventFeedbackSchema,
-      tools: eventFeedbackSchema,
-      toolInterrupted: eventFeedbackSchema,
-      queue: eventFeedbackSchema,
-      completion: eventFeedbackSchema,
-      error: eventFeedbackSchema,
-      input: eventFeedbackSchema,
-    },
-    { additionalProperties: false },
-  ),
+  Type.Object({
+    submission: eventFeedbackSchema,
+    thinking: eventFeedbackSchema,
+    tools: eventFeedbackSchema,
+    toolInterrupted: eventFeedbackSchema,
+    queue: eventFeedbackSchema,
+    completion: eventFeedbackSchema,
+    error: eventFeedbackSchema,
+    input: eventFeedbackSchema,
+  }),
+  { additionalProperties: false },
 );
 export const maxGenerationSoundPauseMs = 20_000;
 export const feedbackSettingsSchema = Type.Partial(
-  Type.Object(
-    {
-      events: feedbackEventsSchema,
-      periodicStatus: Type.Boolean(),
-      periodicIntervalSeconds: Type.Number({ exclusiveMinimum: 0 }),
-      typingSound: Type.Boolean(),
-      generationSoundPauseMs: Type.Integer({ minimum: 0, maximum: maxGenerationSoundPauseMs }),
-      inputCountdown: Type.Boolean(),
-      inputWarningSeconds: Type.Array(
-        Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
-        { uniqueItems: true },
-      ),
-      soundOrder: Type.Union([Type.Literal("sound-first"), Type.Literal("simultaneous")]),
-      soundTheme: Type.String(),
-    },
-    { additionalProperties: false },
-  ),
+  Type.Object({
+    events: feedbackEventsSchema,
+    periodicStatus: Type.Boolean(),
+    periodicIntervalSeconds: Type.Number({ exclusiveMinimum: 0 }),
+    typingSound: Type.Boolean(),
+    generationSoundPauseMs: Type.Integer({ minimum: 0, maximum: maxGenerationSoundPauseMs }),
+    inputCountdown: Type.Boolean(),
+    inputWarningSeconds: Type.Array(
+      Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
+      { uniqueItems: true },
+    ),
+    soundOrder: Type.Union([Type.Literal("sound-first"), Type.Literal("simultaneous")]),
+    soundTheme: Type.String(),
+  }),
+  { additionalProperties: false },
 );
 export type FeedbackSettings = Static<typeof feedbackSettingsSchema>;
 
@@ -242,11 +237,11 @@ export class SettingsValidationError extends Error {
 
 export function validateSettings(value: unknown): Settings {
   if (Value.Check(settingsSchema, value)) return value;
-  const error = Value.Errors(settingsSchema, value).First();
+  const error = firstSchemaError(settingsSchema, value);
   const reason =
-    error?.type === ValueErrorType.ObjectAdditionalProperties
+    error?.keyword === "boolean"
       ? "The settings file contains an unsupported key."
-      : error?.type === ValueErrorType.Literal && error.path === "/schemaVersion"
+      : error?.path === "/schemaVersion"
         ? "The settings file has an unsupported version."
         : "The settings file contains an invalid value or a missing required setting.";
   throw new SettingsValidationError(

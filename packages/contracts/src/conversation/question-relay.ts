@@ -1,4 +1,4 @@
-import { Type } from "@sinclair/typebox";
+import { Type } from "typebox";
 import { questionFormSubmissionSchema } from "./question-form.js";
 
 const identity = Type.String({ minLength: 1 });

@@ -1,5 +1,5 @@
-import { Type, type Static } from "@sinclair/typebox";
-import { Value } from "@sinclair/typebox/value";
+import { Type, type Static } from "typebox";
+import { Value } from "../schema-value.js";
 
 const fieldMetadata = {
   title: Type.Optional(Type.String()),
@@ -139,6 +139,9 @@ export const questionFormAnswerSchema = Type.Union([
   ),
 ]);
 
+const outcomeOnly = <const Outcome extends string>(outcome: Outcome) =>
+  Type.Object({ outcome: Type.Literal(outcome) }, objectOptions);
+
 export const questionFormResponseSchema = Type.Union([
   Type.Object(
     {
@@ -151,9 +154,9 @@ export const questionFormResponseSchema = Type.Union([
     },
     objectOptions,
   ),
-  ...(["declined", "cancelled", "interrupted"] as const).map((outcome) =>
-    Type.Object({ outcome: Type.Literal(outcome) }, objectOptions),
-  ),
+  outcomeOnly("declined"),
+  outcomeOnly("cancelled"),
+  outcomeOnly("interrupted"),
 ]);
 
 export const questionFormRequestSchema = Type.Object(

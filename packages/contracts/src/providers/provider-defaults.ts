@@ -1,5 +1,5 @@
-import { Type, type Static, type TSchema } from "@sinclair/typebox";
-import { Value } from "@sinclair/typebox/value";
+import { Type, type Static, type TSchema } from "typebox";
+import { Value } from "../schema-value.js";
 
 const strict = { additionalProperties: false };
 const text = Type.String({ minLength: 1 });

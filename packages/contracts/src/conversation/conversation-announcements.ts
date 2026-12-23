@@ -1,4 +1,4 @@
-import { Type, type Static } from "@sinclair/typebox";
+import { Type, type Static } from "typebox";
 import type { ConversationEvent } from "./conversation.js";
 import { resolveFeedbackSettings, type FeedbackSettings } from "../settings/settings.js";
 

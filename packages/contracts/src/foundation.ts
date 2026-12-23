@@ -1,5 +1,6 @@
-import { Type, type Static } from "@sinclair/typebox";
-import { Value } from "@sinclair/typebox/value";
+import { Type, type Static } from "typebox";
+import { Value } from "./schema-value.js";
+import { firstSchemaError } from "./schema-error.js";
 import {
   composerBusySendSchema,
   composerSendKeySchema,
@@ -79,7 +80,7 @@ export type DebugActionResult = Static<typeof debugActionResultSchema>;
 
 export function validateFoundationStateEvent(value: unknown): FoundationStateEvent {
   if (Value.Check(foundationStateEventSchema, value)) return value;
-  const error = Value.Errors(foundationStateEventSchema, value).First();
+  const error = firstSchemaError(foundationStateEventSchema, value);
   throw new Error(`${error?.path || "/"}: ${error?.message || "Invalid foundation state"}`);
 }
 

@@ -1,5 +1,5 @@
-import { Type, type Static } from "@sinclair/typebox";
-import { Value } from "@sinclair/typebox/value";
+import { Type, type Static } from "typebox";
+import { Value } from "../schema-value.js";
 
 const strict = { additionalProperties: false };
 const modelStatus = Type.Union([

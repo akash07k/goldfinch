@@ -1,5 +1,6 @@
-import { Type, type Static } from "@sinclair/typebox";
-import { Value } from "@sinclair/typebox/value";
+import { Type, type Static } from "typebox";
+import { Value } from "../schema-value.js";
+import { firstSchemaError } from "../schema-error.js";
 import { validateQuestionForm, type QuestionFormField } from "./question-form.js";
 
 const optionSchema = Type.Object(
@@ -85,7 +86,7 @@ export function prepareQuestionToolArguments(value: unknown): QuestionToolArgume
         }
       : value;
   if (!Value.Check(questionToolSchema, prepared)) {
-    const error = Value.Errors(questionToolSchema, prepared).First();
+    const error = firstSchemaError(questionToolSchema, prepared);
     throw new Error(
       error
         ? `Invalid question tool arguments. ${error.path || "/"}: ${error.message}`

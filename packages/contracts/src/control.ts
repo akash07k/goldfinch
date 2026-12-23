@@ -1,6 +1,7 @@
-import { Type, type Static, type TSchema } from "@sinclair/typebox";
-import { Value } from "@sinclair/typebox/value";
+import { Type, type Static, type TSchema } from "typebox";
+import { Value } from "./schema-value.js";
 import { classifiedFeedbackSchema } from "./conversation/conversation-announcements.js";
+import { firstSchemaError } from "./schema-error.js";
 
 const text = Type.String({ minLength: 1 });
 const options = { additionalProperties: false };
@@ -160,7 +161,7 @@ export type BackendControl = Static<typeof backendControlSchema>;
 
 function validate<T extends TSchema>(schema: T, value: unknown): Static<T> {
   if (Value.Check(schema, value)) return value;
-  const error = Value.Errors(schema, value).First();
+  const error = firstSchemaError(schema, value);
   throw new Error(`${error?.path || "/"}: ${error?.message || "Invalid control message"}`);
 }
 

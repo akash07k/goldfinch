@@ -1,5 +1,5 @@
-import { Type, type Static } from "@sinclair/typebox";
-import { Value } from "@sinclair/typebox/value";
+import { Type, type Static } from "typebox";
+import { Value } from "../schema-value.js";
 
 export const sessionPathsRequestSchema = Type.Object(
   { sessionId: Type.String({ minLength: 1 }), prefix: Type.String() },
