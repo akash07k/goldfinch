@@ -8,11 +8,12 @@ management, and optional remote frontends.
 ## Install
 
 Goldfinch targets Windows x64. It requires the Microsoft Edge WebView2 Runtime
-and the x64 Visual C++ v14 Redistributable. Download a portable package from
-the project's [releases](https://github.com/akash07k/goldfinch/releases),
-extract the complete archive, and run `Goldfinch.exe`. No installer or
-separate Pi, Bun, or Node installation is required. Some Pi tools and
-extensions need additional system tools.
+and the x64 Visual C++ v14 Redistributable. Download
+`Goldfinch-win-Portable.zip` from the project's
+[releases](https://github.com/akash07k/goldfinch/releases), extract the
+complete archive, and run `Goldfinch.exe`. No installer or separate Pi, Bun,
+or Node installation is required. Some Pi tools and extensions need additional
+system tools.
 
 Packages are unsigned. Windows may show a SmartScreen or publisher warning.
 Verify that you obtained the package from the intended release before running
@@ -38,7 +39,7 @@ accessibility, providers, remote connections, and data storage.
 Open **Updates** in the toolbar for desktop and connected backend update
 options. Velopack portable packages offer separate **Check for updates**,
 **Download update**, and **Install and restart** actions. Updates use public
-GitHub Releases without a GitHub account. The regular portable package uses
+GitHub Releases without a GitHub account. A package built from source uses
 manual replacement. Back up `data`, quit Goldfinch, and replace the complete
 package rather than mixing files from different builds. See the
 [update and recovery guide](docs/user-guide.md#velopack-updates).

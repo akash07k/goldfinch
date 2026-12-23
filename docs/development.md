@@ -176,8 +176,11 @@ CI checks before packaging. It inspects the artifacts, validates the draft
 notes, assets, and feed, and publishes the release only after those steps
 succeed. Runs for the same tag
 are serialized. Do not edit or publish a draft while its run is active:
-GitHub's checks and mutations are not atomic. A failed draft can be reused by
-rerunning the workflow. For a later release, the eligible previous full package
+GitHub's checks and mutations are not atomic. If publishing fails, use
+**Re-run failed jobs** so that publishing reuses the packages already built.
+Re-running all jobs rebuilds them, and publication stops if the draft holds
+different or incomplete assets; delete those assets or the draft before
+retrying. For a later release, the eligible previous full package
 is downloaded for delta creation and validation, but is not uploaded again.
 Packages are unsigned.
 

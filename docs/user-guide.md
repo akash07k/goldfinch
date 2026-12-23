@@ -975,8 +975,12 @@ Install or update the [x64 Visual C++ Redistributable](https://aka.ms/vc14/vc_re
 to a version at least as recent as the MSVC build tools used for the package.
 These runtimes are serviced separately from the portable Goldfinch files.
 
-Run `dist\portable\Goldfinch\Goldfinch.exe`. The package does not use a
-development server or a Bun executable from PATH. Its main contents are:
+Releases provide `Goldfinch-win-Portable.zip`, a Velopack portable package
+that can update itself. Extract all of it and run its `Goldfinch.exe`. The
+application files below are in its `current` directory, and `data` is beside
+that directory. A source build produces the same files, without the updater, in
+`dist\portable\Goldfinch`. The package does not use a development server or a
+Bun executable from PATH. Its main contents are:
 
 ```text
 Goldfinch.exe       native shell and embedded frontend and startup pages
