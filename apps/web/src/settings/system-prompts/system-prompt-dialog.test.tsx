@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../test-support/unavailable";
 import { announceForeground } from "../../feedback/foreground-announcement";
 import { toastForeground } from "../../feedback/foreground-toast";
 import { HttpError } from "../../platform/http";
@@ -122,7 +123,7 @@ it("keeps a draft when the write outcome is uncertain and blocks quitting", asyn
     });
     await act(async () => button("Save prompt").click());
     expect(text.value).toBe("Unsaved");
-    expect(button("Save prompt").disabled).toBe(true);
+    expect(unavailable(button("Save prompt"))).toBe(true);
     expect(document.body.textContent).toContain("The outcome is unconfirmed");
     await act(async () => {
       window.dispatchEvent(new CustomEvent("goldfinch:prepare-quit", { detail: "quit-1" }));
@@ -251,10 +252,10 @@ it("loads project files for the selected session and protects drafts when it cha
     await act(async () => root.render(<SystemPromptDialog available sessionId="second" />));
     expect(text.value).toBe("project draft");
     expect(document.body.textContent).toContain("selected conversation changed");
-    expect(button("Save prompt").disabled).toBe(true);
-    expect(scope.disabled).toBe(true);
+    expect(unavailable(button("Save prompt"))).toBe(true);
+    expect(unavailable(scope)).toBe(true);
     await act(async () => root.render(<SystemPromptDialog available={false} sessionId="second" />));
-    expect(text.disabled).toBe(false);
+    expect(unavailable(text)).toBe(false);
     expect(document.body.textContent).toContain("Reconnect before changing prompt files");
   } finally {
     await act(async () => root.unmount());
@@ -289,7 +290,7 @@ it("keeps the file selectors usable while loading and lets a newer choice win", 
         file.dispatchEvent(new Event("change", { bubbles: true }));
       });
     await choose("append");
-    expect(file.disabled).toBe(false);
+    expect(unavailable(file)).toBe(false);
     expect(file.value).toBe("append");
     await choose("replacement");
     expect(file.value).toBe("replacement");
@@ -332,7 +333,7 @@ it("preserves the draft when saving succeeds but reloading the file fails", asyn
     });
     await act(async () => button("Save prompt").click());
     expect(text.value).toBe("saved draft");
-    expect(button("Save prompt").disabled).toBe(true);
+    expect(unavailable(button("Save prompt"))).toBe(true);
     expect(document.body.textContent).toContain(
       "The change succeeded, but the file could not be reloaded.",
     );
@@ -421,7 +422,7 @@ it.each(["button", "Escape"] as const)(
       await act(async () => root.render(<SystemPromptDialog available />));
       await act(async () => button("Edit system prompts").click());
       if (method === "button") {
-        expect(button("Close prompt editor").disabled).toBe(false);
+        expect(unavailable(button("Close prompt editor"))).toBe(false);
         await act(async () => button("Close prompt editor").click());
       } else {
         await act(async () =>
@@ -533,7 +534,7 @@ it("keeps the editor open while a save and its reload are pending", async () => 
       text.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () => button("Save prompt").click());
-    expect(button("Close prompt editor").disabled).toBe(true);
+    expect(unavailable(button("Close prompt editor"))).toBe(true);
     await act(async () =>
       text.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
@@ -541,9 +542,9 @@ it("keeps the editor open while a save and its reload are pending", async () => 
     );
     expect(document.querySelector('[role="dialog"]')).toBeTruthy();
     await act(async () => finishSave());
-    expect(button("Close prompt editor").disabled).toBe(true);
+    expect(unavailable(button("Close prompt editor"))).toBe(true);
     await act(async () => finishReload({ ...snapshot, revision: "b", content: "draft" }));
-    expect(button("Close prompt editor").disabled).toBe(false);
+    expect(unavailable(button("Close prompt editor"))).toBe(false);
   } finally {
     await act(async () => root.unmount());
     element.remove();

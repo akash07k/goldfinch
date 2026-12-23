@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../../test-support/unavailable";
 import { installQuitDraftBridge } from "../../../platform/quit-draft";
 import { toastForeground } from "../../../feedback/foreground-toast";
 import {
@@ -111,9 +112,9 @@ it("pauses a clean provider editor during Quit and resumes it on cancellation", 
   try {
     await app.quit("clean");
     expect(app.reply).toHaveBeenCalledWith("clean", null, []);
-    expect(app.input.disabled).toBe(true);
+    expect(unavailable(app.input)).toBe(true);
     await app.release("clean");
-    expect(app.input.disabled).toBe(false);
+    expect(unavailable(app.input)).toBe(false);
   } finally {
     await app.cleanup();
   }
@@ -233,7 +234,7 @@ it.each(["Close", "Escape", "Back to provider setup"] as const)(
           ),
         );
       } else {
-        expect(button(method).disabled).toBe(false);
+        expect(unavailable(button(method))).toBe(false);
         await act(async () => button(method).click());
       }
       expect(document.querySelector('[aria-label="Provider configuration editor"]')).toBeNull();

@@ -2,6 +2,7 @@
 import { act, createRef } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../test-support/unavailable";
 import { loadSessionTrust, saveSessionTrust } from "../conversation/conversation";
 import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
@@ -63,7 +64,7 @@ it("reports inherited trust, cancellation, save failure, and the effect of chang
       "Cannot write trust Close and reopen /trust to check the saved decision before retrying.",
       "error",
     );
-    expect(button("Trust directory").disabled).toBe(true);
+    expect(unavailable(button("Trust directory"))).toBe(true);
     await act(async () => button("Close").click());
     await act(async () => {
       await show();

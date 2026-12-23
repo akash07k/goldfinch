@@ -2,6 +2,7 @@
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vite-plus/test";
+import { unavailable } from "../../test-support/unavailable";
 import { McpServerEditor } from "./mcp-server-editor";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -74,7 +75,7 @@ it("reports malformed JSON and disables structured controls", async () => {
     );
     expect(element.querySelector("#mcp-server-json")?.getAttribute("aria-invalid")).toBe("true");
     expect(element.textContent).toContain("Server configuration must be valid JSON.");
-    expect(element.querySelector<HTMLSelectElement>("#mcp-server-enabled")?.disabled).toBe(true);
+    expect(unavailable(element.querySelector<HTMLSelectElement>("#mcp-server-enabled"))).toBe(true);
   } finally {
     await act(async () => root.unmount());
     element.remove();
@@ -101,7 +102,7 @@ it("identifies invalid structured values instead of displaying defaults", async 
     expect(element.querySelector<HTMLSelectElement>("#mcp-server-enabled")?.value).toBe("invalid");
     expect(element.querySelector<HTMLSelectElement>("#mcp-server-exposure")?.value).toBe("invalid");
     expect(element.textContent).toContain("Tool exposure must be a JSON object.");
-    expect(element.querySelector<HTMLButtonElement>("button")?.disabled).toBe(true);
+    expect(unavailable(element.querySelector<HTMLButtonElement>("button"))).toBe(true);
   } finally {
     await act(async () => root.unmount());
     element.remove();

@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createDraftRoot as createRoot, type DraftTestRoot } from "../test-support/draft-root";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../test-support/unavailable";
 import type { ConversationState } from "contracts";
 import {
   acknowledgeQueueRecall,
@@ -129,7 +130,7 @@ it("preserves the local draft and requires send review when reconnecting during 
   expect(container?.textContent).toContain("A previous send could not be confirmed.");
   expect(acknowledgeQueueRecall).not.toHaveBeenCalled();
   await act(async () => button("I reviewed the conversation").click());
-  expect(button("Add to draft").disabled).toBe(false);
+  expect(unavailable(button("Add to draft"))).toBe(false);
   await act(async () => button("Add to draft").click());
   expect(editor().value).toContain("one\n\none\n\nlater\n\nexisting draft");
 });

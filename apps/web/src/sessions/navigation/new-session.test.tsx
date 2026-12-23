@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createDraftRoot as createRoot, type DraftTestRoot } from "../../test-support/draft-root";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../test-support/unavailable";
 import {
   loadConversationSelection,
   loadSessionVisits,
@@ -281,7 +282,7 @@ it("allows entering a remote backend directory for the first session", async () 
   await act(async () => root?.render(<FirstSession />));
   await click("First session");
   const input = document.querySelector<HTMLInputElement>("#backend-working-directory")!;
-  expect(button("Start").disabled).toBe(true);
+  expect(unavailable(button("Start"))).toBe(true);
   await act(async () => {
     Reflect.set(HTMLInputElement.prototype, "value", "/srv/first", input);
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -311,7 +312,7 @@ it("opens the directory choice for a first local session with Alt+N", async () =
     "No working directory selected.",
   );
   expect(document.activeElement).toBe(button("Browse..."));
-  expect(button("Start").disabled).toBe(true);
+  expect(unavailable(button("Start"))).toBe(true);
   expect(chooseWorkingDirectory).not.toHaveBeenCalled();
   const press = async (key: string) => {
     const event = new KeyboardEvent("keydown", {
@@ -326,7 +327,7 @@ it("opens the directory choice for a first local session with Alt+N", async () =
   await press("s");
   expect(openConversation).not.toHaveBeenCalled();
   expect((await press("b")).defaultPrevented).toBe(true);
-  expect(button("Start").disabled).toBe(false);
+  expect(unavailable(button("Start"))).toBe(false);
   expect(openConversation).not.toHaveBeenCalled();
   vi.mocked(loadConversationSelection).mockResolvedValue(selection);
   expect((await press("s")).defaultPrevented).toBe(true);
@@ -374,7 +375,7 @@ it.each(["selected", "canceled", "failed"] as const)(
     const browse = button("Browse...");
     browse.focus();
     await click("Browse...");
-    expect(browse.disabled).toBe(true);
+    expect(unavailable(browse)).toBe(true);
     document.body.tabIndex = -1;
     document.body.focus();
     expect(document.activeElement).toBe(document.body);

@@ -3,6 +3,7 @@ import { act, createRef } from "react";
 import { createRoot } from "react-dom/client";
 import { validateQuestionFormRequest } from "contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../test-support/unavailable";
 import { submitQuestionForm } from "../conversation/question-form";
 import { QuestionFormRequestView } from "./question-form-request";
 
@@ -61,7 +62,7 @@ it("retries an uncertain submission with the exact same identity and answer", as
     await act(async () => button("Submit answers").click());
     expect(onFailure).toHaveBeenCalledWith("Connection lost");
     expect(target.textContent).toContain("The submission outcome may be unknown.");
-    expect(button("Submit answers").disabled).toBe(true);
+    expect(unavailable(button("Submit answers"))).toBe(true);
     await act(async () => button("Retry submission").click());
     expect(send).toHaveBeenCalledTimes(2);
     expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
@@ -131,9 +132,9 @@ it.each(["modal", "inline"] as const)(
       );
       if (!dialog || !submit) throw new Error("Missing question dialog");
       await act(async () => submit.click());
-      expect(dialog.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.disabled).toBe(
-        true,
-      );
+      expect(
+        unavailable(dialog.querySelector<HTMLInputElement>('input[type="radio"]:checked')),
+      ).toBe(true);
       await act(async () =>
         dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
       );
@@ -188,8 +189,8 @@ it("keeps a disconnected answer editable until submission becomes available", as
       (item) => item.textContent === "Submit answers",
     );
     if (!field || !submit) throw new Error("Missing answer controls");
-    expect(field.disabled).toBe(false);
-    expect(submit.disabled).toBe(true);
+    expect(unavailable(field)).toBe(false);
+    expect(unavailable(submit)).toBe(true);
     await act(async () => {
       Reflect.set(HTMLTextAreaElement.prototype, "value", "Draft", field);
       field.dispatchEvent(new Event("input", { bubbles: true }));

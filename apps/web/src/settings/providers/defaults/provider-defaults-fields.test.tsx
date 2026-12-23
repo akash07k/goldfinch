@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { ProviderDefaultsState } from "contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../../test-support/unavailable";
 import { ProviderDefaultsFields } from "./provider-defaults-fields";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -58,20 +59,20 @@ it("offers catalog suggestions and prevents saving after the selected conversati
   try {
     await act(async () => root.render(render({ ...state, models: [] })));
     const loading = element.querySelector<HTMLSelectElement>("#defaults-models");
-    expect(loading?.disabled).toBe(true);
+    expect(unavailable(loading)).toBe(true);
     await act(async () => root.render(render(state)));
     const ready = element.querySelector<HTMLSelectElement>("#defaults-models");
     expect(ready).not.toBe(loading);
-    expect(ready?.disabled).toBe(false);
-    expect(element.querySelector<HTMLButtonElement>("button")?.disabled).toBe(true);
+    expect(unavailable(ready)).toBe(false);
+    expect(unavailable(element.querySelector<HTMLButtonElement>("button"))).toBe(true);
     expect(element.textContent).toContain("The selected conversation changed");
     const model = element.querySelector<HTMLOptionElement>('#defaults-models option[value="new"]');
     expect(model?.textContent).toContain("unavailable in open conversation");
     const save = [...element.querySelectorAll("button")].find(
       (item) => item.textContent === "Save default",
     );
-    expect(save?.disabled).toBe(true);
-    expect(element.querySelector<HTMLSelectElement>("#defaults-scope")?.disabled).toBe(true);
+    expect(unavailable(save)).toBe(true);
+    expect(unavailable(element.querySelector<HTMLSelectElement>("#defaults-scope"))).toBe(true);
   } finally {
     await act(async () => root.unmount());
     element.remove();

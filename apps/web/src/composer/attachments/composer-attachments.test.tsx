@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../test-support/unavailable";
 import {
   abcDigest,
   attachmentFile,
@@ -345,7 +346,7 @@ it("waits for clipboard files on Quit and keeps them in the original session", a
       editor.dispatchEvent(new InputEvent("input", { bubbles: true }));
       editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
-    expect(button("Send").disabled).toBe(true);
+    expect(unavailable(button("Send"))).toBe(true);
     expect(sendConversation).not.toHaveBeenCalled();
     await render(false);
     await act(async () =>

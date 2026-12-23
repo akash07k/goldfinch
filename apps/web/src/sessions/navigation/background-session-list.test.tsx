@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../test-support/unavailable";
 import type { ConversationState, SessionDiscovery } from "contracts";
 import { SessionTree } from "./tree/session-tree";
 
@@ -94,7 +95,7 @@ it("offers undiscovered background sessions without duplicating saved sessions",
     await act(async () => showPaths.click());
     expect(buttons[0]?.textContent).toContain(fresh);
     await act(async () => showPaths.click());
-    expect(buttons[1]?.disabled).toBe(true);
+    expect(unavailable(buttons[1])).toBe(true);
     expect(buttons[1]?.textContent).toContain("starting");
     await act(async () => buttons[0]?.click());
     expect(open).toHaveBeenCalledWith(cwd, fresh);
@@ -134,7 +135,7 @@ it("can reveal paths for open sessions even before discovery loads", async () =>
     const toggle = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Show session paths",
     )!;
-    expect(toggle.disabled).toBe(false);
+    expect(unavailable(toggle)).toBe(false);
     await act(async () => toggle.click());
     expect(container.querySelector('[aria-label="Other sessions"]')?.textContent).toContain(
       "C:\\sessions\\fresh.jsonl",

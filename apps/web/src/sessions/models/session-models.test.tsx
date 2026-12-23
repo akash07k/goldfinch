@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../test-support/unavailable";
 import type { ConversationState } from "contracts";
 import {
   cycleThinking,
@@ -246,7 +247,7 @@ it("keeps inputs focused during pending changes without stealing later focus", a
     await press(model, { key: "ArrowDown" });
     await press(model, { key: "Enter" });
     expect(selectModel).toHaveBeenCalledOnce();
-    expect(model.disabled).toBe(false);
+    expect(unavailable(model)).toBe(false);
     expect(model.readOnly).toBe(true);
     expect(document.activeElement).toBe(model);
     await press(model, { key: "t", altKey: true });
@@ -260,7 +261,7 @@ it("keeps inputs focused during pending changes without stealing later focus", a
     await press(thinking, { key: "ArrowDown" });
     await press(thinking, { key: "Enter" });
     expect(selectThinking).toHaveBeenCalledOnce();
-    expect(thinking.disabled).toBe(false);
+    expect(unavailable(thinking)).toBe(false);
     expect(thinking.readOnly).toBe(true);
     expect(document.activeElement).toBe(thinking);
     await act(async () => finishThinking("high"));

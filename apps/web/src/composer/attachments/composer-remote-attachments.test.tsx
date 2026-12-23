@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../test-support/unavailable";
 import { button, click, container, paste, render } from "./composer-attachments.fixture";
 import { sendConversation } from "../../conversation/conversation";
 import { chooseAttachments, clipboardFiles, hasDesktop } from "../../platform/platform";
@@ -66,9 +67,9 @@ it("releases a canceled file picker and keeps the attach button focused", async 
   if (!input) throw new Error("Missing file input");
   vi.spyOn(input, "click").mockImplementation(() => {});
   await click("Attach files");
-  expect(button("Choosing files...").disabled).toBe(true);
+  expect(unavailable(button("Choosing files..."))).toBe(true);
   await act(async () => input.dispatchEvent(new Event("cancel")));
-  expect(button("Attach files").disabled).toBe(false);
+  expect(unavailable(button("Attach files"))).toBe(false);
   expect(document.activeElement).toBe(button("Attach files"));
 });
 

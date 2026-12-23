@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../test-support/unavailable";
 import { recycleSession } from "../../platform/platform";
 import { SessionDelete } from "./session-delete";
 import { SessionTree } from "../navigation/tree/session-tree";
@@ -177,7 +178,7 @@ it("reports stale and disconnected recovery without retrying deletion or cleanup
   try {
     await act(async () => render(false));
     await act(async () => button("Review session deletion cleanup").click());
-    expect(button("Check cleanup").disabled).toBe(true);
+    expect(unavailable(button("Check cleanup"))).toBe(true);
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Reconnect");
     await act(async () => render(true));
     await act(async () => button("Check cleanup").click());

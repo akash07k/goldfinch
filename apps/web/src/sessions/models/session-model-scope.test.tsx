@@ -2,6 +2,7 @@
 import { act, createRef } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../test-support/unavailable";
 import { loadModels, setModelScope } from "../../conversation/conversation";
 import { announceForeground } from "../../feedback/foreground-announcement";
 import { toastForeground } from "../../feedback/foreground-toast";
@@ -61,7 +62,7 @@ it("edits a session scope, persists explicitly, and reports uncertain failures",
     expect(checkbox(1).checked).toBe(false);
     expect(document.body.textContent).toContain("project settings can override");
     await act(async () => checkbox(0).click());
-    expect(button("Apply to session").disabled).toBe(true);
+    expect(unavailable(button("Apply to session"))).toBe(true);
     expect(document.body.textContent).toContain("Select at least one model");
     expect(document.querySelector('[role="status"]')).toBeNull();
     expect(announceForeground).toHaveBeenCalledWith("Select at least one model.");
@@ -100,7 +101,7 @@ it("edits a session scope, persists explicitly, and reports uncertain failures",
       "Connection lost Close and reopen model scope to check before retrying.",
       "error",
     );
-    expect(button("Save to Pi settings").disabled).toBe(true);
+    expect(unavailable(button("Save to Pi settings"))).toBe(true);
     await act(async () => button("Cancel").click());
     await act(async () => {
       await show();

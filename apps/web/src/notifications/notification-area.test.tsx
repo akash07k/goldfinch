@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../test-support/unavailable";
 import { NotificationArea } from "./notification-area";
 import { notificationDelivery, publishNotificationEvent } from "./notification-client";
 import { setRemoteMode } from "../platform/http";
@@ -57,10 +58,10 @@ it("reconciles live requests and shared clearing without moving focus on updates
       (button) => button.textContent === "Clear",
     )!;
     await act(async () => root.render(<NotificationArea connection="reconnecting" />));
-    expect(clear.disabled).toBe(true);
+    expect(unavailable(clear)).toBe(true);
     expect(container.textContent).toContain("History may be out of date or unavailable.");
     await act(async () => root.render(<NotificationArea connection="connected" />));
-    expect(clear.disabled).toBe(false);
+    expect(unavailable(clear)).toBe(false);
     await act(async () => clear.click());
     expect(container.textContent).toContain("Choose an option");
     expect(container.textContent).not.toContain("Input requested");

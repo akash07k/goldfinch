@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { EffectiveSystemPrompt } from "contracts";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../test-support/unavailable";
 import { announceForeground } from "../../feedback/foreground-announcement";
 import { toastForeground } from "../../feedback/foreground-toast";
 import { notificationDelivery } from "../../notifications/notification-client";
@@ -43,7 +44,7 @@ it("shows a read-only snapshot and copies its exact content without reloading", 
     const text = document.querySelector<HTMLTextAreaElement>("#effective-system-prompt");
     if (!text) throw new Error("Missing read-only prompt");
     expect(text.readOnly).toBe(true);
-    expect(text.disabled).toBe(false);
+    expect(unavailable(text)).toBe(false);
     expect(text.value).toBe(snapshot.text);
     expect(document.body.textContent).toContain("one");
     await act(async () => button("Copy system prompt").click());

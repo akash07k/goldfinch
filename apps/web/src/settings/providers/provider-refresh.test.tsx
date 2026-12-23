@@ -3,6 +3,7 @@ import { act, createRef } from "react";
 import { createRoot } from "react-dom/client";
 import type { ProviderSetupState } from "contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../test-support/unavailable";
 import { toastForeground } from "../../feedback/foreground-toast";
 import { loadProviderSetup, sendProviderAction } from "./provider-api";
 import { ProviderRefreshButton } from "./provider-refresh-button";
@@ -240,7 +241,7 @@ it.each(["success", "failure"])(
       );
       expect(toastForeground).not.toHaveBeenCalledWith("Providers refreshed.", "success");
       const cancel = button("Cancel sign-in");
-      expect(cancel.disabled).toBe(false);
+      expect(unavailable(cancel)).toBe(false);
       expect(cancel.getAttribute("aria-disabled")).not.toBe("true");
       await act(async () => cancel.click());
       expect(sendProviderAction).toHaveBeenCalledWith({ type: "cancel", id: "flow" });

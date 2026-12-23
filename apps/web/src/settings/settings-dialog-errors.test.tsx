@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../test-support/unavailable";
 import { defaultSettings } from "contracts";
 import { toastForeground } from "../feedback/foreground-toast";
 import { installQuitDraftBridge } from "../platform/quit-draft";
@@ -92,8 +93,8 @@ it("identifies backend-owned settings files while using a remote desktop connect
     const button = (label: string) =>
       [...document.querySelectorAll("button")].find((item) => item.textContent === label)!;
     await act(async () => button("Settings").click());
-    expect(button("Open logs").disabled).toBe(true);
-    expect(button("Open settings file").disabled).toBe(true);
+    expect(unavailable(button("Open logs"))).toBe(true);
+    expect(unavailable(button("Open settings file"))).toBe(true);
     expect(document.body.textContent).toContain(
       "Open the backend's logs and settings on the backend machine.",
     );
@@ -147,11 +148,11 @@ it("blocks Quit for unsaved Settings and pauses editing during a clean Quit", as
         [],
       ),
     );
-    expect(select.disabled).toBe(true);
+    expect(unavailable(select)).toBe(true);
     await act(async () =>
       window.dispatchEvent(new CustomEvent("goldfinch:release-quit", { detail: "dirty" })),
     );
-    expect(select.disabled).toBe(false);
+    expect(unavailable(select)).toBe(false);
     await act(async () => {
       select.value = original;
       select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -160,11 +161,11 @@ it("blocks Quit for unsaved Settings and pauses editing during a clean Quit", as
       window.dispatchEvent(new CustomEvent("goldfinch:prepare-quit", { detail: "clean" })),
     );
     await vi.waitFor(() => expect(reply).toHaveBeenCalledWith("clean", null, []));
-    expect(select.disabled).toBe(true);
+    expect(unavailable(select)).toBe(true);
     await act(async () =>
       window.dispatchEvent(new CustomEvent("goldfinch:release-quit", { detail: "clean" })),
     );
-    expect(select.disabled).toBe(false);
+    expect(unavailable(select)).toBe(false);
   } finally {
     dispose();
     await act(async () => root.unmount());

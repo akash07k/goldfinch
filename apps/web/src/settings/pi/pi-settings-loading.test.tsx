@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { PiSettingsRequest, PiSettingsState } from "contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../test-support/unavailable";
 import { announceForeground } from "../../feedback/foreground-announcement";
 import { PiSettingsDialog } from "./pi-settings-dialog";
 
@@ -69,8 +70,8 @@ it("keeps navigation available during loads and ignores earlier results", async 
     const select = document.querySelector<HTMLSelectElement>("#pi-setting-field");
     const scope = document.querySelector<HTMLSelectElement>("#pi-setting-scope");
     if (!select || !scope) throw new Error("Missing setting selectors");
-    expect(select.disabled).toBe(false);
-    expect(scope.disabled).toBe(false);
+    expect(unavailable(select)).toBe(false);
+    expect(unavailable(scope)).toBe(false);
     select.focus();
     await act(async () => {
       select.value = "compaction.reserveTokens";
@@ -279,7 +280,7 @@ it.each(["button", "Escape"] as const)(
       await act(async () => root.render(<PiSettingsDialog available desktopAvailable />));
       await act(async () => button("Edit Pi settings").click());
       if (method === "button") {
-        expect(button("Close Pi settings").disabled).toBe(false);
+        expect(unavailable(button("Close Pi settings"))).toBe(false);
         await act(async () => button("Close Pi settings").click());
       } else {
         await act(async () =>

@@ -2,6 +2,7 @@
 import { act } from "react";
 import type { ProviderDefaultsState } from "contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../../test-support/unavailable";
 import { installQuitDraftBridge } from "../../../platform/quit-draft";
 import {
   announceForeground,
@@ -26,11 +27,11 @@ it("chooses catalog defaults with labeled native selectors while retaining manua
     expect(document.querySelector('label[for="defaults-models"]')?.textContent).toContain(
       "Choose model from catalog",
     );
-    expect(document.querySelector<HTMLSelectElement>("#defaults-models")?.disabled).toBe(true);
+    expect(unavailable(document.querySelector<HTMLSelectElement>("#defaults-models"))).toBe(true);
     await selectCatalog("defaults-providers", "local");
     expect(document.querySelector<HTMLInputElement>("#defaults-provider")?.value).toBe("local");
     expect(document.querySelector<HTMLSelectElement>("#defaults-providers")?.value).toBe("local");
-    expect(document.querySelector<HTMLSelectElement>("#defaults-models")?.disabled).toBe(false);
+    expect(unavailable(document.querySelector<HTMLSelectElement>("#defaults-models"))).toBe(false);
     await selectCatalog("defaults-models", "model");
     expect(document.querySelector<HTMLInputElement>("#defaults-model")?.value).toBe("model");
     expect(document.querySelector<HTMLSelectElement>("#defaults-models")?.value).toBe("model");
@@ -40,7 +41,7 @@ it("chooses catalog defaults with labeled native selectors while retaining manua
     });
     await input("defaults-provider", "manual-provider");
     await input("defaults-model", "manual-model");
-    expect(document.querySelector<HTMLSelectElement>("#defaults-models")?.disabled).toBe(true);
+    expect(unavailable(document.querySelector<HTMLSelectElement>("#defaults-models"))).toBe(true);
     await click("Save default");
     expect(app.requests.filter((request) => request.action === "save").at(-1)).toMatchObject({
       pair: { provider: "manual-provider", model: "manual-model" },
@@ -301,12 +302,12 @@ it.each(["conflict", "connection"])(
       );
       await app.render(undefined, false);
       await click("Edit default model");
-      expect(button("Choose project folder").disabled).toBe(true);
+      expect(unavailable(button("Choose project folder"))).toBe(true);
       await input("defaults-provider", "local");
       await input("defaults-model", "model");
       await click("Save default");
       expect(document.querySelector<HTMLInputElement>("#defaults-model")?.value).toBe("model");
-      expect(button("Save default").disabled).toBe(true);
+      expect(unavailable(button("Save default"))).toBe(true);
       expect(document.body.textContent).toContain(
         failure === "conflict" ? "Settings changed." : "outcome is unconfirmed",
       );
@@ -374,7 +375,7 @@ it.each(["button", "Escape"] as const)(
       await app.render();
       await click("Edit default model");
       if (method === "button") {
-        expect(button("Close defaults").disabled).toBe(false);
+        expect(unavailable(button("Close defaults"))).toBe(false);
         await click("Close defaults");
       } else {
         await act(async () =>
@@ -468,11 +469,11 @@ it("keeps the editor open while a save and its reload are pending", async () => 
     app.onSave(() => new Promise((resolve) => (finishSave = resolve)));
     app.onLoad(() => new Promise((resolve) => (finishReload = resolve)));
     await click("Save default");
-    expect(button("Close defaults").disabled).toBe(true);
+    expect(unavailable(button("Close defaults"))).toBe(true);
     await act(async () => finishSave(Response.json({ status: "saved" })));
-    expect(button("Close defaults").disabled).toBe(true);
+    expect(unavailable(button("Close defaults"))).toBe(true);
     await act(async () => finishReload(state({ scope: "global" })));
-    expect(button("Close defaults").disabled).toBe(false);
+    expect(unavailable(button("Close defaults"))).toBe(false);
   } finally {
     await app.dispose();
   }
@@ -487,7 +488,7 @@ it("keeps the scope selector usable while loading and lets a newer choice win", 
     app.onLoad((target) => new Promise((resolve) => pending.push(() => resolve(state(target)))));
     const scope = document.querySelector<HTMLSelectElement>("#defaults-scope")!;
     await select("selected");
-    expect(scope.disabled).toBe(false);
+    expect(unavailable(scope)).toBe(false);
     expect(scope.value).toBe("selected");
     await select("global");
     expect(scope.value).toBe("global");

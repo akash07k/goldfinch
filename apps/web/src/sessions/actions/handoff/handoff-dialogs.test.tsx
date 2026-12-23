@@ -2,6 +2,7 @@
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../../test-support/unavailable";
 import type { HandoffResult } from "contracts";
 import { HandoffReviewDialog, HandoffSetupDialog, type HandoffOptions } from "./handoff-dialogs";
 
@@ -37,7 +38,7 @@ it("requires explicit models when the source model is unavailable and explains w
     const generate = [...document.querySelectorAll("button")].find(
       (item) => item.textContent === "Generate handoff",
     );
-    expect(generate?.disabled).toBe(true);
+    expect(unavailable(generate)).toBe(true);
     expect(document.body.textContent).toContain("tool effects remain in the source");
     expect(document.body.textContent).toContain("Cancellation is best-effort");
     const same = document.querySelector<HTMLInputElement>("#handoff-same");
@@ -64,7 +65,7 @@ it("requires explicit models when the source model is unavailable and explains w
         />,
       ),
     );
-    expect(generate?.disabled).toBe(false);
+    expect(unavailable(generate)).toBe(false);
     expect(document.activeElement).toBe(select);
   } finally {
     await act(async () => root.unmount());
@@ -239,7 +240,7 @@ it("keeps a failed prompt editable and prevents retry with an unavailable model"
     const retry = [...document.querySelectorAll("button")].find(
       (item) => item.textContent === "Retry session creation",
     );
-    expect(retry?.disabled).toBe(true);
+    expect(unavailable(retry)).toBe(true);
     expect(document.body.textContent).toContain("Save failed.");
     expect(document.body.textContent).toContain("transcript was truncated");
     const select = document.querySelector<HTMLSelectElement>("#handoff-retry-model");

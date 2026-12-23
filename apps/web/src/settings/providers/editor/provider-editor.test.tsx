@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../../test-support/unavailable";
 import { announceForeground } from "../../../feedback/foreground-announcement";
 import { toastForeground } from "../../../feedback/foreground-toast";
 import { HttpError } from "../../../platform/http";
@@ -180,9 +181,9 @@ it("blocks stale configuration after a saved removal until reload succeeds", asy
       "Remove provider definition",
       "Add model manually",
     ])
-      expect(button(element, label).disabled).toBe(true);
+      expect(unavailable(button(element, label))).toBe(true);
     await act(async () => button(element, "Reload configuration").click());
-    expect(button(element, "Add independent provider").disabled).toBe(false);
+    expect(unavailable(button(element, "Add independent provider"))).toBe(false);
     expect(element.textContent).not.toContain("Remove provider definition");
   } finally {
     await act(async () => root.unmount());
@@ -216,7 +217,7 @@ it("allows only safe definition removal when Pi could not refresh", async () => 
       ),
     );
     expect(element.textContent).toContain(stale.refreshError);
-    expect(button(element, "Add independent provider").disabled).toBe(true);
+    expect(unavailable(button(element, "Add independent provider"))).toBe(true);
     await act(async () => button(element, "Remove provider definition").click());
     expect(element.textContent).toContain("Also remove the separate stored credential");
     await act(async () => button(element, "Confirm removal").click());
@@ -256,7 +257,7 @@ it("reports an incomplete reload without a success toast", async () => {
     await act(async () => button(element, "Reload configuration").click());
     expect(toastForeground).toHaveBeenCalledWith(message, "error");
     expect(announceForeground).not.toHaveBeenCalledWith(message);
-    expect(button(element, "Edit provider definition").disabled).toBe(true);
+    expect(unavailable(button(element, "Edit provider definition"))).toBe(true);
   } finally {
     await act(async () => root.unmount());
     element.remove();

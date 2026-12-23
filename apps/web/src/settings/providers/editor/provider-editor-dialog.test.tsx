@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { ProviderEditorState, ProviderSetupState } from "contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../../test-support/unavailable";
 import {
   loadProviderEditor,
   loadProviderSetup,
@@ -116,7 +117,7 @@ it.each([true, false])(
         });
       } else {
         expect(document.body.textContent).toContain("definition no longer exists");
-        expect(button("Confirm removal").disabled).toBe(true);
+        expect(unavailable(button("Confirm removal"))).toBe(true);
         expect(sendProviderEdit).not.toHaveBeenCalled();
         await act(async () => button("Cancel").click());
       }
@@ -353,13 +354,13 @@ it("retains an editor draft while another provider authentication is active", as
     };
     await act(async () => vi.advanceTimersByTimeAsync(1000));
     expect(document.querySelector<HTMLInputElement>("#provider-editor-name")?.value).toBe("Draft");
-    expect(button("Save provider").disabled).toBe(true);
+    expect(unavailable(button("Save provider"))).toBe(true);
     expect(document.body.textContent).toContain("authentication operation is active");
     expect(button("Cancel sign-in")).toBeTruthy();
     setup.flow.status = "canceled";
     await act(async () => vi.advanceTimersByTimeAsync(1000));
     expect(document.querySelector<HTMLInputElement>("#provider-editor-name")?.value).toBe("Draft");
-    expect(button("Save provider").disabled).toBe(false);
+    expect(unavailable(button("Save provider"))).toBe(false);
     await act(async () => button("Cancel").click());
     await act(async () => button("Discard draft").click());
     setup.flow.status = "working";

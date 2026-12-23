@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../test-support/unavailable";
 import { inspectPackages, readPackageOperation, startPackageOperation } from "./package-api";
 import { PackageManagerDialog } from "./package-manager-dialog";
 
@@ -69,7 +70,7 @@ it("shows every affected scope before an explicit update", async () => {
       target: { scope: "global", project: { kind: "selected", sessionId: "session" } },
       revision: "revision",
     });
-    expect(button("Review package updates").disabled).toBe(true);
+    expect(unavailable(button("Review package updates"))).toBe(true);
     expect(document.body.textContent).toContain("Package operation: running");
   } finally {
     await act(async () => root.unmount());
@@ -106,7 +107,7 @@ it("keeps the scope selector usable while inspecting and lets a newer choice win
         scope.dispatchEvent(new Event("change", { bubbles: true }));
       });
     await choose("selected");
-    expect(scope.disabled).toBe(false);
+    expect(unavailable(scope)).toBe(false);
     expect(scope.value).toBe("selected");
     await choose("global");
     await act(async () => pending[1]!());
@@ -144,8 +145,8 @@ it("blocks writes to an untrusted project and does not invent a project list", a
     });
     expect(document.body.textContent).toContain("Untrusted project declarations are not loaded");
     expect(document.body.textContent).toContain("Trust this project before changing");
-    expect(button("Install package").disabled).toBe(true);
-    expect(button("Review package updates").disabled).toBe(true);
+    expect(unavailable(button("Install package"))).toBe(true);
+    expect(unavailable(button("Review package updates"))).toBe(true);
     expect(startPackageOperation).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());

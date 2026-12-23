@@ -3,6 +3,7 @@ import { Toolbar } from "@base-ui/react/toolbar";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../test-support/unavailable";
 import { saveConnectionSettings } from "../../platform/connection/connection-settings";
 import { announceForeground } from "../../feedback/foreground-announcement";
 import { switchConnection } from "../../platform/connection/switch-connection";
@@ -306,7 +307,7 @@ it("offers the browser's original server without a backend connection", async ()
     await click("Connections");
     expect(document.body.textContent).toContain("Current connection: This server.");
     expect(document.querySelector("#connection-selection")?.textContent).toContain("This server");
-    expect(button("Add connection").disabled).toBe(false);
+    expect(unavailable(button("Add connection"))).toBe(false);
   } finally {
     await dispose();
   }
@@ -329,7 +330,7 @@ it("shows this tab's active backend when another tab changes the saved target", 
       "https://first.example",
     );
     await change("connection-selection", "https://second.example");
-    expect(button("Switch").disabled).toBe(false);
+    expect(unavailable(button("Switch"))).toBe(false);
     await change("connection-selection", "https://first.example");
     await click("Edit connection");
     await change("connection-name", "First renamed");

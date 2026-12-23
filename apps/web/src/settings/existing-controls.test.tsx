@@ -2,6 +2,7 @@
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../test-support/unavailable";
 import {
   defaultSettings,
   type ComposerBusySend,
@@ -261,7 +262,7 @@ it("keeps Settings open while the folder picker is pending", async () => {
     await act(async () => root.render(<TestSettings />));
     await act(async () => button("Settings").click());
     await act(async () => button("Add session storage folder").click());
-    expect(button("Close").disabled).toBe(true);
+    expect(unavailable(button("Close"))).toBe(true);
     expect(button("Save all").getAttribute("aria-disabled")).toBe("true");
     await act(async () => button("Add session storage folder").click());
     expect(chooseSessionStorageFolder).toHaveBeenCalledTimes(1);
@@ -275,7 +276,7 @@ it("keeps Settings open while the folder picker is pending", async () => {
     expect(document.querySelector<HTMLTextAreaElement>("#session-roots")?.value).toBe(
       "D:\\archive",
     );
-    expect(button("Close").disabled).toBe(false);
+    expect(unavailable(button("Close"))).toBe(false);
     await act(async () => button("Close").click());
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
       "Discard unsaved settings?",

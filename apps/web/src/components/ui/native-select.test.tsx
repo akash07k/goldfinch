@@ -2,6 +2,7 @@
 import { act, createRef } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../test-support/unavailable";
 import { NativeSelect } from "./native-select";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -23,13 +24,13 @@ it("recreates an initially disabled select once, retaining its value and option 
   try {
     await act(async () => root.render(render(true)));
     const initial = ref.current;
-    expect(initial?.disabled).toBe(true);
+    expect(unavailable(initial)).toBe(true);
     await act(async () => root.render(render(false)));
     const enabled = ref.current;
     expect(enabled).not.toBe(initial);
-    expect(enabled?.disabled).toBe(false);
+    expect(unavailable(enabled)).toBe(false);
     expect(enabled?.value).toBe("one");
-    expect(enabled?.options[1]?.disabled).toBe(true);
+    expect(unavailable(enabled?.options[1])).toBe(true);
     await act(async () => {
       enabled?.dispatchEvent(new Event("change", { bubbles: true }));
     });

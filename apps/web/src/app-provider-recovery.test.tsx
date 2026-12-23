@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createDraftRoot as createRoot } from "./test-support/draft-root";
 import { expect, it, vi } from "vite-plus/test";
+import { unavailable } from "./test-support/unavailable";
 import { defaultSettings, type ConversationEvent } from "contracts";
 import App from "./App";
 import {
@@ -159,7 +160,7 @@ it("offers provider setup and an explicit retry while keeping the failed session
     const editor = document.querySelector<HTMLTextAreaElement>("#conversation-draft");
     if (!editor) throw new Error("Missing draft.");
     expect(editor.value).toBe("Keep me");
-    expect(button("Send").disabled).toBe(true);
+    expect(unavailable(button("Send"))).toBe(true);
     expect(document.body.textContent).toContain("No models available.");
     button("Open provider setup").focus();
     await act(async () => button("Open provider setup").click());
@@ -169,8 +170,8 @@ it("offers provider setup and an explicit retry while keeping the failed session
     expect(openConversation).not.toHaveBeenCalled();
     expect(editor.value).toBe("Keep me");
     await act(async () => setConnection("reconnecting"));
-    expect(button("Open provider setup").disabled).toBe(true);
-    expect(button("Retry opening conversation").disabled).toBe(true);
+    expect(unavailable(button("Open provider setup"))).toBe(true);
+    expect(unavailable(button("Retry opening conversation"))).toBe(true);
     await act(async () => setConnection("connected"));
     const save = vi.spyOn(root.storage, "setItem").mockImplementation(() => {
       throw new Error("Cannot save draft.");

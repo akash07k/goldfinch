@@ -2,6 +2,7 @@
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../test-support/unavailable";
 import { toastForeground } from "../../feedback/foreground-toast";
 import { FeedbackFields } from "./feedback-fields";
 import { feedbackDraft, type FeedbackDraft } from "./feedback-draft";
@@ -207,7 +208,7 @@ it("stops, replaces, and closes previews without restarting a pending load", asy
     const replacement = AudioFixture.current;
     expect(replacement.started).toHaveLength(1);
     await act(async () => root.render(render(true, true)));
-    expect(button(container, "Stop tool start sound").disabled).toBe(false);
+    expect(unavailable(button(container, "Stop tool start sound"))).toBe(false);
     await act(async () => button(container, "Stop tool start sound").click());
     expect(replacement.started[0]?.stop).toHaveBeenCalledOnce();
     expect(button(container, "Preview generation sound")).toBeTruthy();
@@ -217,7 +218,7 @@ it("stops, replaces, and closes previews without restarting a pending load", asy
     expect(closing.started).toHaveLength(1);
     await act(async () => root.render(render(false)));
     expect(closing.started[0]?.stop).toHaveBeenCalledOnce();
-    expect(button(container, "Preview generation sound").disabled).toBe(true);
+    expect(unavailable(button(container, "Preview generation sound"))).toBe(true);
   } finally {
     await act(async () => root.unmount());
     container.remove();

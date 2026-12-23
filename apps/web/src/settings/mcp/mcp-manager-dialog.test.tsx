@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../test-support/unavailable";
 import { loadMcpConfig, runMcpAction, saveMcpConfig } from "./mcp-api";
 import { McpManagerDialog } from "./mcp-manager-dialog";
 import { announceForeground } from "../../feedback/foreground-announcement";
@@ -105,7 +106,7 @@ it("disables project writes without trust and runs status only for the selected 
     });
     expect(announceForeground).toHaveBeenLastCalledWith("MCP configuration loaded.");
     expect(document.body.textContent).toContain("Trust this project before editing");
-    expect(button("Add stdio server").disabled).toBe(true);
+    expect(unavailable(button("Add stdio server"))).toBe(true);
     await act(async () => button("Refresh MCP status").click());
     expect(runMcpAction).toHaveBeenCalledWith({ action: "status", sessionId: "session-a" });
     expect(document.body.textContent).toContain("No active servers");
@@ -140,7 +141,7 @@ it("keeps the scope selector usable while loading", async () => {
       scope.value = "selected";
       scope.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    expect(scope.disabled).toBe(false);
+    expect(unavailable(scope)).toBe(false);
     expect(scope.value).toBe("selected");
   } finally {
     await act(async () => root.unmount());

@@ -2,6 +2,7 @@
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../test-support/unavailable";
 import { respondToInput } from "../conversation/conversation";
 import { toastForeground } from "../feedback/foreground-toast";
 import { InputDialog } from "./input-dialog";
@@ -49,7 +50,7 @@ it("sends a saved trust denial rather than cancelling the request", async () => 
     sessionId: "session",
     value: false,
   });
-  expect(button("Trust").disabled).toBe(true);
+  expect(unavailable(button("Trust"))).toBe(true);
 });
 
 it("offers session-only and explicitly scoped parent trust", async () => {
@@ -146,11 +147,11 @@ it.each(["input", "editor", "select"] as const)(
       field.dispatchEvent(new Event(method === "select" ? "change" : "input", { bubbles: true }));
     });
     await act(async () => button(method === "select" ? "Select" : "Submit").click());
-    if (field instanceof HTMLSelectElement) expect(field.disabled).toBe(true);
+    if (field instanceof HTMLSelectElement) expect(unavailable(field)).toBe(true);
     else expect(field.readOnly).toBe(true);
     await act(async () => fail(new Error("Send failed")));
     expect(field.value).toBe(method === "select" ? "1" : "original");
-    if (field instanceof HTMLSelectElement) expect(field.disabled).toBe(false);
+    if (field instanceof HTMLSelectElement) expect(unavailable(field)).toBe(false);
     else expect(field.readOnly).toBe(false);
   },
 );
@@ -197,7 +198,7 @@ it("returns the selected option, including an empty string option", async () => 
       }}
     />,
   );
-  expect(button("Select").disabled).toBe(true);
+  expect(unavailable(button("Select"))).toBe(true);
   const select = document.querySelector("select");
   if (!select) throw new Error("Select not found");
   await act(async () => {

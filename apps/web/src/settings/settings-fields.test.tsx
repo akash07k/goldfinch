@@ -2,6 +2,7 @@
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vite-plus/test";
+import { unavailable } from "../test-support/unavailable";
 import { FeedbackFields } from "./feedback/feedback-fields";
 import { feedbackDraft, parseFeedbackDraft } from "./feedback/feedback-draft";
 import { ReadingFields } from "./reading/reading-fields";
@@ -179,12 +180,12 @@ it("makes delayed sound themes available without retaining stale option state", 
   try {
     await act(async () => root.render(render()));
     const loading = container.querySelector<HTMLSelectElement>("#sound-theme");
-    expect(loading?.disabled).toBe(true);
+    expect(unavailable(loading)).toBe(true);
     await act(async () => root.render(render(["finch", "Ocean"])));
     const ready = container.querySelector<HTMLSelectElement>("#sound-theme");
     if (!ready) throw new Error("Missing sound theme selector");
     expect(ready).not.toBe(loading);
-    expect(ready.disabled).toBe(false);
+    expect(unavailable(ready)).toBe(false);
     expect([...ready.options].map((option) => [option.textContent, option.disabled])).toEqual([
       ["Built-in sounds", false],
       ["finch", false],

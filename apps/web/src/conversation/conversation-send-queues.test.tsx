@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createDraftRoot as createRoot, type DraftTestRoot } from "../test-support/draft-root";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../test-support/unavailable";
 import type { ComposerBusySend, ComposerSendKey, ConversationState } from "contracts";
 import { sendConversation, stopConversation } from "./conversation";
 import { ConversationDraft } from "../composer/conversation-draft";
@@ -135,7 +136,7 @@ it.each(["enter", "ctrl-enter"] as const)(
 
 it("replaces Send with Stop while work is active", async () => {
   await render();
-  expect(button("Stop").disabled).toBe(false);
+  expect(unavailable(button("Stop"))).toBe(false);
   expect(
     [...container!.querySelectorAll("button")].some((item) => item.textContent === "Send"),
   ).toBe(false);
@@ -147,7 +148,7 @@ it("keeps submission blocked until a Stop request finishes", async () => {
   await render();
   await act(async () => button("Stop").click());
   await render({ ...ready, idle: true });
-  expect(button("Stopping...").disabled).toBe(true);
+  expect(unavailable(button("Stopping..."))).toBe(true);
   expect(
     [...container!.querySelectorAll("button")].some((item) => item.textContent === "Send"),
   ).toBe(false);
@@ -155,7 +156,7 @@ it("keeps submission blocked until a Stop request finishes", async () => {
   expect(sendConversation).not.toHaveBeenCalled();
   expect(announceForeground).toHaveBeenCalledWith("Wait for stopping to finish.");
   await act(async () => finish());
-  expect(button("Send").disabled).toBe(false);
+  expect(unavailable(button("Send"))).toBe(false);
 });
 
 it.each(["enter", "ctrl-enter"] as const)(
@@ -223,8 +224,8 @@ it.each([true, false])("sends follow-up with the button (idle: %s)", async (idle
 
 it("keeps the draft when the runtime cannot admit a prompt", async () => {
   await render({ ...ready, canSend: false });
-  expect(button("Steer").disabled).toBe(true);
-  expect(button("Follow-up").disabled).toBe(true);
+  expect(unavailable(button("Steer"))).toBe(true);
+  expect(unavailable(button("Follow-up"))).toBe(true);
   expect((await press(editor(), { key: "q", ctrlKey: true })).defaultPrevented).toBe(true);
   expect(sendConversation).not.toHaveBeenCalled();
   expect(editor().value).toBe("message");

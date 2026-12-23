@@ -2,6 +2,7 @@
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../test-support/unavailable";
 import { defaultSettings, type Settings } from "contracts";
 import { SettingsDialog } from "./settings-dialog";
 import { loadProviderSetup } from "./providers/provider-api";
@@ -216,9 +217,9 @@ it("opens global system prompts from Settings without a selected conversation", 
     await act(async () => button("Edit system prompts").click());
     expect(loadSystemPrompt).toHaveBeenCalledWith({ scope: "global", file: "replacement" });
     expect(document.body.textContent).toContain("Missing");
-    expect(document.querySelector<HTMLSelectElement>("#prompt-scope")?.options[1]?.disabled).toBe(
-      true,
-    );
+    expect(
+      unavailable(document.querySelector<HTMLSelectElement>("#prompt-scope")?.options[1]),
+    ).toBe(true);
   } finally {
     await act(async () => root.unmount());
     container.remove();

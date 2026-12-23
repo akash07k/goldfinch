@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createDraftRoot as createRoot, type DraftTestRoot } from "../test-support/draft-root";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../test-support/unavailable";
 import { loadConversationSelection, loadSessionVisits } from "./conversation";
 import { openConversation } from "./conversation";
 import { sendConversation, stopConversation } from "./conversation";
@@ -200,7 +201,7 @@ it("allows switching during work and saves the draft before creating a session",
       />,
     ),
   );
-  expect(create.disabled).toBe(false);
+  expect(unavailable(create)).toBe(false);
   await act(async () =>
     root?.render(
       <ConversationView
@@ -212,7 +213,7 @@ it("allows switching during work and saves the draft before creating a session",
       />,
     ),
   );
-  expect(create.disabled).toBe(false);
+  expect(unavailable(create)).toBe(false);
   await act(async () =>
     root?.render(<ConversationView session={session(saved.sessionFile, "saved")} connected />),
   );

@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../test-support/unavailable";
 import { setRemoteMode } from "../../platform/http";
 import { chooseSessionStorageFolder } from "../../platform/platform";
 import { SessionStorageEditor } from "./session-storage-editor";
@@ -29,7 +30,7 @@ it("labels remote storage paths as backend paths and does not open a local picke
     const button = [...container.querySelectorAll("button")].find((item) =>
       item.textContent?.includes("Add session storage folder"),
     );
-    expect(button?.disabled).toBe(true);
+    expect(unavailable(button)).toBe(true);
     await act(async () => {
       Reflect.set(HTMLTextAreaElement.prototype, "value", "/srv/sessions", textarea);
       textarea.dispatchEvent(new Event("input", { bubbles: true }));

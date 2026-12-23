@@ -2,6 +2,7 @@
 import { act, createRef } from "react";
 import { createDraftRoot as createRoot } from "../../../test-support/draft-root";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../../test-support/unavailable";
 import type { ConversationState, HandoffResult } from "contracts";
 import {
   cancelHandoff,
@@ -176,8 +177,10 @@ it("retries a failed local save without recreating the session or regenerating t
   );
   await act(async () => button("Review handoff prompt").click());
   expect(document.querySelector<HTMLTextAreaElement>("#handoff-prompt")?.value).toBe(result.prompt);
-  expect(document.querySelector<HTMLSelectElement>("#handoff-retry-model")?.disabled).toBe(true);
-  expect(document.querySelector<HTMLSelectElement>("#handoff-retry-thinking")?.disabled).toBe(true);
+  expect(unavailable(document.querySelector<HTMLSelectElement>("#handoff-retry-model"))).toBe(true);
+  expect(unavailable(document.querySelector<HTMLSelectElement>("#handoff-retry-thinking"))).toBe(
+    true,
+  );
   await act(async () => button("Retry saving draft").click());
   expect(createHandoffDestination).toHaveBeenCalledTimes(1);
   expect(generateHandoff).toHaveBeenCalledTimes(1);

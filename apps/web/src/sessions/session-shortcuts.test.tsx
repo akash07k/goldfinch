@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createDraftRoot as createRoot, type DraftTestRoot } from "../test-support/draft-root";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../test-support/unavailable";
 import type { NavigationPreferences, SessionDiscovery } from "contracts";
 import {
   loadConversationSelection,
@@ -350,7 +351,7 @@ it("opens the directory choice with Alt+N when no session is selected", async ()
   root = createRoot(container);
   await act(async () => root?.render(<ConversationView session={null} connected />));
   const create = container.querySelector<HTMLButtonElement>("#new-session");
-  expect(create?.disabled).toBe(false);
+  expect(unavailable(create)).toBe(false);
   await press(create!, { key: "n", altKey: true });
   expect(chooseWorkingDirectory).not.toHaveBeenCalled();
   const browse = [...document.querySelectorAll("button")].find(

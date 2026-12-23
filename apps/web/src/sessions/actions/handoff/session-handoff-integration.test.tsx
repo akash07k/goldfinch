@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createDraftRoot as createRoot } from "../../../test-support/draft-root";
 import { expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../../test-support/unavailable";
 import {
   createHandoffDestination,
   generateHandoff,
@@ -95,7 +96,7 @@ it("routes /hand-off through the reviewable workflow without sending the command
       (item) => item.textContent === "Generate handoff",
     );
     if (!generate) throw new Error("Missing generate button");
-    expect(generate.disabled).toBe(false);
+    expect(unavailable(generate)).toBe(false);
     await act(async () => generate.click());
     expect(generateHandoff).toHaveBeenCalledWith({
       sessionId: "source",

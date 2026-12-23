@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { ProviderSetupState } from "contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../test-support/unavailable";
 import { announceForeground } from "../../feedback/foreground-announcement";
 import { toastForeground } from "../../feedback/foreground-toast";
 import { loadProviderSetup, sendProviderAction } from "./provider-api";
@@ -135,7 +136,7 @@ it("lists configured and unresolved providers and opens the shared manager", asy
     await act(async () => manage.click());
     const activeSelect = document.querySelector<HTMLSelectElement>("#provider-selection");
     expect(activeSelect?.value).toBe("one");
-    expect(activeSelect?.disabled).toBe(true);
+    expect(unavailable(activeSelect)).toBe(true);
     expect(document.body.textContent).toContain("One: Sign in — In progress.");
   } finally {
     await act(async () => root.unmount());

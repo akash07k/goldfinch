@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { ConversationState, InputRequest } from "contracts";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { unavailable } from "../../test-support/unavailable";
 import { respondToInput } from "../../conversation/conversation";
 import { InputRequests } from "../../inputs/input-requests";
 import { DeferredInputProvider } from "../../inputs/deferred-input";
@@ -93,7 +94,7 @@ it("allows a sign-in input while the manager action is pending", async () => {
       Reflect.set(HTMLInputElement.prototype, "value", "unfinished", input);
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(button("Close MCP manager").disabled).toBe(true);
+    expect(unavailable(button("Close MCP manager"))).toBe(true);
     await act(async () => button("Handle later").click());
     const managerLink = [...document.querySelectorAll<HTMLAnchorElement>("a")].find(
       (link) =>
@@ -118,7 +119,7 @@ it("allows a sign-in input while the manager action is pending", async () => {
     await render(false);
     await act(async () => finish());
     expect(document.body.textContent).toContain("Done");
-    expect(button("Close MCP manager").disabled).toBe(false);
+    expect(unavailable(button("Close MCP manager"))).toBe(false);
   } finally {
     await act(async () => root.unmount());
     element.remove();
