@@ -108,6 +108,10 @@ it("keeps the model field and its focus place across a lost connection", async (
     expect(document.activeElement).toBe(
       container.querySelector('section[aria-labelledby="conversation-title"]'),
     );
+    const recovery = () => container.querySelector("#session-connection-recovery")?.textContent;
+    expect(recovery()).toBe("Connection lost. Reconnecting.");
+    await act(async () => connect("connecting"));
+    expect(recovery()).toBe("Connecting.");
     await act(async () => connect("connected"));
     expect(container.querySelector("#session-model")).toBe(model);
   } finally {

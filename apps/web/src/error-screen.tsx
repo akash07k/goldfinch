@@ -16,7 +16,7 @@ export class ErrorScreen extends Component<{ children: ReactNode }, { failed: bo
           <h1>Goldfinch could not show this screen</h1>
           <p>Reload to continue.</p>
         </div>
-        <Button type="button" onClick={() => window.location.reload()}>
+        <Button type="button" autoFocus onClick={() => window.location.reload()}>
           Reload
         </Button>
       </main>

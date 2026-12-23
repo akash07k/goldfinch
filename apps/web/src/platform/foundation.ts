@@ -22,7 +22,7 @@ export type Connection = "connecting" | "connected" | "reconnecting";
 
 export function subscribeFoundation(
   onState: (state: FoundationStateEvent) => void,
-  onConnection: (connection: Connection) => void,
+  onConnection: (connection: Connection, reason?: string) => void,
   onError: (message: string) => void,
   onConversation?: (event: ConversationEvent) => void,
   onInvalidConversation?: () => void,
@@ -163,7 +163,7 @@ export function subscribeFoundation(
         onError("The application event stream failed.");
         if (!remote) onConnection("connecting");
       } else if (!remote) {
-        onConnection("reconnecting");
+        onConnection(wasConnected ? "reconnecting" : "connecting");
       }
       if (remote) remote.disconnected();
     });
@@ -174,7 +174,7 @@ export function subscribeFoundation(
       source?.close();
       source = undefined;
       clearTimeout(streamTimer);
-      onConnection(wasConnected ? "reconnecting" : "connecting");
+      onConnection(wasConnected ? "reconnecting" : "connecting", message);
       if (message) onError(message);
     });
   } else {

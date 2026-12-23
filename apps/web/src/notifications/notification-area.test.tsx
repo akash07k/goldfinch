@@ -216,6 +216,28 @@ it("shows queued notification delivery only when it needs attention", async () =
   }
 });
 
+it("shows a delivery problem once while the panel is open", async () => {
+  const snapshot = vi.spyOn(notificationDelivery, "snapshot").mockReturnValue({
+    queued: 0,
+    sending: false,
+    overflow: 0,
+    failed: 0,
+    uncertain: 0,
+    message: "Cannot save a notification.",
+  });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<NotificationArea connection="connecting" />));
+    await act(async () => container.querySelector("button")!.click());
+    expect(container.textContent?.split("Cannot save a notification.")).toHaveLength(2);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    snapshot.mockRestore();
+  }
+});
+
 it("displays session names in current items and recognizable historical messages", async () => {
   const entries = [
     {

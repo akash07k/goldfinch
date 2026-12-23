@@ -15,7 +15,7 @@ import { setRemoteMode } from "./platform/http";
 import { loadLocalNetwork } from "./settings/local-network/local-network-api";
 
 it("announces connection loss once until restored without live status regions", async () => {
-  let connectionChanged!: (connection: Connection) => void;
+  let connectionChanged!: (connection: Connection, reason?: string) => void;
   const notify = vi.fn();
   const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
   Object.defineProperty(document, "ariaNotify", { configurable: true, value: notify });
@@ -39,6 +39,10 @@ it("announces connection loss once until restored without live status regions", 
       "Connection lost. Reconnecting.",
       "Connection restored.",
     ]);
+    notify.mockClear();
+    await act(async () => connectionChanged("reconnecting", "The stream stopped responding."));
+    await act(async () => connectionChanged("connected"));
+    expect(notify.mock.calls.map(([message]) => message)).toEqual(["Connection restored."]);
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -62,6 +66,9 @@ it("identifies unavailable remote background speech instead of claiming native f
     );
     expect(container.textContent).not.toContain("Connecting desktop feedback");
     expect(connectFeedback).not.toHaveBeenCalled();
+    vi.mocked(hasDesktop).mockReturnValue(false);
+    await act(async () => root.render(<App key="browser" />));
+    expect(container.textContent).toContain("Background speech is unavailable in this browser.");
   } finally {
     await act(async () => root.unmount());
     container.remove();

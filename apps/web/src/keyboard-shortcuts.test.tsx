@@ -68,6 +68,12 @@ it("opens the browser task manager only for the chosen shortcut and reports fail
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
       "Alt+Shift+G: show the running Goldfinch window.",
     );
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "Alt+Ctrl+X: quit Goldfinch",
+    );
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "Alt+Ctrl+F9: repeat the latest announcement",
+    );
     expect((await press()).defaultPrevented).toBe(false);
     expect(openBrowserTaskManager).toHaveBeenCalledOnce();
     await act(async () =>
@@ -77,12 +83,7 @@ it("opens the browser task manager only for the chosen shortcut and reports fail
     );
     vi.mocked(openBrowserTaskManager).mockRejectedValueOnce("WebView unavailable");
     await press();
-    expect(container.textContent).toContain("WebView unavailable");
-    expect(
-      [...container.querySelectorAll('[role="alert"]')].some((item) =>
-        item.textContent?.includes("WebView unavailable"),
-      ),
-    ).toBe(false);
+    expect(container.textContent).not.toContain("WebView unavailable");
     expect(toastForeground).toHaveBeenCalledWith("WebView unavailable", "error");
   } finally {
     await act(async () => root.unmount());
@@ -193,7 +194,17 @@ it("opens shortcut help at the top and restores the invoking focus", async () =>
     expect(dialog?.textContent).toContain("Alt+Enter: toggle and save");
     expect(dialog?.textContent).toContain("Alt+Shift+C: copy only");
     expect(dialog?.textContent).toContain("including Ctrl+Enter");
-    expect(dialog?.textContent).toContain("Alt+Ctrl+X: quit Goldfinch");
+    expect(dialog?.textContent).not.toContain("Alt+Ctrl+X");
+    expect(dialog?.textContent).not.toContain("Alt+Ctrl+F9");
+    expect(dialog?.textContent).toContain("F6: move to toast messages");
+    expect([...(dialog?.querySelectorAll("h3") ?? [])].map((item) => item.textContent)).toEqual([
+      "General",
+      "Sessions",
+      "Announcements and notifications",
+      "Messages",
+      "Session history",
+      "Composer and questions",
+    ]);
     expect(dialog?.textContent).toContain("Enter /tree in the composer");
     expect(dialog?.textContent).toContain("accept a highlighted composer suggestion");
     expect(dialog?.textContent).toContain(
@@ -252,6 +263,9 @@ it("requests full Quit only for a foreground, non-repeating Alt+Ctrl+X", async (
       await act(async () => container.dispatchEvent(event));
       return event;
     };
+    expect((await press()).defaultPrevented).toBe(false);
+    expect(desktopAction).not.toHaveBeenCalled();
+    vi.mocked(hasDesktop).mockReturnValue(true);
     expect((await press()).defaultPrevented).toBe(true);
     expect(desktopAction).toHaveBeenCalledExactlyOnceWith("quit");
     await press({ repeat: true });
@@ -270,6 +284,7 @@ it("requests full Quit only for a foreground, non-repeating Alt+Ctrl+X", async (
     focus.mockRestore();
     await act(async () => root.unmount());
     container.remove();
+    vi.mocked(hasDesktop).mockReturnValue(false);
     vi.clearAllMocks();
   }
 });

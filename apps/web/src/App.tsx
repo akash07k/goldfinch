@@ -22,6 +22,7 @@ import { ConversationView } from "./conversation/conversation-view";
 import { desktopAction, hasDesktop } from "./platform/platform";
 import { useDesktopStatus } from "./platform/use-desktop-status";
 import { useDesktopAvailability } from "./platform/use-desktop-availability";
+import { useQuitShortcut } from "./platform/use-quit-shortcut";
 import { isRemoteMode } from "./platform/http";
 import type { TranscriptMessage } from "./transcript/data/transcript-messages";
 import { createTranscriptFeed } from "./transcript/data/transcript-feed";
@@ -85,6 +86,7 @@ function App() {
   const [streamError, setStreamError] = useState("");
   useKeepFocusOnDisconnect(connection === "connected");
   const { desktop, desktopError, setDesktopError } = useDesktopAvailability();
+  useQuitShortcut(setDesktopError);
   const updates = useUpdateVersions(desktop === "available");
   const { observeBackend } = updates;
   const [historyError, setHistoryError] = useState("");
@@ -167,37 +169,6 @@ function App() {
   }, []);
 
   useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (
-        event.key.toLowerCase() !== "x" ||
-        !event.ctrlKey ||
-        !event.altKey ||
-        event.shiftKey ||
-        event.metaKey ||
-        event.repeat ||
-        event.isComposing ||
-        event.keyCode === 229 ||
-        event.defaultPrevented ||
-        !document.hasFocus()
-      )
-        return;
-      event.preventDefault();
-      setDesktopError("");
-      void desktopAction("quit").catch((error: unknown) =>
-        setDesktopError(
-          error instanceof Error
-            ? error.message
-            : typeof error === "string" && error
-              ? error
-              : "Cannot quit.",
-        ),
-      );
-    }
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [setDesktopError]);
-
-  useEffect(() => {
     if (!activity) return;
     const timer = setTimeout(() => setActivity(""), 5000);
     return () => clearTimeout(timer);
@@ -227,10 +198,11 @@ function App() {
         lastStreamError = "";
         setStreamError("");
       },
-      (next) => {
+      (next, reason) => {
         if (next === "reconnecting" && !disconnected) {
           disconnected = true;
-          announceForeground("Connection lost. Reconnecting.");
+          // A reason is also shown as a Toast, which speaks for the loss.
+          if (!reason) announceForeground("Connection lost. Reconnecting.");
         } else if (next === "connected" && disconnected) {
           disconnected = false;
           announceForeground("Connection restored.");
@@ -539,6 +511,7 @@ function App() {
         <ConversationView
           session={conversation.session}
           connected={connection === "connected"}
+          connecting={connection === "connecting"}
           messages={messages}
           sendKey={state?.settings.composer?.sendKey ?? "enter"}
           busySend={state?.settings.composer?.busySend ?? "steer"}
@@ -601,7 +574,13 @@ function App() {
       )}
       {desktopError && <p>{desktopError}</p>}
       {desktopStatusError && <p>{desktopStatusError}</p>}
-      {isRemoteMode() && <p>Background speech for the remote backend is unavailable.</p>}
+      {isRemoteMode() && (
+        <p>
+          {hasDesktop()
+            ? "Background speech for the remote backend is unavailable."
+            : "Background speech is unavailable in this browser."}
+        </p>
+      )}
       {desktop === "available" && !isRemoteMode() && (
         <FeedbackConnectionStatus
           connected={Boolean(typingConnection)}

@@ -142,8 +142,6 @@ export function NotificationArea({
           {delivery.uncertain > 0 && (
             <p>Notifications with uncertain save results: {delivery.uncertain}.</p>
           )}
-          {delivery.message && <p>{delivery.message}</p>}
-          {backendError && <p>{backendError}</p>}
           {error && <p>{error}</p>}
           {connection !== "connected" && <p>Disconnected. Displayed history may be out of date.</p>}
           {!pendingFresh ? (

@@ -46,6 +46,7 @@ it("keeps focus on the action and makes the Toast reachable by keyboard", async 
   await act(async () => toastForeground("Saved.", "success"));
   const viewport = document.querySelector<HTMLElement>('[data-slot="toast-viewport"]');
   expect(viewport?.getAttribute("aria-live")).toBe("polite");
+  expect(viewport?.getAttribute("aria-label")).toBe("Toast messages");
   expect(viewport?.textContent).toContain("Saved.");
   expect(document.querySelector('[role="alert"]')).toBeNull();
   expect(document.activeElement).toBe(button);

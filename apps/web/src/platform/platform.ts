@@ -11,17 +11,6 @@ type DesktopAction =
   | "uncaught-error"
   | "unhandled-rejection";
 
-declare global {
-  interface Window {
-    __TAURI__?: {
-      core: {
-        invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
-        Channel?: new <T>() => { onmessage: (message: T) => void };
-      };
-    };
-  }
-}
-
 export { hasDesktop } from "./desktop-detection";
 
 export async function providerFeedbackPresented(operation: string): Promise<boolean> {

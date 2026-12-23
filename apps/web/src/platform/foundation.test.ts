@@ -93,6 +93,15 @@ describe("foundation communication", () => {
     expect(source.closed).toBe(true);
   });
 
+  it("keeps reporting the first connection until state arrives", () => {
+    vi.stubGlobal("EventSource", EventSourceFixture);
+    const connection = vi.fn();
+    const close = subscribeFoundation(vi.fn(), connection, vi.fn());
+    EventSourceFixture.current.dispatchEvent(new Event("error"));
+    expect(connection.mock.calls).toEqual([["connecting"]]);
+    close();
+  });
+
   it("receives conversation events on the existing stream and rejects mismatched payloads", () => {
     vi.stubGlobal("EventSource", EventSourceFixture);
     const conversation = vi.fn();
@@ -225,7 +234,7 @@ describe("foundation communication", () => {
       expect(sessionPathKey("/home/User")).not.toBe(sessionPathKey("/home/user"));
       source.dispatchEvent(new Event("error"));
       expect(source.closed).toBe(true);
-      expect(connection).toHaveBeenLastCalledWith("reconnecting");
+      expect(connection).toHaveBeenLastCalledWith("reconnecting", undefined);
       await expect(requestJson("/api/action", "Failed")).rejects.toThrow("not connected");
       await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
     } finally {
@@ -341,7 +350,10 @@ describe("foundation communication", () => {
       expect(source.closed).toBe(false);
       await vi.advanceTimersByTimeAsync(10_001);
       expect(source.closed).toBe(true);
-      expect(connection).toHaveBeenLastCalledWith("reconnecting");
+      expect(connection).toHaveBeenLastCalledWith(
+        "reconnecting",
+        "The remote event stream stopped responding.",
+      );
       expect(error).toHaveBeenCalledWith("The remote event stream stopped responding.");
     } finally {
       close();

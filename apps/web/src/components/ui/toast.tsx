@@ -192,6 +192,7 @@ function Toaster({ children, toastManager = toast, ...props }: ToastPrimitive.Pr
       {children}
       <ToastPortal>
         <ToastViewport
+          aria-label="Toast messages"
           onKeyDown={(event) => {
             if (event.key === "F6") {
               event.preventDefault();

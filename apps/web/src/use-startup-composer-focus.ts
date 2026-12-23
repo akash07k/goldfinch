@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
+import { modalOpen } from "./sessions/session-shortcuts";
 
 export function useStartupComposerFocus() {
   const moved = useRef(false);
@@ -26,7 +27,7 @@ export function useStartupComposerFocus() {
     if (
       moved.current ||
       pendingInput ||
-      document.querySelector('[role="dialog"]') ||
+      modalOpen() ||
       (document.activeElement !== document.body &&
         document.activeElement !== document.documentElement)
     )

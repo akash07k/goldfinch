@@ -22,6 +22,7 @@ it("offers a reload instead of an empty window when rendering fails", async () =
     ),
   );
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("Reload to continue.");
+  expect(document.activeElement).toBe(container.querySelector("button"));
   await act(async () => container.querySelector("button")!.click());
   expect(reload).toHaveBeenCalledOnce();
   await act(async () => root.unmount());

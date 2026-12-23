@@ -33,7 +33,7 @@ vi.mock("./settings/settings-api", () => ({
 }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-it.each(["default", "user", "preexisting", "dialog"] as const)(
+it.each(["default", "user", "preexisting", "dialog", "toast"] as const)(
   "handles startup focus without overriding %s",
   async (scenario) => {
     let emit!: (event: ConversationEvent) => void;
@@ -61,6 +61,10 @@ it.each(["default", "user", "preexisting", "dialog"] as const)(
     document.body.append(container);
     const root = createRoot(container);
     const external = document.createElement("button");
+    const toasts = document.createElement("div");
+    toasts.dataset.slot = "toast-viewport";
+    toasts.innerHTML = '<div role="dialog">Saved.</div>';
+    if (scenario === "toast") document.body.append(toasts);
     if (scenario === "preexisting") {
       document.body.append(external);
       external.focus();
@@ -95,7 +99,8 @@ it.each(["default", "user", "preexisting", "dialog"] as const)(
       );
       await vi.waitFor(() => expect(container.querySelector("#conversation-draft")).not.toBeNull());
       const editor = container.querySelector("#conversation-draft");
-      if (scenario === "default") expect(document.activeElement).toBe(editor);
+      if (scenario === "default" || scenario === "toast")
+        expect(document.activeElement).toBe(editor);
       if (scenario === "user" || scenario === "preexisting")
         expect(document.activeElement).not.toBe(editor);
       if (scenario === "dialog") {
@@ -107,6 +112,7 @@ it.each(["default", "user", "preexisting", "dialog"] as const)(
       await act(async () => root.unmount());
       container.remove();
       external.remove();
+      toasts.remove();
       vi.clearAllMocks();
     }
   },
