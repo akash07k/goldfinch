@@ -13,6 +13,8 @@ pub struct LogRun {
     pub id: String,
     /// Directory containing this run's logs.
     pub directory: PathBuf,
+    /// Why older runs could not be pruned, if pruning failed.
+    pub prune_warning: Option<String>,
 }
 
 fn is_run_name(name: &str) -> bool {
@@ -93,10 +95,12 @@ fn prune_old_runs(logs: &Path, current: &str) -> io::Result<()> {
 
 /// Creates an owned log directory and retains up to nine previous owned runs.
 ///
+/// A pruning failure does not fail the call; it is returned in [`LogRun::prune_warning`].
+///
 /// # Errors
 ///
-/// Returns an error if the clock precedes the Unix epoch, or if creating,
-/// marking, inspecting, or pruning log directories fails.
+/// Returns an error if the clock precedes the Unix epoch, or if creating
+/// or marking log directories fails.
 pub fn create_log_run(data_root: &Path) -> io::Result<LogRun> {
     let logs = data_root.join("logs");
     fs::create_dir_all(&logs).map_err(|error| {
@@ -123,6 +127,12 @@ pub fn create_log_run(data_root: &Path) -> io::Result<LogRun> {
             format!("Cannot mark log run {}: {error}", directory.display()),
         )
     })?;
-    prune_old_runs(&logs, &id)?;
-    Ok(LogRun { id, directory })
+    let prune_warning = prune_old_runs(&logs, &id)
+        .err()
+        .map(|error| format!("Cannot prune old logs: {error}"));
+    Ok(LogRun {
+        id,
+        directory,
+        prune_warning,
+    })
 }

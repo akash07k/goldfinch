@@ -487,7 +487,14 @@ impl DesktopRuntime {
         }
         let paths = resources.paths.as_ref().expect("resolved paths").clone();
         if resources.run.is_none() {
-            resources.run = Some(create_log_run(&paths.data_root)?);
+            let run = create_log_run(&paths.data_root)?;
+            if let Some(warning) = &run.prune_warning {
+                self.state
+                    .lock()
+                    .map_err(|_| io::Error::other("Startup state is unavailable"))?
+                    .warn(warning.clone());
+            }
+            resources.run = Some(run);
         }
         if resources.debug.is_none() {
             let run = resources.run.as_ref().expect("created log run");
@@ -495,6 +502,9 @@ impl DesktopRuntime {
             app.plugin(builder.build()).map_err(|error| {
                 io::Error::other(format!("Cannot initialize native logging: {error}"))
             })?;
+            if let Some(warning) = &run.prune_warning {
+                log::warn!("{warning}");
+            }
             resources.debug = Some(debug);
         }
         let run = resources.run.as_ref().expect("created log run");

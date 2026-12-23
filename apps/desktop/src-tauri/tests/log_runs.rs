@@ -90,7 +90,7 @@ fn reports_a_logs_root_that_cannot_be_created() {
 
 #[cfg(windows)]
 #[test]
-fn reports_failure_to_remove_an_old_run() {
+fn starts_with_a_warning_when_an_old_run_cannot_be_removed() {
     use std::os::windows::fs::OpenOptionsExt;
 
     let fixture = Fixture::new();
@@ -115,10 +115,14 @@ fn reports_failure_to_remove_an_old_run() {
     let result = create_log_run(fixture.path());
     drop(locked);
 
-    let error = result.expect_err("old run removal should fail");
-    assert!(error.to_string().contains("Cannot remove old log run"));
+    let run = result.expect("a locked old run should not stop logging");
+    let warning = run
+        .prune_warning
+        .expect("old run removal should be reported");
+    assert!(warning.contains("Cannot remove old log run"));
+    assert!(run.directory.is_dir());
     assert!(old_log.parent().unwrap().join(".goldfinch-run").is_file());
     assert_eq!(fs::read_to_string(&old_log).unwrap(), "keep");
-    create_log_run(fixture.path()).unwrap();
+    assert_eq!(create_log_run(fixture.path()).unwrap().prune_warning, None);
     assert!(!old_log.exists());
 }
