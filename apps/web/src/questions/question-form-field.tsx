@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { announceForeground } from "../feedback/foreground-announcement";
 import type { QuestionFormDraft } from "./question-form-draft";
 
 type DraftField = QuestionFormDraft[string];
@@ -356,7 +357,10 @@ export function QuestionFormFieldControl({
             variant="outline"
             disabled={disabled}
             aria-describedby={describedBy}
-            onClick={() => setAnswer({ kind: "skipped" })}
+            onClick={() => {
+              setAnswer({ kind: "skipped" });
+              announceForeground("Field skipped.");
+            }}
           >
             Skip field
           </Button>

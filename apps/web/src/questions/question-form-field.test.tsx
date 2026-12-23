@@ -3,9 +3,11 @@ import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { validateQuestionForm } from "contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { announceForeground } from "../feedback/foreground-announcement";
 import { createQuestionFormDraft, prepareQuestionFormResponse } from "./question-form-draft";
 import { QuestionFormFieldControl } from "./question-form-field";
 
+vi.mock("../feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 it("edits choices, numeric and boolean values, and explicit empty selections", async () => {
@@ -248,6 +250,36 @@ it("preserves choice labels, custom drafts, multiple selections, and comments", 
       },
       skipped: [],
     });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("announces that a field was skipped", async () => {
+  const form = validateQuestionForm({
+    message: "Choose",
+    requestedSchema: { fieldOrder: ["note"], properties: { note: { type: "string" } } },
+  });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <QuestionFormFieldControl
+          name="note"
+          field={form.requestedSchema.properties.note!}
+          draft={createQuestionFormDraft(form).note!}
+          onChange={() => {}}
+          disabled={false}
+        />,
+      ),
+    );
+    const skip = [...container.querySelectorAll("button")].find(
+      (item) => item.textContent === "Skip field",
+    );
+    await act(async () => skip!.click());
+    expect(announceForeground).toHaveBeenCalledWith("Field skipped.");
   } finally {
     await act(async () => root.unmount());
     container.remove();
