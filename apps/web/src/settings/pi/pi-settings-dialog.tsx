@@ -13,6 +13,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
+import { pressOnEnter } from "../../action-shortcuts";
 import { providerSelectClass } from "../providers/provider-interaction";
 import { parsePiSetting } from "./pi-settings-draft";
 import { usePiSettings } from "./use-pi-settings";
@@ -52,6 +53,8 @@ export function PiSettingsDialog({
   } = editor;
   const trigger = useRef<HTMLButtonElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
+  const load = useRef<HTMLButtonElement>(null);
+  const save = useRef<HTMLButtonElement>(null);
   const questionId = useId();
   const warningId = useId();
   const keepFocus = useRetryFocus(() => document.getElementById("pi-setting-value"));
@@ -217,11 +220,13 @@ export function PiSettingsDialog({
                     disabled={locked}
                     aria-describedby="pi-setting-model-help"
                     onChange={(event) => editor.setModel(event.currentTarget.value)}
+                    onKeyDown={(event) => pressOnEnter(event, load.current)}
                   />
                   <FieldDescription id="pi-setting-model-help">
                     Enter the exact provider/model ID, then load its setting.
                   </FieldDescription>
                   <Button
+                    ref={load}
                     type="button"
                     variant="outline"
                     disabled={locked || !/^[^/]+\/.+$/u.test(model)}
@@ -271,6 +276,7 @@ export function PiSettingsDialog({
                       aria-invalid={!valid || undefined}
                       aria-describedby="pi-setting-help"
                       onChange={(event) => editor.setDraft(event.currentTarget.value)}
+                      onKeyDown={(event) => pressOnEnter(event, save.current)}
                     />
                   )}
                   <FieldDescription id="pi-setting-help">
@@ -336,7 +342,9 @@ export function PiSettingsDialog({
             )}
             <div className="flex flex-wrap gap-2">
               <Button
+                ref={save}
                 type="button"
+                aria-keyshortcuts="Alt+S"
                 disabled={
                   disabled ||
                   !state ||

@@ -301,6 +301,7 @@ export function McpManagerDialog({
                 <div className="flex flex-wrap gap-2">
                   <Button
                     type="button"
+                    aria-keyshortcuts="Alt+S"
                     disabled={unavailable || stale || projectBlocked}
                     onClick={editor.save}
                   >

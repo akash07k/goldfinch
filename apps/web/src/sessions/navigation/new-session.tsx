@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { pressOnEnter } from "../../action-shortcuts";
 import { announceForeground } from "../../feedback/foreground-announcement";
 import { toastForeground } from "../../feedback/foreground-toast";
 import { recordFrontendNotification } from "../../notifications/notification-client";
@@ -184,6 +185,7 @@ export function useNewSession({
                 const cwd = event.currentTarget.value;
                 setChoice((previous) => (previous ? { ...previous, cwd } : previous));
               }}
+              onKeyDown={(event) => pressOnEnter(event, start.current)}
             />
             <FieldDescription id="backend-working-directory-description">
               Use a path on the selected backend, not this computer.

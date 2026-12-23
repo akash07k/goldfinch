@@ -44,6 +44,7 @@ export function SessionImport({
   const returnFocus = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const pathInput = useRef<HTMLInputElement>(null);
+  const pathSubmit = useRef<HTMLButtonElement>(null);
   const decisionKind = decision?.kind;
 
   useLayoutEffect(() => {
@@ -142,15 +143,26 @@ export function SessionImport({
           </DialogDescription>
         </DialogHeader>
         {decision?.kind === "path" && (
-          <BackendFilePath input={pathInput} path={filePath} onChange={setFilePath} />
+          <BackendFilePath
+            input={pathInput}
+            submit={pathSubmit}
+            path={filePath}
+            onChange={setFilePath}
+          />
         )}
         <DialogFooter>
           {decision?.kind === "path" ? (
-            <Button type="button" disabled={!filePath} onClick={() => answer(filePath)}>
+            <Button
+              ref={pathSubmit}
+              type="button"
+              aria-keyshortcuts="Alt+S"
+              disabled={!filePath}
+              onClick={() => answer(filePath)}
+            >
               Continue
             </Button>
           ) : (
-            <Button type="button" onClick={() => answer(true)}>
+            <Button type="button" aria-keyshortcuts="Alt+S" onClick={() => answer(true)}>
               Import session
             </Button>
           )}

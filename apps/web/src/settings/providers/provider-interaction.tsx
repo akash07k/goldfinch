@@ -173,7 +173,11 @@ export function ProviderPrompt({
                 <FieldLabel htmlFor="provider-show-key">Show API key</FieldLabel>
               </Field>
             )}
-            <Button type="submit" disabled={busy || (prompt.type === "select" && !value)}>
+            <Button
+              type="submit"
+              aria-keyshortcuts="Alt+S"
+              disabled={busy || (prompt.type === "select" && !value)}
+            >
               Continue
             </Button>
           </FieldGroup>

@@ -281,7 +281,7 @@ export function ProviderEditorProvider({
         </p>
         {error && <p id="provider-editor-error">{error.message}</p>}
         <div className="flex flex-wrap gap-2">
-          <Button ref={saveButton} type="submit" disabled={busy}>
+          <Button ref={saveButton} type="submit" aria-keyshortcuts="Alt+S" disabled={busy}>
             Save provider
           </Button>
           <Button

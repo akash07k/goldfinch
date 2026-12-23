@@ -239,6 +239,7 @@ export function SessionModelScope({
         <DialogFooter>
           <Button
             type="button"
+            aria-keyshortcuts="Alt+S"
             disabled={
               busy || Boolean(error) || Boolean(scope?.catalog.all.length && !scope.selected.length)
             }

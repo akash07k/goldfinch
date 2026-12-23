@@ -55,6 +55,7 @@ export function SessionExport({
   const returnFocus = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const pathInput = useRef<HTMLInputElement>(null);
+  const pathSubmit = useRef<HTMLButtonElement>(null);
   const decisionKind = decision?.kind;
 
   useLayoutEffect(() => {
@@ -174,7 +175,12 @@ export function SessionExport({
           </DialogDescription>
         </DialogHeader>
         {decision?.kind === "path" && (
-          <BackendFilePath input={pathInput} path={filePath} onChange={setFilePath} />
+          <BackendFilePath
+            input={pathInput}
+            submit={pathSubmit}
+            path={filePath}
+            onChange={setFilePath}
+          />
         )}
         <DialogFooter>
           {decision?.kind === "format" && (
@@ -193,7 +199,13 @@ export function SessionExport({
             </Button>
           )}
           {decision?.kind === "path" && (
-            <Button type="button" disabled={!filePath} onClick={() => answer(filePath)}>
+            <Button
+              ref={pathSubmit}
+              type="button"
+              aria-keyshortcuts="Alt+S"
+              disabled={!filePath}
+              onClick={() => answer(filePath)}
+            >
               Export session
             </Button>
           )}

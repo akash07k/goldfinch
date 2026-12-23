@@ -422,6 +422,7 @@ function RecoveryContents() {
             </Button>
             <Button
               type="button"
+              aria-keyshortcuts="Alt+S"
               onClick={() => {
                 if (!restoreChoice) return;
                 restoreConfirmed.current = true;

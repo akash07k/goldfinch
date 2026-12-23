@@ -187,6 +187,7 @@ export function QuestionFormPanel({
           </Button>
           <Button
             type="button"
+            aria-keyshortcuts={confirming === "skip" ? "Alt+S" : undefined}
             disabled={disabled}
             aria-describedby={`${id}-confirmation`}
             onClick={() => {
@@ -243,7 +244,13 @@ export function QuestionFormPanel({
               Review answers
             </Button>
           ) : null}
-          <Button ref={submitButton} type="button" disabled={disabled} onClick={() => prepare()}>
+          <Button
+            ref={submitButton}
+            type="button"
+            aria-keyshortcuts="Alt+S"
+            disabled={disabled}
+            onClick={() => prepare()}
+          >
             Submit answers
           </Button>
         </>

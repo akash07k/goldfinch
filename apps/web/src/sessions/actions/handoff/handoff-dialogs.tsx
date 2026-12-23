@@ -256,7 +256,7 @@ export function HandoffSetupDialog({
               Retry loading models
             </Button>
           )}
-          <Button type="button" disabled={!canStart} onClick={onStart}>
+          <Button type="button" aria-keyshortcuts="Alt+S" disabled={!canStart} onClick={onStart}>
             Generate handoff
           </Button>
           <Button type="button" variant="outline" aria-keyshortcuts="Alt+C" onClick={requestClose}>
@@ -393,6 +393,7 @@ export function HandoffReviewDialog({
         >
           <Button
             type="button"
+            aria-keyshortcuts="Alt+S"
             disabled={!result.prompt.trim() || (!destinationCreated && modelIndex < 0)}
             onClick={onRetry}
           >

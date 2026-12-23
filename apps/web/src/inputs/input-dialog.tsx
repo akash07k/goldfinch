@@ -341,6 +341,7 @@ export function InputDialog({
             {request.method === "select" && (
               <Button
                 type="button"
+                aria-keyshortcuts="Alt+S"
                 disabled={busy || selected === undefined}
                 onClick={() => {
                   if (selected !== undefined) void answer(selected);
@@ -350,7 +351,12 @@ export function InputDialog({
               </Button>
             )}
             {(request.method === "input" || request.method === "editor") && (
-              <Button type="button" disabled={busy} onClick={() => void answer(text)}>
+              <Button
+                type="button"
+                aria-keyshortcuts="Alt+S"
+                disabled={busy}
+                onClick={() => void answer(text)}
+              >
                 Submit
               </Button>
             )}

@@ -593,6 +593,9 @@ including while editing text:
 - Alt+B chooses the applicable file or folder, Alt+S starts the applicable
   action, and Alt+C cancels the applicable action in the active dialog or
   focused action section. Otherwise Alt+C moves to the message editor.
+- Press Enter in a single-line folder, file, package, provider, model, setting,
+  connection, port, or MCP tool field to press its button. Enter does not enable
+  network access.
 - Ctrl+P pins or unpins the focused directory or session.
 - Delete deletes the focused session; F2 or Ctrl+Shift+U renames it.
 - Ctrl+Q sends a follow-up; Alt+Q recalls queued messages to the draft.

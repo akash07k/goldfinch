@@ -1,9 +1,10 @@
-import { useState, type Ref } from "react";
+import { useRef, useState, type Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
+import { pressOnEnter } from "../../action-shortcuts";
 import { announceForeground } from "../../feedback/foreground-announcement";
 import {
   parseMcpServerDraft,
@@ -39,6 +40,7 @@ export function McpServerEditor({
 }) {
   const [tool, setTool] = useState("");
   const [toolExposure, setToolExposure] = useState<McpExposure | "default">("default");
+  const apply = useRef<HTMLButtonElement>(null);
   let config: Record<string, unknown> | undefined;
   let invalid = "";
   try {
@@ -158,6 +160,7 @@ export function McpServerEditor({
           disabled={disabled || !config}
           aria-describedby="mcp-tool-name-help"
           onChange={(event) => setTool(event.currentTarget.value)}
+          onKeyDown={(event) => pressOnEnter(event, apply.current)}
         />
         <FieldDescription id="mcp-tool-name-help">
           Use the name supplied by the MCP server, not a normalized registered tool name.
@@ -182,6 +185,7 @@ export function McpServerEditor({
           ))}
         </NativeSelect>
         <Button
+          ref={apply}
           type="button"
           variant="outline"
           disabled={disabled || !config || !validToolExposure || !tool}

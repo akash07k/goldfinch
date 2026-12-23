@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import type { ProviderDefaultsState } from "contracts";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -7,6 +8,7 @@ import { providerSelectClass } from "../provider-interaction";
 import { isRemoteMode } from "../../../platform/http";
 import { BackendProjectFolder } from "../../backend-project-folder";
 import { useRetryFocus } from "../../use-retry-focus";
+import { pressOnEnter } from "../../../action-shortcuts";
 
 export type DefaultDraft = { provider: string; model: string };
 export type DefaultTargetMode = "global" | "selected" | "folder";
@@ -57,6 +59,7 @@ export function ProviderDefaultsFields({
   const providers = [...new Set(state.models.map((model) => model.provider))];
   const models = state.models.filter((model) => model.provider === draft.provider);
   const keepFocus = useRetryFocus(() => document.getElementById("defaults-provider"));
+  const save = useRef<HTMLButtonElement>(null);
   return (
     <>
       <FieldGroup>
@@ -116,6 +119,7 @@ export function ProviderDefaultsFields({
             value={draft.provider}
             disabled={disabled}
             onChange={(event) => onDraft({ ...draft, provider: event.currentTarget.value })}
+            onKeyDown={(event) => pressOnEnter(event, save.current)}
           />
           <FieldDescription id="defaults-provider-description">
             Type an ID or choose one from the model catalog below.
@@ -149,6 +153,7 @@ export function ProviderDefaultsFields({
             value={draft.model}
             disabled={disabled}
             onChange={(event) => onDraft({ ...draft, model: event.currentTarget.value })}
+            onKeyDown={(event) => pressOnEnter(event, save.current)}
           />
           <FieldDescription id="defaults-model-description">
             Both IDs are required when saving a default. Type an ID or choose one below.
@@ -184,7 +189,9 @@ export function ProviderDefaultsFields({
       {(dirty || needsReload) && <p>Save or discard this draft before changing the target.</p>}
       <div className="flex flex-wrap gap-2">
         <Button
+          ref={save}
           type="button"
+          aria-keyshortcuts="Alt+S"
           disabled={
             disabled ||
             needsReload ||

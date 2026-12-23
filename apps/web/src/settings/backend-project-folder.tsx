@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { pressOnEnter } from "../action-shortcuts";
 
 export function BackendProjectFolder({
   id,
@@ -15,6 +16,7 @@ export function BackendProjectFolder({
   selected?: string;
 }) {
   const [path, setPath] = useState("");
+  const choose = useRef<HTMLButtonElement>(null);
   return (
     <Field>
       <FieldLabel htmlFor={id}>Backend project folder</FieldLabel>
@@ -24,11 +26,13 @@ export function BackendProjectFolder({
         disabled={disabled}
         aria-describedby={`${id}-description`}
         onChange={(event) => setPath(event.currentTarget.value)}
+        onKeyDown={(event) => pressOnEnter(event, choose.current)}
       />
       <FieldDescription id={`${id}-description`}>
         Enter an absolute folder path on the selected backend machine.
       </FieldDescription>
       <Button
+        ref={choose}
         type="button"
         variant="outline"
         disabled={disabled || !path}

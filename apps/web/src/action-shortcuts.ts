@@ -1,3 +1,25 @@
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+
+// Enter in a single-line field presses its button. Focus moves there first, so it is not lost when
+// the field is disabled while the action runs.
+export function pressOnEnter(event: ReactKeyboardEvent, button: HTMLButtonElement | null) {
+  if (
+    event.key !== "Enter" ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey ||
+    event.nativeEvent.isComposing ||
+    event.keyCode === 229
+  )
+    return;
+  event.preventDefault();
+  if (event.repeat || !button || button.disabled) return;
+  if (button.getAttribute("aria-disabled") === "true") return;
+  button.focus();
+  button.click();
+}
+
 export function handleActionShortcut(event: KeyboardEvent, scope: Element) {
   if (
     event.defaultPrevented ||

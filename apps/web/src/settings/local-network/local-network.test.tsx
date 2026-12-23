@@ -75,6 +75,14 @@ it("requires explicit enable and presents the active endpoint and security warni
     expect(container.textContent).toContain("plain HTTP");
     expect(container.textContent).toContain("Network access is disabled.");
     expect(save).not.toHaveBeenCalled();
+    const pressEnter = (options: KeyboardEventInit = {}) =>
+      act(async () => {
+        container
+          .querySelector("#local-network-port")!
+          .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, ...options }));
+      });
+    await pressEnter();
+    expect(save).not.toHaveBeenCalled();
     const enable = [...container.querySelectorAll("button")].find((item) =>
       item.textContent?.includes("Enable network access"),
     )!;
@@ -87,15 +95,18 @@ it("requires explicit enable and presents the active endpoint and security warni
     );
     const port = container.querySelector<HTMLInputElement>("#local-network-port")!;
     const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!;
+    // The port is unchanged, so Change port is unavailable.
+    await pressEnter();
     await act(async () => {
       descriptor.set!.call(port, "4772");
       port.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    const change = [...container.querySelectorAll("button")].find((item) =>
-      item.textContent?.includes("Change port"),
-    )!;
-    await act(async () => change.click());
+    await pressEnter({ isComposing: true });
+    await pressEnter({ repeat: true });
+    expect(save).toHaveBeenCalledOnce();
+    await pressEnter();
     expect(save).toHaveBeenLastCalledWith({ enabled: true, port: 4772 });
+    expect(document.activeElement?.textContent).toBe("Change port");
     const disable = [...container.querySelectorAll("button")].find((item) =>
       item.textContent?.includes("Disable network access"),
     )!;

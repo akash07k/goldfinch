@@ -11,6 +11,7 @@ import {
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
+import { pressOnEnter } from "../../action-shortcuts";
 import { isRemoteMode } from "../../platform/http";
 import { BackendProjectFolder } from "../backend-project-folder";
 import { providerSelectClass } from "../providers/provider-interaction";
@@ -29,6 +30,7 @@ export function PackageManagerDialog({
   const manager = usePackages(sessionId, available);
   const trigger = useRef<HTMLButtonElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
+  const install = useRef<HTMLButtonElement>(null);
   const questionId = useId();
   const warningId = useId();
   const { inspection, operation, confirm } = manager;
@@ -110,7 +112,12 @@ export function PackageManagerDialog({
                 >
                   Cancel
                 </Button>
-                <Button type="button" disabled={blocked} onClick={manager.confirmAction}>
+                <Button
+                  type="button"
+                  aria-keyshortcuts={confirm.action === "update" ? "Alt+S" : undefined}
+                  disabled={blocked}
+                  onClick={manager.confirmAction}
+                >
                   {confirm.action === "update" ? "Update packages" : "Remove package"}
                 </Button>
               </DialogFooter>
@@ -201,12 +208,15 @@ export function PackageManagerDialog({
                   disabled={blocked}
                   aria-describedby="package-source-description"
                   onChange={(event) => manager.setSource(event.currentTarget.value)}
+                  onKeyDown={(event) => pressOnEnter(event, install.current)}
                 />
                 <FieldDescription id="package-source-description">
                   Use a Pi npm, Git, or local source.
                 </FieldDescription>
                 <Button
+                  ref={install}
                   type="button"
+                  aria-keyshortcuts="Alt+S"
                   disabled={blocked || !manager.source.trim()}
                   onClick={manager.install}
                 >

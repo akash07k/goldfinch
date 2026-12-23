@@ -422,7 +422,7 @@ export function ProviderEditorModel({
         </FieldSet>
         {error && <p id="model-editor-error">{error.message}</p>}
         <div className="flex flex-wrap gap-2">
-          <Button ref={saveButton} type="submit" disabled={busy}>
+          <Button ref={saveButton} type="submit" aria-keyshortcuts="Alt+S" disabled={busy}>
             Save model
           </Button>
           <Button

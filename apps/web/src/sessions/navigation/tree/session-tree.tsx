@@ -500,7 +500,7 @@ export function SessionTree({
                 >
                   Cancel
                 </Button>
-                <Button type="submit" disabled={!canManage || saving}>
+                <Button type="submit" aria-keyshortcuts="Alt+S" disabled={!canManage || saving}>
                   {saving ? "Saving..." : "Save"}
                 </Button>
               </DialogFooter>

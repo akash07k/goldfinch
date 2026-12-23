@@ -20,6 +20,7 @@ import {
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
+import { pressOnEnter } from "../../action-shortcuts";
 import { announceForeground } from "../../feedback/foreground-announcement";
 import { toastForeground } from "../../feedback/foreground-toast";
 import {
@@ -87,6 +88,7 @@ export function ConnectionDialog() {
   const cancel = useRef<HTMLButtonElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const addressInput = useRef<HTMLInputElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
   const selection = useRef<HTMLSelectElement>(null);
   const wasEditing = useRef(false);
   const wasWarning = useRef(false);
@@ -384,6 +386,7 @@ export function ConnectionDialog() {
                 </Button>
                 <Button
                   type="button"
+                  aria-keyshortcuts={warning.unsavedDrafts.length ? undefined : "Alt+S"}
                   disabled={busy}
                   onClick={() => void finishSwitch(warning.unsavedDrafts.length > 0)}
                 >
@@ -464,6 +467,7 @@ export function ConnectionDialog() {
                               setName(event.currentTarget.value);
                               setError("");
                             }}
+                            onKeyDown={(event) => pressOnEnter(event, saveButton.current)}
                           />
                         </Field>
                         <Field data-invalid={isAddressError(error) || undefined}>
@@ -483,6 +487,7 @@ export function ConnectionDialog() {
                               setEndpoint(event.currentTarget.value);
                               setError("");
                             }}
+                            onKeyDown={(event) => pressOnEnter(event, saveButton.current)}
                           />
                           <FieldDescription id="connection-address-description">
                             Use HTTP or HTTPS without credentials.
@@ -501,7 +506,12 @@ export function ConnectionDialog() {
                       >
                         Cancel editing
                       </Button>
-                      <Button type="button" onClick={save}>
+                      <Button
+                        ref={saveButton}
+                        type="button"
+                        aria-keyshortcuts="Alt+S"
+                        onClick={save}
+                      >
                         Save connection
                       </Button>
                     </DialogFooter>
@@ -542,6 +552,7 @@ export function ConnectionDialog() {
                       </Button>
                       <Button
                         type="button"
+                        aria-keyshortcuts="Alt+S"
                         disabled={
                           busy || quitPaused || !selected || (selected === current && !resetPending)
                         }

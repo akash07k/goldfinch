@@ -546,7 +546,12 @@ export function SessionHistoryDialog({
               >
                 Cancel
               </Button>
-              <Button type="submit" form="history-label-form" disabled={busy}>
+              <Button
+                type="submit"
+                form="history-label-form"
+                aria-keyshortcuts="Alt+S"
+                disabled={busy}
+              >
                 Save label
               </Button>
             </>

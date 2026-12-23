@@ -3,6 +3,7 @@ import type { LocalNetworkSettings, LocalNetworkStatus } from "contracts";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { pressOnEnter } from "../../action-shortcuts";
 import { useRetryFocus } from "../use-retry-focus";
 
 export function LocalNetworkSettings({
@@ -24,6 +25,7 @@ export function LocalNetworkSettings({
   const [edited, setEdited] = useState<{ savedPort: number | undefined; value: string }>();
   const initiating = useRef<HTMLButtonElement>(null);
   const portInput = useRef<HTMLInputElement>(null);
+  const changePort = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const keepFocus = useRetryFocus(() => heading.current);
   const port = edited && edited.savedPort === savedPort ? edited.value : String(savedPort ?? "");
@@ -94,6 +96,8 @@ export function LocalNetworkSettings({
             aria-invalid={port !== "" && !valid}
             aria-describedby="local-network-port-description"
             onChange={(event) => setEdited({ savedPort, value: event.currentTarget.value })}
+            // Enter never enables access: that needs the button.
+            onKeyDown={(event) => pressOnEnter(event, changePort.current)}
           />
           <FieldDescription id="local-network-port-description">
             Choose a port from 1 to 65535. It takes effect when you enable access or change the
@@ -104,6 +108,7 @@ export function LocalNetworkSettings({
       {status?.active ? (
         <Button
           key="change"
+          ref={changePort}
           type="button"
           disabled={unavailable || !valid || (number === status.preference.port && !status.error)}
           onClick={(event) => change({ enabled: true, port: number }, event.currentTarget)}

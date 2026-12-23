@@ -523,6 +523,7 @@ export function SettingsDialog({
               </Button>
               <Button
                 type="button"
+                aria-keyshortcuts="Alt+S"
                 disabled={disabled || !draft.dirty.length}
                 tabIndex={disabled || !draft.dirty.length ? -1 : undefined}
                 onClick={() => void draft.save(draft.dirty)}
