@@ -72,6 +72,29 @@ it("shows draft review only while this backend has saved drafts, including cross
   }
 });
 
+it("reads the saved drafts again only after a change, not on each render", async () => {
+  const current = createLocalDrafts(memoryStorage(), "backend", "current");
+  const list = vi.spyOn(current, "list");
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const view = () => (
+    <frontendDraftsContext.Provider value={{ store: current, restorable: true }}>
+      <LocalDraftRecovery />
+    </frontendDraftsContext.Provider>
+  );
+  try {
+    await act(async () => root.render(view()));
+    list.mockClear();
+    await act(async () => root.render(view()));
+    expect(list).not.toHaveBeenCalled();
+    await act(async () => current.save(selection));
+    expect(list).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 it("returns focus to notifications when another frontend removes the last reviewed draft", async () => {
   const storage = memoryStorage();
   const current = createLocalDrafts(storage, "backend", "current");

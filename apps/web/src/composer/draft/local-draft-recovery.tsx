@@ -36,9 +36,12 @@ function createDraftReview(
     error: "",
   };
   let signature = "";
+  let loaded = false;
   const listeners = new Set<() => void>();
-  function snapshot(retry = false) {
-    if (state.error && !retry) return state;
+  function snapshot(reload = false) {
+    // React asks on every render, so the drafts are only read again after a change.
+    if (loaded && !reload) return state;
+    loaded = true;
     try {
       if (!store) throw new Error("Local draft storage is unavailable.");
       const drafts = store.list();
@@ -61,6 +64,8 @@ function createDraftReview(
     listeners.add(listener);
     const unsubscribe = store?.subscribe(refresh);
     window.addEventListener("storage", refresh);
+    // Catch changes made between the first render and subscribing.
+    refresh();
     return () => {
       listeners.delete(listener);
       unsubscribe?.();
