@@ -36,6 +36,8 @@ export function McpManagerDialog({
   const title = useRef<HTMLHeadingElement>(null);
   const serverName = useRef<HTMLInputElement>(null);
   const editorOpener = useRef<HTMLButtonElement>(null);
+  const draftOpener = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
   const editorHeading = useRef<HTMLHeadingElement>(null);
   const confirmation = useRef<HTMLHeadingElement>(null);
   const confirmationOpener = useRef<HTMLElement>(null);
@@ -49,7 +51,17 @@ export function McpManagerDialog({
 
   function openEditor(opener: HTMLButtonElement, open: () => void) {
     editorOpener.current = document.activeElement === opener ? opener : null;
+    draftOpener.current = opener;
     open();
+  }
+
+  function focusIfLost(opener: HTMLElement | null) {
+    const focused = document.activeElement;
+    if (focused !== document.body && focused?.isConnected) return;
+    (opener?.isConnected && !opener.matches(':disabled, [aria-disabled="true"]')
+      ? opener
+      : title.current
+    )?.focus();
   }
 
   useLayoutEffect(() => {
@@ -64,17 +76,15 @@ export function McpManagerDialog({
     if (editor.nameError) serverName.current?.focus();
   }, [editor.nameError]);
 
+  // Runs before the confirmation effect so a discarded draft returns to its own opener.
+  useLayoutEffect(() => {
+    if (!draft && editor.open && wasEditing.current) focusIfLost(draftOpener.current);
+    wasEditing.current = Boolean(draft) && editor.open;
+  }, [draft, editor.open]);
+
   useLayoutEffect(() => {
     if (confirm) confirmation.current?.focus();
-    else if (editor.open && wasConfirming.current) {
-      const opener = confirmationOpener.current;
-      const focused = document.activeElement;
-      if (focused === document.body || !focused?.isConnected)
-        (opener?.isConnected && !opener.matches(':disabled, [aria-disabled="true"]')
-          ? opener
-          : title.current
-        )?.focus();
-    }
+    else if (editor.open && wasConfirming.current) focusIfLost(confirmationOpener.current);
     wasConfirming.current = Boolean(confirm);
   }, [confirm, editor.open]);
 

@@ -75,6 +75,42 @@ it("edits personal servers without a session and preserves a draft on close", as
   }
 });
 
+it("returns focus to the opener when the server editor closes", async () => {
+  vi.mocked(loadMcpConfig).mockResolvedValue({
+    target: { scope: "global" },
+    personalPath: "personal",
+    projectPath: null,
+    projectTrusted: null,
+    revisions: { personal: "one", project: null },
+    personal: { mcpServers: { server: { command: "program" } } },
+    project: null,
+  });
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  const press = async (name: string) => {
+    button(name).focus();
+    await act(async () => button(name).click());
+  };
+  try {
+    await act(async () => root.render(<McpManagerDialog available desktopAvailable />));
+    await press("Manage MCP servers");
+    await press("Edit server");
+    await press("Close server editor");
+    expect(document.activeElement).toBe(button("Edit server"));
+    await press("Edit server");
+    await press("Save server");
+    expect(document.activeElement).toBe(button("Edit server"));
+    await press("Add HTTP server");
+    await press("Close server editor");
+    await press("Discard draft");
+    expect(document.activeElement).toBe(button("Add HTTP server"));
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+  }
+});
+
 it("disables project writes without trust and runs status only for the selected session", async () => {
   vi.mocked(loadMcpConfig).mockImplementation(async (target) => ({
     target,
