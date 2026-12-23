@@ -29,6 +29,7 @@ export function ProviderDefaultsDialog({
     folder,
     busy,
     writing,
+    requested,
     error,
     notice,
     needsReload,
@@ -204,6 +205,8 @@ export function ProviderDefaultsDialog({
                   folder={folder}
                   draft={draft}
                   disabled={busy || !available}
+                  scopeDisabled={writing || !available}
+                  requested={requested}
                   desktopAvailable={desktopAvailable}
                   dirty={dirty}
                   needsReload={needsReload}

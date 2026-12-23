@@ -48,10 +48,10 @@ export function usePackages(sessionId: string | undefined, available: boolean) {
   const selectedChanged =
     target.project?.kind === "selected" && target.project.sessionId !== sessionId;
   const connectionChanged = Boolean(inspection && !owner());
-  const locked =
+  // Excludes reading: a newer scope choice may replace an inspection in progress.
+  const switchLocked =
     !available ||
     busy ||
-    reading ||
     !pollReady ||
     !pollOwner() ||
     uncertain ||
@@ -60,6 +60,7 @@ export function usePackages(sessionId: string | undefined, available: boolean) {
     connectionChanged ||
     operation?.status === "running" ||
     operation?.status === "uncertain";
+  const locked = reading || switchLocked;
 
   useLayoutEffect(() => {
     if (isReading() && (currentSession.current !== sessionId || !available)) invalidate();
@@ -160,7 +161,7 @@ export function usePackages(sessionId: string | undefined, available: boolean) {
   }
 
   function switchTo(next: Target) {
-    if (locked) return;
+    if (switchLocked) return;
     setTarget(next);
     setInspection(undefined);
     void load(next);
@@ -252,6 +253,7 @@ export function usePackages(sessionId: string | undefined, available: boolean) {
     busy,
     reading,
     locked,
+    switchLocked,
     selectedChanged,
     connectionChanged,
     uncertain,

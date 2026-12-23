@@ -116,6 +116,38 @@ it("disables project writes without trust and runs status only for the selected 
   }
 });
 
+it("keeps the scope selector usable while loading", async () => {
+  const load = async (target: Parameters<typeof loadMcpConfig>[0]) => ({
+    target,
+    personalPath: "personal",
+    projectPath: null,
+    projectTrusted: null,
+    revisions: { personal: "one", project: null },
+    personal: {},
+    project: null,
+  });
+  vi.mocked(loadMcpConfig).mockImplementationOnce(load);
+  vi.mocked(loadMcpConfig).mockImplementation(() => new Promise(() => {}));
+  const element = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(element);
+  try {
+    await act(async () =>
+      root.render(<McpManagerDialog sessionId="session-a" available desktopAvailable />),
+    );
+    await act(async () => button("Manage MCP servers").click());
+    const scope = document.querySelector<HTMLSelectElement>("#mcp-config-scope")!;
+    await act(async () => {
+      scope.value = "selected";
+      scope.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(scope.disabled).toBe(false);
+    expect(scope.value).toBe("selected");
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+  }
+});
+
 it("focuses and associates invalid new server names while preserving the draft", async () => {
   vi.mocked(loadMcpConfig).mockResolvedValue({
     target: { scope: "global" },

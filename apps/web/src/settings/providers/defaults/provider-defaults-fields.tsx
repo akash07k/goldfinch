@@ -16,6 +16,8 @@ export function ProviderDefaultsFields({
   folder,
   draft,
   disabled,
+  scopeDisabled,
+  requested,
   desktopAvailable,
   dirty,
   needsReload,
@@ -32,6 +34,8 @@ export function ProviderDefaultsFields({
   folder?: string;
   draft: DefaultDraft;
   disabled: boolean;
+  scopeDisabled: boolean;
+  requested?: ProviderDefaultsState["target"];
   desktopAvailable: boolean;
   dirty: boolean;
   needsReload: boolean;
@@ -44,7 +48,8 @@ export function ProviderDefaultsFields({
   onReload: () => void;
 }) {
   const project = state.target.project;
-  const mode = state.target.scope === "global" ? "global" : project?.kind;
+  const shown = requested ?? state.target;
+  const mode = shown.scope === "global" ? "global" : shown.project?.kind;
   const changed = project?.kind === "selected" && project.sessionId !== sessionId;
   const saved = state.target.scope === "global" ? state.global : state.project;
   const hasSaved = saved && (saved.provider.source !== "none" || saved.model.source !== "none");
@@ -59,7 +64,7 @@ export function ProviderDefaultsFields({
             id="defaults-scope"
             className={providerSelectClass}
             value={mode}
-            disabled={disabled || dirty || needsReload}
+            disabled={scopeDisabled || dirty || needsReload}
             onChange={(event) => {
               const next = event.currentTarget.value;
               if (next === "global" || next === "selected" || next === "folder") onMode(next);

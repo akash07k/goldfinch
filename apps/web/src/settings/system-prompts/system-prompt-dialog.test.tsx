@@ -262,6 +262,49 @@ it("loads project files for the selected session and protects drafts when it cha
   }
 });
 
+it("keeps the file selectors usable while loading and lets a newer choice win", async () => {
+  const pending: (() => void)[] = [];
+  vi.mocked(loadSystemPrompt).mockImplementation((selection) => {
+    const result = {
+      ...selection,
+      path: `${selection.file}.md`,
+      revision: "a",
+      content: selection.file,
+      linked: false,
+      activeTrusted: null,
+    };
+    if (vi.mocked(loadSystemPrompt).mock.calls.length === 1) return Promise.resolve(result);
+    return new Promise((resolve) => pending.push(() => resolve(result)));
+  });
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  try {
+    await act(async () => root.render(<SystemPromptDialog available />));
+    await act(async () => button("Edit system prompts").click());
+    const file = document.querySelector<HTMLSelectElement>("#prompt-file")!;
+    const choose = (value: string) =>
+      act(async () => {
+        file.value = value;
+        file.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    await choose("append");
+    expect(file.disabled).toBe(false);
+    expect(file.value).toBe("append");
+    await choose("replacement");
+    expect(file.value).toBe("replacement");
+    await act(async () => pending[1]!());
+    await act(async () => pending[0]!());
+    expect(file.value).toBe("replacement");
+    expect(document.querySelector<HTMLTextAreaElement>("#system-prompt-content")?.value).toBe(
+      "replacement",
+    );
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+  }
+});
+
 it("preserves the draft when saving succeeds but reloading the file fails", async () => {
   vi.mocked(loadSystemPrompt)
     .mockResolvedValueOnce({

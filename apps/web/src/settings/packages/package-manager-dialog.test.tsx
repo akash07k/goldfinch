@@ -77,6 +77,49 @@ it("shows every affected scope before an explicit update", async () => {
   }
 });
 
+it("keeps the scope selector usable while inspecting and lets a newer choice win", async () => {
+  vi.mocked(readPackageOperation).mockResolvedValue(null);
+  const pending: (() => void)[] = [];
+  vi.mocked(inspectPackages).mockImplementation((target) => {
+    const result = {
+      target,
+      projectTrusted: true,
+      revision: "revision",
+      offline: false,
+      packages: [{ source: `npm:${target.scope}`, scope: "user" as const, filtered: false }],
+    };
+    if (vi.mocked(inspectPackages).mock.calls.length === 1) return Promise.resolve(result);
+    return new Promise((resolve) => pending.push(() => resolve(result)));
+  });
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  try {
+    await act(async () =>
+      root.render(<PackageManagerDialog sessionId="session" available desktopAvailable />),
+    );
+    await act(async () => button("Manage Pi packages").click());
+    const scope = document.querySelector<HTMLSelectElement>("#package-scope")!;
+    const choose = (value: string) =>
+      act(async () => {
+        scope.value = value;
+        scope.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    await choose("selected");
+    expect(scope.disabled).toBe(false);
+    expect(scope.value).toBe("selected");
+    await choose("global");
+    await act(async () => pending[1]!());
+    await act(async () => pending[0]!());
+    expect(scope.value).toBe("global");
+    expect(document.body.textContent).toContain("npm:global");
+    expect(document.body.textContent).not.toContain("npm:project");
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+  }
+});
+
 it("blocks writes to an untrusted project and does not invent a project list", async () => {
   vi.mocked(readPackageOperation).mockResolvedValue(null);
   vi.mocked(inspectPackages).mockImplementation(async (target) => ({

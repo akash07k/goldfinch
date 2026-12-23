@@ -42,6 +42,7 @@ it("offers catalog suggestions and prevents saving after the selected conversati
       sessionId="new-session"
       draft={{ provider: "local", model: "new" }}
       disabled={false}
+      scopeDisabled={false}
       desktopAvailable
       dirty
       needsReload={false}

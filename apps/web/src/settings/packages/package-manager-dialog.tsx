@@ -160,7 +160,7 @@ export function PackageManagerDialog({
                   id="package-scope"
                   className={providerSelectClass}
                   value={mode}
-                  disabled={manager.locked}
+                  disabled={manager.switchLocked}
                   onChange={(event) => {
                     const value = event.currentTarget.value;
                     if (value === "global" || value === "selected" || value === "folder")

@@ -167,7 +167,14 @@ export function McpManagerDialog({
                   id="mcp-config-scope"
                   className={providerSelectClass}
                   value={mode}
-                  disabled={locked}
+                  // Stays enabled while loading so it keeps focus; a newer choice replaces the read.
+                  disabled={
+                    !available ||
+                    editor.sessionBusy ||
+                    (editor.busy && !editor.reading) ||
+                    editor.dirty ||
+                    editor.needsReload
+                  }
                   onChange={(event) => {
                     const value = event.currentTarget.value;
                     if (value === "global" || value === "selected" || value === "folder")

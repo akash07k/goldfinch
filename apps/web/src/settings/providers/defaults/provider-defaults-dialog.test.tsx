@@ -477,3 +477,25 @@ it("keeps the editor open while a save and its reload are pending", async () => 
     await app.dispose();
   }
 });
+
+it("keeps the scope selector usable while loading and lets a newer choice win", async () => {
+  const app = fixture();
+  const pending: (() => void)[] = [];
+  try {
+    await app.render("session-1");
+    await click("Edit default model");
+    app.onLoad((target) => new Promise((resolve) => pending.push(() => resolve(state(target)))));
+    const scope = document.querySelector<HTMLSelectElement>("#defaults-scope")!;
+    await select("selected");
+    expect(scope.disabled).toBe(false);
+    expect(scope.value).toBe("selected");
+    await select("global");
+    expect(scope.value).toBe("global");
+    await act(async () => pending[1]!());
+    await act(async () => pending[0]!());
+    expect(scope.value).toBe("global");
+    expect(document.body.textContent).toContain("Saved global default");
+  } finally {
+    await app.dispose();
+  }
+});

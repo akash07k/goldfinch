@@ -12,6 +12,8 @@ export function SystemPromptFields({
   sessionId,
   draft,
   busy,
+  writing,
+  requested,
   available,
   dirty,
   needsReload,
@@ -26,6 +28,8 @@ export function SystemPromptFields({
   sessionId?: string;
   draft: string;
   busy: boolean;
+  writing: boolean;
+  requested?: Selection;
   available: boolean;
   dirty: boolean;
   needsReload: boolean;
@@ -37,6 +41,7 @@ export function SystemPromptFields({
   onReload: () => void;
 }) {
   const sessionChanged = state.scope === "project" && state.sessionId !== sessionId;
+  const shown = requested ?? state;
   return (
     <>
       <Field>
@@ -44,13 +49,13 @@ export function SystemPromptFields({
         <NativeSelect
           id="prompt-scope"
           className={providerSelectClass}
-          value={state.scope}
-          disabled={busy || !available || dirty || needsReload}
+          value={shown.scope}
+          disabled={writing || !available || dirty || needsReload}
           onChange={(event) => {
             const scope = event.currentTarget.value;
-            if (scope === "global") onSelect({ scope, file: state.file });
+            if (scope === "global") onSelect({ scope, file: shown.file });
             else if (scope === "project" && sessionId)
-              onSelect({ scope, file: state.file, sessionId });
+              onSelect({ scope, file: shown.file, sessionId });
           }}
         >
           <option value="global">Global</option>
@@ -64,15 +69,15 @@ export function SystemPromptFields({
         <NativeSelect
           id="prompt-file"
           className={providerSelectClass}
-          value={state.file}
-          disabled={busy || !available || dirty || needsReload || sessionChanged}
+          value={shown.file}
+          disabled={writing || !available || dirty || needsReload || sessionChanged}
           onChange={(event) => {
             const file = event.currentTarget.value;
             if (file === "replacement" || file === "append")
               onSelect({
-                scope: state.scope,
+                scope: shown.scope,
                 file,
-                ...(state.scope === "project" ? { sessionId: state.sessionId } : {}),
+                ...(shown.scope === "project" ? { sessionId: shown.sessionId } : {}),
               });
           }}
         >

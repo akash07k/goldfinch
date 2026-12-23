@@ -21,6 +21,7 @@ function savedDraft(state: ProviderDefaultsState): DefaultDraft {
 export function useProviderDefaults(sessionId: string | undefined, available: boolean) {
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<ProviderDefaultsState>();
+  const [requested, setRequested] = useState<Target>();
   const [draft, setDraft] = useState<DefaultDraft>({ provider: "", model: "" });
   const [folder, setFolder] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -90,13 +91,14 @@ export function useProviderDefaults(sessionId: string | undefined, available: bo
   }
 
   async function load(target: Target, notify = false) {
-    if (pending.current || isReading() || !available) return;
+    if (pending.current || !available) return;
     if (isQuitDraftPaused()) {
       announceForeground("Quit is in progress.");
       return;
     }
     readSession.current =
       target.project?.kind === "selected" ? target.project.sessionId : undefined;
+    setRequested(target);
     const operation = startRead();
     setError("");
     try {
@@ -256,6 +258,7 @@ export function useProviderDefaults(sessionId: string | undefined, available: bo
     folder,
     busy: busy || reading,
     writing: busy,
+    requested: reading ? requested : undefined,
     error,
     notice,
     needsReload,

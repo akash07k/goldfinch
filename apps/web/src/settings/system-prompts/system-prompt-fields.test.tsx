@@ -25,6 +25,7 @@ it("distinguishes missing and empty files and prevents stale project writes", as
     state,
     draft: "",
     busy: false,
+    writing: false,
     available: true,
     dirty: false,
     needsReload: false,

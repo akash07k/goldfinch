@@ -32,6 +32,7 @@ export function SystemPromptDialog({
 }) {
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<SystemPromptResult>();
+  const [requested, setRequested] = useState<Selection>();
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -86,12 +87,13 @@ export function SystemPromptDialog({
   }, [open, dirty, needsReload, isReading]);
 
   function select(selection: Selection, successMessage?: string) {
-    if (pending.current || isReading() || !available) return;
+    if (pending.current || !available) return;
     if (isQuitDraftPaused()) {
       announceForeground("Quit is in progress.");
       return;
     }
     readSession.current = selection.scope === "project" ? selection.sessionId : undefined;
+    setRequested(selection);
     const operation = startRead();
     setError("");
     void loadSystemPrompt(selection)
@@ -295,6 +297,8 @@ export function SystemPromptDialog({
                 sessionId={sessionId}
                 draft={draft}
                 busy={busy || reading}
+                writing={busy}
+                requested={reading ? requested : undefined}
                 available={available}
                 dirty={dirty}
                 needsReload={needsReload}
