@@ -932,13 +932,29 @@ attached images and keeps the draft and attachments. Pi replaces images in
 tool results with a placeholder before sending them to the model.
 
 Open the history tree from the session menu, with `/tree`, or with
-Alt+Shift+Up. Selecting a history point uses Pi's navigation and extension
-hooks. Search and filters can narrow the tree; a filtered-out current position
-is shown separately. The initial filter follows Pi's `treeFilterMode`;
-changing it in the dialog does not change the saved preference. Focus an entry
-and press Shift+F10 or the Applications key to open its actions, or use its
-**Actions** button. Choose **Edit label** to add or change a label, or clear the
-field to remove it. Labels require a saved session.
+Alt+Shift+Up. Entries that follow one another are listed at one level. A branch
+starts with **Other branch:** and sits under the entry that replaced it, which
+says how many other branches it has. Search and filters can narrow the tree; a
+filtered-out current position is shown separately. The initial filter follows
+Pi's `treeFilterMode`; changing it in the dialog does not change the saved
+preference.
+
+Choosing an entry uses Pi's navigation and extension hooks. Nothing is deleted.
+The dialog then closes and the message editor receives focus. It stays open if
+you cancel or the change fails.
+
+Focus an entry and press Shift+F10 or the Applications key to edit or remove its
+label, copy its full text, or go to it. Labels require a saved session and show
+when they were added. On a history entry, these keys also work:
+
+- Ctrl+C copies the entry's full text.
+- Ctrl+Left and Ctrl+Right move to the previous or next entry with other
+  branches.
+- Ctrl+D shows the default filter and Ctrl+O cycles through the filters.
+- Ctrl+T (no tools), Ctrl+U (user messages), Ctrl+L (bookmarked), and Ctrl+A
+  (all) switch a filter on or back to the default. Browsers keep Ctrl+T, so it
+  works only in the desktop app.
+
 Optional branch summarization may send conversation content to the selected
 model provider and can be canceled.
 
@@ -1132,6 +1148,8 @@ credentials; entries are subject to log size limits. Inspect logs before sharing
 them; Goldfinch does not transmit logs automatically.
 
 Startup errors offer relevant recovery actions, including Retry and Quit.
+If the interface fails to draw later, Goldfinch shows a message with a
+**Reload** button instead of an empty window.
 An unexpected backend exit does not automatically restart it. If an external
 logs or settings window opens behind Goldfinch, use Alt+Tab to reach it.
 Native log initialization errors are reported, but later native log write
