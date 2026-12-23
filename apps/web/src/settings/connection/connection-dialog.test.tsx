@@ -42,6 +42,14 @@ async function click(name: string) {
   await act(async () => button(name).click());
 }
 
+async function escape() {
+  await act(async () =>
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    ),
+  );
+}
+
 async function change(id: string, value: string) {
   const input = document.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`);
   if (!input) throw new Error(`Missing field ${id}`);
@@ -182,6 +190,18 @@ it("warns about unsaved drafts and attachments and permits canceling the switch"
     expect(document.body.textContent).toContain("Draft not saved: Disk unavailable");
     expect(document.body.textContent).toContain("1 unsent attachment(s)");
     expect(document.activeElement).toBe(button("Cancel"));
+    const described = button("Cancel")
+      .getAttribute("aria-describedby")
+      ?.split(" ")
+      .map((id) => document.getElementById(id)?.textContent)
+      .join(" ");
+    expect(described).toContain("Switch backend?");
+    expect(described).toContain("Draft not saved: Disk unavailable");
+    expect(described).toContain("1 unsent attachment(s)");
+    await escape();
+    expect(document.body.textContent).not.toContain("Switch backend?");
+    expect(document.activeElement).toBe(document.querySelector("#connection-selection"));
+    await click("Switch");
     await click("Cancel");
     expect(switchConnection).not.toHaveBeenCalled();
     await click("Switch");
@@ -290,6 +310,11 @@ it("protects an unfinished connection edit on Quit or dialog close", async () =>
     );
     await click("Close");
     expect(document.activeElement).toBe(button("Keep editing"));
+    await escape();
+    expect((document.querySelector("#connection-name") as HTMLInputElement).value).toBe(
+      "Unfinished",
+    );
+    await click("Close");
     await click("Keep editing");
     expect((document.querySelector("#connection-name") as HTMLInputElement).value).toBe(
       "Unfinished",
@@ -299,6 +324,26 @@ it("protects an unfinished connection edit on Quit or dialog close", async () =>
     expect(localStorage.getItem("goldfinch.desktop.connection")).toBeNull();
   } finally {
     uninstallBridge();
+    await dispose();
+  }
+});
+
+it("closes an unchanged connection edit without asking to discard", async () => {
+  desktop();
+  saveConnectionSettings("desktop", {
+    target: { mode: "local" },
+    connections: [{ name: "Home", endpoint: "https://home.example" }],
+  });
+  const dispose = await render();
+  try {
+    await click("Connections");
+    await change("connection-selection", "https://home.example");
+    await click("Edit connection");
+    await click("Close");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await click("Connections");
+    expect(document.querySelector("#connection-name")).toBeNull();
+  } finally {
     await dispose();
   }
 });

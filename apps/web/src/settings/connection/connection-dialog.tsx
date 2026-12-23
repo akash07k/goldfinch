@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -91,21 +92,28 @@ export function ConnectionDialog() {
   const wasWarning = useRef(false);
   const keepFocus = useRetryFocus(() => selection.current);
   const quitPaused = useSyncExternalStore(subscribeQuitDraft, isQuitDraftPaused, isQuitDraftPaused);
+  const titleId = useId();
+  const descriptionId = useId();
+  const detailsId = useId();
+  const entry = settings?.connections.find((connection) => connection.endpoint === selected);
+  const dirty =
+    editing === "add"
+      ? Boolean(name || endpoint)
+      : editing === "edit" && (name !== entry?.name || endpoint !== entry.endpoint);
 
   useLayoutEffect(() => {
-    if (!open || !editing) return;
+    if (!open || !dirty) return;
     const check = async () => {
       throw new Error("Save or discard the connection changes before quitting or switching.");
     };
     return registerQuitDraft({ prepare: check, settle: check });
-  }, [open, editing]);
+  }, [open, dirty]);
   useLayoutEffect(() => {
     if (busy) announceForeground("Switching backend. Please wait.");
   }, [busy]);
   useLayoutEffect(() => {
     if (warning || discard) {
       cancel.current?.focus();
-      announceForeground(discard ? "Discard connection changes?" : "Review before switching.");
     } else if (editing) {
       nameInput.current?.focus();
     } else if (wasEditing.current || wasWarning.current) {
@@ -161,10 +169,20 @@ export function ConnectionDialog() {
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [show]);
 
+  function cancelSwitch() {
+    transition.current?.cancel();
+    transition.current = undefined;
+    setWarning(undefined);
+  }
+
   function close() {
-    if (busy || warning || quitPaused) return;
-    if (editing) setDiscard(true);
-    else setOpen(false);
+    if (busy) return;
+    if (warning) return cancelSwitch();
+    if (quitPaused) return;
+    if (discard) return setDiscard(false);
+    if (dirty) return setDiscard(true);
+    setEditing(undefined);
+    setOpen(false);
   }
 
   function report(failure: unknown) {
@@ -270,7 +288,6 @@ export function ConnectionDialog() {
   }
 
   const current = fallback && targetValue(fallback);
-  const entry = settings?.connections.find((connection) => connection.endpoint === selected);
   const currentEntry = settings?.connections.find((connection) => connection.endpoint === current);
   const browserOrigin = client === "browser" ? window.location.origin : undefined;
   const currentMissing =
@@ -300,6 +317,7 @@ export function ConnectionDialog() {
         <DialogContent initialFocus={title} finalFocus={returnFocus} showCloseButton={false}>
           <DialogHeader>
             <DialogTitle
+              id={titleId}
               ref={title}
               tabIndex={-1}
               aria-describedby={!settings && error ? "connection-error" : undefined}
@@ -310,7 +328,7 @@ export function ConnectionDialog() {
                   ? "Switch backend?"
                   : "Connections"}
             </DialogTitle>
-            <DialogDescription>
+            <DialogDescription id={descriptionId}>
               {discard
                 ? "Your unsaved connection changes will be lost."
                 : warning
@@ -324,6 +342,7 @@ export function ConnectionDialog() {
                 ref={cancel}
                 type="button"
                 aria-keyshortcuts="Alt+C"
+                aria-describedby={`${titleId} ${descriptionId}`}
                 onClick={() => setDiscard(false)}
               >
                 Keep editing
@@ -342,25 +361,24 @@ export function ConnectionDialog() {
             </DialogFooter>
           ) : warning ? (
             <>
-              {warning.unsavedDrafts.map((message, index) => (
-                <p key={index}>Draft not saved: {message}</p>
-              ))}
-              {warning.attachments.map((item) => (
-                <p key={`${item.cwd}:${item.sessionFile}`}>
-                  {item.count} unsent attachment(s) in {item.sessionFile}.
-                </p>
-              ))}
+              <div id={detailsId} className="grid gap-4">
+                {warning.unsavedDrafts.map((message, index) => (
+                  <p key={index}>Draft not saved: {message}</p>
+                ))}
+                {warning.attachments.map((item) => (
+                  <p key={`${item.cwd}:${item.sessionFile}`}>
+                    {item.count} unsent attachment(s) in {item.sessionFile}.
+                  </p>
+                ))}
+              </div>
               <DialogFooter>
                 <Button
                   ref={cancel}
                   type="button"
                   aria-keyshortcuts="Alt+C"
+                  aria-describedby={`${titleId} ${descriptionId} ${detailsId}`}
                   disabled={busy}
-                  onClick={() => {
-                    transition.current?.cancel();
-                    transition.current = undefined;
-                    setWarning(undefined);
-                  }}
+                  onClick={cancelSwitch}
                 >
                   Cancel
                 </Button>

@@ -6,6 +6,7 @@ import { toastForeground } from "../../feedback/foreground-toast";
 import { captureRequestOwner, HttpError, postJson, requestJson } from "../../platform/http";
 import { hasDesktop, openProviderUrl } from "../../platform/platform";
 import { ReleaseNotes } from "./release-notes";
+import { useRetryFocus } from "../use-retry-focus";
 
 type BackendTarget = { target: "desktop" } | { target: "standalone"; includePrerelease: boolean };
 type Update = { status: "none" } | { status: "available"; version: string; notes: string };
@@ -48,10 +49,12 @@ function detail(error: unknown) {
 }
 
 export function BackendUpdateControls({
+  available = true,
   autoCheck = false,
   onAvailable,
   children,
 }: {
+  available?: boolean;
   autoCheck?: boolean;
   onAvailable?: (available: boolean) => void;
   children?: (content: ReactNode) => ReactNode;
@@ -60,17 +63,25 @@ export function BackendUpdateControls({
   const [message, setMessage] = useState("");
   const [update, setUpdate] = useState<Update>();
   const [busy, setBusy] = useState(false);
-  const alive = useRef(false);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const generation = useRef(0);
   const ownsRequest = useRef<() => boolean>(() => false);
   const running = useRef(false);
+  const keepFocus = useRetryFocus(
+    () =>
+      document.getElementById("backend-update-channel") ??
+      document.getElementById("backend-update-desktop"),
+  );
+  const blocked = busy || failed || !available;
 
-  function current() {
-    if (!alive.current) return false;
+  function current(version: number) {
+    if (version !== generation.current) return false;
     if (ownsRequest.current()) return true;
-    setTarget(undefined);
+    setFailed(true);
     setUpdate(undefined);
     onAvailable?.(false);
-    setMessage("The backend connection changed. Close and reopen these update options.");
+    setMessage("The backend connection changed. Retry to load these update options.");
     return false;
   }
 
@@ -78,45 +89,50 @@ export function BackendUpdateControls({
     return parseTarget(await requestJson("/api/backend-updates", "Cannot read backend updates"));
   }
 
-  const receiveTarget = useEffectEvent((value: BackendTarget) => {
-    if (!current()) return;
+  const receiveTarget = useEffectEvent((version: number, value: BackendTarget) => {
+    if (!current(version)) return;
     setTarget(value);
+    setFailed(false);
+    setMessage("");
     if (autoCheck && value.target === "standalone")
       void run("check", value.includePrerelease, true);
   });
-  const reportTargetError = useEffectEvent((error: unknown) => {
-    if (!current()) return;
+  const reportTargetError = useEffectEvent((version: number, error: unknown) => {
+    if (!current(version)) return;
     const message = `Cannot read backend update options: ${detail(error)}`;
+    setFailed(true);
     setMessage(message);
     if (autoCheck) toastForeground(message, "error", false);
   });
   const clearAvailable = useEffectEvent(() => onAvailable?.(false));
 
   useEffect(() => {
-    let active = true;
-    alive.current = true;
-    ownsRequest.current = captureRequestOwner();
     clearAvailable();
+    // oxlint-disable-next-line react/set-state-in-effect -- Each load attempt starts a fresh status.
+    setMessage(available && attempt ? "Loading backend update options..." : "");
+    if (!available) return;
+    const version = ++generation.current;
+    ownsRequest.current = captureRequestOwner();
     void loadTarget().then(
-      (value) => {
-        if (active) receiveTarget(value);
-      },
-      (error: unknown) => {
-        if (active) reportTargetError(error);
-      },
+      (value) => receiveTarget(version, value),
+      (error: unknown) => reportTargetError(version, error),
     );
     return () => {
-      active = false;
-      alive.current = false;
+      // oxlint-disable-next-line react-hooks/exhaustive-deps -- A request counter, not a DOM ref.
+      generation.current++;
+      running.current = false;
+      setBusy(false);
+      setUpdate(undefined);
       clearAvailable();
     };
-  }, []);
+  }, [available, attempt]);
 
   async function run(action: "channel" | "check", includePrerelease: boolean, automatic = false) {
-    if (running.current || !current()) return;
+    const version = generation.current;
+    if (running.current || failed || !available || !current(version)) return;
     running.current = true;
     setBusy(true);
-    setMessage("");
+    setMessage(action === "check" ? "Checking for backend updates..." : "");
     setUpdate(undefined);
     onAvailable?.(false);
     try {
@@ -125,7 +141,7 @@ export function BackendUpdateControls({
         "Cannot update backend options",
         postJson({ includePrerelease }),
       );
-      if (!current()) return;
+      if (!current(version)) return;
       if (action === "channel") {
         setTarget(parseTarget(response));
         setMessage("The backend update channel was changed for all connected clients.");
@@ -146,17 +162,17 @@ export function BackendUpdateControls({
           );
       }
     } catch (error) {
-      if (!current()) return;
+      if (!current(version)) return;
       if (error instanceof HttpError && error.code === "channel-changed") {
         try {
           const value = await loadTarget();
-          if (!current()) return;
+          if (!current(version)) return;
           setTarget(value);
           const message = "Another client changed the backend update channel. Check again.";
           setMessage(message);
           if (automatic) toastForeground(message, "warning", false);
         } catch (refreshError) {
-          if (current()) {
+          if (current(version)) {
             const message = `Cannot refresh the backend update channel: ${detail(refreshError)}`;
             setMessage(message);
             if (automatic) toastForeground(message, "error", false);
@@ -168,15 +184,20 @@ export function BackendUpdateControls({
         if (automatic) toastForeground(message, "error", false);
       }
     } finally {
-      running.current = false;
-      if (alive.current) setBusy(false);
+      if (version === generation.current) {
+        running.current = false;
+        setBusy(false);
+      }
     }
   }
 
   const content = (
     <>
+      {!available && <p>Reconnect to check for backend updates.</p>}
       {target?.target === "desktop" ? (
-        <p>This backend is part of a desktop application and updates with that desktop.</p>
+        <p id="backend-update-desktop" tabIndex={-1}>
+          This backend is part of a desktop application and updates with that desktop.
+        </p>
       ) : (
         <>
           {target?.target === "standalone" ? (
@@ -188,8 +209,8 @@ export function BackendUpdateControls({
                   id="backend-update-channel"
                   aria-describedby="backend-update-channel-description"
                   value={target.includePrerelease ? "prerelease" : "stable"}
-                  // aria-disabled keeps focus here; run() ignores changes while busy.
-                  aria-disabled={busy || undefined}
+                  // aria-disabled keeps focus here; run() ignores changes while blocked.
+                  aria-disabled={blocked || undefined}
                   onChange={(event) => {
                     void run("channel", event.currentTarget.value === "prerelease");
                   }}
@@ -205,7 +226,7 @@ export function BackendUpdateControls({
               </Field>
               <Button
                 type="button"
-                disabled={busy}
+                disabled={blocked}
                 onClick={() => void run("check", target.includePrerelease)}
               >
                 Check for backend updates
@@ -224,7 +245,7 @@ export function BackendUpdateControls({
                         if (!hasDesktop()) return;
                         event.preventDefault();
                         void openProviderUrl(event.currentTarget.href).catch((error: unknown) => {
-                          if (current()) setMessage(`Cannot open the release: ${detail(error)}`);
+                          setMessage(`Cannot open the release: ${detail(error)}`);
                         });
                       }}
                     >
@@ -253,6 +274,19 @@ export function BackendUpdateControls({
         </>
       )}
       <p role="status">{message}</p>
+      {failed && (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!available}
+          onClick={(event) => {
+            keepFocus(event.currentTarget);
+            setAttempt((value) => value + 1);
+          }}
+        >
+          Retry loading update options
+        </Button>
+      )}
     </>
   );
   return children ? children(content) : content;

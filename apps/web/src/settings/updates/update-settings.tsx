@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -10,21 +10,17 @@ type Update = { version: string; notes: string; downloaded: boolean };
 
 export function UpdateSettings({
   available,
-  unsavedSettings,
   installUnavailableReason,
   desktopVersion,
   desktopVersionError,
-  headingRef,
   autoCheck = false,
   onAvailable,
   children,
 }: {
   available: boolean;
-  unsavedSettings: boolean;
   installUnavailableReason?: string;
   desktopVersion?: string;
   desktopVersionError?: string;
-  headingRef?: Ref<HTMLHeadingElement>;
   autoCheck?: boolean;
   onAvailable?: (available: boolean) => void;
   children?: (content: ReactNode) => ReactNode;
@@ -147,11 +143,16 @@ export function UpdateSettings({
     };
   }, [autoCheck]);
 
+  const installReasonIds = [
+    !available && "update-actions-unavailable",
+    installUnavailableReason && "update-install-unavailable",
+    unsupported ? "update-message" : !update?.downloaded && "update-download-first",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   const content = (
-    <section aria-labelledby="update-settings-heading">
-      <h2 id="update-settings-heading" ref={headingRef} tabIndex={-1}>
-        Desktop updates
-      </h2>
+    <section>
       {desktopVersion && <p>Desktop version {desktopVersion}</p>}
       {desktopVersionError && <p>Cannot read desktop version: {desktopVersionError}</p>}
       <p>Updates come from public GitHub Releases and do not require a GitHub account.</p>
@@ -206,17 +207,23 @@ export function UpdateSettings({
           busy ||
           unsupported ||
           !update?.downloaded ||
-          unsavedSettings ||
           Boolean(installUnavailableReason)
         }
+        aria-describedby={installReasonIds || undefined}
         onClick={() => void run("install")}
       >
         Install and restart
       </Button>
-      {!available && <p>Update actions are currently unavailable.</p>}
-      {installUnavailableReason && <p>{installUnavailableReason}</p>}
-      {unsavedSettings && <p>Save or discard unsaved settings before installing an update.</p>}
-      {message && <p>{message}</p>}
+      {!available && (
+        <p id="update-actions-unavailable">Update actions are currently unavailable.</p>
+      )}
+      {installUnavailableReason && (
+        <p id="update-install-unavailable">{installUnavailableReason}</p>
+      )}
+      {!unsupported && !update?.downloaded && (
+        <p id="update-download-first">Download an update before installing it.</p>
+      )}
+      {message && <p id="update-message">{message}</p>}
       {update && <ReleaseNotes notes={update.notes} />}
     </section>
   );

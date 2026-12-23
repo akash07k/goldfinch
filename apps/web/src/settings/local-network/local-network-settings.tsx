@@ -102,32 +102,34 @@ export function LocalNetworkSettings({
         </Field>
       </FieldGroup>
       {status?.active ? (
-        <>
-          <Button
-            type="button"
-            disabled={unavailable || !valid || (number === status.preference.port && !status.error)}
-            onClick={(event) => change({ enabled: true, port: number }, event.currentTarget)}
-          >
-            Change port
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={unavailable}
-            onClick={(event) =>
-              change({ enabled: false, port: status.preference.port }, event.currentTarget)
-            }
-          >
-            Disable network access
-          </Button>
-        </>
+        <Button
+          key="change"
+          type="button"
+          disabled={unavailable || !valid || (number === status.preference.port && !status.error)}
+          onClick={(event) => change({ enabled: true, port: number }, event.currentTarget)}
+        >
+          Change port
+        </Button>
       ) : (
         <Button
+          key="enable"
           type="button"
           disabled={unavailable || !valid}
           onClick={(event) => change({ enabled: true, port: number }, event.currentTarget)}
         >
           Enable network access
+        </Button>
+      )}
+      {status && (status.active || status.preference.enabled) && (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={unavailable}
+          onClick={(event) =>
+            change({ enabled: false, port: status.preference.port }, event.currentTarget)
+          }
+        >
+          Disable network access
         </Button>
       )}
     </section>

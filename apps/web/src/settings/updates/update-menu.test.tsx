@@ -295,6 +295,46 @@ it("switches backend checks when changing between Local and remote", async () =>
   }
 });
 
+it("keeps update instructions on screen across a disconnect", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async () =>
+      Response.json({ target: "standalone", includePrerelease: false }),
+    ),
+  );
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const render = (available: boolean) => (
+    <Toolbar.Root>
+      <UpdateMenu desktopAvailable={false} localBackend={false} available={available} />
+    </Toolbar.Root>
+  );
+  try {
+    await act(async () => root.render(render(true)));
+    await click("Updates");
+    await click("Connected backend updates (C)");
+    await vi.waitFor(() =>
+      expect(document.querySelector("#backend-update-channel")).not.toBeNull(),
+    );
+    const dialog = document.querySelector('[role="dialog"]');
+    const select = document.querySelector<HTMLSelectElement>("#backend-update-channel")!;
+    select.focus();
+    await act(async () => root.render(render(false)));
+    expect(document.querySelector('[role="dialog"]')).toBe(dialog);
+    expect(document.activeElement).toBe(select);
+    expect(select.getAttribute("aria-disabled")).toBe("true");
+    expect(dialog?.textContent).toContain("Reconnect to check for backend updates.");
+    expect(dialog?.textContent).toContain("warn all connected users");
+    await act(async () => root.render(render(true)));
+    expect(document.querySelector('[role="dialog"]')).toBe(dialog);
+    await vi.waitFor(() => expect(select.hasAttribute("aria-disabled")).toBe(false));
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("discards a pending check when the connected backend changes", async () => {
   let resolveCheck: (value: Response) => void = () => {
     throw new Error("Missing pending backend check.");

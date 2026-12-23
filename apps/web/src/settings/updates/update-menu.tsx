@@ -96,7 +96,6 @@ export function UpdateMenu({
           desktopVersion={desktopVersion}
           desktopVersionError={desktopVersionError}
           available={available && !quitPaused}
-          unsavedSettings={false}
           installUnavailableReason={installUnavailableReason}
           autoCheck
           onAvailable={setDesktopUpdateAvailable}
@@ -104,14 +103,11 @@ export function UpdateMenu({
           {(content) => desktopDialog(content)}
         </UpdateSettings>
       )}
-      {!localBackend &&
-        (available ? (
-          <BackendUpdateControls autoCheck onAvailable={setBackendAvailable}>
-            {(content) => backendDialog(content)}
-          </BackendUpdateControls>
-        ) : (
-          backendDialog(<p>Reconnect to check for backend updates.</p>)
-        ))}
+      {!localBackend && (
+        <BackendUpdateControls available={available} autoCheck onAvailable={setBackendAvailable}>
+          {(content) => backendDialog(content)}
+        </BackendUpdateControls>
+      )}
     </>
   );
 

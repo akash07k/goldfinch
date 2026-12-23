@@ -107,6 +107,34 @@ it("requires explicit enable and presents the active endpoint and security warni
   }
 });
 
+it("can turn off access that is saved as enabled but not running", async () => {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const save = vi.fn().mockResolvedValue(undefined);
+  try {
+    await act(async () =>
+      root.render(
+        <LocalNetworkSettings
+          status={{ ...disabled, preference: { enabled: true, port: 4771 }, error: "Port in use" }}
+          error=""
+          saving={false}
+          disabled={false}
+          save={save}
+          refresh={vi.fn()}
+        />,
+      ),
+    );
+    const disable = [...container.querySelectorAll("button")].find(
+      (item) => item.textContent === "Disable network access",
+    )!;
+    await act(async () => disable.click());
+    expect(save).toHaveBeenCalledExactlyOnceWith({ enabled: false, port: 4771 });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 it("ignores a Local status response after switching to a remote connection", async () => {
   let resolve!: (response: Response) => void;
   vi.stubGlobal(

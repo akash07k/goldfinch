@@ -23,7 +23,14 @@ function button(container: HTMLElement, name: string) {
   return found;
 }
 
-it("requires explicit check and download before installation and protects unsaved settings", async () => {
+function description(element: Element) {
+  return (element.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map((id) => document.getElementById(id)?.textContent)
+    .join(" ");
+}
+
+it("requires explicit check and download before installation and says why install is unavailable", async () => {
   vi.mocked(checkUpdates).mockResolvedValue({ status: "available", version: "0.1.1", notes: "" });
   vi.mocked(downloadUpdate).mockResolvedValue();
   vi.mocked(installUpdate).mockResolvedValue();
@@ -31,7 +38,7 @@ it("requires explicit check and download before installation and protects unsave
   document.body.append(container);
   const root = createRoot(container);
   try {
-    await act(async () => root.render(<UpdateSettings available unsavedSettings={false} />));
+    await act(async () => root.render(<UpdateSettings available />));
     expect(container.textContent).toContain(
       "Updates come from public GitHub Releases and do not require a GitHub account.",
     );
@@ -40,6 +47,7 @@ it("requires explicit check and download before installation and protects unsave
     const install = button(container, "Install and restart");
     expect(download.getAttribute("aria-disabled")).toBe("true");
     expect(install.getAttribute("aria-disabled")).toBe("true");
+    expect(description(install)).toBe("Download an update before installing it.");
     expect(checkUpdates).not.toHaveBeenCalled();
     await act(async () => check.click());
     expect(container.textContent).toContain("Version 0.1.1 is available.");
@@ -52,21 +60,16 @@ it("requires explicit check and download before installation and protects unsave
       root.render(
         <UpdateSettings
           available
-          unsavedSettings={false}
           installUnavailableReason="Select Local before installing a desktop update."
         />,
       ),
     );
     expect(install.getAttribute("aria-disabled")).toBe("true");
-    expect(container.textContent).toContain("Select Local before installing a desktop update.");
+    expect(description(install)).toBe("Select Local before installing a desktop update.");
     await act(async () => install.click());
     expect(installUpdate).not.toHaveBeenCalled();
-    await act(async () => root.render(<UpdateSettings available unsavedSettings />));
-    expect(install.getAttribute("aria-disabled")).toBe("true");
-    expect(container.textContent).toContain("Save or discard unsaved settings");
-    await act(async () => install.click());
-    expect(installUpdate).not.toHaveBeenCalled();
-    await act(async () => root.render(<UpdateSettings available unsavedSettings={false} />));
+    await act(async () => root.render(<UpdateSettings available />));
+    expect(install.hasAttribute("aria-describedby")).toBe(false);
     await act(async () => install.click());
     expect(installUpdate).toHaveBeenCalledTimes(1);
     expect(container.textContent).toContain("Follow the Quit prompts");
@@ -85,7 +88,7 @@ it("renders the selected desktop release notes safely", async () => {
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   try {
-    await act(async () => root.render(<UpdateSettings available unsavedSettings={false} />));
+    await act(async () => root.render(<UpdateSettings available />));
     await act(async () => button(container, "Check for updates").click());
     expect(container.textContent).toContain("Better updates");
     expect(container.querySelector("script")).toBeNull();
@@ -109,9 +112,7 @@ it("checks once at startup without downloading and emits a local notice", async 
   const root = createRoot(container);
   try {
     await act(async () =>
-      root.render(
-        <UpdateSettings available unsavedSettings={false} autoCheck onAvailable={available} />,
-      ),
+      root.render(<UpdateSettings available autoCheck onAvailable={available} />),
     );
     await vi.waitFor(() => expect(container.textContent).toContain("Version 0.2.0 is available."));
     expect(checkUpdates).toHaveBeenCalledOnce();
@@ -134,9 +135,7 @@ it("reports an automatic desktop check failure as a local notice", async () => {
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   try {
-    await act(async () =>
-      root.render(<UpdateSettings available unsavedSettings={false} autoCheck />),
-    );
+    await act(async () => root.render(<UpdateSettings available autoCheck />));
     await vi.waitFor(() =>
       expect(container.textContent).toContain("Cannot check update: Feed unavailable"),
     );
@@ -157,13 +156,14 @@ it("explains unsupported updates without showing an automatic error", async () =
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   try {
-    await act(async () =>
-      root.render(<UpdateSettings available unsavedSettings={false} autoCheck />),
-    );
+    await act(async () => root.render(<UpdateSettings available autoCheck />));
     await vi.waitFor(() =>
       expect(container.textContent).toContain("Self-updating requires a Velopack package."),
     );
     expect(button(container, "Check for updates").getAttribute("aria-disabled")).toBe("true");
+    expect(description(button(container, "Install and restart"))).toBe(
+      "Self-updating requires a Velopack package.",
+    );
     await act(async () => button(container, "Check for updates").click());
     expect(checkUpdates).toHaveBeenCalledOnce();
     expect(toastForeground).not.toHaveBeenCalled();
@@ -181,7 +181,7 @@ it("does not duplicate the startup check in Strict Mode", async () => {
     await act(async () =>
       root.render(
         <StrictMode>
-          <UpdateSettings available={false} unsavedSettings={false} autoCheck />
+          <UpdateSettings available={false} autoCheck />
         </StrictMode>,
       ),
     );
@@ -200,7 +200,7 @@ it("reports native errors and permits retrying a failed download", async () => {
   document.body.append(container);
   const root = createRoot(container);
   try {
-    await act(async () => root.render(<UpdateSettings available unsavedSettings={false} />));
+    await act(async () => root.render(<UpdateSettings available />));
     await act(async () => button(container, "Check for updates").click());
     await act(async () => button(container, "Download update").click());
     expect(container.textContent).toContain("Cannot download update: Access denied");
@@ -227,7 +227,7 @@ it("checks the selected desktop channel and clears a previous result when it cha
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   try {
-    await act(async () => root.render(<UpdateSettings available unsavedSettings={false} />));
+    await act(async () => root.render(<UpdateSettings available />));
     const channel = container.querySelector<HTMLSelectElement>("#desktop-update-channel");
     if (!channel) throw new Error("Missing desktop release channel.");
     await act(async () => button(container, "Check for updates").click());
@@ -262,7 +262,6 @@ it("reports that a downloaded update requires Local before installation", async 
       root.render(
         <UpdateSettings
           available
-          unsavedSettings={false}
           installUnavailableReason="Select Local before installing a desktop update."
         />,
       ),
@@ -290,7 +289,7 @@ it("reports a pending check and does not start another action", async () => {
   document.body.append(container);
   const root = createRoot(container);
   try {
-    await act(async () => root.render(<UpdateSettings available unsavedSettings={false} />));
+    await act(async () => root.render(<UpdateSettings available />));
     await act(async () => button(container, "Check for updates").click());
     expect(container.textContent).toContain("Checking for updates...");
     await act(async () => button(container, "Check for updates").click());

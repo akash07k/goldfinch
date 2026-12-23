@@ -175,6 +175,9 @@ it("keeps the channel choice focusable while a check is running", async () => {
       expect(select.getAttribute("aria-disabled")).toBe("true");
       expect(select.disabled).toBe(false);
     });
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      "Checking for backend updates...",
+    );
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -202,6 +205,15 @@ it("shows errors and prevents actions after the backend connection changes", asy
     await act(async () => check.click());
     expect(container.textContent).toContain("The backend connection changed");
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    const retry = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Retry loading update options",
+    )!;
+    retry.focus();
+    setRemoteMode(false);
+    await act(async () => retry.click());
+    await vi.waitFor(() => expect(retry.isConnected).toBe(false));
+    expect(document.activeElement).toBe(container.querySelector("#backend-update-channel"));
+    expect(check.getAttribute("aria-disabled")).toBe("false");
   } finally {
     await act(async () => root.unmount());
     container.remove();
