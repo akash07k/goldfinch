@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,6 +12,7 @@ import { ProviderDefaultsFields } from "./provider-defaults-fields";
 import { ProviderDefaultsSummary } from "./provider-defaults-summary";
 import { useProviderDefaults } from "./use-provider-defaults";
 import { useRetryFocus } from "../../use-retry-focus";
+import { useConfirmationFocus } from "../../use-confirmation-focus";
 
 export function ProviderDefaultsDialog({
   sessionId,
@@ -51,24 +52,10 @@ export function ProviderDefaultsDialog({
   } = defaults;
   const trigger = useRef<HTMLButtonElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
-  const confirmation = useRef<HTMLHeadingElement>(null);
-  const wasConfirming = useRef(false);
-  const confirmationOpener = useRef<HTMLElement>(null);
+  const questionId = useId();
+  const warningId = useId();
   const keepFocus = useRetryFocus(() => title.current);
-
-  useLayoutEffect(() => {
-    if (confirm) confirmation.current?.focus();
-    else if (open && wasConfirming.current) {
-      const opener = confirmationOpener.current;
-      const focused = document.activeElement;
-      if (focused === document.body || !focused?.isConnected)
-        (opener?.isConnected && !opener.matches(':disabled, [aria-disabled="true"]')
-          ? opener
-          : title.current
-        )?.focus();
-    }
-    wasConfirming.current = Boolean(confirm);
-  }, [confirm, open]);
+  const confirmationFocus = useConfirmationFocus(confirm, open, title);
 
   return (
     <>
@@ -95,10 +82,7 @@ export function ProviderDefaultsDialog({
           finalFocus={trigger}
           showCloseButton={false}
           className="max-h-[calc(100vh-2rem)] overflow-y-auto"
-          onFocusCapture={(event) => {
-            if (!confirm && event.target instanceof HTMLElement)
-              confirmationOpener.current = event.target;
-          }}
+          onFocusCapture={confirmationFocus.onFocusCapture}
         >
           <DialogHeader>
             <DialogTitle ref={title} tabIndex={-1}>
@@ -111,7 +95,7 @@ export function ProviderDefaultsDialog({
           </DialogHeader>
           {confirm ? (
             <>
-              <h3 ref={confirmation} tabIndex={-1}>
+              <h3 id={questionId}>
                 {confirm === "scope"
                   ? "Update the enabled-model scope?"
                   : confirm === "unknown"
@@ -120,7 +104,7 @@ export function ProviderDefaultsDialog({
                       ? "Clear the saved default?"
                       : "Discard the unsaved draft?"}
               </h3>
-              <p>
+              <p id={warningId}>
                 {confirm === "scope"
                   ? "The selected model is outside the relevant scope. Updating a project scope copies any inherited global patterns and adds this model; the global scope remains unchanged."
                   : confirm === "unknown"
@@ -131,12 +115,14 @@ export function ProviderDefaultsDialog({
               </p>
               <DialogFooter>
                 <Button
+                  ref={confirmationFocus.safe}
                   type="button"
                   aria-keyshortcuts="Alt+C"
+                  aria-describedby={`${questionId} ${warningId}`}
                   disabled={busy}
                   onClick={() => setConfirm(undefined)}
                 >
-                  Cancel
+                  {confirm === "close" || confirm === "reload" ? "Keep editing" : "Cancel"}
                 </Button>
                 {confirm === "scope" && (
                   <Button

@@ -313,7 +313,7 @@ it("retains a draft after conflicts and asks before discarding it", async () => 
     expect(button("Save setting").getAttribute("aria-disabled")).toBe("true");
     await click("Reload setting");
     expect(document.body.textContent).toContain("Discard the unsaved Pi settings draft?");
-    await click("Cancel");
+    await click("Keep editing");
     expect(document.querySelector<HTMLSelectElement>("#pi-setting-value")?.value).toBe("false");
     await click("Close Pi settings");
     expect(document.body.textContent).toContain("Discard the unsaved Pi settings draft?");
@@ -360,8 +360,15 @@ it("moves focus into discard confirmation and restores it on cancel", async () =
     await change("pi-setting-value", "false");
     button("Close Pi settings").focus();
     await click("Close Pi settings");
-    expect(document.activeElement?.textContent).toBe("Discard the unsaved Pi settings draft?");
-    await click("Cancel");
+    expect(document.activeElement).toBe(button("Keep editing"));
+    expect(
+      button("Keep editing")
+        .getAttribute("aria-describedby")!
+        .split(" ")
+        .map((id) => document.getElementById(id)?.textContent)
+        .join(" "),
+    ).toContain("Discard the unsaved Pi settings draft?");
+    await click("Keep editing");
     expect(document.activeElement).toBe(button("Close Pi settings"));
   } finally {
     await app.dispose();

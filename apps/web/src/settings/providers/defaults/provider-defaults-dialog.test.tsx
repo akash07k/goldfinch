@@ -16,6 +16,12 @@ import {
   toastForeground,
 } from "./provider-defaults.fixture";
 
+const describedBy = (element: Element | null) =>
+  element
+    ?.getAttribute("aria-describedby")
+    ?.split(" ")
+    .map((id) => document.getElementById(id)?.textContent);
+
 it("chooses catalog defaults with labeled native selectors while retaining manual IDs", async () => {
   const app = fixture();
   try {
@@ -162,7 +168,11 @@ it("confirms clearing the chosen project's default without changing the global s
     await click("Choose project folder");
     await click("Clear saved default");
     expect(app.requests.filter((r) => r.action === "save")).toHaveLength(0);
-    expect(document.activeElement?.textContent).toBe("Clear the saved default?");
+    expect(document.activeElement?.textContent).toBe("Cancel");
+    expect(describedBy(document.activeElement)).toEqual([
+      "Clear the saved default?",
+      expect.stringContaining("removes the provider and model from project settings"),
+    ]);
     await click("Clear default");
     expect(app.requests.find((r) => r.action === "save")).toMatchObject({
       target: { scope: "project", project: { kind: "folder", cwd: "C:\\chosen" } },
@@ -195,7 +205,8 @@ it.each(["include", "keep"] as const)(
       await input("defaults-provider", "local");
       await input("defaults-model", "model");
       await click("Save default");
-      expect(document.activeElement?.textContent).toBe("Update the enabled-model scope?");
+      expect(document.activeElement?.textContent).toBe("Cancel");
+      expect(describedBy(document.activeElement)?.[0]).toBe("Update the enabled-model scope?");
       await click(choice === "include" ? "Update scope and save" : "Save without changing scope");
       expect(
         app.requests
@@ -228,7 +239,8 @@ it("keeps a confirmation open during a pending save despite Escape", async () =>
     await input("defaults-model", "model");
     button("Save default").focus();
     await click("Save default");
-    expect(document.activeElement?.textContent).toBe("Save without checking the scope?");
+    expect(document.activeElement?.textContent).toBe("Cancel");
+    expect(describedBy(document.activeElement)?.[0]).toBe("Save without checking the scope?");
     expect(document.body.textContent).toContain("Open a matching project conversation");
     expect(document.body.textContent).toContain("If enabledModels is invalid");
     await click("Save without changing scope");
@@ -329,7 +341,7 @@ it.each(["conflict", "connection"])(
       const close = button("Close defaults");
       close.focus();
       await click("Close defaults");
-      await click("Cancel");
+      await click("Keep editing");
       expect(document.querySelector<HTMLInputElement>("#defaults-model")?.value).toBe("model");
       expect(document.activeElement).toBe(close);
     } finally {

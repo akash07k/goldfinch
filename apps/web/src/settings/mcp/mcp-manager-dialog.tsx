@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useId, useLayoutEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,6 +14,7 @@ import { isRemoteMode } from "../../platform/http";
 import { useDeferredInput } from "../../inputs/deferred-input-context";
 import { BackendProjectFolder } from "../backend-project-folder";
 import { providerSelectClass } from "../providers/provider-interaction";
+import { focusIfLost, useConfirmationFocus } from "../use-confirmation-focus";
 import { McpServerEditor } from "./mcp-server-editor";
 import { McpSessionPanel } from "./mcp-session-panel";
 import { useMcpConfig } from "./use-mcp-config";
@@ -39,9 +40,8 @@ export function McpManagerDialog({
   const draftOpener = useRef<HTMLButtonElement>(null);
   const wasEditing = useRef(false);
   const editorHeading = useRef<HTMLHeadingElement>(null);
-  const confirmation = useRef<HTMLHeadingElement>(null);
-  const confirmationOpener = useRef<HTMLElement>(null);
-  const wasConfirming = useRef(false);
+  const questionId = useId();
+  const warningId = useId();
   const { state, draft, confirm } = editor;
   const mode = editor.target.scope === "global" ? "global" : editor.target.project.kind;
   const unavailable = !available || editor.busy || editor.sessionBusy;
@@ -53,15 +53,6 @@ export function McpManagerDialog({
     editorOpener.current = document.activeElement === opener ? opener : null;
     draftOpener.current = opener;
     open();
-  }
-
-  function focusIfLost(opener: HTMLElement | null) {
-    const focused = document.activeElement;
-    if (focused !== document.body && focused?.isConnected) return;
-    (opener?.isConnected && !opener.matches(':disabled, [aria-disabled="true"]')
-      ? opener
-      : title.current
-    )?.focus();
   }
 
   useLayoutEffect(() => {
@@ -78,15 +69,12 @@ export function McpManagerDialog({
 
   // Runs before the confirmation effect so a discarded draft returns to its own opener.
   useLayoutEffect(() => {
-    if (!draft && editor.open && wasEditing.current) focusIfLost(draftOpener.current);
+    if (!draft && editor.open && wasEditing.current)
+      focusIfLost(draftOpener.current, title.current);
     wasEditing.current = Boolean(draft) && editor.open;
   }, [draft, editor.open]);
 
-  useLayoutEffect(() => {
-    if (confirm) confirmation.current?.focus();
-    else if (editor.open && wasConfirming.current) focusIfLost(confirmationOpener.current);
-    wasConfirming.current = Boolean(confirm);
-  }, [confirm, editor.open]);
+  const confirmationFocus = useConfirmationFocus(confirm, editor.open, title);
 
   return (
     <>
@@ -113,10 +101,7 @@ export function McpManagerDialog({
           finalFocus={trigger}
           showCloseButton={false}
           className="max-h-[calc(100vh-2rem)] overflow-y-auto"
-          onFocusCapture={(event) => {
-            if (!confirm && event.target instanceof HTMLElement)
-              confirmationOpener.current = event.target;
-          }}
+          onFocusCapture={confirmationFocus.onFocusCapture}
         >
           <DialogHeader>
             <DialogTitle ref={title} tabIndex={-1}>
@@ -128,23 +113,25 @@ export function McpManagerDialog({
           </DialogHeader>
           {confirm && (
             <>
-              <h3 ref={confirmation} tabIndex={-1}>
+              <h3 id={questionId}>
                 {confirm === "remove"
                   ? "Remove this server configuration?"
                   : "Discard the MCP draft?"}
               </h3>
-              <p>
+              <p id={warningId}>
                 {confirm === "remove"
                   ? `Remove ${draft?.name} from the selected configuration file. This does not immediately change running conversations.`
                   : "Copy anything you want to keep before continuing."}
               </p>
               <DialogFooter>
                 <Button
+                  ref={confirmationFocus.safe}
                   type="button"
                   aria-keyshortcuts="Alt+C"
+                  aria-describedby={`${questionId} ${warningId}`}
                   onClick={() => editor.setConfirm(undefined)}
                 >
-                  Keep editing
+                  {confirm === "remove" ? "Cancel" : "Keep editing"}
                 </Button>
                 <Button type="button" variant="destructive" onClick={editor.discard}>
                   {confirm === "remove" ? "Remove server" : "Discard draft"}
@@ -299,6 +286,7 @@ export function McpManagerDialog({
                   {draft.isNew ? "New server configuration" : `Editing ${draft.name}`}
                 </h3>
                 <McpServerEditor
+                  key={draft.isNew ? "new" : draft.name}
                   name={draft.name}
                   text={draft.text}
                   isNew={draft.isNew}

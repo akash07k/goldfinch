@@ -82,7 +82,13 @@ it("preserves a global prompt draft on conflict and requires confirmation to dis
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
       ),
     );
-    expect(document.activeElement?.textContent).toBe("Discard the unsaved draft?");
+    expect(document.activeElement).toBe(button("Keep editing"));
+    expect(
+      button("Keep editing")
+        .getAttribute("aria-describedby")
+        ?.split(" ")
+        .map((id) => document.getElementById(id)?.textContent),
+    ).toEqual(["Discard the unsaved draft?", "Copy anything you want to keep before continuing."]);
     await act(async () =>
       document.activeElement?.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),

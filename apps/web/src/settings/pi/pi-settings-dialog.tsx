@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useId, useRef } from "react";
 import { getPiSettingsField, piSettingsFields, type PiSettingsValue } from "contracts";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,6 +19,7 @@ import { usePiSettings } from "./use-pi-settings";
 import { isRemoteMode } from "../../platform/http";
 import { BackendProjectFolder } from "../backend-project-folder";
 import { useRetryFocus } from "../use-retry-focus";
+import { useConfirmationFocus } from "../use-confirmation-focus";
 
 const groups = [...new Set(piSettingsFields.map((field) => field.group))];
 
@@ -51,10 +52,10 @@ export function PiSettingsDialog({
   } = editor;
   const trigger = useRef<HTMLButtonElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
-  const confirmation = useRef<HTMLHeadingElement>(null);
-  const wasConfirming = useRef(false);
-  const confirmationOpener = useRef<HTMLElement>(null);
+  const questionId = useId();
+  const warningId = useId();
   const keepFocus = useRetryFocus(() => document.getElementById("pi-setting-value"));
+  const confirmationFocus = useConfirmationFocus(confirm, open, title);
   const definition = getPiSettingsField(field);
   const saved = state?.target.scope === "global" ? state.global : state?.project;
   const valid = parsePiSetting(field, draft) !== undefined;
@@ -64,20 +65,6 @@ export function PiSettingsDialog({
   const locked = (disabled && !reading) || !available || dirty || needsReload;
   const describe = (value: PiSettingsValue | null | undefined) =>
     Array.isArray(value) ? value.join(", ") : String(value ?? "");
-
-  useLayoutEffect(() => {
-    if (confirm) confirmation.current?.focus();
-    else if (open && wasConfirming.current) {
-      const opener = confirmationOpener.current;
-      const focused = document.activeElement;
-      if (focused === document.body || !focused?.isConnected)
-        (opener?.isConnected && !opener.matches(':disabled, [aria-disabled="true"]')
-          ? opener
-          : title.current
-        )?.focus();
-    }
-    wasConfirming.current = Boolean(confirm);
-  }, [confirm, open]);
 
   return (
     <>
@@ -104,10 +91,7 @@ export function PiSettingsDialog({
           finalFocus={trigger}
           showCloseButton={false}
           className="max-h-[calc(100vh-2rem)] overflow-y-auto"
-          onFocusCapture={(event) => {
-            if (!confirm && event.target instanceof HTMLElement)
-              confirmationOpener.current = event.target;
-          }}
+          onFocusCapture={confirmationFocus.onFocusCapture}
         >
           <DialogHeader>
             <DialogTitle ref={title} tabIndex={-1}>
@@ -120,19 +104,21 @@ export function PiSettingsDialog({
           </DialogHeader>
           {confirm && (
             <>
-              <h3 ref={confirmation} tabIndex={-1}>
+              <h3 id={questionId}>
                 {confirm === "clear"
                   ? "Clear the saved setting and discard the draft?"
                   : "Discard the unsaved Pi settings draft?"}
               </h3>
-              <p>Copy anything you want to keep before continuing.</p>
+              <p id={warningId}>Copy anything you want to keep before continuing.</p>
               <DialogFooter>
                 <Button
+                  ref={confirmationFocus.safe}
                   type="button"
                   aria-keyshortcuts="Alt+C"
+                  aria-describedby={`${questionId} ${warningId}`}
                   onClick={() => editor.setConfirm(undefined)}
                 >
-                  Cancel
+                  {confirm === "clear" ? "Cancel" : "Keep editing"}
                 </Button>
                 <Button type="button" variant="destructive" onClick={editor.discard}>
                   {confirm === "clear" ? "Clear setting" : "Discard draft"}

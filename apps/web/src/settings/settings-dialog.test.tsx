@@ -375,8 +375,10 @@ it("keeps edits on canceled close and discards only after confirmation", async (
     );
     expect(document.activeElement).toBe(button("Keep editing"));
     const warning = button("Keep editing").getAttribute("aria-describedby");
-    expect(warning).toBeTruthy();
-    expect(document.getElementById(warning!)?.textContent).toBe("Unsaved changes will be lost.");
+    expect(warning?.split(" ").map((id) => document.getElementById(id)?.textContent)).toEqual([
+      "Discard unsaved settings?",
+      "Unsaved changes will be lost.",
+    ]);
     await act(async () =>
       document.activeElement?.dispatchEvent(
         new KeyboardEvent("keydown", { key: "c", altKey: true, bubbles: true, cancelable: true }),

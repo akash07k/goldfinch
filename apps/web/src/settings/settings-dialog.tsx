@@ -21,7 +21,6 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { NativeSelect } from "@/components/ui/native-select";
-import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
 import { isQuitDraftPaused, registerQuitDraft, subscribeQuitDraft } from "../platform/quit-draft";
 import { useBrowserLeaveWarning } from "../platform/use-browser-leave-warning";
@@ -39,6 +38,7 @@ import { useSettingsDraft, type SettingsActions, type SettingsSection } from "./
 import { isRemoteMode } from "../platform/http";
 import { LocalNetworkSettings } from "./local-network/local-network-settings";
 import type { useLocalNetwork } from "./local-network/use-local-network";
+import { useConfirmationFocus } from "./use-confirmation-focus";
 
 export function SettingsDialog({
   settings,
@@ -71,16 +71,15 @@ export function SettingsDialog({
   const [themes, setThemes] = useState<string[]>();
   const [themeError, setThemeError] = useState("");
   const [fileError, setFileError] = useState("");
+  const confirmationTitle = useId();
   const confirmationDescription = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const loggingHeading = useRef<HTMLHeadingElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
-  const cancel = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement>(null);
-  const confirmationOpener = useRef<HTMLElement>(null);
   const settingsContent = useRef<HTMLDivElement>(null);
-  const wasConfirming = useRef(false);
+  const confirmationFocus = useConfirmationFocus(confirming, open, closeButton);
   const draft = useSettingsDraft(settings, available, actions);
   const quitPaused = useSyncExternalStore(subscribeQuitDraft, isQuitDraftPaused, isQuitDraftPaused);
   const draftStatus = useRef({ dirty: false, saving: false, picking: false, networkSaving: false });
@@ -188,22 +187,6 @@ export function SettingsDialog({
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, []);
 
-  useLayoutEffect(() => {
-    if (open && confirming && !wasConfirming.current) {
-      cancel.current?.focus();
-      announceForeground("Discard unsaved settings?");
-    } else if (open && !confirming && wasConfirming.current) {
-      const focused = document.activeElement;
-      const opener = confirmationOpener.current;
-      if (focused === document.body || !focused?.isConnected)
-        (opener?.isConnected && !opener.matches(':disabled, [aria-disabled="true"]')
-          ? opener
-          : closeButton.current
-        )?.focus();
-    }
-    wasConfirming.current = confirming;
-  }, [confirming, open]);
-
   function close() {
     if (draft.saving || draft.picking || localNetwork?.saving || quitPaused) return;
     if (draft.dirty.length) setConfirming(true);
@@ -271,13 +254,10 @@ export function SettingsDialog({
           }
           showCloseButton={false}
           className="max-h-[calc(100vh-2rem)] overflow-y-auto"
-          onFocusCapture={(event) => {
-            if (!confirming && event.target instanceof HTMLElement)
-              confirmationOpener.current = event.target;
-          }}
+          onFocusCapture={confirmationFocus.onFocusCapture}
         >
           <DialogHeader>
-            <DialogTitle ref={title} tabIndex={-1}>
+            <DialogTitle id={confirmationTitle} ref={title} tabIndex={-1}>
               {confirming ? "Discard unsaved settings?" : "Settings"}
             </DialogTitle>
             <DialogDescription id={confirmationDescription}>
@@ -289,10 +269,10 @@ export function SettingsDialog({
           {confirming ? (
             <DialogFooter>
               <Button
-                ref={cancel}
+                ref={confirmationFocus.safe}
                 type="button"
                 aria-keyshortcuts="Alt+C"
-                aria-describedby={confirmationDescription}
+                aria-describedby={`${confirmationTitle} ${confirmationDescription}`}
                 disabled={quitPaused}
                 onClick={() => setConfirming(false)}
               >
@@ -388,9 +368,10 @@ export function SettingsDialog({
             >
               <h2 id="feedback-settings-heading">Speech and sound</h2>
               <p>
-                Defaults: speech and sound on except for queued messages, periodic status every 5
-                seconds, timed input countdown on with warnings at 60 and 10 seconds, generation
-                sound on with no pause, sound first, and the Finch theme.
+                Defaults: speech and sound on, except tool speech and all queued message feedback;
+                periodic status every 5 seconds, timed input countdown on with warnings at 60 and 10
+                seconds, generation sound on and starting every 2 seconds, sound first, and the
+                Finch theme.
               </p>
               {themeError && <p>Sound themes: {themeError}</p>}
               <FeedbackFields

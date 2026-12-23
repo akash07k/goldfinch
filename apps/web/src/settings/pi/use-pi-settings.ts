@@ -61,6 +61,12 @@ export function usePiSettings(sessionId: string | undefined, available: boolean)
       (currentSession.current !== sessionId || currentAvailable.current !== available)
     ) {
       invalidateRead();
+      if (!available) {
+        const message = "Connection changed. Reload the setting before continuing.";
+        // oxlint-disable-next-line react/set-state-in-effect -- Reports a lost connection once.
+        setError(message);
+        toastForeground(message, "error");
+      }
     }
     currentSession.current = sessionId;
     currentAvailable.current = available;

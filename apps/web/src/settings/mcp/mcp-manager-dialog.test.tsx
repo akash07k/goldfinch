@@ -51,8 +51,7 @@ it("edits personal servers without a session and preserves a draft on close", as
       text.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () => button("Close MCP manager").click());
-    expect(document.activeElement?.textContent).toBe("Discard the MCP draft?");
-    button("Keep editing").focus();
+    expect(document.activeElement).toBe(button("Keep editing"));
     await act(async () =>
       document.activeElement?.dispatchEvent(
         new KeyboardEvent("keydown", { key: "c", altKey: true, bubbles: true, cancelable: true }),
@@ -227,6 +226,56 @@ it("focuses and associates invalid new server names while preserving the draft",
       name.dispatchEvent(new Event("input", { bubbles: true }));
     });
     expect(name.hasAttribute("aria-invalid")).toBe(false);
+    expect(document.body.textContent).not.toContain("already exists");
+    await act(async () => {
+      Reflect.set(HTMLTextAreaElement.prototype, "value", "{", config);
+      config.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    button("Save server").focus();
+    await act(async () => button("Save server").click());
+    expect(document.activeElement).toBe(config);
+    expect(saveMcpConfig).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+  }
+});
+
+it("clears tool fields between servers and keeps focus after discarding to reload", async () => {
+  vi.mocked(loadMcpConfig).mockResolvedValue({
+    target: { scope: "global" },
+    personalPath: "personal",
+    projectPath: null,
+    projectTrusted: null,
+    revisions: { personal: "one", project: null },
+    personal: { mcpServers: { first: { command: "a" }, second: { command: "b" } } },
+    project: null,
+  });
+  const element = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(element);
+  const press = async (name: string) => {
+    button(name).focus();
+    await act(async () => button(name).click());
+  };
+  const input = async (selector: string, value: string) => {
+    const field = document.querySelector<HTMLInputElement>(selector)!;
+    const prototype = Object.getPrototypeOf(field) as object;
+    await act(async () => {
+      Reflect.set(prototype, "value", value, field);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  try {
+    await act(async () => root.render(<McpManagerDialog available desktopAvailable />));
+    await press("Manage MCP servers");
+    await press("Edit first");
+    await input("#mcp-tool-name", "search");
+    await press("Edit second");
+    expect(document.querySelector<HTMLInputElement>("#mcp-tool-name")!.value).toBe("");
+    await input("#mcp-server-json", '{"command":"changed"}');
+    await press("Reload MCP configuration");
+    await press("Discard draft");
+    expect(document.activeElement).toBe(button("Reload MCP configuration"));
   } finally {
     await act(async () => root.unmount());
     element.remove();

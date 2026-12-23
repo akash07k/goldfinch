@@ -57,7 +57,15 @@ export function useMcpConfig(sessionId: string | undefined, available: boolean) 
 
   useLayoutEffect(() => {
     if (currentSession.current !== sessionId) selectionVersion.current++;
-    if (isReading() && (currentSession.current !== sessionId || !available)) invalidate();
+    if (isReading() && (currentSession.current !== sessionId || !available)) {
+      invalidate();
+      if (!available) {
+        const message = "Connection changed. Reload MCP configuration before continuing.";
+        // oxlint-disable-next-line react/set-state-in-effect -- Reports a lost connection once.
+        setError(message);
+        toastForeground(message, "error");
+      }
+    }
     currentSession.current = sessionId;
     currentAvailable.current = available;
   }, [sessionId, available, isReading, invalidate]);
@@ -193,8 +201,9 @@ export function useMcpConfig(sessionId: string | undefined, available: boolean) 
         ? "A server with this name already exists in this scope."
         : "";
     if (invalidName) {
+      setError("");
       setNameError({ message: invalidName });
-      report(invalidName);
+      toastForeground(invalidName, "error");
       return;
     }
     try {
@@ -217,6 +226,7 @@ export function useMcpConfig(sessionId: string | undefined, available: boolean) 
       if (request.action !== "save") throw new Error("Invalid MCP save request.");
     } catch (reason) {
       report(reason instanceof Error ? reason.message : "Invalid MCP configuration.");
+      document.querySelector<HTMLElement>("#mcp-server-json")?.focus();
       return;
     }
     pending.current = true;

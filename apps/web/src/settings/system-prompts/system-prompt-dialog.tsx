@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { SystemPromptResult } from "contracts";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,6 +18,7 @@ import { EffectiveSystemPromptView } from "./effective-system-prompt";
 import { SystemPromptFields } from "./system-prompt-fields";
 import { useLatestRead } from "../use-latest-read";
 import { useRetryFocus } from "../use-retry-focus";
+import { useConfirmationFocus } from "../use-confirmation-focus";
 
 type Selection = Pick<SystemPromptResult, "scope" | "file" | "sessionId">;
 type Confirmation = "remove" | "revert" | "close" | "reload";
@@ -44,11 +45,11 @@ export function SystemPromptDialog({
   const { reading, isReading, start: startRead, invalidate: invalidateRead } = useLatestRead();
   const readSession = useRef<string>(undefined);
   const title = useRef<HTMLHeadingElement>(null);
-  const confirmation = useRef<HTMLHeadingElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const wasConfirming = useRef(false);
-  const confirmationOpener = useRef<HTMLElement>(null);
+  const questionId = useId();
+  const warningId = useId();
   const keepFocus = useRetryFocus(() => title.current);
+  const confirmationFocus = useConfirmationFocus(confirm, open, title);
   const dirty = Boolean(state && draft !== (state.content ?? ""));
   const sessionChanged = state?.scope === "project" && state.sessionId !== sessionId;
 
@@ -65,20 +66,6 @@ export function SystemPromptDialog({
       toastForeground(message, "error");
     }
   }, [sessionId, available, isReading, invalidateRead]);
-
-  useLayoutEffect(() => {
-    if (confirm) confirmation.current?.focus();
-    else if (open && wasConfirming.current) {
-      const opener = confirmationOpener.current;
-      const focused = document.activeElement;
-      if (focused === document.body || !focused?.isConnected)
-        (opener?.isConnected && !opener.matches(':disabled, [aria-disabled="true"]')
-          ? opener
-          : title.current
-        )?.focus();
-    }
-    wasConfirming.current = Boolean(confirm);
-  }, [confirm, open]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -233,10 +220,7 @@ export function SystemPromptDialog({
           finalFocus={trigger}
           showCloseButton={false}
           className="max-h-[calc(100vh-2rem)] overflow-y-auto"
-          onFocusCapture={(event) => {
-            if (!confirm && event.target instanceof HTMLElement)
-              confirmationOpener.current = event.target;
-          }}
+          onFocusCapture={confirmationFocus.onFocusCapture}
         >
           <DialogHeader>
             <DialogTitle ref={title} tabIndex={-1}>
@@ -248,21 +232,23 @@ export function SystemPromptDialog({
           </DialogHeader>
           {confirm ? (
             <>
-              <h3 ref={confirmation} tabIndex={-1}>
+              <h3 id={questionId}>
                 {confirm === "remove" ? "Remove prompt file?" : "Discard the unsaved draft?"}
               </h3>
-              <p>
+              <p id={warningId}>
                 {confirm === "remove"
                   ? `Pi's normal fallback will apply.${state?.linked ? " The symbolic link will be removed; its target will remain." : ""}${dirty ? " The unsaved draft will be discarded." : ""}`
                   : "Copy anything you want to keep before continuing."}
               </p>
               <DialogFooter>
                 <Button
+                  ref={confirmationFocus.safe}
                   type="button"
                   aria-keyshortcuts="Alt+C"
+                  aria-describedby={`${questionId} ${warningId}`}
                   onClick={() => setConfirm(undefined)}
                 >
-                  Keep editing
+                  {confirm === "remove" ? "Cancel" : "Keep editing"}
                 </Button>
                 <Button type="button" variant="destructive" onClick={confirmed}>
                   {confirm === "remove" ? "Remove file" : "Discard draft"}

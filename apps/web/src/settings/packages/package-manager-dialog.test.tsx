@@ -52,7 +52,14 @@ it("shows every affected scope before an explicit update", async () => {
     await act(async () => button("Manage Pi packages").click());
     button("Review package updates").focus();
     await act(async () => button("Review package updates").click());
-    expect(document.activeElement?.textContent).toBe("Update Pi packages?");
+    expect(document.activeElement).toBe(button("Cancel"));
+    expect(
+      button("Cancel")
+        .getAttribute("aria-describedby")!
+        .split(" ")
+        .map((id) => document.getElementById(id)?.textContent)
+        .join(" "),
+    ).toContain("Update Pi packages?");
     expect(document.body.textContent).toContain("Personal: npm:personal");
     expect(document.body.textContent).toContain("Project: git:project");
     expect(document.body.textContent).toContain("pinned npm versions are skipped");

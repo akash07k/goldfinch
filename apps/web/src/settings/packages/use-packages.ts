@@ -63,7 +63,15 @@ export function usePackages(sessionId: string | undefined, available: boolean) {
   const locked = reading || switchLocked;
 
   useLayoutEffect(() => {
-    if (isReading() && (currentSession.current !== sessionId || !available)) invalidate();
+    if (isReading() && (currentSession.current !== sessionId || !available)) {
+      invalidate();
+      if (!available) {
+        const message = "Connection changed. Reload package declarations before continuing.";
+        // oxlint-disable-next-line react/set-state-in-effect -- Reports a lost connection once.
+        setError(message);
+        toastForeground(message, "error");
+      }
+    }
     currentSession.current = sessionId;
     currentAvailable.current = available;
   }, [sessionId, available, invalidate, isReading]);

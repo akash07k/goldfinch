@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,6 +14,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { isRemoteMode } from "../../platform/http";
 import { BackendProjectFolder } from "../backend-project-folder";
 import { providerSelectClass } from "../providers/provider-interaction";
+import { useConfirmationFocus } from "../use-confirmation-focus";
 import { usePackages } from "./use-packages";
 
 export function PackageManagerDialog({
@@ -28,26 +29,13 @@ export function PackageManagerDialog({
   const manager = usePackages(sessionId, available);
   const trigger = useRef<HTMLButtonElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
-  const confirmation = useRef<HTMLHeadingElement>(null);
-  const opener = useRef<HTMLElement>(null);
-  const wasConfirming = useRef(false);
+  const questionId = useId();
+  const warningId = useId();
   const { inspection, operation, confirm } = manager;
+  const confirmationFocus = useConfirmationFocus(confirm, manager.open, title);
   const mode = manager.target.scope === "global" ? "global" : manager.target.project.kind;
   const projectBlocked = manager.target.scope === "project" && inspection?.projectTrusted !== true;
   const blocked = manager.locked || !inspection || projectBlocked;
-
-  useLayoutEffect(() => {
-    if (confirm) confirmation.current?.focus();
-    else if (manager.open && wasConfirming.current) {
-      const focused = document.activeElement;
-      if (focused === document.body || !focused?.isConnected)
-        (opener.current?.isConnected && !opener.current.matches(':disabled, [aria-disabled="true"]')
-          ? opener.current
-          : title.current
-        )?.focus();
-    }
-    wasConfirming.current = Boolean(confirm);
-  }, [confirm, manager.open]);
 
   return (
     <>
@@ -74,9 +62,7 @@ export function PackageManagerDialog({
           finalFocus={trigger}
           showCloseButton={false}
           className="max-h-[calc(100vh-2rem)] overflow-y-auto"
-          onFocusCapture={(event) => {
-            if (!confirm && event.target instanceof HTMLElement) opener.current = event.target;
-          }}
+          onFocusCapture={confirmationFocus.onFocusCapture}
         >
           <DialogHeader>
             <DialogTitle ref={title} tabIndex={-1}>
@@ -86,12 +72,12 @@ export function PackageManagerDialog({
           </DialogHeader>
           {confirm && (
             <>
-              <h3 ref={confirmation} tabIndex={-1}>
+              <h3 id={questionId}>
                 {confirm.action === "update" ? "Update Pi packages?" : "Remove this Pi package?"}
               </h3>
               {confirm.action === "update" ? (
                 <>
-                  <p>
+                  <p id={warningId}>
                     Pi updates all eligible personal and trusted-project packages below, not only
                     the selected scope. Local sources and pinned npm versions are skipped.
                   </p>
@@ -108,16 +94,18 @@ export function PackageManagerDialog({
                   )}
                 </>
               ) : (
-                <p>
+                <p id={warningId}>
                   Remove {confirm.source} from the selected scope. Shared package files may affect
                   other sessions or Pi processes.
                 </p>
               )}
               <DialogFooter>
                 <Button
+                  ref={confirmationFocus.safe}
                   type="button"
                   variant="outline"
                   aria-keyshortcuts="Alt+C"
+                  aria-describedby={`${questionId} ${warningId}`}
                   onClick={() => manager.setConfirm(undefined)}
                 >
                   Cancel

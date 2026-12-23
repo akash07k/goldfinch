@@ -164,6 +164,31 @@ it("discards a pending response when the selected conversation changes", async (
   }
 });
 
+it("explains a load interrupted by a disconnect", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => new Promise<Response>(() => {})),
+  );
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<PiSettingsDialog available desktopAvailable />));
+    const open = [...document.querySelectorAll("button")].find(
+      (item) => item.textContent === "Edit Pi settings",
+    );
+    if (!open) throw new Error("Missing Pi settings button");
+    await act(async () => open.click());
+    await act(async () => root.render(<PiSettingsDialog available={false} desktopAvailable />));
+    expect(document.body.textContent).toContain(
+      "Connection changed. Reload the setting before continuing.",
+    );
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("rejects a response for a different setting", async () => {
   vi.stubGlobal(
     "fetch",

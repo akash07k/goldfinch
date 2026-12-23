@@ -7,9 +7,11 @@ import { announceForeground } from "../../feedback/foreground-announcement";
 import { toastForeground } from "../../feedback/foreground-toast";
 import { toastFrontend } from "../../feedback/frontend-toast";
 import { writeClipboardText } from "../../platform/clipboard";
+import { useSessionReferences } from "../../sessions/session-references";
 import { loadEffectiveSystemPrompt } from "./system-prompt-api";
 
 function PromptSnapshot({ sessionId }: { sessionId: string }) {
+  const references = useSessionReferences();
   const [snapshot, setSnapshot] = useState<EffectiveSystemPrompt>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -74,6 +76,8 @@ function PromptSnapshot({ sessionId }: { sessionId: string }) {
     }
   }
 
+  const sessionLabel = snapshot && references.capture(snapshot.sessionId)();
+
   return (
     <>
       <Button
@@ -90,7 +94,9 @@ function PromptSnapshot({ sessionId }: { sessionId: string }) {
       {snapshot && (
         <>
           <p ref={details} tabIndex={-1}>
-            Conversation {snapshot.sessionId}; snapshot taken{" "}
+            Conversation{" "}
+            {sessionLabel === "Unavailable session" ? snapshot.sessionId : sessionLabel}; snapshot
+            taken{" "}
             <time dateTime={new Date(snapshot.readAt).toISOString()}>
               {new Date(snapshot.readAt).toLocaleString()}
             </time>

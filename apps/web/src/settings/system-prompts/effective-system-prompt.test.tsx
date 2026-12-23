@@ -7,6 +7,8 @@ import { unavailable } from "../../test-support/unavailable";
 import { announceForeground } from "../../feedback/foreground-announcement";
 import { toastForeground } from "../../feedback/foreground-toast";
 import { notificationDelivery } from "../../notifications/notification-client";
+import { createSessionReferences } from "../../sessions/session-references";
+import { SessionReferencesProvider } from "../../sessions/session-references-provider";
 import { loadEffectiveSystemPrompt } from "./system-prompt-api";
 import { EffectiveSystemPromptView } from "./effective-system-prompt";
 
@@ -46,7 +48,7 @@ it("shows a read-only snapshot and copies its exact content without reloading", 
     expect(text.readOnly).toBe(true);
     expect(unavailable(text)).toBe(false);
     expect(text.value).toBe(snapshot.text);
-    expect(document.body.textContent).toContain("one");
+    expect(document.body.textContent).toContain("Conversation one; snapshot taken");
     await act(async () => button("Copy system prompt").click());
     expect(writeText).toHaveBeenCalledWith(snapshot.text);
     expect(toastForeground).toHaveBeenCalledWith("System prompt copied.", "success");
@@ -80,6 +82,37 @@ it("shows a read-only snapshot and copies its exact content without reloading", 
     await act(async () => root.unmount());
     container.remove();
     record.mockRestore();
+  }
+});
+
+it("names the conversation when its session name is known", async () => {
+  vi.mocked(loadEffectiveSystemPrompt).mockResolvedValue({
+    sessionId: "one",
+    text: "prompt",
+    readAt: 1,
+  });
+  const references = createSessionReferences();
+  references.setConversation({
+    type: "conversation-state",
+    session: null,
+    background: [{ sessionId: "one", name: "Release notes" }],
+  } as unknown as Parameters<typeof references.setConversation>[0]);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <SessionReferencesProvider references={references}>
+          <EffectiveSystemPromptView sessionId="one" available />
+        </SessionReferencesProvider>,
+      ),
+    );
+    await act(async () => button("Show current system prompt").click());
+    expect(document.body.textContent).toContain("Conversation Release notes; snapshot taken");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
   }
 });
 
