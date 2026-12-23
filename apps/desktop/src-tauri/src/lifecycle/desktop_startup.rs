@@ -253,31 +253,28 @@ fn request_quit(app: &AppHandle) {
     }
 }
 
-/// Shows and focuses the main window or its active deletion warning.
+/// Shows and focuses the main window or the dialog it owns.
 ///
 /// # Errors
 ///
-/// Returns an error if the window or warning cannot be shown or focused.
+/// Returns an error if the window or dialog cannot be shown or focused.
 pub fn show_main(app: &AppHandle) -> Result<(), Box<dyn Error>> {
     let window = app
         .get_webview_window("main")
         .ok_or_else(|| io::Error::other("The main window is unavailable"))?;
     window.show()?;
     window.unminimize()?;
-    if let Some(bootstrap) = app.try_state::<Bootstrap>()
-        && bootstrap.deletion_active()?
-    {
-        let owner = window.hwnd()?.0.cast();
-        // SAFETY: The handle comes from the live main window.
-        let popup = unsafe { GetLastActivePopup(owner) };
+    let owner = window.hwnd()?.0.cast();
+    // SAFETY: The handle comes from the live main window.
+    let popup = unsafe { GetLastActivePopup(owner) };
+    // SAFETY: Win32 validates the opaque popup handle.
+    if popup != owner && unsafe { IsWindowVisible(popup) } != 0 {
+        // A modal dialog disables the main window, so focusing the window would strand the keyboard.
         // SAFETY: Win32 validates the opaque popup handle.
-        if popup != owner && unsafe { IsWindowVisible(popup) } != 0 {
-            // SAFETY: Win32 validates the opaque popup handle.
-            if unsafe { SetForegroundWindow(popup) } == 0 {
-                return Err(io::Error::other("Cannot focus the deletion warning").into());
-            }
-            return Ok(());
+        if unsafe { SetForegroundWindow(popup) } == 0 {
+            return Err(io::Error::other("Cannot focus the open dialog").into());
         }
+        return Ok(());
     }
     window.set_focus()?;
     Ok(())
