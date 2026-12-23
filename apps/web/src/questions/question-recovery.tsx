@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { questionFormEntries, type QuestionRecoveryRecord } from "contracts";
 import { Button } from "@/components/ui/button";
+import { announceForeground } from "../feedback/foreground-announcement";
 import { writeClipboardText } from "../platform/clipboard";
 import { captureRequestOwner } from "../platform/http";
 import { questionAnswerText } from "./question-answer-text";
@@ -29,6 +30,9 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
   const pendingFocus = useRef<{ record: QuestionRecoveryRecord; target: "keep" | "dismiss" }>(
     undefined,
   );
+  const focusAfterDismissal = useRef(false);
+  const sectionRef = useRef<HTMLElement>(null);
+  const checkRef = useRef<HTMLButtonElement>(null);
   const warningId = useId();
   const recovery = snapshot?.owner() ? snapshot.data : undefined;
 
@@ -48,6 +52,19 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
   }
 
   useEffect(() => subscribeQuestionRecoveryChanges(() => setRefresh((value) => value + 1)), []);
+
+  useEffect(() => {
+    if (busy || !focusAfterDismissal.current) return;
+    focusAfterDismissal.current = false;
+    const focused = document.activeElement;
+    if (focused === document.body || sectionRef.current?.contains(focused))
+      checkRef.current?.focus();
+  }, [busy]);
+
+  function report(message: string) {
+    setNotice(message);
+    announceForeground(message);
+  }
 
   useEffect(() => {
     if (!connected) return;
@@ -81,10 +98,11 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
       const status = await dismissQuestionRecovery(record);
       if (!owner()) return;
       if (status === "unknown") {
-        setNotice("The saved answer is no longer available; its removal could not be confirmed.");
+        report("The saved answer is no longer available; its removal could not be confirmed.");
       } else {
-        setNotice("Saved answer dismissed.");
+        report("Saved answer dismissed.");
       }
+      focusAfterDismissal.current = true;
       setConfirm(undefined);
       setRefresh((value) => value + 1);
     } catch (failure) {
@@ -99,7 +117,7 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
     setError("");
     try {
       if (await writeClipboardText(JSON.stringify(record.response, null, 2)))
-        setNotice("Answer copied.");
+        report("Answer copied.");
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Cannot copy answer.");
     }
@@ -108,12 +126,17 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
   if (!connected || (!recovery?.records.length && !recovery?.unreadable && !error && !notice))
     return null;
   return (
-    <section aria-label="Saved question answers">
-      <Button type="button" disabled={busy} onClick={() => setRefresh((value) => value + 1)}>
+    <section ref={sectionRef} aria-label="Saved question answers">
+      <Button
+        ref={checkRef}
+        type="button"
+        disabled={busy}
+        onClick={() => setRefresh((value) => value + 1)}
+      >
         Check saved answers
       </Button>
       {error && <p role="alert">{error}</p>}
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p>{notice}</p>}
       {recovery?.unreadable ? (
         <p role="alert">Some saved answers could not be read. They have not been dismissed.</p>
       ) : null}
@@ -163,7 +186,12 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
                   <p id={warningId}>
                     This answer may not be recorded in the session. Dismiss it anyway?
                   </p>
-                  <Button type="button" disabled={busy} onClick={() => void dismiss(record)}>
+                  <Button
+                    type="button"
+                    disabled={busy}
+                    focusableWhenDisabled
+                    onClick={() => void dismiss(record)}
+                  >
                     Confirm dismissal
                   </Button>
                   <Button

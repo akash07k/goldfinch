@@ -285,6 +285,7 @@ it("offers explicit review, copying, and dismissal of an unavailable session ans
     expect(dismissQuestionRecovery).toHaveBeenCalledWith(record);
     expect(container.textContent).toContain("Saved answer dismissed.");
     expect(container.querySelector("details")).toBeNull();
+    expect(document.activeElement).toBe(button("Check saved answers"));
   } finally {
     await act(async () => root.unmount());
     container.remove();
