@@ -3,9 +3,7 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import {
   browserConnectionTarget,
   loadConnectionSettings,
-  loadDesktopConnection,
   saveConnectionSettings,
-  saveDesktopConnection,
 } from "./connection-settings";
 
 afterEach(() => {
@@ -69,35 +67,26 @@ it("uses the selected browser backend without silently falling back", () => {
 });
 
 it("remembers a validated backend choice and defaults to local", () => {
-  expect(loadDesktopConnection()).toEqual({ mode: "local" });
-  saveDesktopConnection({ mode: "remote", endpoint: "https://example.test/proxy/" });
-  expect(loadDesktopConnection()).toEqual({
-    mode: "remote",
-    endpoint: "https://example.test/proxy",
+  const load = () => loadConnectionSettings("desktop", { mode: "local" }).target;
+  expect(load()).toEqual({ mode: "local" });
+  saveConnectionSettings("desktop", {
+    target: { mode: "remote", endpoint: "https://example.test/proxy/" },
+    connections: [],
   });
-  saveDesktopConnection({ mode: "local" });
-  expect(loadDesktopConnection()).toEqual({ mode: "local" });
+  expect(load()).toEqual({ mode: "remote", endpoint: "https://example.test/proxy" });
+  saveConnectionSettings("desktop", { target: { mode: "local" }, connections: [] });
+  expect(load()).toEqual({ mode: "local" });
 });
 
 it("reports invalid stored choices rather than starting a local backend", () => {
   localStorage.setItem("goldfinch.desktop.connection", "{");
-  expect(() => loadDesktopConnection()).toThrow("connection settings");
+  expect(() => loadConnectionSettings("desktop", { mode: "local" })).toThrow("connection settings");
   expect(() =>
-    saveDesktopConnection({ mode: "remote", endpoint: "https://user:pass@example.test" }),
+    saveConnectionSettings("desktop", {
+      target: { mode: "remote", endpoint: "https://user:pass@example.test" },
+      connections: [],
+    }),
   ).toThrow("credentials");
-});
-
-it("preserves the current desktop choice while managing named connections", () => {
-  saveConnectionSettings("desktop", {
-    target: { mode: "remote", endpoint: "https://home.example" },
-    connections: [{ name: "Home", endpoint: "https://home.example/" }],
-  });
-  expect(loadDesktopConnection()).toEqual({ mode: "remote", endpoint: "https://home.example" });
-  saveDesktopConnection({ mode: "local" });
-  expect(loadConnectionSettings("desktop", { mode: "local" })).toEqual({
-    target: { mode: "local" },
-    connections: [{ name: "Home", endpoint: "https://home.example" }],
-  });
 });
 
 it("keeps browser and desktop connection lists separate and validates addresses", () => {

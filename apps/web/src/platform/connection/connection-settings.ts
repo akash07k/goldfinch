@@ -125,13 +125,3 @@ export function browserConnectionTarget(origin: string): string {
   if (target.mode !== "remote") throw new Error("A browser must select a remote backend.");
   return target.endpoint;
 }
-
-export function loadDesktopConnection(): ConnectionTarget {
-  return loadConnectionSettings("desktop", { mode: "local" }).target;
-}
-
-export function saveDesktopConnection(target: ConnectionTarget) {
-  const validated = validateTarget(target);
-  const current = loadConnectionSettings("desktop", { mode: "local" });
-  return saveConnectionSettings("desktop", { ...current, target: validated }).target;
-}

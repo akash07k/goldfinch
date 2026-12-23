@@ -225,11 +225,6 @@ export const selectionResponseSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export const draftUpdateSchema = Type.Object(
-  { sessionFile: Type.String({ minLength: 1 }), draft: Type.String() },
-  { additionalProperties: false },
-);
-
 export const openConversationResultSchema = Type.Object(
   { sessionId: Type.String({ minLength: 1 }) },
   { additionalProperties: false },
@@ -458,7 +453,6 @@ export type ConversationSelection = Static<typeof conversationSelectionSchema>;
 export type SessionVisit = Static<typeof sessionVisitSchema>;
 export type SessionVisits = Static<typeof sessionVisitsSchema>;
 export type SelectionResponse = Static<typeof selectionResponseSchema>;
-export type DraftUpdate = Static<typeof draftUpdateSchema>;
 export type OpenConversationResult = Static<typeof openConversationResultSchema>;
 export type ConversationEvent = Static<typeof conversationEventSchema>;
 export type ConversationState = Static<typeof conversationState>;
@@ -557,11 +551,6 @@ export function validateSessionVisits(value: unknown): SessionVisits {
 export function validateSelectionResponse(value: unknown): SelectionResponse {
   if (Value.Check(selectionResponseSchema, value)) return value;
   throw new Error("Invalid selection response");
-}
-
-export function validateDraftUpdate(value: unknown): DraftUpdate {
-  if (Value.Check(draftUpdateSchema, value)) return value;
-  throw new Error("Invalid draft update");
 }
 
 export function validateOpenConversationResult(value: unknown): OpenConversationResult {
