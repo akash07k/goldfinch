@@ -35,6 +35,7 @@ export function quickSessionCommand(
       announceForeground("Last assistant response copied.");
       return;
     }
+    announceForeground("Reloading Pi resources.");
     try {
       await reloadConversation(id);
     } catch (failure) {

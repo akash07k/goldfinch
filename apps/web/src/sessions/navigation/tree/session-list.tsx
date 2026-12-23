@@ -5,6 +5,7 @@ import { announceForeground } from "../../../feedback/foreground-announcement";
 import type { DeletionTarget } from "../../recovery/session-delete";
 import { sessionPathKey as pathKey } from "../../session-path";
 import { DirectoryTreeItem } from "./directory-tree-item";
+import { deletionFinalFocus, visible } from "./session-tree-focus";
 import { SessionTreeItem } from "./session-tree-item";
 import { SessionTreeMenu, type TreeMenu, type TreeRow } from "./session-tree-menu";
 import { renderSessionThreads } from "./session-threads";
@@ -30,6 +31,7 @@ const pageSize = 100;
 /** Memoized so a streaming reply or a keystroke does not redraw every saved session. */
 export const SessionList = memo(function SessionList({
   directories,
+  searchTerm,
   background,
   pins,
   pinnedDirectories,
@@ -44,6 +46,7 @@ export const SessionList = memo(function SessionList({
   actions,
 }: {
   directories: Directory[];
+  searchTerm: string;
   background?: ConversationState["background"];
   pins: { sessionFile: string }[];
   pinnedDirectories: string[];
@@ -71,14 +74,35 @@ export const SessionList = memo(function SessionList({
     (rows.find((item) => !request.shown.has(item.id)) ?? rows.at(-1))?.focus();
   }, [limits]);
 
-  // A new session can push the focused row past the limit, which drops focus to the page.
+  // A new session can push the focused row past the limit, and a rename can take it out of the
+  // search results. Either drops focus to the page.
   useLayoutEffect(() => {
     const last = focused.current;
     if (!last || last.row.isConnected) return;
     focused.current = undefined;
-    if (document.activeElement === document.body)
-      document.getElementById(`more-${last.groupId}`)?.focus();
+    if (document.activeElement !== document.body) return;
+    const search = document.getElementById("search-sessions");
+    (
+      document.getElementById(`more-${last.groupId}`) ??
+      document.querySelector<HTMLElement>('[role="tree"] [data-session-file]') ??
+      (search && visible(search) ? search : deletionFinalFocus())
+    )?.focus();
   }, [directories]);
+
+  // Closed nodes while browsing ("") and for the current search, which starts with all open.
+  const [closed, setClosed] = useState<Record<string, ReadonlySet<string>>>({});
+  function expansion(id: string) {
+    return {
+      expanded: !closed[searchTerm]?.has(id),
+      onExpandedChange: (open: boolean) =>
+        setClosed((current) => {
+          const ids = new Set(current[searchTerm]);
+          if (open) ids.delete(id);
+          else ids.add(id);
+          return { "": current[""] ?? new Set(), [searchTerm]: ids };
+        }),
+    };
+  }
 
   function trackFocus(event: FocusEvent) {
     const row = event.target.closest("[data-session-file]");
@@ -166,7 +190,7 @@ export const SessionList = memo(function SessionList({
       if (row.pin)
         items.push({
           accelerator: "p",
-          text: `${row.pinned ? "Unpin directory" : "Pin directory"}...`,
+          text: row.pinned ? "Unpin directory" : "Pin directory",
           disabled: !row.canManage,
           run: row.pin,
         });
@@ -191,7 +215,7 @@ export const SessionList = memo(function SessionList({
     if (row.pin)
       items.push({
         accelerator: "p",
-        text: `${pinIndex >= 0 ? "Unpin session" : "Pin session"}...`,
+        text: pinIndex >= 0 ? "Unpin session" : "Pin session",
         disabled: busy || (session.messageCount === 0 && pinIndex < 0),
         run: row.pin,
       });
@@ -199,13 +223,13 @@ export const SessionList = memo(function SessionList({
       items.push(
         {
           accelerator: "u",
-          text: "Move pin up...",
+          text: "Move pin up",
           disabled: busy || pinIndex === 0,
           run: () => move("up"),
         },
         {
           accelerator: "n",
-          text: "Move pin down...",
+          text: "Move pin down",
           disabled: busy || pinIndex === pins.length - 1,
           run: () => move("down"),
         },
@@ -245,7 +269,9 @@ export const SessionList = memo(function SessionList({
                 key={directory.cwd}
                 cwd={directory.cwd}
                 canManage={directoryRow.canManage}
+                pinSaving={pinSaving}
                 onPin={directoryRow.pin}
+                {...expansion(`cwd-${encodeURIComponent(directory.cwd)}`)}
               >
                 <TreeView.SubTree>
                   {[
@@ -287,7 +313,7 @@ export const SessionList = memo(function SessionList({
                     const limit = limits[groupId] ?? pageSize;
                     const hidden = sessions.length - limit;
                     return (
-                      <TreeView.Item key={group.id} id={groupId} defaultExpanded>
+                      <TreeView.Item key={group.id} id={groupId} {...expansion(groupId)}>
                         {group.label}
                         <TreeView.SubTree>
                           {renderSessionThreads(
@@ -316,6 +342,7 @@ export const SessionList = memo(function SessionList({
                                   onOpen={row.open}
                                   onRename={row.rename}
                                   onDelete={row.remove}
+                                  {...expansion(itemId)}
                                 >
                                   {children}
                                 </SessionTreeItem>

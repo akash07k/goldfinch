@@ -27,6 +27,14 @@ const discovery: SessionDiscovery = {
   errors: [],
 };
 
+async function search(value: string) {
+  const input = document.querySelector<HTMLInputElement>("#search-sessions")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
 it("shows long groups a page at a time and focuses the first newly shown session", async () => {
   const container = document.createElement("div");
   document.body.append(container);
@@ -45,6 +53,73 @@ it("shows long groups a page at a time and focuses the first newly shown session
     });
     expect(document.activeElement?.id).toBe(last);
     expect(document.getElementById(more.id)).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("keeps collapsed nodes closed while browsing but opens them to show search results", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(<SessionTree discovery={discovery} canOpen canManage onOpen={vi.fn()} />),
+    );
+    const directory = () => document.getElementById(`cwd-${encodeURIComponent(cwd)}`)!;
+    const match = `session-${encodeURIComponent(sessions[42]!.path)}`;
+    await act(async () => {
+      directory().focus();
+      directory().dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(directory().getAttribute("aria-expanded")).toBe("false");
+    await search("Session 42");
+    expect(directory().getAttribute("aria-expanded")).toBe("true");
+    expect(document.getElementById(match)).not.toBeNull();
+    await search("no such session");
+    expect(document.querySelector('[role="treeitem"]')).toBeNull();
+    await search("");
+    expect(directory().getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelectorAll('[role="treeitem"][tabindex="0"]')).toHaveLength(1);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("keeps focus when a rename removes the focused row from the search results", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    const tree = (value: SessionDiscovery) => (
+      <SessionTree discovery={value} canOpen canManage onOpen={vi.fn()} />
+    );
+    await act(async () => root.render(tree(discovery)));
+    await act(async () =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent === "Search")!
+        .click(),
+    );
+    await search("Session 42");
+    const row = document.getElementById(`session-${encodeURIComponent(sessions[42]!.path)}`)!;
+    await act(async () => row.focus());
+    const renamed = sessions.map((session, index) =>
+      index === 42 ? { ...session, name: "Renamed" } : session,
+    );
+    await act(async () =>
+      root.render(
+        tree({
+          ...discovery,
+          directories: [{ ...discovery.directories[0]!, sessions: renamed }],
+        }),
+      ),
+    );
+    expect(row.isConnected).toBe(false);
+    expect(document.activeElement?.id).toBe("search-sessions");
   } finally {
     await act(async () => root.unmount());
     container.remove();

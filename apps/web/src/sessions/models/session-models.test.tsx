@@ -190,6 +190,7 @@ it("suppresses the model picker's third-party empty-state live region", async ()
     await act(async () => root.render(<SessionModels session={session} connected />));
     const search = input("session-model");
     await press(search, { key: "l", ctrlKey: true });
+    expect(announceForeground).toHaveBeenCalledWith("Loading models.");
     vi.mocked(announceForeground).mockClear();
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
@@ -379,6 +380,14 @@ it("shows all models when a previously chosen scope disappears", async () => {
     await act(async () => root.render(<SessionModels session={session} connected />));
     const search = input("session-model");
     await press(search, { key: "l", ctrlKey: true });
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+        search,
+        "second",
+      );
+      search.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
+    });
+    expect(announceForeground).toHaveBeenLastCalledWith("No scoped models found.");
     await act(async () => button("Show all configured models").click());
     await act(async () => button("Show scoped models").click());
     await press(search, { key: "Escape" });

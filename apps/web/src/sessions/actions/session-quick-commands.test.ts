@@ -73,6 +73,7 @@ it.each(["rename", "replacement backend"])(
       references.capture("one"),
     );
     if (!command) throw new Error("Reload did not start.");
+    expect(announceForeground).toHaveBeenCalledExactlyOnceWith("Reloading Pi resources.");
     active = false;
     if (change === "replacement backend") setRemoteController("second");
     references.setConversation({

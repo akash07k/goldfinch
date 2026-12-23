@@ -364,6 +364,15 @@ it("offers only eligible fork messages and warns that attachments must be reatta
         searchText: "Image",
         filters: ["all"],
       },
+      {
+        id: "later",
+        parentId: "image",
+        label: "user: Later",
+        restoresText: true,
+        forkable: true,
+        searchText: "Later",
+        filters: ["all"],
+      },
     ],
   };
   vi.mocked(loadSessionHistory).mockResolvedValue(history);
@@ -380,6 +389,11 @@ it("offers only eligible fork messages and warns that attachments must be reatta
   });
   expect(document.body.textContent).toContain("Historical attachments must be added again.");
   expect(document.body.textContent).not.toContain("user: Image");
+  expect(
+    [...document.body.querySelectorAll("button")]
+      .map((button) => button.textContent)
+      .filter((text) => text?.startsWith("user:")),
+  ).toEqual(["user: Later", "user: Text"]);
   const item = [...document.body.querySelectorAll("button")].find(
     (button) => button.textContent === "user: Text",
   );
@@ -436,8 +450,10 @@ it("keeps focus and announces completion when fork history loads on retry", asyn
   await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Fork session"));
   expect(announceForeground).toHaveBeenLastCalledWith("Fork history loaded.");
   expect(
-    document.querySelector('button[aria-label="Fork from [start] user: Text, history entry text"]'),
-  ).not.toBeNull();
+    [...document.querySelectorAll("button")]
+      .find((item) => item.textContent === "[start] user: Text")
+      ?.hasAttribute("aria-label"),
+  ).toBe(false);
 });
 
 it("saves fork text locally even after switching away", async () => {
@@ -514,5 +530,15 @@ it.each(["saved draft", "open editor", "storage failure"])(
     expect(createSessionBranch).toHaveBeenCalledTimes(1);
     if (reason === "saved draft")
       expect(store.load(destination.sessionFile)?.draft).toBe("Existing");
+    const composer = document.createElement("textarea");
+    composer.id = "conversation-draft";
+    document.body.append(composer);
+    const discard = [...document.querySelectorAll('[role="dialog"] button')].find(
+      (item) => item.textContent === "Discard text",
+    ) as HTMLButtonElement;
+    await act(async () => discard.click());
+    await vi.waitFor(() => expect(document.activeElement).toBe(composer));
+    expect(document.body.textContent).not.toContain("Review unsaved fork text");
+    composer.remove();
   },
 );

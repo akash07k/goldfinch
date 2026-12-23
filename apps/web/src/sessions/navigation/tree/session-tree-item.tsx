@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { TreeView } from "@primer/react";
+import { announceForeground } from "../../../feedback/foreground-announcement";
 import { relativeMessageTime } from "../../../message-time";
 
 export function SessionTreeItem({
@@ -21,7 +22,11 @@ export function SessionTreeItem({
   onDelete,
   pinIndex,
   onPin,
+  expanded,
+  onExpandedChange,
 }: {
+  expanded: boolean;
+  onExpandedChange: (expanded: boolean) => void;
   id: string;
   sessionFile: string;
   label: string;
@@ -45,7 +50,8 @@ export function SessionTreeItem({
     <TreeView.Item
       id={id}
       data-session-file={sessionFile}
-      defaultExpanded
+      expanded={expanded}
+      onExpandedChange={onExpandedChange}
       current={current}
       aria-disabled={!canOpen}
       onKeyDownCapture={(event) => {
@@ -66,30 +72,29 @@ export function SessionTreeItem({
         ) {
           event.preventDefault();
           event.stopPropagation();
-          if (canManage && !pinSaving) onPin();
+          if (!canManage) announceForeground("Session controls are unavailable.");
+          else if (pinSaving) announceForeground("A pin change is still saving.");
+          else onPin();
           return;
         }
-        if (!canManage) return;
-        if (
+        const remove =
           event.key === "Delete" &&
           !event.altKey &&
           !event.ctrlKey &&
           !event.metaKey &&
-          !event.shiftKey
-        ) {
-          event.preventDefault();
-          event.stopPropagation();
-          if (!pinSaving) onDelete();
-        } else if (
+          !event.shiftKey;
+        const rename =
           !event.altKey &&
           !event.metaKey &&
           ((event.key === "F2" && !event.ctrlKey && !event.shiftKey) ||
-            (event.key.toLowerCase() === "u" && event.ctrlKey && event.shiftKey))
-        ) {
-          event.preventDefault();
-          event.stopPropagation();
-          onRename();
-        }
+            (event.key.toLowerCase() === "u" && event.ctrlKey && event.shiftKey));
+        if (!remove && !rename) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!canManage) announceForeground("Session controls are unavailable.");
+        else if (rename) onRename();
+        else if (pinSaving) announceForeground("A pin change is still saving.");
+        else onDelete();
       }}
       onSelect={() => {
         if (canOpen) onOpen();

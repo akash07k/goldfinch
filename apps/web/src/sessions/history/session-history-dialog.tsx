@@ -399,16 +399,27 @@ export function SessionHistoryDialog({
           </>
         )}
         {editingLabel && !confirming && (
-          <Field>
-            <FieldLabel htmlFor="history-label">Label</FieldLabel>
-            <Input
-              ref={labelInput}
-              id="history-label"
-              value={labelText}
-              disabled={busy}
-              onChange={(event) => setLabelText(event.target.value)}
-            />
-          </Field>
+          <form
+            id="history-label-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (busy) return;
+              void onSetLabel?.(editingLabel, labelText).then((saved) => {
+                if (saved) setEditingLabel(undefined);
+              });
+            }}
+          >
+            <Field>
+              <FieldLabel htmlFor="history-label">Label</FieldLabel>
+              <Input
+                ref={labelInput}
+                id="history-label"
+                value={labelText}
+                disabled={busy}
+                onChange={(event) => setLabelText(event.target.value)}
+              />
+            </Field>
+          </form>
         )}
         {history && !loading && (
           // Hidden, not removed, during a label edit or confirmation so the tree is not rebuilt.
@@ -535,15 +546,7 @@ export function SessionHistoryDialog({
               >
                 Cancel
               </Button>
-              <Button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  void onSetLabel?.(editingLabel, labelText).then((saved) => {
-                    if (saved) setEditingLabel(undefined);
-                  });
-                }}
-              >
+              <Button type="submit" form="history-label-form" disabled={busy}>
                 Save label
               </Button>
             </>

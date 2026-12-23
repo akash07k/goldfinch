@@ -124,7 +124,7 @@ async function chooseAction(label: string) {
   await act(async () => action.click());
 }
 
-async function editLabel(text: string) {
+async function editLabel(text: string, save = () => click("Save label")) {
   await openActions("question");
   await chooseAction("Edit label (E)");
   const input = document.querySelector<HTMLInputElement>("#history-label");
@@ -134,7 +134,7 @@ async function editLabel(text: string) {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, text);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await click("Save label");
+  await save();
 }
 
 beforeEach(() => {
@@ -226,7 +226,11 @@ it("adds, edits, removes and reopens labels through the history API", async () =
     filter.dispatchEvent(new Event("change", { bubbles: true }));
   });
   await act(async () => document.querySelector<HTMLElement>("#history-question")!.focus());
-  await editLabel("updated");
+  await editLabel("updated", () =>
+    act(async () =>
+      document.querySelector<HTMLInputElement>("#history-label")!.form!.requestSubmit(),
+    ),
+  );
   await vi.waitFor(() =>
     expect(document.querySelector("#history-question")?.textContent).toContain("[updated]"),
   );

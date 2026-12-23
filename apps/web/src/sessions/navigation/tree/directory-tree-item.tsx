@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { TreeView } from "@primer/react";
+import { announceForeground } from "../../../feedback/foreground-announcement";
 
 function directoryLabel(cwd: string) {
   const trimmed = cwd.replace(/[\\/]+$/, "");
@@ -12,19 +13,26 @@ function directoryLabel(cwd: string) {
 export function DirectoryTreeItem({
   cwd,
   canManage,
+  pinSaving,
   onPin,
+  expanded,
+  onExpandedChange,
   children,
 }: {
   cwd: string;
   canManage: boolean;
+  pinSaving: boolean;
   onPin?: () => void;
+  expanded: boolean;
+  onExpandedChange: (expanded: boolean) => void;
   children: ReactNode;
 }) {
   return (
     <TreeView.Item
       id={`cwd-${encodeURIComponent(cwd)}`}
       data-cwd={cwd}
-      defaultExpanded
+      expanded={expanded}
+      onExpandedChange={onExpandedChange}
       onKeyDownCapture={(event) => {
         if (
           onPin &&
@@ -41,6 +49,10 @@ export function DirectoryTreeItem({
           event.preventDefault();
           event.stopPropagation();
           if (canManage) onPin();
+          else
+            announceForeground(
+              pinSaving ? "A pin change is still saving." : "Session controls are unavailable.",
+            );
         }
       }}
     >

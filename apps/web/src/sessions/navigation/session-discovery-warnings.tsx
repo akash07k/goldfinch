@@ -25,7 +25,7 @@ export function SessionDiscoveryWarnings({
       toastForeground(
         discovery?.type === "session-discovery-error"
           ? discovery.message
-          : "Session discovery reported problems. Check session information for details.",
+          : "Session discovery reported problems. Details are listed on the page.",
         "error",
       );
     previous.current = new Set(problems);

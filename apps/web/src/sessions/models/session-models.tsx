@@ -157,6 +157,8 @@ export function SessionModels({
         setLoading(true);
         setCatalog(undefined);
         setError("");
+        // "/model" has already loaded the list it opens with.
+        if (!prefetched.current) announceForeground("Loading models.");
       }
       if (!next) setModelSearch(undefined);
       setOpen(next);
@@ -393,7 +395,10 @@ export function SessionModels({
           {loading && <p>Loading models...</p>}
           {!loading && !error && (
             <ComboboxEmpty role="none" aria-live="off">
-              <EmptyNotice message="No models found." open={open && available} />
+              <EmptyNotice
+                message={scope === "scoped" ? "No scoped models found." : "No models found."}
+                open={open && available}
+              />
             </ComboboxEmpty>
           )}
           <ComboboxList>

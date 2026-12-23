@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { cancelIgnoredEscape } from "../../../escape-key";
+import { announceForeground } from "../../../feedback/foreground-announcement";
 import { activateMenuAccelerator } from "./session-menu";
 
 export type TreeRow = { cwd: string; sessionFile?: string; itemId: string };
@@ -54,7 +55,9 @@ export function SessionTreeMenu({
             return;
           }
           event.stopPropagation();
-          if (item?.dataset.sessionFile) event.preventDefault();
+          if (!item?.dataset.sessionFile) return;
+          event.preventDefault();
+          announceForeground("Session controls are unavailable.");
         }}
       >
         {children}

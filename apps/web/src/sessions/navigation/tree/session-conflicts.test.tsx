@@ -40,7 +40,7 @@ it("reports a retained session conflict once near the session tree", async () =>
     expect(container.textContent).toContain(path);
     expect(container.textContent).toContain("Restart before reopening");
     expect(toastForeground).toHaveBeenCalledExactlyOnceWith(
-      "Session discovery reported problems. Check session information for details.",
+      "Session discovery reported problems. Details are listed on the page.",
       "error",
     );
     await act(async () =>

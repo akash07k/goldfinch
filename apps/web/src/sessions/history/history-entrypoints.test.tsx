@@ -171,6 +171,22 @@ it("opens the current history with Alt+Shift+Up and restores focus on close", as
   expect(document.activeElement).toBe(editor());
 });
 
+it("leaves Alt+Shift+Up alone in other text fields", async () => {
+  await render();
+  const field = document.body.appendChild(document.createElement("input"));
+  const event = new KeyboardEvent("keydown", {
+    key: "ArrowUp",
+    altKey: true,
+    shiftKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  await act(async () => field.dispatchEvent(event));
+  field.remove();
+  expect(event.defaultPrevented).toBe(false);
+  expect(loadSessionHistory).not.toHaveBeenCalled();
+});
+
 it("shows a history shortcut failure in a Toast", async () => {
   vi.mocked(loadSessionHistory).mockRejectedValue(new Error("History unavailable"));
   await render();

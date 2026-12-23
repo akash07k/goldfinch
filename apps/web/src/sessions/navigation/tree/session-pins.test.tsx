@@ -146,6 +146,10 @@ it("keeps history and rename available while a pin save is pending", async () =>
     });
     expect(onNavigation).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(vi.mocked(announceForeground).mock.calls.slice(-2)).toEqual([
+      ["A pin change is still saving."],
+      ["A pin change is still saving."],
+    ]);
     await act(async () =>
       finish({
         ...emptyPreferences,
@@ -172,6 +176,7 @@ it("offers history when opening is allowed but session management is unavailable
           canManage={false}
           onOpen={vi.fn()}
           onOpenHistory={onOpenHistory}
+          onNavigation={vi.fn()}
         />,
       ),
     );
@@ -183,6 +188,17 @@ it("offers history when opening is allowed but session management is unavailable
     expect(rename?.getAttribute("aria-disabled")).toBe("true");
     await choose(menu, "Session history");
     expect(onOpenHistory).toHaveBeenCalledWith(cwd, sessions[0]!.path);
+    vi.mocked(announceForeground).mockClear();
+    for (const init of [{ key: "F2" }, { key: "Delete" }, { key: "p", ctrlKey: true }])
+      await act(async () =>
+        item.dispatchEvent(new KeyboardEvent("keydown", { ...init, bubbles: true })),
+      );
+    expect(vi.mocked(announceForeground).mock.calls).toEqual([
+      ["Session controls are unavailable."],
+      ["Session controls are unavailable."],
+      ["Session controls are unavailable."],
+    ]);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -217,7 +233,7 @@ it("pins directories by context menu without assigning session slots", async () 
     const directory = document.getElementById(`cwd-${encodeURIComponent(cwd)}`);
     if (!directory) throw new Error("Missing directory");
     const directoryMenu = await openMenu(directory);
-    expect(directoryMenu.textContent).toContain("Pin directory... (P)");
+    expect(directoryMenu.textContent).toContain("Pin directory (P)");
     const again = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
     directoryMenu.dispatchEvent(again);
     expect(again.defaultPrevented).toBe(true);
@@ -284,7 +300,7 @@ it("pins saved sessions, exposes slot order and reorders through the context men
     const emptyMenu = await openMenu(empty);
     expect(
       [...emptyMenu.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent),
-    ).toEqual(["Pin session... (P)", "Rename session... (R)", "Delete session... (D)"]);
+    ).toEqual(["Pin session (P)", "Rename session... (R)", "Delete session... (D)"]);
     expect(
       [...emptyMenu.querySelectorAll<HTMLElement>('[role="menuitem"]')]
         .find((element) => element.textContent?.startsWith("Pin session"))

@@ -60,6 +60,7 @@ export function SessionBranch({
   const [unsaved, setUnsaved] = useState<{ sessionFile: string; text: string }[]>([]);
   const [review, setReview] = useState<number>();
   const reviewTitle = useRef<HTMLHeadingElement>(null);
+  const discarded = useRef(false);
   const pickerTitle = useRef<HTMLHeadingElement>(null);
   const keepRetryFocus = useRetryFocus(() => pickerTitle.current);
   const pickerToken = useRef(0);
@@ -244,16 +245,31 @@ export function SessionBranch({
     picker && picker.sessionId === sessionId && picker.generation === generation.current
       ? picker
       : null;
-  const entries = currentPicker?.history?.entries.filter((entry) => entry.forkable) ?? [];
+  // Newest first.
+  const entries = currentPicker?.history?.entries.filter((entry) => entry.forkable).reverse() ?? [];
   return (
     <>
       {unsaved.map((item, index) => (
-        <Button key={index} type="button" onClick={() => setReview(index)}>
+        <Button
+          key={index}
+          type="button"
+          onClick={() => {
+            discarded.current = false;
+            setReview(index);
+          }}
+        >
           Review unsaved fork text for {item.sessionFile}
         </Button>
       ))}
       <Dialog open={review !== undefined} onOpenChange={(open) => !open && setReview(undefined)}>
-        <DialogContent initialFocus={reviewTitle} showCloseButton={false}>
+        <DialogContent
+          initialFocus={reviewTitle}
+          // Discarding removes the button that opened the dialog.
+          finalFocus={() =>
+            (discarded.current && document.getElementById("conversation-draft")) || true
+          }
+          showCloseButton={false}
+        >
           <DialogHeader>
             <DialogTitle ref={reviewTitle} tabIndex={-1}>
               Unsaved fork text
@@ -274,6 +290,17 @@ export function SessionBranch({
             />
           </Field>
           <DialogFooter>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => {
+                discarded.current = true;
+                setUnsaved((current) => current.filter((_, index) => index !== review));
+                setReview(undefined);
+              }}
+            >
+              Discard text
+            </Button>
             <Button type="button" variant="outline" onClick={() => setReview(undefined)}>
               Close
             </Button>
@@ -305,7 +332,6 @@ export function SessionBranch({
                     <Button
                       type="button"
                       variant="outline"
-                      aria-label={`Fork from ${text}, history entry ${entry.id}`}
                       onClick={() => {
                         if (!currentPicker.history) return;
                         const request: SessionBranch = {

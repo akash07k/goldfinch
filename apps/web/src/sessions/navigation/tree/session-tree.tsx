@@ -439,11 +439,12 @@ export function SessionTree({
         </Field>
         {deferredTerm && <p id="session-search-status">{searchStatus}</p>}
       </div>
-      {directories.length === 0 ? (
-        !deferredTerm && !unlisted.length && <p>No saved sessions found.</p>
-      ) : (
+      {!directories.length && !deferredTerm && !unlisted.length && <p>No saved sessions found.</p>}
+      {/* Kept mounted so a search without matches does not reset the tree. */}
+      <div hidden={!directories.length}>
         <SessionList
           directories={directories}
+          searchTerm={deferredTerm}
           background={background}
           pins={pins}
           pinnedDirectories={navigation?.pinnedDirectories ?? noDirectories}
@@ -457,7 +458,7 @@ export function SessionTree({
           hasNavigation={Boolean(onNavigation)}
           actions={actions}
         />
-      )}
+      </div>
       <BackgroundSessionList
         sessions={unlisted}
         canOpen={canOpen}
