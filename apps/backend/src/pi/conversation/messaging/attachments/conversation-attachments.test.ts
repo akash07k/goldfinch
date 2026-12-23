@@ -26,7 +26,7 @@ it("prepares supported images and preserves other files as paths", async () => {
     { type: "image", mimeType: "image/png", data: png.toString("base64") },
     { type: "image", mimeType: "image/png", data: png.toString("base64") },
   ]);
-  expect(result.paths).toEqual([`@"${document}"`]);
+  expect(result.paths).toEqual([`"${document}"`]);
 });
 
 it("rejects a missing, non-file, or relative attachment with its path", async () => {

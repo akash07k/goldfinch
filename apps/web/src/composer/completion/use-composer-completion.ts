@@ -8,7 +8,12 @@ import {
   type RefObject,
 } from "react";
 import type { DraftWriter } from "../draft/local-draft-writer";
-import { applyCompletion, completionAt, type CompletionContext } from "./composer-completion";
+import {
+  applyCompletion,
+  completionAt,
+  type CompletionContext,
+  type PathTrigger,
+} from "./composer-completion";
 import { loadCompletion, rankCommands, type CompletionItem } from "./composer-completion-source";
 import { announceForeground } from "../../feedback/foreground-announcement";
 import { toastForeground } from "../../feedback/foreground-toast";
@@ -90,6 +95,7 @@ export function useComposerCompletion({
   const serial = useRef(0);
   const queued = useRef<{ sequence: number; value: string; label: string }>(undefined);
   const composing = useRef(false);
+  const pathTrigger = useRef<PathTrigger & { scope: Snapshot["scope"] }>(undefined);
   const last = useRef<{ scope: Snapshot["scope"]; text: string; start: number; end: number }>(
     undefined,
   );
@@ -143,6 +149,17 @@ export function useComposerCompletion({
     lastWarning.current = "";
   }, [highlight]);
 
+  const insert = useCallback(
+    (text: string, context: CompletionContext, item: CompletionItem) => {
+      const result = applyCompletion(text, context, item.value, item.directory);
+      dismiss();
+      pathTrigger.current = result.trigger && { ...result.trigger, scope: scope.current };
+      last.current = undefined;
+      replace(result.text, result.caret);
+    },
+    [dismiss, replace],
+  );
+
   useLayoutEffect(() => {
     scope.current = scopeKey;
     lastWarning.current = "";
@@ -178,7 +195,10 @@ export function useComposerCompletion({
     last.current = { scope: scopeKey, text, start, end };
     queued.current = undefined;
     const sequence = ++serial.current;
-    const context = completionAt(text, start, end);
+    const trigger = pathTrigger.current?.scope === scopeKey ? pathTrigger.current : undefined;
+    const context = completionAt(text, start, end, trigger);
+    if (context?.kind !== "path" || context.start !== trigger?.before.length)
+      pathTrigger.current = undefined;
     const previousSnapshot = current.current;
     const matching =
       context?.kind === "command" &&
@@ -263,10 +283,7 @@ export function useComposerCompletion({
               candidate.value === selection.value && candidate.label === selection.label,
           );
           if (item) {
-            const result = applyCompletion(text, context, item.value, item.directory);
-            dismiss();
-            last.current = undefined;
-            replace(result.text, result.caret);
+            insert(text, context, item);
             return;
           }
           announceForeground("That suggestion is no longer available.");
@@ -325,7 +342,7 @@ export function useComposerCompletion({
         }
       },
     );
-  }, [dismiss, editor, enabled, highlight, replace, scopeKey, sessionId]);
+  }, [editor, enabled, highlight, insert, scopeKey, sessionId]);
 
   const accept = useCallback(
     (index = highlighted.current) => {
@@ -360,13 +377,10 @@ export function useComposerCompletion({
         return false;
       const item = state.items[index];
       if (!item) return false;
-      const result = applyCompletion(state.text, state.context, item.value, item.directory);
-      dismiss();
-      last.current = undefined;
-      replace(result.text, result.caret);
+      insert(state.text, state.context, item);
       return true;
     },
-    [dismiss, editor, replace],
+    [editor, insert],
   );
   const isComposing = useCallback(() => composing.current, []);
   const cancelQueuedSelection = useCallback(() => {

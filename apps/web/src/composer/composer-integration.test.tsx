@@ -419,7 +419,7 @@ it("completes a quoted path at the caret without replacing surrounding lines", a
   await input(editor, draft, draft.indexOf('" after'));
   await vi.waitFor(() => expect(document.body.textContent).toContain("my folder/note.txt"));
   await key(editor, "Tab");
-  expect(editor.value).toBe('before\nRead @"my folder/note.txt"  after');
+  expect(editor.value).toBe('before\nRead "my folder/note.txt"  after');
   expect(editor.value.slice(editor.selectionStart)).toBe(" after");
 });
 

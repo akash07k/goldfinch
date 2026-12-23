@@ -903,7 +903,8 @@ later reach a provider despite Stop or during shutdown, or be dropped after an e
 deferred action fails.
 
 The composer offers supported `/` commands, skills and prompt templates, and
-`@` file paths at the caret. Enter, Tab or Ctrl+Q accepts a highlighted
+`@` file paths at the caret. Choosing a file or folder inserts its path without
+the `@`. Enter, Tab or Ctrl+Q accepts a highlighted
 suggestion; Escape dismisses it. The Send, Steer and Follow-up buttons use the
 text as typed. While extension argument suggestions refresh, selecting a previous
 suggestion waits for the updated results and applies it only if still available.

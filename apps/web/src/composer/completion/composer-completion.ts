@@ -3,9 +3,30 @@ export type CompletionContext =
   | { kind: "arguments"; start: number; end: number; command: string; prefix: string }
   | { kind: "path"; start: number; end: number; prefix: string; quoted: boolean };
 
-export function completionAt(text: string, start: number, end: number): CompletionContext | null {
+/** An accepted directory, whose removed `@` still lets completion continue inside it. */
+export type PathTrigger = { before: string; inserted: string };
+
+export function completionAt(
+  text: string,
+  start: number,
+  end: number,
+  trigger?: PathTrigger,
+): CompletionContext | null {
   if (start !== end) return null;
   const before = text.slice(0, start);
+  if (trigger && before.startsWith(trigger.before)) {
+    const token = before.slice(trigger.before.length);
+    if (token.startsWith(trigger.inserted) && /^(?:"[^"\r\n]*|[^\s"'@]*)$/u.test(token)) {
+      const quoted = token.startsWith('"');
+      return {
+        kind: "path",
+        start: trigger.before.length,
+        end: start,
+        prefix: token.slice(quoted ? 1 : 0),
+        quoted,
+      };
+    }
+  }
   const path = /(?:^|[\s([{<`])(@(?:"[^"\r\n]*|[^\s"'@]*))$/u.exec(before);
   if (path) {
     const token = path[1];
@@ -64,15 +85,21 @@ export function applyCompletion(
   let after = text.slice(context.end);
   if (context.kind === "command") inserted = `/${value} `;
   if (context.kind === "path") {
-    const quoted = context.quoted || /[\s"']/u.test(value);
-    inserted = quoted ? `@"${value}"` : `@${value}`;
+    // Without its "@", a path must not read as a shell or slash command when it starts the message.
+    const path = value.startsWith("!") ? `./${value}` : value;
+    const quoted = context.quoted || /[\s"']/u.test(path) || path.startsWith("/");
+    inserted = quoted ? `"${path}"` : path;
     if (context.quoted && after.startsWith('"')) after = after.slice(1);
     if (!directory) inserted += " ";
   }
   cursorOffset = inserted.length;
   if (context.kind === "path" && directory && inserted.endsWith('"')) cursorOffset--;
+  const before = text.slice(0, context.start);
   return {
-    text: text.slice(0, context.start) + inserted + after,
+    text: before + inserted + after,
     caret: context.start + cursorOffset,
+    ...(context.kind === "path" && directory
+      ? { trigger: { before, inserted: inserted.slice(0, cursorOffset) } }
+      : {}),
   };
 }

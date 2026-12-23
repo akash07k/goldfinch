@@ -28,8 +28,8 @@ it("replaces only the matched token and retains multiline surroundings", () => {
   expect(context).toEqual({ kind: "path", start: 8, end: caret, prefix: "src/fi", quoted: false });
   if (!context) throw new Error("Missing context");
   expect(applyCompletion(text, context, "src/file.txt")).toEqual({
-    text: "one\nSee @src/file.txt  afterwards",
-    caret: 22,
+    text: "one\nSee src/file.txt  afterwards",
+    caret: 21,
   });
   expect(completionAt("person@example.com", 18, 18)).toBeNull();
 });
@@ -40,9 +40,32 @@ it("quotes paths with spaces and keeps the caret inside directory quotes", () =>
   const context = completionAt(text, caret, caret);
   if (!context) throw new Error("Missing context");
   const result = applyCompletion(text, context, "my folder/", true);
-  expect(result.text).toBe('Read @"my folder/" next');
+  expect(result.text).toBe('Read "my folder/" next');
   expect(result.text[result.caret]).toBe('"');
   const unquoted = completionAt("Read @my", 8, 8);
   if (!unquoted) throw new Error("Missing context");
-  expect(applyCompletion("Read @my", unquoted, "my file.txt").text).toBe('Read @"my file.txt" ');
+  expect(applyCompletion("Read @my", unquoted, "my file.txt").text).toBe('Read "my file.txt" ');
+});
+
+it("keeps completing inside an accepted directory until the path changes", () => {
+  const context = completionAt("@sr", 3, 3);
+  if (!context) throw new Error("Missing context");
+  const { text, caret, trigger } = applyCompletion("@sr", context, "src/", true);
+  expect(text).toBe("src/");
+  expect(completionAt(`${text}ma`, caret + 2, caret + 2, trigger)).toEqual({
+    kind: "path",
+    start: 0,
+    end: 6,
+    prefix: "src/ma",
+    quoted: false,
+  });
+  expect(completionAt("src/ x", 6, 6, trigger)).toBeNull();
+  expect(completionAt("sr", 2, 2, trigger)).toBeNull();
+});
+
+it("keeps inserted paths from reading as commands", () => {
+  const context = completionAt("@", 1, 1);
+  if (!context) throw new Error("Missing context");
+  expect(applyCompletion("@", context, "!date").text).toBe("./!date ");
+  expect(applyCompletion("@", context, "/export").text).toBe('"/export" ');
 });

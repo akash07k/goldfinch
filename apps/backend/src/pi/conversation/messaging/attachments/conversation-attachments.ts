@@ -24,7 +24,8 @@ export async function prepareAttachments(attachments: Attachment[]) {
       if (mimeType) {
         images.push({ type: "image", data: (await readFile(path)).toString("base64"), mimeType });
       } else {
-        paths.push(/\s/u.test(path) ? `@"${path}"` : `@${path}`);
+        // A leading "/" would read as a slash command when the path starts the message.
+        paths.push(/\s/u.test(path) || path.startsWith("/") ? `"${path}"` : path);
       }
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
