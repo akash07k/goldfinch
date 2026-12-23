@@ -13,8 +13,9 @@ export function renderSessionThreads(
   sessions: Session[],
   threaded: boolean,
   render: (session: Session, children?: ReactNode) => ReactNode,
+  limit: number,
 ): ReactNode {
-  if (!threaded) return sessions.map((session) => render(session));
+  if (!threaded) return sessions.slice(0, limit).map((session) => render(session));
   const nodes: Node[] = sessions.map((session) => ({
     session,
     children: [],
@@ -47,13 +48,22 @@ export function renderSessionThreads(
     nodes.sort((a, b) => b.latest - a.latest);
   }
   sort(roots);
-  function renderNode(node: Node): ReactNode {
-    return render(
-      node.session,
-      node.children.length ? (
-        <TreeView.SubTree>{node.children.map(renderNode)}</TreeView.SubTree>
-      ) : undefined,
-    );
+  // The limit counts rows in the order they are shown: a parent, then its children.
+  let remaining = limit;
+  function renderNodes(nodes: Node[]): ReactNode[] {
+    const rows: ReactNode[] = [];
+    for (const node of nodes) {
+      if (remaining <= 0) break;
+      remaining--;
+      const children = renderNodes(node.children);
+      rows.push(
+        render(
+          node.session,
+          children.length ? <TreeView.SubTree>{children}</TreeView.SubTree> : undefined,
+        ),
+      );
+    }
+    return rows;
   }
-  return roots.map(renderNode);
+  return renderNodes(roots);
 }

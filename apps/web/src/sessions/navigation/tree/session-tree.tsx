@@ -1,15 +1,17 @@
 import {
   useCallback,
+  useDeferredValue,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
   type Ref,
 } from "react";
 import { Toolbar } from "@base-ui/react/toolbar";
-import { TextInput, TreeView } from "@primer/react";
+import { TextInput } from "@primer/react";
 import type {
   ConversationState,
   NavigationAction,
@@ -29,17 +31,23 @@ import {
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { toastForeground } from "../../../feedback/foreground-toast";
 import { announceForeground } from "../../../feedback/foreground-announcement";
-import { DirectoryTreeItem } from "./directory-tree-item";
 import { SessionDelete, type DeletionTarget } from "../../recovery/session-delete";
 import { renameSession } from "../session-discovery";
-import { SessionTreeItem } from "./session-tree-item";
-import { captureDeletionFocus, deletionFinalFocus, type DeletionFocus } from "./session-tree-focus";
-import { renderSessionThreads } from "./session-threads";
+import { SessionList, type SessionListActions } from "./session-list";
+import {
+  captureDeletionFocus,
+  deletionFinalFocus,
+  visible,
+  type DeletionFocus,
+} from "./session-tree-focus";
 import { sessionPathKey as pathKey } from "../../session-path";
 import { BackgroundSessionList } from "../background-session-list";
 import { modalOpen } from "../../session-shortcuts";
 import "@primer/primitives/dist/css/functional/themes/light.css";
 import "@primer/primitives/dist/css/functional/themes/dark.css";
+
+const noPins: NavigationPreferences["pinnedSessions"] = [];
+const noDirectories: string[] = [];
 
 export function SessionTree({
   discovery,
@@ -94,33 +102,45 @@ export function SessionTree({
   const searchToggle = useRef<HTMLButtonElement>(null);
   const focusSearch = useRef(false);
   const deletionFocus = useRef<DeletionFocus>(undefined);
+  const pendingFocus = useRef<{ itemId: string; sessionFile: string }>(undefined);
+  const pins = navigation?.pinnedSessions ?? noPins;
 
   function beginDelete(target: DeletionTarget, origin: string) {
     deletionFocus.current = captureDeletionFocus(tree.current, target.sessionFile, origin);
     setDeleteTarget(target);
   }
 
-  async function updatePins(action: NavigationAction, label?: string) {
+  async function updatePins(action: NavigationAction, label: string, itemId?: string) {
     if (!onNavigation || !canManage || pinPending.current) return;
     pinPending.current = true;
     setPinSaving(true);
     setPinError("");
+    pendingFocus.current =
+      itemId && action.kind !== "directory"
+        ? { itemId, sessionFile: action.sessionFile }
+        : undefined;
     let announcement: string | undefined;
     try {
       const saved = await onNavigation(action);
-      if (label && action.kind === "session" && action.pinned) {
-        const index = saved.pinnedSessions.findIndex(
-          (pin) => pathKey(pin.sessionFile) === pathKey(action.sessionFile),
-        );
+      const index =
+        action.kind === "directory"
+          ? -1
+          : saved.pinnedSessions.findIndex(
+              (pin) => pathKey(pin.sessionFile) === pathKey(action.sessionFile),
+            );
+      if (action.kind === "move") {
+        if (index >= 0) announcement = `${label} moved to pin slot ${index + 1}.`;
+      } else if (action.kind === "session" && action.pinned) {
         if (index < 0) throw new Error("Cannot confirm the saved session pin.");
         announcement =
           index < 10
             ? `Pinned: ${label}, to slot ${index + 1}`
             : `Pinned: ${label}; no shortcut assigned.`;
-      } else if (label && action.kind !== "move") {
+      } else {
         announcement = `${label} ${action.pinned ? "pinned" : "unpinned"}.`;
       }
     } catch (failure) {
+      pendingFocus.current = undefined;
       const message = failure instanceof Error ? failure.message : "Cannot update pins.";
       setPinError(message);
       toastForeground(`Cannot update pins: ${message}`, "error");
@@ -151,41 +171,97 @@ export function SessionTree({
 
   const snapshot = discovery?.type === "session-discovery" ? discovery : undefined;
   const term = query.trim().toLocaleLowerCase();
-  const known = new Set(
-    snapshot?.directories.flatMap((directory) =>
-      directory.sessions.map((session) => pathKey(session.path)),
-    ),
+  const deferredTerm = useDeferredValue(term);
+  const known = useMemo(
+    () =>
+      new Set(
+        snapshot?.directories.flatMap((directory) =>
+          directory.sessions.map((session) => pathKey(session.path)),
+        ),
+      ),
+    [snapshot],
   );
   const otherOpen = (background ?? []).filter(
     (session) => session.sessionFile && !known.has(pathKey(session.sessionFile)),
   );
   const unlisted = otherOpen.filter((session) =>
     [session.name ?? "", session.cwd, session.sessionFile ?? ""].some((value) =>
-      value.toLocaleLowerCase().includes(term),
+      value.toLocaleLowerCase().includes(deferredTerm),
     ),
   );
-  const pins = navigation?.pinnedSessions ?? [];
-  const directories = (snapshot?.directories ?? [])
-    .map((directory) => ({
-      ...directory,
-      recent: (visits ?? [])
-        .filter((visit) => pathKey(visit.cwd) === pathKey(directory.cwd))
-        .map(
-          (visit) =>
-            directory.sessions.find(
-              (session) => pathKey(session.path) === pathKey(visit.sessionFile),
-            )?.path,
-        )
-        .filter((path): path is string => path !== undefined)
-        .slice(0, 10),
-      sessions: directory.sessions.filter((session) =>
-        [directory.cwd, session.name ?? "", session.firstMessage, session.path].some((value) =>
-          value.toLocaleLowerCase().includes(term),
-        ),
-      ),
-    }))
-    .filter((directory) => directory.sessions.length > 0);
+  const directories = useMemo(
+    () =>
+      (snapshot?.directories ?? [])
+        .map((directory) => ({
+          ...directory,
+          recent: (visits ?? [])
+            .filter((visit) => pathKey(visit.cwd) === pathKey(directory.cwd))
+            .map(
+              (visit) =>
+                directory.sessions.find(
+                  (session) => pathKey(session.path) === pathKey(visit.sessionFile),
+                )?.path,
+            )
+            .filter((path): path is string => path !== undefined)
+            .slice(0, 10),
+          sessions: directory.sessions.filter((session) =>
+            [directory.cwd, session.name ?? "", session.firstMessage, session.path].some((value) =>
+              value.toLocaleLowerCase().includes(deferredTerm),
+            ),
+          ),
+        }))
+        .filter((directory) => directory.sessions.length > 0),
+    [snapshot, deferredTerm, visits],
+  );
   const count = directories.reduce((total, dir) => total + dir.sessions.length, unlisted.length);
+
+  // The list is memoized, so it gets actions that never change and always call the latest handlers.
+  const handlers: SessionListActions = {
+    open: onOpen,
+    openHistory: (cwd, sessionFile) => onOpenHistory?.(cwd, sessionFile),
+    newSession: (cwd) => onNewSession?.(cwd),
+    pinDirectory: (cwd, pinned) => void updatePins({ kind: "directory", cwd, pinned }, cwd),
+    pinSession: ({ cwd, sessionFile, label }, pinned, itemId) =>
+      void updatePins({ kind: "session", cwd, sessionFile, pinned }, label, itemId),
+    movePin: ({ sessionFile, label }, direction, itemId) =>
+      void updatePins({ kind: "move", sessionFile, direction }, label, itemId),
+    rename: (cwd, sessionFile, current) => {
+      setName(current);
+      setError("");
+      setTarget({ cwd, sessionFile });
+    },
+    delete: beginDelete,
+  };
+  const latest = useRef(handlers);
+  useLayoutEffect(() => {
+    latest.current = handlers;
+  });
+  const [actions] = useState<SessionListActions>(() => ({
+    open: (...args) => latest.current.open(...args),
+    openHistory: (...args) => latest.current.openHistory(...args),
+    newSession: (...args) => latest.current.newSession(...args),
+    pinDirectory: (...args) => latest.current.pinDirectory(...args),
+    pinSession: (...args) => latest.current.pinSession(...args),
+    movePin: (...args) => latest.current.movePin(...args),
+    rename: (...args) => latest.current.rename(...args),
+    delete: (...args) => latest.current.delete(...args),
+  }));
+
+  // A saved pin change can remove or move the row that had focus.
+  useLayoutEffect(() => {
+    const pending = pendingFocus.current;
+    if (!pending) return;
+    pendingFocus.current = undefined;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const rows = tree.current?.querySelectorAll<HTMLElement>("[data-session-file]") ?? [];
+    const row = [document.getElementById(pending.itemId), ...rows].find(
+      (item) =>
+        item &&
+        pathKey(item.dataset.sessionFile ?? "") === pathKey(pending.sessionFile) &&
+        visible(item),
+    );
+    (row ?? deletionFinalFocus())?.focus();
+  }, [pins]);
   const searchAvailable = Boolean(snapshot || otherOpen.length);
   const searchStatus = count
     ? `${count} ${count === 1 ? "session" : "sessions"} found.`
@@ -361,183 +437,26 @@ export function SessionTree({
             }}
           />
         </Field>
-        {term && <p id="session-search-status">{searchStatus}</p>}
+        {deferredTerm && <p id="session-search-status">{searchStatus}</p>}
       </div>
       {directories.length === 0 ? (
-        !term && !unlisted.length && <p>No saved sessions found.</p>
+        !deferredTerm && !unlisted.length && <p>No saved sessions found.</p>
       ) : (
-        <TreeView aria-label="Sessions">
-          {directories.map((directory) => (
-            <DirectoryTreeItem
-              key={directory.cwd}
-              cwd={directory.cwd}
-              pinned={(navigation?.pinnedDirectories ?? []).some(
-                (cwd) => pathKey(cwd) === pathKey(directory.cwd),
-              )}
-              canManage={canManage && !pinSaving}
-              canOpen={canOpen}
-              onNewSession={onNewSession ? () => onNewSession(directory.cwd) : undefined}
-              onPin={
-                onNavigation
-                  ? () =>
-                      void updatePins(
-                        {
-                          kind: "directory",
-                          cwd: directory.cwd,
-                          pinned: !(navigation?.pinnedDirectories ?? []).some(
-                            (cwd) => pathKey(cwd) === pathKey(directory.cwd),
-                          ),
-                        },
-                        directory.cwd,
-                      )
-                  : undefined
-              }
-            >
-              <TreeView.SubTree>
-                {[
-                  {
-                    id: "pinned",
-                    label: "Pinned",
-                    paths: directory.sessions
-                      .filter(
-                        (session) =>
-                          (navigation?.pinnedDirectories ?? []).some(
-                            (cwd) => pathKey(cwd) === pathKey(directory.cwd),
-                          ) ||
-                          pins.some((pin) => pathKey(pin.sessionFile) === pathKey(session.path)),
-                      )
-                      .map((session) => session.path),
-                  },
-                  {
-                    id: "recent",
-                    label: "Recent",
-                    paths: directory.recent,
-                  },
-                  { id: "today", label: "Today", paths: directory.today },
-                  { id: "yesterday", label: "Yesterday", paths: directory.yesterday },
-                  { id: "last7Days", label: "Last 7 days", paths: directory.last7Days },
-                  { id: "last15Days", label: "Last 15 days", paths: directory.last15Days },
-                  { id: "last30Days", label: "Last 30 days", paths: directory.last30Days },
-                  {
-                    id: "all",
-                    label: "All",
-                    paths: directory.sessions.map((session) => session.path),
-                  },
-                ].map((group) => {
-                  const paths = new Set(group.paths.map((path) => pathKey(path)));
-                  const sessions = directory.sessions.filter((s) => paths.has(pathKey(s.path)));
-                  if (group.id === "pinned") {
-                    sessions.sort((first, second) => {
-                      const index = (path: string) =>
-                        pins.findIndex((pin) => pathKey(pin.sessionFile) === pathKey(path));
-                      const a = index(first.path);
-                      const b = index(second.path);
-                      return (a < 0 ? Infinity : a) - (b < 0 ? Infinity : b);
-                    });
-                  }
-                  if (group.id === "recent")
-                    sessions.sort(
-                      (first, second) =>
-                        group.paths.indexOf(first.path) - group.paths.indexOf(second.path),
-                    );
-                  if (sessions.length === 0) return null;
-                  return (
-                    <TreeView.Item
-                      key={group.id}
-                      id={`${group.id}-${encodeURIComponent(directory.cwd)}`}
-                      defaultExpanded
-                    >
-                      {group.label}
-                      <TreeView.SubTree>
-                        {renderSessionThreads(sessions, group.id === "all", (session, children) => {
-                          const deletionTarget = {
-                            cwd: directory.cwd,
-                            sessionFile: session.path,
-                            sessionId: session.id,
-                            label: session.name || session.firstMessage || "Untitled session",
-                          };
-                          const retained = background?.find(
-                            (entry) =>
-                              entry.sessionFile &&
-                              pathKey(entry.sessionFile) === pathKey(session.path),
-                          );
-                          const pinIndex = pins.findIndex(
-                            (pin) => pathKey(pin.sessionFile) === pathKey(session.path),
-                          );
-                          const itemId = `${group.id === "all" ? "" : `${group.id}-`}session-${encodeURIComponent(session.path)}`;
-                          return (
-                            <SessionTreeItem
-                              key={session.path}
-                              id={itemId}
-                              session={deletionTarget}
-                              modified={session.modified}
-                              messageCount={session.messageCount}
-                              showMetadata={group.id === "all"}
-                              showPath={showPaths}
-                              current={pathKey(session.path) === pathKey(currentFile ?? "")}
-                              waiting={Boolean(retained?.waiting)}
-                              canOpen={canOpen && retained?.status !== "starting"}
-                              canManage={canManage && retained?.status !== "starting"}
-                              pinSaving={pinSaving}
-                              pinIndex={pinIndex}
-                              pinCount={pins.length}
-                              pinEligible={session.messageCount > 0}
-                              onPin={
-                                onNavigation
-                                  ? () => {
-                                      if (pinIndex < 0 && session.messageCount === 0) {
-                                        announceForeground(
-                                          "Only sessions with saved messages can be pinned.",
-                                        );
-                                        return;
-                                      }
-                                      void updatePins(
-                                        {
-                                          kind: "session",
-                                          cwd: directory.cwd,
-                                          sessionFile: session.path,
-                                          pinned: pinIndex < 0,
-                                        },
-                                        deletionTarget.label,
-                                      );
-                                    }
-                                  : undefined
-                              }
-                              onMove={
-                                onNavigation
-                                  ? (direction) =>
-                                      void updatePins({
-                                        kind: "move",
-                                        sessionFile: session.path,
-                                        direction,
-                                      })
-                                  : undefined
-                              }
-                              onOpen={() => onOpen(directory.cwd, session.path)}
-                              onOpenHistory={
-                                onOpenHistory
-                                  ? () => onOpenHistory(directory.cwd, session.path)
-                                  : undefined
-                              }
-                              onRename={() => {
-                                setName(session.name ?? "");
-                                setError("");
-                                setTarget({ cwd: directory.cwd, sessionFile: session.path });
-                              }}
-                              onDelete={() => beginDelete(deletionTarget, itemId)}
-                            >
-                              {children}
-                            </SessionTreeItem>
-                          );
-                        })}
-                      </TreeView.SubTree>
-                    </TreeView.Item>
-                  );
-                })}
-              </TreeView.SubTree>
-            </DirectoryTreeItem>
-          ))}
-        </TreeView>
+        <SessionList
+          directories={directories}
+          background={background}
+          pins={pins}
+          pinnedDirectories={navigation?.pinnedDirectories ?? noDirectories}
+          currentFile={currentFile}
+          canOpen={canOpen}
+          canManage={canManage}
+          pinSaving={pinSaving}
+          showPaths={showPaths}
+          hasHistory={Boolean(onOpenHistory)}
+          hasNewSession={Boolean(onNewSession)}
+          hasNavigation={Boolean(onNavigation)}
+          actions={actions}
+        />
       )}
       <BackgroundSessionList
         sessions={unlisted}
