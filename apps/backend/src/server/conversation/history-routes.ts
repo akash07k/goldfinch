@@ -1,6 +1,7 @@
 import {
   validateHistoryLabel,
   validateHistoryNavigation,
+  validateHistoryText,
   validateStopConversation,
 } from "contracts";
 import { Hono } from "hono";
@@ -21,6 +22,25 @@ export function historyRoutes(
     }
     try {
       return context.json(conversation.history(sessionId));
+    } catch (error) {
+      const failure = error instanceof Error ? error : new Error(String(error));
+      reportError(failure);
+      return context.json({ error: { code: "history-failed", message: failure.message } }, 409);
+    }
+  });
+
+  app.post("/history/text", async (context) => {
+    let request: ReturnType<typeof validateHistoryText>;
+    try {
+      request = validateHistoryText(await context.req.json());
+    } catch {
+      return context.json(
+        { error: { code: "invalid-request", message: "Invalid history entry" } },
+        400,
+      );
+    }
+    try {
+      return context.json(conversation.historyText(request.sessionId, request.targetId));
     } catch (error) {
       const failure = error instanceof Error ? error : new Error(String(error));
       reportError(failure);

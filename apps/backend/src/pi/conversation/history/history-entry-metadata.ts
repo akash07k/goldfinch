@@ -20,12 +20,17 @@ function textContent(content: unknown) {
     .join("");
 }
 
-export function historyEntryMetadata(node: SessionTreeNode, leafId: string | null): Metadata {
+export function historyEntryMetadata(
+  node: SessionTreeNode,
+  leafId: string | null,
+  tool?: string,
+): Metadata {
   const { entry } = node;
   const parts: string[] = node.label ? [node.label] : [];
   switch (entry.type) {
     case "message":
       parts.push(entry.message.role);
+      if (tool) parts.push(tool);
       if ("content" in entry.message) parts.push(textContent(entry.message.content).slice(0, 200));
       if (
         entry.message.role === "bashExecution" &&

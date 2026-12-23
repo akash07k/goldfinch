@@ -70,6 +70,19 @@ export const historyLabelSchema = Type.Object(
   { additionalProperties: false },
 );
 
+const historyTextSchema = Type.Object(
+  {
+    sessionId: Type.String({ minLength: 1 }),
+    targetId: Type.String({ minLength: 1 }),
+  },
+  { additionalProperties: false },
+);
+
+const historyTextResultSchema = Type.Object(
+  { sessionId: Type.String({ minLength: 1 }), text: Type.String() },
+  { additionalProperties: false },
+);
+
 export const sessionBranchSchema = Type.Union([
   Type.Object(
     {
@@ -143,6 +156,7 @@ export type SessionHistory = Static<typeof sessionHistorySchema>;
 export type HistoryNavigation = Static<typeof historyNavigationSchema>;
 export type HistoryNavigationResult = Static<typeof historyNavigationResultSchema>;
 export type HistoryLabel = Static<typeof historyLabelSchema>;
+export type HistoryText = Static<typeof historyTextSchema>;
 export type SessionBranch = Static<typeof sessionBranchSchema>;
 export type SessionBranchResult = Static<typeof sessionBranchResultSchema>;
 
@@ -195,6 +209,16 @@ export function validateHistoryNavigationResult(value: unknown): HistoryNavigati
 export function validateHistoryLabel(value: unknown): HistoryLabel {
   if (Value.Check(historyLabelSchema, value)) return value;
   throw new Error("Invalid history label");
+}
+
+export function validateHistoryText(value: unknown): HistoryText {
+  if (Value.Check(historyTextSchema, value)) return value;
+  throw new Error("Invalid history text request");
+}
+
+export function validateHistoryTextResult(value: unknown): Static<typeof historyTextResultSchema> {
+  if (Value.Check(historyTextResultSchema, value)) return value;
+  throw new Error("Invalid history text result");
 }
 
 export function validateSessionBranch(value: unknown): SessionBranch {

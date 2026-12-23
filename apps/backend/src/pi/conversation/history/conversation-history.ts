@@ -30,15 +30,45 @@ function contentSummary(content: unknown) {
             })
             .join(" ")
         : "";
-  const characters = Array.from(text.replaceAll("\0", " ").replace(/\s+/g, " ").trim());
-  return characters.slice(0, 120).join("") + (characters.length > 120 ? "..." : "");
+  // Only the start is shown, so large contents are not split into characters in full.
+  const characters = Array.from(
+    text.slice(0, 4000).replaceAll("\0", " ").replace(/\s+/g, " ").trim(),
+  );
+  return (
+    characters.slice(0, 120).join("") + (characters.length > 120 || text.length > 4000 ? "..." : "")
+  );
 }
 
-function entryLabel(entry: SessionEntry) {
+type ToolCall = { name: string; detail: string };
+
+function toolDetail(name: string, args: Record<string, unknown>) {
+  const value = (key: string) => (typeof args[key] === "string" ? args[key] : "");
+  if (name === "bash") return value("command");
+  if (name === "grep" || name === "find")
+    return [value("pattern"), value("path")].filter(Boolean).join(" in ");
+  return (
+    value("path") || value("file_path") || (Object.keys(args).length ? JSON.stringify(args) : "")
+  );
+}
+
+function toolLabel({ name, detail }: ToolCall) {
+  return detail ? `${name}: ${contentSummary(detail)}` : name;
+}
+
+function entryLabel(entry: SessionEntry, tool?: ToolCall) {
   switch (entry.type) {
     case "message": {
       const message = entry.message;
       if (message.role === "bashExecution") return `Shell: ${contentSummary(message.command)}`;
+      if (tool) return toolLabel(tool);
+      if (
+        message.role === "assistant" &&
+        !message.content.some((part) => part.type === "text" && part.text.trim())
+      ) {
+        if (message.stopReason === "aborted") return "assistant: (stopped)";
+        if (message.errorMessage)
+          return `assistant: Error: ${contentSummary(message.errorMessage)}`;
+      }
       const text = "content" in message ? contentSummary(message.content) : "";
       return `${message.role}${text ? `: ${text}` : ""}`;
     }
@@ -64,6 +94,29 @@ function entryLabel(entry: SessionEntry) {
       return "Context edit";
     case "usage":
       return `Usage: ${entry.kind}`;
+  }
+}
+
+// What "Copy text" puts on the clipboard, matching Pi's tree.
+function entryText(entry: SessionEntry) {
+  const text = (content: string | readonly { type: string; text?: string }[]) =>
+    typeof content === "string"
+      ? content
+      : content.flatMap((part) => (part.type === "text" ? [part.text ?? ""] : [])).join("\n");
+  switch (entry.type) {
+    case "message": {
+      const message = entry.message;
+      if (message.role === "bashExecution") return message.command;
+      if (!("content" in message)) return "";
+      return text(message.content) || (message.role === "assistant" && message.errorMessage) || "";
+    }
+    case "custom_message":
+      return text(entry.content);
+    case "compaction":
+    case "branch_summary":
+      return entry.summary;
+    default:
+      return "";
   }
 }
 
@@ -96,13 +149,23 @@ export function conversationHistory(
       .getTree()
       .reverse()
       .map((node) => ({ node, parentId: null as string | null }));
+    const calls = new Map<string, ToolCall>();
     while (stack.length) {
       const { node, parentId } = stack.pop()!;
+      const message = node.entry.type === "message" ? node.entry.message : undefined;
+      if (message?.role === "assistant")
+        for (const part of message.content)
+          if (part.type === "toolCall")
+            calls.set(part.id, { name: part.name, detail: toolDetail(part.name, part.arguments) });
+      const tool =
+        message?.role === "toolResult"
+          ? (calls.get(message.toolCallId) ?? { name: message.toolName, detail: "" })
+          : undefined;
       entries.push({
         id: node.entry.id,
         parentId,
-        label: entryLabel(node.entry),
-        ...historyEntryMetadata(node, leafId),
+        label: entryLabel(node.entry, tool),
+        ...historyEntryMetadata(node, leafId, tool && `${tool.name} ${tool.detail.slice(0, 200)}`),
         restoresText:
           (node.entry.type === "message" && node.entry.message.role === "user") ||
           node.entry.type === "custom_message",
@@ -122,6 +185,12 @@ export function conversationHistory(
       latestUserMessageId: latestUserMessage?.id ?? null,
       entries,
     };
+  }
+
+  function historyText(sessionId: string, targetId: string) {
+    const entry = selected(sessionId).record.manager.getEntry(targetId);
+    if (!entry) throw new Error("The history entry no longer exists.");
+    return { sessionId, text: entryText(entry) };
   }
 
   function unsettled({ record, session }: ReturnType<typeof selected>, sessionId: string) {
@@ -253,5 +322,5 @@ export function conversationHistory(
     }
   }
 
-  return { history, navigateHistory, stopHistory, cancelHistory, labelHistory };
+  return { history, historyText, navigateHistory, stopHistory, cancelHistory, labelHistory };
 }

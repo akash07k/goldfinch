@@ -16,6 +16,7 @@ import {
   validateQueueRecallResult,
   validateSelectionResponse,
   validateSessionCommands,
+  validateHistoryTextResult,
   validateSessionHistory,
   validateSessionBranchResult,
   validateClearReleaseResult,
@@ -176,6 +177,18 @@ export async function loadSessionHistory(sessionId: string) {
   return validateSessionHistory(
     await requestJson("/api/conversation/history", "Cannot load history", postJson({ sessionId })),
   );
+}
+
+export async function loadHistoryText(sessionId: string, targetId: string) {
+  const result = validateHistoryTextResult(
+    await requestJson(
+      "/api/conversation/history/text",
+      "Cannot copy the history entry",
+      postJson({ sessionId, targetId }),
+    ),
+  );
+  if (result.sessionId !== sessionId) throw new Error("History belongs to another session.");
+  return result.text;
 }
 
 export async function createSessionBranch(request: SessionBranch) {

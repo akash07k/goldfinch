@@ -271,6 +271,8 @@ export {
   validateHistoryNavigationResult,
   validateHistoryLabel,
   validateHistoryStopResult,
+  validateHistoryText,
+  validateHistoryTextResult,
   validateSessionHistory,
   validateSessionBranch,
   validateSessionBranchResult,
