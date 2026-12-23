@@ -1,8 +1,6 @@
-import { useId, type MouseEvent, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { TreeView } from "@primer/react";
-import { PencilIcon, Trash2Icon } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { cancelIgnoredEscape } from "../../../escape-key";
 import type { DeletionTarget } from "../../recovery/session-delete";
 import { activateMenuAccelerator } from "./session-menu";
@@ -54,11 +52,6 @@ export function SessionTreeItem({
   onMove?: (direction: "up" | "down") => void;
 }) {
   const descriptionId = useId();
-  const action = (event: MouseEvent, callback: () => void) => {
-    event.stopPropagation();
-    event.currentTarget.closest<HTMLElement>('[role="treeitem"]')?.focus();
-    callback();
-  };
   return (
     <ContextMenu.Root
       disabled={!canManage && !(canOpen && onOpenHistory)}
@@ -140,33 +133,6 @@ export function SessionTreeItem({
             {showPath && ` - path ${session.sessionFile}`}
             {waiting ? " - waiting for input" : ""}
             {pinIndex >= 0 && (pinIndex < 10 ? ` - pinned ${pinIndex + 1}` : " - pinned")}
-            {canManage && (
-              <TreeView.TrailingVisual>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  tabIndex={-1}
-                  aria-label="Rename session"
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={(event) => action(event, onRename)}
-                >
-                  <PencilIcon />
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  tabIndex={-1}
-                  aria-label="Delete session"
-                  disabled={pinSaving}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={(event) => action(event, onDelete)}
-                >
-                  <Trash2Icon />
-                </Button>
-              </TreeView.TrailingVisual>
-            )}
             {children}
           </TreeView.Item>
         }

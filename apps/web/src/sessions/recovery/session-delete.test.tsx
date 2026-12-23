@@ -164,16 +164,11 @@ it("cancels without deleting and requires fresh confirmation after a native erro
       item.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
     });
 
+    expect(document.activeElement).toBe(dialog().querySelector("[data-slot=dialog-title]"));
     await act(async () => button(dialog(), "Cancel").click());
     expect(invoke.mock.calls.some(([command]) => command.endsWith("recycle_session"))).toBe(false);
     expect(document.activeElement).toBe(item);
-    const deleteAction = item.querySelector<HTMLButtonElement>('[aria-label="Delete session"]');
-    if (!deleteAction) throw new Error("Missing delete action");
-    await act(async () => deleteAction.click());
     expect(open).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(dialog().querySelector("[data-slot=dialog-title]"));
-    await act(async () => button(dialog(), "Cancel").click());
-    expect(document.activeElement).toBe(item);
     await act(async () => {
       item.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
     });
