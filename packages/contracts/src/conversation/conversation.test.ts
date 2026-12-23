@@ -5,9 +5,14 @@ it("accepts attachment-only prompts and rejects invalid attachment data", () => 
   const image = { type: "image", mimeType: "image/png", data: "aGVsbG8=" };
   const prompt = { sessionId: "session", text: "", attachments: [image] };
   expect(validatePromptConversation(prompt)).toEqual(prompt);
+  // Large enough to overflow a backtracking repeated-group pattern.
+  const large = { ...prompt, attachments: [{ ...image, data: "AAAA".repeat(9_000_000) }] };
+  expect(validatePromptConversation(large)).toBe(large);
   for (const invalid of [
     { sessionId: "session", text: "", attachments: [] },
     { ...prompt, attachments: [{ ...image, data: "not base64" }] },
+    { ...prompt, attachments: [{ ...image, data: "aGVsbG8" }] },
+    { ...prompt, attachments: [{ ...image, data: "aGVs=G8=" }] },
     { ...prompt, attachments: [{ ...image, mimeType: "image/unknown" }] },
     { ...prompt, attachments: [{ type: "file", path: "" }] },
   ]) {

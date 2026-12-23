@@ -15,10 +15,12 @@ export const attachmentSchema = Type.Union([
         Type.Literal("image/webp"),
         Type.Literal("image/bmp"),
       ]),
-      data: Type.String({
-        minLength: 4,
-        pattern: "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$",
-      }),
+      // A repeated group overflows the regex engine on large images, so check the
+      // four-character alignment separately.
+      data: Type.Refine(
+        Type.String({ minLength: 4, pattern: "^[A-Za-z0-9+/]*={0,2}$" }),
+        (data) => data.length % 4 === 0,
+      ),
     },
     { additionalProperties: false },
   ),
