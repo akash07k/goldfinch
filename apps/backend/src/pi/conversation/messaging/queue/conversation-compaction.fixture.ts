@@ -6,6 +6,9 @@ import { createConversation } from "../../conversation";
 import * as piSession from "../../../sessions/session";
 import { fixture, loadFaux } from "../../../test-fixture";
 
+// Captured once: a timed-out test leaves the spy installed, and re-reading would wrap it in itself.
+const originalStartPiSession = piSession.startPiSession;
+
 export async function setup(autoCompaction = false, withSkill = false) {
   const { cwd, agentDir, manager } = await fixture();
   new ProjectTrustStore(agentDir).set(cwd, true);
@@ -95,9 +98,8 @@ export async function setup(autoCompaction = false, withSkill = false) {
       };`,
     );
     let runtime: AgentSession | undefined;
-    const original = piSession.startPiSession;
     const start = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
-      const result = await original(options);
+      const result = await originalStartPiSession(options);
       runtime = result?.session;
       return result;
     });

@@ -279,6 +279,8 @@ export function createConversation(
     send(snapshot());
 
     const unsupportedMethods = new Set<string>();
+    const notify = (message: string, level: "info" | "warning" | "error" = "info") =>
+      send({ type: "conversation-notice", sessionId, message, level });
     const pending = (async () => {
       try {
         await options?.prepareDestination?.();
@@ -304,20 +306,10 @@ export function createConversation(
                 if (event.event.type === "compaction_end") {
                   record.compacting = false;
                   if (event.event.aborted) {
-                    send({
-                      type: "conversation-notice",
-                      sessionId,
-                      message: "Compaction canceled. Queued messages may start new work.",
-                      level: "info",
-                    });
+                    notify("Compaction canceled. Queued messages may start new work.");
                   } else if (event.event.errorMessage && event.event.reason !== "manual") {
                     // Manual compaction failures are already reported by the command itself.
-                    send({
-                      type: "conversation-notice",
-                      sessionId,
-                      message: event.event.errorMessage,
-                      level: "error",
-                    });
+                    notify(event.event.errorMessage, "error");
                   }
                   flushCompactionQueue(
                     record,
@@ -325,13 +317,7 @@ export function createConversation(
                     recalls,
                     () => closed,
                     () => send(snapshot()),
-                    () =>
-                      send({
-                        type: "conversation-notice",
-                        sessionId,
-                        message: "Sending queued messages after compaction.",
-                        level: "info",
-                      }),
+                    () => notify("Sending queued messages after compaction."),
                     reportError,
                   );
                 }
@@ -402,7 +388,7 @@ export function createConversation(
                     record.diagnostics.push({ type: "error", message });
                     send(snapshot());
                   } else {
-                    send({ type: "conversation-notice", sessionId, message, level });
+                    notify(message, level);
                   }
                 },
                 (method) => {

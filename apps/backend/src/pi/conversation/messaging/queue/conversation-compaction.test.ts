@@ -211,9 +211,11 @@ it("reports a failed automatic compaction", async () => {
   const f = await setup(true);
   try {
     const { fauxAssistantMessage } = await loadFaux();
-    const overflow = async () =>
-      fauxAssistantMessage("", { stopReason: "error", errorMessage: "too many tokens" });
-    // Factories, so each reply is stamped after the previous compaction.
+    // Delayed factories: Pi ignores a reply stamped in the same millisecond as the compaction.
+    const overflow = async () => {
+      await Bun.sleep(2);
+      return fauxAssistantMessage("", { stopReason: "error", errorMessage: "too many tokens" });
+    };
     f.provider.setResponses([overflow, overflow]);
     f.release();
     await f.conversation.prompt(f.manager.getSessionId(), "initial").catch(() => {});
