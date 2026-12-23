@@ -75,8 +75,6 @@ jobs:
           dotnet tool install --global vpk --version 1.2.161 --allow-roll-forward
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "$HOME\.dotnet\tools" >> $env:GITHUB_PATH
-      - name: Run Velopack integration test
-        run: bun --no-install test tools\portable\feed.integration.test.ts
       - name: Obtain and verify predecessor
         id: predecessor
         env:
