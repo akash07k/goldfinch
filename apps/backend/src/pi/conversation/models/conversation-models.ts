@@ -172,6 +172,10 @@ export function conversationModels(
       }
       const allSelected = models === null || scoped.length === available.length;
       if (persist) {
+        // Pi silently skips saving while it holds a settings load error, so load again first.
+        await session.settingsManager.reload();
+        if (session.settingsManager.drainErrors().some(({ scope }) => scope === "global"))
+          throw new Error("Could not save Pi's model scope. Check settings before retrying.");
         session.settingsManager.setEnabledModels(
           allSelected
             ? undefined

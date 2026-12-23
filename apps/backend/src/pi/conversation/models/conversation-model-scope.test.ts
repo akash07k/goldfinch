@@ -69,6 +69,15 @@ it("changes the selected session scope and persists only when requested", async 
     expect((await conversation.catalog(id)).scoped).toMatchObject([opus]);
     expect((await conversation.catalog(third.getSessionId())).scoped).toEqual([]);
     expect(JSON.parse(await readFile(settingsPath, "utf8")).enabledModels).toBeUndefined();
+
+    await writeFile(settingsPath, "{ invalid");
+    expect((await request({ sessionId: id, models: [opus], persist: true })).status).toBe(409);
+    expect(await readFile(settingsPath, "utf8")).toBe("{ invalid");
+    await writeFile(settingsPath, "{}");
+    expect((await request({ sessionId: id, models: [opus], persist: true })).status).toBe(200);
+    expect(JSON.parse(await readFile(settingsPath, "utf8")).enabledModels).toEqual([
+      "anthropic/claude-opus-4-6",
+    ]);
   } finally {
     await conversation.close();
   }

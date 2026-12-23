@@ -10,7 +10,8 @@ export type Subscriber = {
   controller?: string;
 };
 
-const maxPendingEvents = 32;
+// Bounded by size, not count: one burst of model output is thousands of small events.
+const maxPendingCharacters = 32 * 1024 * 1024;
 
 export async function serveEvents(
   stream: SSEStreamingApi,
@@ -23,6 +24,7 @@ export async function serveEvents(
   controller?: string,
 ) {
   const queue: (Event & { final?: boolean })[] = [];
+  let pendingCharacters = 0;
   let ended = false;
   let wake: (() => void) | undefined;
   let finish: () => void = () => {};
@@ -40,11 +42,13 @@ export async function serveEvents(
       stream.abort();
       return;
     }
-    if (queue.length >= maxPendingEvents) {
+    // A single event larger than the limit is still delivered.
+    if (queue.length && pendingCharacters + event.data.length > maxPendingCharacters) {
       reportError(new Error("Foundation event subscriber fell behind"));
       stream.abort();
       return;
     }
+    pendingCharacters += event.data.length;
     queue.push(event);
     wake?.();
   }
@@ -83,6 +87,7 @@ export async function serveEvents(
         });
         wake = undefined;
       } else {
+        pendingCharacters -= event.data.length;
         if (!canDeliver()) {
           stream.abort();
           break;

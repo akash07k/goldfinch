@@ -523,8 +523,9 @@ describe("foundation events", () => {
   it("disconnects only a lagging subscriber and leaves the other stream available", async () => {
     const errors: Error[] = [];
     let settings = structuredClone(defaultSettings);
+    let appVersion = "0.1.0";
     const handler = createFoundationHandler(
-      () => ({ type: "foundation-state", appVersion: "0.1.0", settings }),
+      () => ({ type: "foundation-state", appVersion, settings }),
       () => "http://127.0.0.1:1234",
       (error) => errors.push(error),
       async (debug) => {
@@ -538,10 +539,18 @@ describe("foundation events", () => {
       const reader = active.body!.getReader();
       await nextEvent(reader);
       await nextEvent(reader);
-      for (let index = 0; index < 40; index++) {
-        expect((await postDebug(handler, '{"debug":true}')).status).toBe(200);
-        expect(await nextEvent(reader)).toContain('"type":"foundation-state"');
-      }
+      const publish = async (count: number) => {
+        for (let index = 0; index < count; index++) {
+          expect((await postDebug(handler, '{"debug":true}')).status).toBe(200);
+          expect(await nextEvent(reader)).toContain('"type":"foundation-state"');
+        }
+      };
+      // Many small events are a burst, not a stalled subscriber.
+      await publish(200);
+      expect(errors).toEqual([]);
+      appVersion = "1".repeat(4 * 1024 * 1024);
+      await publish(10);
+      appVersion = "0.1.0";
       expect(errors.map((error) => error.message)).toEqual([
         "Foundation event subscriber fell behind",
       ]);
