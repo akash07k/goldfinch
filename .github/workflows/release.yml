@@ -44,15 +44,7 @@ jobs:
       previous: ${{ steps.predecessor.outputs.previous }}
     steps:
       - uses: actions/checkout@v7
-      - name: Install Bun
-        run: |
-          npm install --global bun@1.5.0
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ((bun --version) -ne "1.5.0") { throw "Expected Bun 1.5.0." }
-          $bunPath = bun -p "process.execPath"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Test-Path -LiteralPath $bunPath -PathType Leaf)) { throw "Bun executable not found." }
-          Split-Path -Parent $bunPath >> $env:GITHUB_PATH
+      - uses: ./.github/actions/setup-ci
       - name: Validate release metadata
         id: metadata
         run: |
@@ -62,10 +54,6 @@ jobs:
           $channel = if ($metadata.prerelease) { "prerelease" } else { "stable" }
           "version=$($metadata.version)" >> $env:GITHUB_OUTPUT
           "channel=$channel" >> $env:GITHUB_OUTPUT
-      - name: Install locked dependencies
-        run: bun install --frozen-lockfile
-      - name: Build contracts
-        run: bun x --no-install vp run --no-cache contracts#build
       - name: Update Rust stable toolchain
         run: rustup update stable --no-self-update
       - name: Fetch locked Cargo dependencies
@@ -156,16 +144,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Install Bun
-        run: |
-          npm install --global bun@1.5.0
-          test "$(bun --version)" = "1.5.0"
+      - uses: ./.github/actions/setup-ci
       - name: Validate release metadata
         run: bun --no-install tools/release/metadata-main.ts "$GITHUB_REF_NAME" > /dev/null
-      - name: Install locked dependencies
-        run: bun install --frozen-lockfile
-      - name: Build contracts
-        run: bun x --no-install vp run --no-cache contracts#build
       - name: Build Linux standalone package
         run: bun x --no-install vp run --no-cache build:standalone
       - name: Assemble and inspect Linux asset

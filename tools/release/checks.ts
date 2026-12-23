@@ -64,6 +64,9 @@ export async function waitForHostedChecks(release: PreparedRelease, pollMs = 5_0
     throw new Error("GitHub did not identify the dispatched CI run.");
   }
   const id = response.workflow_run_id;
+  if ("html_url" in response && typeof response.html_url === "string") {
+    console.log(`Waiting for hosted checks: ${response.html_url}`);
+  }
   while (true) {
     const run = workflowRun(JSON.parse(await gh("api", `repos/{owner}/{repo}/actions/runs/${id}`)));
     if (

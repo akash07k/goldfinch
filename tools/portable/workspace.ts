@@ -30,6 +30,8 @@ export function releaseBuildEnvironment(
     ...env,
     CARGO_ENCODED_RUSTFLAGS: [
       ...rustFlags,
+      // These flags replace the ones in .cargo/config.toml.
+      "-Clink-arg=/DEBUG:NONE",
       ...paths.map((path) => `--remap-path-prefix=${path}=/build`),
     ].join("\x1f"),
     // CMake's compiler probe otherwise writes a PDB into the remapped path.

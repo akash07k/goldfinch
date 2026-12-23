@@ -34,6 +34,7 @@ it("preserves compiler flags while remapping release build paths", () => {
     [
       "-C",
       "opt-level=2",
+      "-Clink-arg=/DEBUG:NONE",
       "--remap-path-prefix=C:\\Users\\Example Name=/build",
       "--remap-path-prefix=D:\\project=/build",
     ].join("\x1f"),
@@ -46,7 +47,7 @@ it("preserves compiler flags while remapping release build paths", () => {
   strictEqual(
     releaseBuildEnvironment({ CARGO_ENCODED_RUSTFLAGS: "-C\x1fopt-level=2" }, [])
       .CARGO_ENCODED_RUSTFLAGS,
-    "-C\x1fopt-level=2",
+    "-C\x1fopt-level=2\x1f-Clink-arg=/DEBUG:NONE",
   );
   throws(
     () => releaseBuildEnvironment({ _CL_: "x".repeat(1024) }, ["C:\\project"]),

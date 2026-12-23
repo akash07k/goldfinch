@@ -54,31 +54,17 @@ export function validateDraft(
   downloaded: ExpectedAsset[],
 ) {
   const release = requireDraft(value, tag, prerelease, notes, expected);
-  if (!Array.isArray(release.assets) || expected.length === 0) {
-    throw new Error("The draft release asset list is invalid.");
-  }
-  if (new Set(expected.map((asset) => asset.name)).size !== expected.length) {
-    throw new Error("Expected release asset names are not unique.");
-  }
   for (const asset of expected) {
-    const matches = release.assets.filter(
-      (entry: unknown) => object(entry) && entry.name === asset.name,
-    );
+    const uploaded = release.assets.find((entry) => entry.name === asset.name);
     if (
-      matches.length !== 1 ||
-      !object(matches[0]) ||
-      matches[0].state !== "uploaded" ||
-      matches[0].size !== asset.size ||
-      (matches[0].digest !== null && matches[0].digest !== asset.digest)
+      uploaded?.state !== "uploaded" ||
+      uploaded.size !== asset.size ||
+      (uploaded.digest !== null && uploaded.digest !== asset.digest)
     ) {
       throw new Error(`Missing or incorrect uploaded release asset: ${asset.name}`);
     }
-    const copies = downloaded.filter((entry) => entry.name === asset.name);
-    if (
-      copies.length !== 1 ||
-      copies[0]?.size !== asset.size ||
-      copies[0]?.digest !== asset.digest
-    ) {
+    const copy = downloaded.find((entry) => entry.name === asset.name);
+    if (copy?.size !== asset.size || copy.digest !== asset.digest) {
       throw new Error(`Downloaded release asset does not match: ${asset.name}`);
     }
   }

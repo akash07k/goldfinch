@@ -398,11 +398,12 @@ export async function requireLocalReleaseRouting(root: string, commit: string) {
     });
   }
   const routeJob = workflow.match(/^  route:\n((?: {4}[^\n]*\n|\n)*)/m)?.[1] ?? "";
-  const checkout = "      - uses: actions/checkout@v7\n        with:\n          fetch-depth: 0\n";
+  // Any checkout version, so that an action upgrade does not block local releases.
+  const checkout = /^ {6}- uses: actions\/checkout@v\d+\n {8}with:\n {10}fetch-depth: 0\n/m;
   const route = "run: node tools/release/route.mjs";
   const gate = "needs: [route, checks]\n    if: needs.route.outputs.hosted == 'true'";
   if (
-    !routeJob.includes(checkout) ||
+    !checkout.test(routeJob) ||
     !routeJob.includes(route) ||
     workflow.split(gate).length !== 3 ||
     !workflow.includes("checks:\n    uses: ./.github/workflows/ci.yml") ||
