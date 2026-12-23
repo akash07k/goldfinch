@@ -933,8 +933,9 @@ Alt+Shift+Up. Selecting a history point uses Pi's navigation and extension
 hooks. Search and filters can narrow the tree; a filtered-out current position
 is shown separately. The initial filter follows Pi's `treeFilterMode`;
 changing it in the dialog does not change the saved preference. Focus an entry
-and choose **Edit label** to add or change a label, or clear the field to remove
-it. Labels require a saved session.
+and press Shift+F10 or the Applications key to open its actions, or use its
+**Actions** button. Choose **Edit label** to add or change a label, or clear the
+field to remove it. Labels require a saved session.
 Optional branch summarization may send conversation content to the selected
 model provider and can be canceled.
 

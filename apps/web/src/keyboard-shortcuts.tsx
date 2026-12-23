@@ -164,6 +164,7 @@ export function KeyboardShortcuts({
             <li>Alt+/: answer pending questions in the current session.</li>
             <li>Ctrl+U: attach files.</li>
             <li>Alt+Shift+Up: browse the current session&apos;s history.</li>
+            <li>Shift+F10 or Applications: open actions for the focused history entry.</li>
             <li>Ctrl+Up: edit the latest user message on the current branch from the editor.</li>
             <li>
               Alt+1 through Alt+0: preview a recent message; press again to move to its heading.
