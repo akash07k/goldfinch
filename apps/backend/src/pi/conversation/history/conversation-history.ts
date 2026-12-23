@@ -38,6 +38,7 @@ function entryLabel(entry: SessionEntry) {
   switch (entry.type) {
     case "message": {
       const message = entry.message;
+      if (message.role === "bashExecution") return `Shell: ${contentSummary(message.command)}`;
       const text = "content" in message ? contentSummary(message.content) : "";
       return `${message.role}${text ? `: ${text}` : ""}`;
     }

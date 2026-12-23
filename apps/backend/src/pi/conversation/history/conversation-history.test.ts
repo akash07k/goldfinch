@@ -25,6 +25,15 @@ it("offers only user messages with text as fork targets", async () => {
     timestamp: 2,
   });
   const setting = manager.appendThinkingLevelChange("high");
+  const shell = manager.appendMessage({
+    role: "bashExecution",
+    command: "git status",
+    output: "",
+    exitCode: 0,
+    cancelled: false,
+    truncated: false,
+    timestamp: 3,
+  });
   const conversation = createConversation(
     () => {},
     () => {},
@@ -32,6 +41,7 @@ it("offers only user messages with text as fork targets", async () => {
   try {
     expect(await conversation.open(manager)).toBe(true);
     const history = validateSessionHistory(conversation.history(manager.getSessionId()));
+    expect(history.entries.find((entry) => entry.id === shell)?.label).toBe("Shell: git status");
     expect(history.entries.find((entry) => entry.id === text)?.forkable).toBe(true);
     expect(history.entries.find((entry) => entry.id === image)?.forkable).toBeUndefined();
     expect(history.entries.find((entry) => entry.id === setting)?.forkable).toBeUndefined();
