@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { toastForeground } from "../../feedback/foreground-toast";
 import { hasDesktop, openProviderUrl } from "../../platform/platform";
 import { TranscriptMarkdown } from "../../transcript/render/transcript-markdown";
 
@@ -23,16 +24,16 @@ export function ReleaseNotes({ notes }: { notes: string }) {
         onClick={(event) => {
           if (!hasDesktop()) return;
           event.preventDefault();
-          void openProviderUrl(changelogUrl).catch((failure: unknown) =>
-            setError(
-              `Cannot open the changelog: ${failure instanceof Error ? failure.message : String(failure)}`,
-            ),
-          );
+          void openProviderUrl(changelogUrl).catch((failure: unknown) => {
+            const message = `Cannot open the changelog: ${failure instanceof Error ? failure.message : String(failure)}`;
+            setError(message);
+            toastForeground(message, "error", false);
+          });
         }}
       >
         View complete changelog
       </a>
-      {error && <p role="status">{error}</p>}
+      {error && <p>{error}</p>}
     </section>
   );
 }
