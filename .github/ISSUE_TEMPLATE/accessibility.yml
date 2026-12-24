@@ -1,0 +1,61 @@
+name: Accessibility problem
+description: Something is hard to use with a keyboard, screen reader, braille display or other assistive technology.
+labels: [accessibility]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is hard or impossible to do
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: What did you expect to hear, read or be able to do?
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the keys you pressed and what was announced, if you can.
+  - type: input
+    id: technology
+    attributes:
+      label: Assistive technology and version
+      description: For example, your screen reader and braille display. If you only use the keyboard, write that.
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Screen reader mode
+      options:
+        - Browse mode
+        - Focus mode
+        - Both
+        - Not sure or not relevant
+  - type: input
+    id: version
+    attributes:
+      label: Goldfinch version
+      description: In the desktop app, open Updates (Alt+;). In a browser, open Settings and go to Logging and files.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system
+      description: For example, Windows 11 26H2.
+  - type: dropdown
+    id: client
+    attributes:
+      label: How you use Goldfinch
+      options:
+        - Desktop app
+        - Desktop app connected to a remote backend
+        - Web browser
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version
+      description: If you use Goldfinch in a browser.

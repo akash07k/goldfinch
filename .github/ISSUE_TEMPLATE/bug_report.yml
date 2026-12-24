@@ -1,0 +1,66 @@
+name: Bug report
+description: Something does not work as it should. For keyboard, screen reader or braille problems, use the accessibility form.
+labels: [bug]
+body:
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Goldfinch version
+      description: In the desktop app, open Updates (Alt+;). In a browser, open Settings and go to Logging and files.
+    validations:
+      required: true
+  - type: input
+    id: worked
+    attributes:
+      label: Last version where it worked
+      description: Leave empty if it never worked or you do not know.
+  - type: input
+    id: system
+    attributes:
+      label: Operating system
+      description: For example, Windows 11 26H2.
+  - type: dropdown
+    id: client
+    attributes:
+      label: How you use Goldfinch
+      options:
+        - Desktop app
+        - Desktop app connected to a remote backend
+        - Web browser
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version
+      description: If you use Goldfinch in a browser.
+  - type: input
+    id: provider
+    attributes:
+      label: Provider and model
+      description: If the problem happens while working with an agent.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Optional. Get logs from the computer running the backend. In the desktop app there, use Open logs under Logging and files in Settings. A standalone backend prints its log folder when it starts. Remove API keys, personal paths and private content first.
+      render: text
+  - type: textarea
+    id: other
+    attributes:
+      label: Anything else
+      description: For example, extensions or skills in use, or screenshots.
