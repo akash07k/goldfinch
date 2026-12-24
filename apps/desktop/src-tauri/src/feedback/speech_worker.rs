@@ -1,5 +1,5 @@
 use std::{
-    fmt, io,
+    env, fmt, io,
     sync::mpsc::{self, Receiver, Sender},
     thread::{self, JoinHandle},
 };
@@ -10,10 +10,10 @@ use windows::{
         Foundation::{FreeLibrary, HMODULE},
         System::{
             Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize},
-            LibraryLoader::LoadLibraryW,
+            LibraryLoader::{GetModuleHandleW, LoadLibraryW},
         },
     },
-    core::w,
+    core::{HSTRING, w},
 };
 
 /// Outcome of an attempt to deliver native screen-reader speech.
@@ -86,6 +86,7 @@ impl SpeechWorker {
                 let prism = apartment
                     .as_ref()
                     .map_err(|error| format!("Cannot initialize COM: {error}"))
+                    .and_then(|()| load_prism())
                     .and_then(|()| {
                         Prism::new().map_err(|error| format!("Cannot initialize Prism: {error}"))
                     });
@@ -211,6 +212,21 @@ impl Drop for ReaderLibraries {
             let _ = unsafe { FreeLibrary(library) };
         }
     }
+}
+
+/// Loads `prism.dll` from the `speech` folder. The application delay-loads it,
+/// so a Prism call made without it would end the process.
+fn load_prism() -> Result<(), String> {
+    let program = env::current_exe().map_err(|error| format!("Cannot find Goldfinch: {error}"))?;
+    let library = program.with_file_name("speech").join("prism.dll");
+    // SAFETY: `HSTRING` is a valid, null-terminated UTF-16 path. The library stays loaded.
+    let loaded = unsafe { LoadLibraryW(&HSTRING::from(library.as_os_str())) };
+    // Test executables have no `speech` folder; Windows loaded the DLL as they started.
+    // SAFETY: The module name is a valid, null-terminated UTF-16 string.
+    if loaded.is_err() && unsafe { GetModuleHandleW(w!("prism.dll")) }.is_err() {
+        return Err(format!("Cannot load {}", library.display()));
+    }
+    Ok(())
 }
 
 fn speak<'a>(

@@ -48,9 +48,7 @@ it("replaces generated package files without touching portable data", async () =
   await mkdir(join(destination, "obsolete-generated"), { recursive: true });
   await writeFile(join(input, "shell.exe"), "shell");
   await writeFile(join(input, "backend.exe"), "backend");
-  await mkdir(join(input, "speech"));
-  await writeFile(join(input, "speech", "prism.dll"), "speech");
-  await writeFile(join(input, "speech", "speech.manifest"), "speech manifest");
+  await writeFile(join(input, "prism.dll"), "speech");
   await writeFile(join(input, "license"), "license");
   await writeFile(join(input, "credits"), "credits");
   await writeFile(join(input, "theme", "dark.json"), "theme");
@@ -81,7 +79,7 @@ it("replaces generated package files without touching portable data", async () =
   const artifacts = {
     shell: join(input, "shell.exe"),
     backend: join(input, "backend.exe"),
-    speech: join(input, "speech"),
+    speech: join(input, "prism.dll"),
     resources: { template: resources, output: nativeOutput },
     license: join(input, "license"),
     credits: join(input, "credits"),
@@ -116,9 +114,6 @@ it("replaces generated package files without touching portable data", async () =
   expect(await readFile(join(destination, "Goldfinch.exe"), "utf8")).toBe("shell");
   expect(await readFile(join(destination, "backend.exe"), "utf8")).toBe("backend");
   expect(await readFile(join(destination, "speech", "prism.dll"), "utf8")).toBe("speech");
-  expect(await readFile(join(destination, "speech", "speech.manifest"), "utf8")).toBe(
-    "speech manifest",
-  );
   expect(await readFile(join(destination, "pi", "theme", "dark.json"), "utf8")).toBe("tauri theme");
   expect(await Bun.file(join(destination, "pi", "theme", "stale.json")).exists()).toBe(false);
   await rejects(stat(join(destination, "theme")), { code: "ENOENT" });

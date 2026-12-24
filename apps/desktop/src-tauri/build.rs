@@ -32,38 +32,19 @@ fn provide_prism() {
     let speech = profile.join("speech");
     fs::create_dir_all(&speech).expect("failed to create the speech folder");
     fs::copy(&dll, speech.join("prism.dll")).expect("failed to copy prism.dll");
-    fs::write(
-        speech.join("speech.manifest"),
-        include_str!("speech.manifest"),
-    )
-    .expect("failed to write speech.manifest");
-    // Cargo puts this folder on PATH for test executables, which have no `speech` dependency.
+    // Cargo puts this folder on PATH for test executables, which load the DLL as they start.
     println!("cargo:rustc-link-search=native={}", speech.display());
-}
-
-/// Writes the Windows manifest with the linker, so that only the application looks in `speech`.
-/// Tauri would link one manifest into the test executables too, which have no such folder.
-fn link_manifest() {
-    for argument in [
-        "/MANIFEST:EMBED",
-        "/MANIFESTUAC:NO",
-        "/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'",
-    ] {
-        println!("cargo:rustc-link-arg={argument}");
-    }
-    println!(
-        "cargo:rustc-link-arg-bins=/MANIFESTDEPENDENCY:type='win32' name='speech' version='1.0.0.0'"
-    );
+    // The application loads the DLL from `speech` itself, before its first Prism call.
+    // A manifest dependency would be copied into Velopack's launcher, which has no such folder.
+    println!("cargo:rustc-link-arg-bins=/DELAYLOAD:prism.dll");
+    println!("cargo:rustc-link-arg-bins=delayimp.lib");
 }
 
 fn main() {
     if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {
         provide_prism();
-        link_manifest();
     }
-    let windows = tauri_build::WindowsAttributes::new_without_app_manifest();
-    let attributes = tauri_build::Attributes::new().windows_attributes(windows);
-    tauri_build::try_build(attributes.plugin(
+    tauri_build::try_build(tauri_build::Attributes::new().plugin(
         "desktop",
         tauri_build::InlinedPlugin::new().commands(command_names::COMMANDS),
     ))

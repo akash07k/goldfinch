@@ -39,8 +39,8 @@ does not compile. A native build that finds no `target\prism\prism.dll`
 downloads the latest stable Prism release and builds it there; later builds
 reuse it. This needs Git, network access, and the C++ CMake tools component of
 the Visual Studio build tools, which provides CMake and Ninja. Builds copy the
-DLL and its `speech.manifest` into a `speech` folder beside `goldfinch.exe`,
-whose embedded manifest tells Windows to load it from there. To rebuild Prism
+DLL into a `speech` folder beside `goldfinch.exe`, and Goldfinch loads it from
+there when it starts speech. To rebuild Prism
 from the current latest stable release, run:
 
 ```text
