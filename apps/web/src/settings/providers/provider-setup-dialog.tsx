@@ -24,6 +24,7 @@ import { modalOpen } from "../../sessions/session-shortcuts";
 import { ProviderOverview } from "./configured-providers";
 import { loadProviderSetup, sendProviderAction } from "./provider-api";
 import { useProviderDismissal } from "./provider-dismissal";
+import { providerFailureText } from "./provider-failure-text";
 import {
   ProviderEditor,
   type ProviderEditorControl,
@@ -267,10 +268,11 @@ function ProviderContents({
       if (stopped) return;
       try {
         await sendProviderAction({ type: "refresh" });
-      } catch {
-        if (alive.current) {
-          reportActionError("Cannot refresh Pi provider configuration. Try again.");
-        }
+      } catch (error) {
+        if (alive.current)
+          reportActionError(
+            providerFailureText(error, "Cannot refresh Pi provider configuration. Try again."),
+          );
       }
       if (!stopped) void poll();
     }
@@ -314,10 +316,12 @@ function ProviderContents({
       return true;
     } catch (error) {
       if (alive.current) {
-        const message =
+        const message = providerFailureText(
+          error,
           error instanceof HttpError && error.code === "provider-action-rejected"
             ? "The provider action is unavailable, expired, or another operation is active."
-            : "The provider action could not be completed. Check its current status.";
+            : "The provider action could not be completed. Check its current status.",
+        );
         reportActionError(message);
       }
       await refresh();
@@ -414,7 +418,7 @@ function ProviderContents({
             setActionError("");
             void refresh();
           }}
-          onFailure={() => setActionError("Cannot refresh Pi provider configuration. Try again.")}
+          onFailure={setActionError}
         />
       )}
       {state && editorProvider === null && !adding && !providerId && !selectionMessage && (
@@ -467,11 +471,7 @@ function ProviderContents({
                   setActionError("");
                   void refresh();
                 }}
-                onFailure={() =>
-                  setActionError(
-                    "Cannot refresh llama.cpp models. Check its setup, server, and Pi offline settings.",
-                  )
-                }
+                onFailure={setActionError}
               />
               <p>This contacts the configured server and does not load a model.</p>
             </>

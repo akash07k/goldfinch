@@ -105,7 +105,8 @@ export function createProviderEditor(
       try {
         await setup.refresh();
       } catch (error) {
-        if (error instanceof ProviderOperationBusyError || !setup.refreshFailed()) throw error;
+        // While another operation (such as a llama.cpp download) runs, show the current data.
+        if (!(error instanceof ProviderOperationBusyError) && !setup.refreshFailed()) throw error;
       }
       const loaded = await loadModelsConfig(path);
       return {

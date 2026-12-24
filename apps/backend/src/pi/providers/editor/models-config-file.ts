@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
-import { stripComments, visit } from "jsonc-parser";
+import { parse, visit, type ParseError } from "jsonc-parser";
 import { replaceFile } from "../../../storage/atomic-file";
 import {
   editJsonDocument,
@@ -32,12 +32,11 @@ export class ModelsConfigCommentError extends ModelsConfigError {
 
 function parseConfig(text: string): Config {
   const contents = text.replace(/^\uFEFF/u, "");
-  let value: unknown;
-  try {
-    value = JSON.parse(stripComments(contents));
-  } catch {
+  const errors: ParseError[] = [];
+  // Pi accepts trailing commas.
+  const value: unknown = parse(contents, errors, { allowTrailingComma: true });
+  if (errors.length)
     throw new ModelsConfigError("Pi's models.json contains invalid JSON or comments.");
-  }
   if (hasDuplicateJsonKeys(contents))
     throw new ModelsConfigError(
       "Pi's models.json contains duplicate keys. Resolve them before editing.",
@@ -54,6 +53,14 @@ function parseConfig(text: string): Config {
     throw new ModelsConfigError("Pi's models.json must contain a providers object.");
   }
   return { ...value, providers: "providers" in value ? value.providers : {} } as Config;
+}
+
+// jsonc-parser can leave a stray comma behind when it removes the last entry.
+function dropTrailingCommas(text: string): string {
+  return text.replace(
+    /("(?:\\.|[^"\\])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\/)|,(?=(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*[}\]])/gu,
+    (_, kept: string | undefined) => kept ?? "",
+  );
 }
 
 function comments(text: string): string[] {
@@ -98,7 +105,7 @@ export async function saveModelsConfig(
   parseConfig(contents);
   const originalComments = comments(contents);
   try {
-    contents = editJsonDocument(contents, changes);
+    contents = editJsonDocument(dropTrailingCommas(contents), changes);
   } catch (error) {
     if (error instanceof JsonEntryMissingError)
       throw new ModelsConfigError("The requested models.json entry does not exist.");

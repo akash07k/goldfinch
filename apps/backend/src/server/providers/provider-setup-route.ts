@@ -202,7 +202,9 @@ export function providerSetupRoute(
           break;
       }
       return context.json({ ok: true });
-    } catch {
+    } catch (error) {
+      if (error instanceof ProviderOperationBusyError)
+        return context.json({ error: { code: "provider-busy", message: error.message } }, 409);
       if (action.type === "refresh")
         return context.json(
           {

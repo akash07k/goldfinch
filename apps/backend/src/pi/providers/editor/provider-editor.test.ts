@@ -39,6 +39,24 @@ async function setup(contents?: string, credentials?: string) {
   };
 }
 
+it("loads the configuration while another provider operation is running", async () => {
+  const f = await setup();
+  let release!: () => void;
+  const busy = f.providerSetup.editConfiguration(
+    "local",
+    () => new Promise<void>((resolve) => (release = resolve)),
+  );
+  try {
+    await Promise.resolve();
+    await rejects(f.providerSetup.refresh(), /already in progress/);
+    expect((await f.editor.load()).revision).toBeString();
+  } finally {
+    release();
+    await busy;
+    await f.providerSetup.close();
+  }
+});
+
 it("creates independent providers and models using Pi's shared configuration", async () => {
   const f = await setup();
   try {

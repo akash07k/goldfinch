@@ -1,5 +1,5 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
@@ -46,7 +46,8 @@ export async function exportBranch(
     const output = format === "html" ? join(temporary, "session.html") : jsonl;
     if (format === "html") await exportHtmlFile(jsonl, output);
     const contents = await readFile(output, "utf8");
-    await mkdir(dirname(path), { recursive: true });
+    // Windows rejects creating a drive root even when it already exists.
+    if (!existsSync(dirname(path))) await mkdir(dirname(path), { recursive: true });
     if (overwrite) await replaceFile(path, contents);
     else await writeFile(path, contents, { flag: "wx" });
   } finally {

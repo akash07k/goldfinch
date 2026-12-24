@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { toastForeground } from "../../feedback/foreground-toast";
 import { sendProviderAction } from "./provider-api";
+import { providerFailureText } from "./provider-failure-text";
 
 export function ProviderRefreshButton({
   disabled = false,
@@ -16,7 +17,7 @@ export function ProviderRefreshButton({
   catalog?: "providers" | "llama";
   onPendingChange?: (pending: boolean) => void;
   onSuccess?: () => void;
-  onFailure?: () => void;
+  onFailure?: (message: string) => void;
 }) {
   const [refreshing, setRefreshing] = useState(false);
   const pending = useRef(false);
@@ -49,14 +50,15 @@ export function ProviderRefreshButton({
         catalog === "llama" ? "llama.cpp models refreshed." : "Providers refreshed.",
         "success",
       );
-    } catch {
-      if (alive.current) onFailure?.();
-      toastForeground(
+    } catch (error) {
+      const message = providerFailureText(
+        error,
         catalog === "llama"
           ? "Cannot refresh llama.cpp models. Check its setup, server, and Pi offline settings."
           : "Cannot refresh Pi provider configuration. Try again.",
-        "error",
       );
+      if (alive.current) onFailure?.(message);
+      toastForeground(message, "error");
     } finally {
       pending.current = false;
       if (alive.current) setRefreshing(false);

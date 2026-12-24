@@ -100,6 +100,18 @@ it("accepts Pi's empty configuration and preserves other root fields", async () 
   });
 });
 
+it("edits a file with trailing commas, which Pi accepts", async () => {
+  const { agentDir } = await fixture(false);
+  const path = join(agentDir, "models.json");
+  await writeFile(path, '{"providers":{"only":{"name":"a,]",},},}');
+  const loaded = await loadModelsConfig(path);
+  expect(loaded.config.providers).toEqual({ only: { name: "a,]" } });
+  await saveModelsConfig(path, loaded.revision, [
+    { path: ["providers", "only"], value: undefined },
+  ]);
+  expect((await loadModelsConfig(path)).config.providers).toEqual({});
+});
+
 it("rejects a missing array entry instead of deleting a different model", async () => {
   const { agentDir } = await fixture(false);
   const path = join(agentDir, "models.json");

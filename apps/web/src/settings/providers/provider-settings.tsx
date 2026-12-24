@@ -5,6 +5,7 @@ import { announceForeground } from "../../feedback/foreground-announcement";
 import { toastForeground } from "../../feedback/foreground-toast";
 import { ConfiguredProviders } from "./configured-providers";
 import { loadProviderSetup, sendProviderAction } from "./provider-api";
+import { providerFailureText } from "./provider-failure-text";
 import { ProviderRefreshButton } from "./provider-refresh-button";
 import { ProviderSetupDialog } from "./provider-setup-dialog";
 import { ProviderDefaultsDialog } from "./defaults/provider-defaults-dialog";
@@ -59,9 +60,9 @@ export function ProviderSettings({
         if (active) {
           setRefreshError("");
         }
-      } catch {
+      } catch (error) {
         if (active) {
-          const message = "Cannot refresh Pi provider configuration.";
+          const message = providerFailureText(error, "Cannot refresh Pi provider configuration.");
           setRefreshError(message);
           toastForeground(message, "error");
         }
@@ -120,7 +121,7 @@ export function ProviderSettings({
       <ProviderRefreshButton
         working={state?.flow?.status === "working"}
         onSuccess={() => setRefreshError("")}
-        onFailure={() => setRefreshError("Cannot refresh Pi provider configuration.")}
+        onFailure={setRefreshError}
       />
       {error && <p>{error}</p>}
       {state?.configurationError && <p>{state.configurationError}</p>}

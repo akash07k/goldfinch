@@ -70,13 +70,24 @@ export function createExtensionUI(
   let mcpAuthorizationUrl: string | undefined;
   return {
     async select(title, options, opts) {
-      const answer = await requests.ask({ method: "select", title, options }, opts);
-      return typeof answer === "string" ? answer : undefined;
+      const shown = options.map((option) => stripVTControlCharacters(option));
+      const answer = await requests.ask(
+        { method: "select", title: stripVTControlCharacters(title), options: shown },
+        opts,
+      );
+      // The extension compares against the text it sent.
+      return typeof answer === "string" ? (options[shown.indexOf(answer)] ?? answer) : undefined;
     },
     async confirm(title, message, opts) {
-      return (await requests.ask({ method: "confirm", title, message }, opts)) === true;
+      const request = {
+        method: "confirm" as const,
+        title: stripVTControlCharacters(title),
+        message: stripVTControlCharacters(message),
+      };
+      return (await requests.ask(request, opts)) === true;
     },
-    async input(title, placeholder, opts) {
+    async input(rawTitle, placeholder, opts) {
+      const title = stripVTControlCharacters(rawTitle);
       const authorizationUrl = title.startsWith('Waiting for sign-in to "')
         ? mcpAuthorizationUrl
         : undefined;
@@ -85,7 +96,7 @@ export function createExtensionUI(
         {
           method: "input",
           title,
-          placeholder,
+          placeholder: placeholder && stripVTControlCharacters(placeholder),
           ...(authorizationUrl && { mcpAuthorizationUrl: authorizationUrl }),
         },
         opts,
@@ -93,10 +104,15 @@ export function createExtensionUI(
       return typeof answer === "string" ? answer : undefined;
     },
     async editor(title, prefill) {
-      const answer = await requests.ask({ method: "editor", title, prefill });
+      const answer = await requests.ask({
+        method: "editor",
+        title: stripVTControlCharacters(title),
+        prefill,
+      });
       return typeof answer === "string" ? answer : undefined;
     },
-    notify(message, type) {
+    notify(raw, type) {
+      const message = stripVTControlCharacters(raw);
       const signInUrl = mcpSignInUrl(message);
       if (signInUrl !== undefined) {
         mcpAuthorizationUrl = undefined;

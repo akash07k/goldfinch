@@ -27,9 +27,7 @@ export function createQueueRecalls(getQueue: (sessionId: string) => Queue, publi
   }
 
   function begin(sessionId: string, owner: Owner = null) {
-    if (pending.get(sessionId)?.some((receipt) => receipt.status === "uncertain")) {
-      throw new Error("The previous queue recall is uncertain; resolve it before clearing again.");
-    }
+    // An unresolved uncertain receipt waits for review; it must not leave newer messages queued.
     if (pending.get(sessionId)?.some((receipt) => receipt.status === "clearing")) {
       throw new Error("A queue recall is already in progress.");
     }

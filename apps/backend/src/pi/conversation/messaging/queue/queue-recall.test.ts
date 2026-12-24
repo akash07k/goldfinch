@@ -57,7 +57,28 @@ it("retains an explicitly uncertain batch if clearing throws", () => {
   expect(observed[1]).toEqual([
     expect.objectContaining({ steering: ["keep"], followUp: [], uncertain: true }),
   ]);
-  expect(() => recalls.capture("session")).toThrow(/previous queue recall is uncertain/i);
+});
+
+it("still recalls newer messages while an earlier delivery is uncertain", () => {
+  let followUp = ["newer"];
+  const recalls = createQueueRecalls(
+    () => ({
+      getSteeringMessages: () => [],
+      getFollowUpMessages: () => followUp,
+      clearQueue: () => {
+        const cleared = { steering: [], followUp };
+        followUp = [];
+        return cleared;
+      },
+    }),
+    () => {},
+  );
+  recalls.preserveUncertain("session", "older", "followUp");
+  expect(recalls.capture("session")).toBe(1);
+  expect(recalls.snapshot("session")).toEqual([
+    expect.objectContaining({ followUp: ["older"], uncertain: true }),
+    expect.objectContaining({ followUp: ["newer"], uncertain: false }),
+  ]);
 });
 
 it("groups messages arriving during Stop by mode without exposing a partial batch", () => {

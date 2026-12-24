@@ -51,6 +51,32 @@ describe("Pi extension UI", () => {
     expect(await editor).toBeUndefined();
   });
 
+  it("removes terminal codes from dialog text and returns the extension's own option", async () => {
+    const requests = createInputRequests("session-1", () => {});
+    const notices: string[] = [];
+    const ui = createExtensionUI(
+      requests,
+      (message) => notices.push(message),
+      () => {},
+      () => {
+        throw new Error("Unexpected theme access");
+      },
+      () => {},
+      createExtensionText(() => {}),
+    );
+    const colored = (text: string) => `\u001b[31m${text}\u001b[0m`;
+    const select = ui.select(colored("Select"), [colored("one"), colored("two")]);
+    expect(requests.pending()[0]).toMatchObject({ title: "Select", options: ["one", "two"] });
+    requests.respond("session-1", requests.pending()[0]!.id, "two");
+    expect(await select).toBe(colored("two"));
+    const confirm = ui.confirm(colored("Confirm"), colored("Continue?"));
+    expect(requests.pending()[0]).toMatchObject({ title: "Confirm", message: "Continue?" });
+    requests.respond("session-1", requests.pending()[0]!.id, null);
+    expect(await confirm).toBe(false);
+    ui.notify(colored("Done"), "info");
+    expect(notices).toEqual(["Done"]);
+  });
+
   it("keeps MCP authorization links only in the corresponding pending input", async () => {
     const requests = createInputRequests("session-1", () => {});
     const notices: Array<{ message: string; level: string }> = [];
