@@ -325,7 +325,13 @@ export function usePiSettings(sessionId: string | undefined, available: boolean)
     chooseFolder,
     loadModel: () => void load(target, field, model, "Model setting loaded."),
     save: () => void change(false),
-    clear: () => (dirty ? setConfirm("clear") : void change(true)),
+    clear: () => {
+      const definition = getPiSettingsField(field);
+      // Clearing a saved resource list loses every path in it, so ask first.
+      const resourceList = definition?.group === "Resources" && definition.kind === "lines";
+      if (dirty || resourceList) setConfirm("clear");
+      else void change(true);
+    },
     revert: () => {
       if (!state) return;
       setDraft(draftFor(state));

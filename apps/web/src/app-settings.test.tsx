@@ -240,7 +240,12 @@ it("warns a browser after the connected backend version changes, not on ordinary
       (item) => item.textContent === "Keep working",
     );
     if (!keepWorking) throw new Error("Missing keep working action");
-    await act(async () => keepWorking.click());
+    await act(async () =>
+      keepWorking.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "c", altKey: true, bubbles: true, cancelable: true }),
+      ),
+    );
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(container.textContent).toContain("The connected backend version changed.");
   } finally {
     await act(async () => root.unmount());

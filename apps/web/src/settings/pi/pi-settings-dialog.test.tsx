@@ -412,6 +412,29 @@ it("confirms before clearing a saved value with an unsaved draft", async () => {
   }
 });
 
+it("asks before clearing a saved resource list", async () => {
+  const app = fixture();
+  app.setSaved({ present: true, invalid: false, value: ["skills/one"] });
+  try {
+    await app.render();
+    await click("Edit Pi settings");
+    await change("pi-setting-field", "skills");
+    await click("Clear saved setting");
+    expect(document.body.textContent).toContain("Clear the saved skill paths?");
+    expect(document.activeElement).toBe(button("Cancel"));
+    expect(app.requests.find((item) => item.action === "save")).toBeUndefined();
+    await click("Cancel");
+    await click("Clear saved setting");
+    await click("Clear setting");
+    expect(app.requests.find((item) => item.action === "save")).toMatchObject({
+      field: "skills",
+      value: null,
+    });
+  } finally {
+    await app.dispose();
+  }
+});
+
 it("explains global-only cache warming and prevents project saves", async () => {
   const app = fixture();
   try {

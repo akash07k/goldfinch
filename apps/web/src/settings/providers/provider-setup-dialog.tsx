@@ -381,8 +381,9 @@ function ProviderContents({
             : outcome.status === "canceled"
               ? "canceled"
               : "failed";
+        const reason = outcome.status === "failed" && outcome.message ? ` ${outcome.message}` : "";
         toastForeground(
-          `${flowProvider?.name ?? outcome.provider}: ${operation} ${result}.`,
+          `${flowProvider?.name ?? outcome.provider}: ${operation} ${result}.${reason}`,
           outcome.status === "failed" ? "error" : "info",
         );
       }

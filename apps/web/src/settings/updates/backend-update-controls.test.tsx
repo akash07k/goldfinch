@@ -220,6 +220,45 @@ it("shows errors and prevents actions after the backend connection changes", asy
   }
 });
 
+it("blocks the old channel while reconnecting and checks again after a retry", async () => {
+  let reply: ((response: Response) => void) | undefined;
+  let fail = false;
+  const fetchMock = vi.fn<typeof fetch>((input) => {
+    if (typeof input === "string" && input.endsWith("/check"))
+      return Promise.resolve(Response.json({ status: "none" }));
+    if (fail) return new Promise<Response>((resolve) => (reply = resolve));
+    return Promise.resolve(Response.json({ target: "standalone", includePrerelease: false }));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const checks = () =>
+    fetchMock.mock.calls.filter(([input]) => typeof input === "string" && input.endsWith("/check"))
+      .length;
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<BackendUpdateControls autoCheck />));
+    await vi.waitFor(() => expect(checks()).toBe(1));
+    await act(async () => root.render(<BackendUpdateControls autoCheck available={false} />));
+    fail = true;
+    await act(async () => root.render(<BackendUpdateControls autoCheck />));
+    const select = container.querySelector<HTMLSelectElement>("#backend-update-channel")!;
+    expect(select.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => {
+      reply!(Response.json({ error: { message: "Offline." } }, { status: 502 }));
+    });
+    await vi.waitFor(() => expect(container.textContent).toContain("Offline."));
+    fail = false;
+    const retry = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Retry loading update options",
+    )!;
+    await act(async () => retry.click());
+    await vi.waitFor(() => expect(checks()).toBe(2));
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 it("opens a release in the system browser from a desktop client", async () => {
   const invoke = vi.fn().mockResolvedValue(undefined);
   window.__TAURI__ = { core: { invoke } };

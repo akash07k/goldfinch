@@ -28,7 +28,12 @@ export function ProviderEditorModels({
   busy: boolean;
   discovered?: DiscoveredModel[];
   onDiscovered?: (models?: DiscoveredModel[]) => void;
-  edit: (target: ModelTarget, id: string, definition?: Record<string, unknown>) => void;
+  edit: (
+    target: ModelTarget,
+    id: string,
+    definition?: Record<string, unknown>,
+    name?: string,
+  ) => void;
   remove: (target: ModelTarget, id: string) => void;
 }) {
   const [selected, setSelected] = useState("");
@@ -109,15 +114,22 @@ export function ProviderEditorModels({
                   {discovered.map((model, index) => (
                     <li key={`${model.id}-${index}`}>
                       {model.name} ({model.id}){" "}
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={unavailable}
-                        aria-label={`Add discovered model ${model.id}`}
-                        onClick={() => edit("custom", model.id)}
-                      >
-                        Add
-                      </Button>
+                      {custom.some((value) => {
+                        const entry = record(value);
+                        return entry?.id === model.id && (entry.type ?? "chat") === "chat";
+                      }) ? (
+                        "Already added."
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={unavailable}
+                          aria-label={`Add discovered model ${model.id}`}
+                          onClick={() => edit("custom", model.id, undefined, model.name)}
+                        >
+                          Add
+                        </Button>
+                      )}
                     </li>
                   ))}
                 </ul>

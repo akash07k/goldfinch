@@ -110,7 +110,10 @@ it("sets up a provider without a conversation and reports a failed refresh", asy
     );
     expect(document.activeElement).toBe(select);
     expect(toastForeground).toHaveBeenCalledTimes(2);
-    expect(toastForeground).toHaveBeenLastCalledWith("Example: Sign in failed.", "error");
+    expect(toastForeground).toHaveBeenLastCalledWith(
+      "Example: Sign in failed. Credentials changed, but model refresh failed.",
+      "error",
+    );
   } finally {
     await act(async () => root.unmount());
     container.remove();

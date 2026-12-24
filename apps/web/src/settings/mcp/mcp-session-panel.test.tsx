@@ -66,6 +66,30 @@ it("reports status and runs actions for the selected session", async () => {
   }
 });
 
+it("reports a cancelled server picker without claiming the action finished", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ sessionId: "session", notices: [], tools: [] })),
+  );
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  try {
+    await act(async () =>
+      root.render(<McpSessionPanel sessionId="session" available onBusyChange={vi.fn()} />),
+    );
+    const reconnect = [...element.querySelectorAll("button")].find(
+      (item) => item.textContent === "Reconnect MCP server",
+    )!;
+    await act(async () => reconnect.click());
+    expect(element.textContent).toContain("MCP action cancelled. Nothing changed.");
+    expect(feedback.announce).toHaveBeenCalledExactlyOnceWith("MCP action cancelled.");
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+  }
+});
+
 it("does not display a delayed result for a different selected session", async () => {
   let resolve!: (response: Response) => void;
   vi.stubGlobal(

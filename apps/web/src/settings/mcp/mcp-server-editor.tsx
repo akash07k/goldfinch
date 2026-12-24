@@ -13,10 +13,11 @@ import {
   type McpExposure,
 } from "./mcp-server-draft";
 
-const exposures = ["codemode", "codemode-deferred", "deferred", "direct", "hidden"] as const;
+const exposures = ["codemode", "deferred", "direct", "hidden"] as const;
 
+// Pi treats "codemode-deferred" as "codemode"; it is shown only where already configured.
 function isExposure(value: unknown): value is McpExposure {
-  return exposures.some((exposure) => exposure === value);
+  return value === "codemode-deferred" || exposures.some((exposure) => exposure === value);
 }
 
 export function McpServerEditor({
@@ -83,9 +84,16 @@ export function McpServerEditor({
           value={name}
           disabled={disabled || !isNew}
           aria-invalid={Boolean(nameError) || undefined}
-          aria-describedby={nameError ? "mcp-server-name-error" : undefined}
+          aria-describedby={
+            nameError ? "mcp-server-name-error" : isNew ? "mcp-server-name-help" : undefined
+          }
           onChange={(event) => onName(event.currentTarget.value)}
         />
+        {isNew && (
+          <FieldDescription id="mcp-server-name-help">
+            Use only letters, digits, _ and -.
+          </FieldDescription>
+        )}
         {nameError && <p id="mcp-server-name-error">{nameError}</p>}
       </Field>
       <Field data-invalid={Boolean(invalid) || undefined}>
@@ -149,6 +157,9 @@ export function McpServerEditor({
               {value}
             </option>
           ))}
+          {exposure === "codemode-deferred" && (
+            <option value={exposure}>codemode-deferred (same as codemode)</option>
+          )}
           {exposure === "invalid" && <option value="invalid">Invalid value in JSON</option>}
         </NativeSelect>
       </Field>

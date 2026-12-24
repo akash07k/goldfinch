@@ -42,6 +42,7 @@ export function BrowserReloadNotice() {
               ref={keepWorking}
               type="button"
               variant="outline"
+              aria-keyshortcuts="Alt+C"
               onClick={() => setOpen(false)}
             >
               Keep working

@@ -75,6 +75,7 @@ it("offers recovery from startup, preserves the active load across dismissal, an
           loading={false}
           error=""
           failed
+          working={false}
           canRetry={false}
           onRestore={() => {}}
           onStartNew={() => {}}

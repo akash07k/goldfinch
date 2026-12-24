@@ -64,6 +64,7 @@ export function BackendUpdateControls({
   const [update, setUpdate] = useState<Update>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
   const generation = useRef(0);
   const ownsRequest = useRef<() => boolean>(() => false);
@@ -73,7 +74,8 @@ export function BackendUpdateControls({
       document.getElementById("backend-update-channel") ??
       document.getElementById("backend-update-desktop"),
   );
-  const blocked = busy || failed || !available;
+  // While loading, the shown channel may belong to the previous backend.
+  const blocked = busy || failed || loading || !available;
 
   function current(version: number) {
     if (version !== generation.current) return false;
@@ -93,6 +95,7 @@ export function BackendUpdateControls({
     if (!current(version)) return;
     setTarget(value);
     setFailed(false);
+    setLoading(false);
     setMessage("");
     if (autoCheck && value.target === "standalone")
       void run("check", value.includePrerelease, true);
@@ -101,6 +104,7 @@ export function BackendUpdateControls({
     if (!current(version)) return;
     const message = `Cannot read backend update options: ${detail(error)}`;
     setFailed(true);
+    setLoading(false);
     setMessage(message);
     if (autoCheck) toastForeground(message, "error", false);
   });
@@ -110,6 +114,7 @@ export function BackendUpdateControls({
     clearAvailable();
     // oxlint-disable-next-line react/set-state-in-effect -- Each load attempt starts a fresh status.
     setMessage(available && attempt ? "Loading backend update options..." : "");
+    setLoading(true);
     if (!available) return;
     const version = ++generation.current;
     ownsRequest.current = captureRequestOwner();
@@ -129,7 +134,9 @@ export function BackendUpdateControls({
 
   async function run(action: "channel" | "check", includePrerelease: boolean, automatic = false) {
     const version = generation.current;
-    if (running.current || failed || !available || !current(version)) return;
+    // The automatic check follows a successful load, before that state has rendered.
+    if (running.current || (!automatic && (failed || loading)) || !available || !current(version))
+      return;
     running.current = true;
     setBusy(true);
     setMessage(action === "check" ? "Checking for backend updates..." : "");

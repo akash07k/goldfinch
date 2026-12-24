@@ -83,7 +83,7 @@ it("searches and inspects a gated model only after explicit actions", async () =
     await act(async () => button("Inspect selected model").click());
     expect(sendLlamaRecovery).toHaveBeenLastCalledWith({ type: "details", modelId: "owner/model" });
     expect(document.body.textContent).toContain("This model is gated");
-    expect(document.body.textContent).toContain("Q4_K_M (1024 bytes)");
+    expect(document.body.textContent).toContain("Q4_K_M (1 KB)");
     expect(button("Download selected model").getAttribute("aria-disabled")).toBe("true");
     const quantization = document.querySelector<HTMLSelectElement>("#llama-quantization");
     if (!quantization) throw new Error("Missing quantization selector");

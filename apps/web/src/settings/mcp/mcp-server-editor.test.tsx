@@ -62,6 +62,38 @@ it("edits enabled and tool exposure without dropping server fields", async () =>
   }
 });
 
+it("offers codemode once but still shows a configured alias", async () => {
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  try {
+    await act(async () =>
+      root.render(
+        <McpServerEditor
+          name=""
+          text={'{"exposure":"codemode-deferred"}'}
+          isNew={true}
+          disabled={false}
+          onName={() => {}}
+          onText={() => {}}
+        />,
+      ),
+    );
+    expect(element.querySelector<HTMLSelectElement>("#mcp-server-exposure")?.value).toBe(
+      "codemode-deferred",
+    );
+    const offered = element.querySelectorAll('#mcp-tool-exposure option[value^="codemode"]');
+    expect(offered).toHaveLength(1);
+    const help = element.querySelector("#mcp-server-name")?.getAttribute("aria-describedby");
+    expect(help && element.querySelector(`#${help}`)?.textContent).toBe(
+      "Use only letters, digits, _ and -.",
+    );
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+  }
+});
+
 it("reports malformed JSON and disables structured controls", async () => {
   const element = document.createElement("div");
   document.body.append(element);

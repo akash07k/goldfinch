@@ -26,19 +26,7 @@ import { useRetryFocus } from "../../use-retry-focus";
 import { ProviderEditorModel } from "./provider-editor-model";
 import { ProviderEditorModels, type DiscoveredModel } from "./provider-editor-models";
 import { ProviderEditorProvider } from "./provider-editor-provider";
-import { record } from "./provider-editor-values";
-
-type View =
-  | { kind: "overview" }
-  | { kind: "provider"; id: string; definition?: Record<string, unknown> }
-  | {
-      kind: "model";
-      target: "custom" | "override";
-      id: string;
-      definition?: Record<string, unknown>;
-    }
-  | { kind: "remove-provider" }
-  | { kind: "remove-model"; target: "custom" | "override"; id: string };
+import { record, savedMessages, type View } from "./provider-editor-values";
 
 export type ProviderEditorControl = {
   back: () => void;
@@ -46,13 +34,6 @@ export type ProviderEditorControl = {
 };
 
 export type ProviderEditorStart = "overview" | "new-provider" | "remove-provider";
-
-const savedMessages: Record<ProviderEditorAction["type"], string> = {
-  "save-provider": "Provider saved.",
-  "save-model": "Model saved.",
-  "remove-provider": "Provider removed.",
-  "remove-model": "Model removed.",
-};
 
 export function ProviderEditor({
   provider,
@@ -313,6 +294,12 @@ export function ProviderEditor({
       const reloaded = await load(true);
       if (alive.current) {
         if (action.type === "save-provider") setDiscovered(undefined);
+        // A saved discovered model no longer offers Add, so return to its definition.
+        if (
+          action.type === "save-model" &&
+          opener.current?.label === `Add discovered model ${action.model}`
+        )
+          opener.current = { label: `Edit custom model ${action.model}`, text: "Edit" };
         setDirty(false);
         setBusy(false);
         setView({ kind: "overview" });
@@ -427,8 +414,8 @@ export function ProviderEditor({
                     busy={editingUnavailable}
                     discovered={discovered?.provider === provider ? discovered.models : undefined}
                     onDiscovered={(models) => setDiscovered(models && { provider, models })}
-                    edit={(target, id, model) =>
-                      setView({ kind: "model", target, id, definition: model })
+                    edit={(target, id, model, name) =>
+                      setView({ kind: "model", target, id, definition: model, name })
                     }
                     remove={(target, id) => setView({ kind: "remove-model", target, id })}
                   />
@@ -477,6 +464,7 @@ export function ProviderEditor({
           revision={state.revision}
           provider={provider}
           initialId={view.id}
+          initialName={view.name}
           target={view.target}
           definition={view.definition}
           knownModels={knownModels}

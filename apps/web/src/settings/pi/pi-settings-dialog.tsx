@@ -109,7 +109,9 @@ export function PiSettingsDialog({
             <>
               <h3 id={questionId}>
                 {confirm === "clear"
-                  ? "Clear the saved setting and discard the draft?"
+                  ? dirty
+                    ? "Clear the saved setting and discard the draft?"
+                    : `Clear the saved ${definition?.label.toLowerCase() ?? "setting"}?`
                   : "Discard the unsaved Pi settings draft?"}
               </h3>
               <p id={warningId}>Copy anything you want to keep before continuing.</p>

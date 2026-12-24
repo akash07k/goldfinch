@@ -53,7 +53,11 @@ export function McpSessionPanel({
         return;
       }
       setResult(next);
-      if (next.notices.some((notice) => notice.level === "error"))
+      if (!next.notices.length) {
+        // Pi reports nothing when its server picker is cancelled.
+        setMessage("MCP action cancelled. Nothing changed.");
+        announceForeground("MCP action cancelled.");
+      } else if (next.notices.some((notice) => notice.level === "error"))
         toastForeground("MCP action failed. See the result for details.", "error");
       else announceForeground(action === "status" ? "MCP status updated." : "MCP action finished.");
     } catch (error) {

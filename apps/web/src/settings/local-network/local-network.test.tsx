@@ -90,6 +90,7 @@ it("requires explicit enable and presents the active endpoint and security warni
     expect(save).toHaveBeenCalledWith({ enabled: true, port: 4771 });
     await act(async () => root.render(render(enabled)));
     expect(container.textContent).toContain("Network access is enabled.");
+    expect(container.textContent).toContain("1 client is connected.");
     expect(container.querySelector<HTMLInputElement>("#local-network-url-0")?.value).toBe(
       "http://192.168.1.10:4771",
     );
@@ -283,6 +284,31 @@ it("focuses the section heading after a successful status retry", async () => {
     await act(async () => retry.click());
     expect(document.activeElement?.textContent).toBe("Local network access");
     expect(announceForeground).toHaveBeenCalledExactlyOnceWith("Local network access disabled.");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("refreshes the connected client count when the section is shown", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(enabled)))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...enabled, connected: 2 }))),
+  );
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  function Example() {
+    const network = useLocalNetwork(true);
+    return network.status ? <LocalNetworkSettings {...network} disabled={false} /> : null;
+  }
+  try {
+    await act(async () => root.render(<Example />));
+    await act(async () => {});
+    expect(container.textContent).toContain("2 clients are connected.");
+    expect(announceForeground).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
     container.remove();

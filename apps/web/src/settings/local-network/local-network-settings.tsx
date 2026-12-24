@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { LocalNetworkSettings, LocalNetworkStatus } from "contracts";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -13,6 +13,7 @@ export function LocalNetworkSettings({
   disabled,
   save,
   refresh,
+  reload,
 }: {
   status?: LocalNetworkStatus;
   error: string;
@@ -20,7 +21,13 @@ export function LocalNetworkSettings({
   disabled: boolean;
   save: (preference: LocalNetworkSettings) => Promise<void>;
   refresh: () => void;
+  reload?: () => void;
 }) {
+  // A status loaded earlier may predate clients that connected since.
+  useEffect(() => {
+    if (status) reload?.();
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- reload once when the section is shown
+  }, []);
   const savedPort = status?.preference.port;
   const [edited, setEdited] = useState<{ savedPort: number | undefined; value: string }>();
   const initiating = useRef<HTMLButtonElement>(null);
@@ -62,6 +69,15 @@ export function LocalNetworkSettings({
         unauthenticated, and plain HTTP does not protect its traffic.
       </p>
       {status && <p>Network access is {status.active ? "enabled" : "disabled"}.</p>}
+      {status?.active && (
+        <p id="local-network-clients">
+          {status.connected === 1
+            ? "1 client is connected. Changing the port or disabling access disconnects it."
+            : status.connected
+              ? `${status.connected} clients are connected. Changing the port or disabling access disconnects them.`
+              : "No clients are connected."}
+        </p>
+      )}
       {(error || status?.error) && <p>Local network access error: {error || status?.error}</p>}
       {!status && error && (
         <Button
@@ -110,6 +126,7 @@ export function LocalNetworkSettings({
           key="change"
           ref={changePort}
           type="button"
+          aria-describedby="local-network-clients"
           disabled={unavailable || !valid || (number === status.preference.port && !status.error)}
           onClick={(event) => change({ enabled: true, port: number }, event.currentTarget)}
         >
@@ -129,6 +146,7 @@ export function LocalNetworkSettings({
         <Button
           type="button"
           variant="outline"
+          aria-describedby={status.active ? "local-network-clients" : undefined}
           disabled={unavailable}
           onClick={(event) =>
             change({ enabled: false, port: status.preference.port }, event.currentTarget)

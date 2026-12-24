@@ -13,6 +13,7 @@ import {
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
+import { formatAttachmentSize } from "../../composer/attachments/attachment-size";
 import { announceForeground } from "../../feedback/foreground-announcement";
 import { HttpError } from "../../platform/http";
 import { loadLlamaRecovery, sendLlamaRecovery } from "./llama-recovery-api";
@@ -539,7 +540,7 @@ function RecoveryContents() {
                 {state.details.quantizations.map((item) => (
                   <option key={item.name} value={item.name}>
                     {item.name}
-                    {item.size === undefined ? "" : ` (${item.size} bytes)`}
+                    {item.size === undefined ? "" : ` (${formatAttachmentSize(item.size)})`}
                   </option>
                 ))}
               </NativeSelect>

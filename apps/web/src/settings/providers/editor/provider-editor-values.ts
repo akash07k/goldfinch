@@ -1,4 +1,26 @@
+import type { ProviderEditorAction } from "contracts";
+
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
+
+export type View =
+  | { kind: "overview" }
+  | { kind: "provider"; id: string; definition?: Record<string, unknown> }
+  | {
+      kind: "model";
+      target: "custom" | "override";
+      id: string;
+      definition?: Record<string, unknown>;
+      name?: string;
+    }
+  | { kind: "remove-provider" }
+  | { kind: "remove-model"; target: "custom" | "override"; id: string };
+
+export const savedMessages: Record<ProviderEditorAction["type"], string> = {
+  "save-provider": "Provider saved.",
+  "save-model": "Model saved.",
+  "remove-provider": "Provider removed.",
+  "remove-model": "Model removed.",
+};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);

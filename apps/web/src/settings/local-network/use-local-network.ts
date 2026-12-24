@@ -20,6 +20,7 @@ export function useLocalNetwork(available: boolean) {
   const generation = useRef(0);
   const inFlight = useRef(false);
   const retried = useRef(false);
+  const saves = useRef(0);
   const current = available && result?.ownsRequest() ? result : undefined;
   const saving = available && Boolean(pending?.());
 
@@ -58,6 +59,7 @@ export function useLocalNetwork(available: boolean) {
     const ownsRequest = captureRequestOwner();
     const valid = () => generation.current === requestGeneration && ownsRequest();
     inFlight.current = true;
+    saves.current++;
     setPending(() => valid);
     try {
       const value = await saveLocalNetwork(preference);
@@ -99,11 +101,31 @@ export function useLocalNetwork(available: boolean) {
     }
   }
 
+  // Silently updates the connected client count; failures keep the shown status.
+  async function reload() {
+    if (!available || inFlight.current) return;
+    const requestGeneration = generation.current;
+    const savesBefore = saves.current;
+    const ownsRequest = captureRequestOwner();
+    try {
+      const status = await loadLocalNetwork();
+      if (
+        generation.current === requestGeneration &&
+        saves.current === savesBefore &&
+        ownsRequest()
+      )
+        setResult((previous) => ({ status, error: previous?.error ?? "", ownsRequest }));
+    } catch {
+      return;
+    }
+  }
+
   return {
     status: current?.status,
     error: current?.error ?? "",
     saving,
     save,
+    reload,
     refresh: () => {
       retried.current = true;
       setRevision((value) => value + 1);

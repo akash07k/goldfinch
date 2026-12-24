@@ -18,12 +18,20 @@ vi.mock("../provider-api", () => ({
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 it("keeps the discovered models after adding one of them", async () => {
-  vi.mocked(loadProviderEditor).mockResolvedValue({
-    revision: "rev",
-    config: { providers: { local: { baseUrl: "http://localhost:1234" } } },
-    models: [],
-    registeredProviders: ["local"],
-  });
+  const provider = { baseUrl: "http://localhost:1234" };
+  vi.mocked(loadProviderEditor)
+    .mockResolvedValueOnce({
+      revision: "rev",
+      config: { providers: { local: provider } },
+      models: [],
+      registeredProviders: ["local"],
+    })
+    .mockResolvedValue({
+      revision: "rev2",
+      config: { providers: { local: { ...provider, models: [{ id: "one", name: "One" }] } } },
+      models: [],
+      registeredProviders: ["local"],
+    });
   vi.mocked(sendProviderEdit).mockResolvedValue(undefined);
   vi.mocked(discoverProviderModels).mockResolvedValueOnce({
     models: [
@@ -60,8 +68,13 @@ it("keeps the discovered models after adding one of them", async () => {
         ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
     );
     expect(sendProviderEdit).toHaveBeenCalledOnce();
+    expect(sendProviderEdit).toHaveBeenCalledWith(
+      expect.objectContaining({ model: "one", fields: { name: "One" } }),
+    );
     expect(element.textContent).toContain("One (one)");
     expect(element.textContent).toContain("Two (two)");
+    expect(add()).toBeNull();
+    expect(element.textContent).toContain("Already added.");
     expect(discoverProviderModels).toHaveBeenCalledOnce();
   } finally {
     await act(async () => root.unmount());
@@ -128,7 +141,7 @@ it("discloses discovery before sending and never saves returned models automatic
     const add = element.querySelector<HTMLButtonElement>('[aria-label="Add discovered model one"]');
     if (!add) throw new Error("Missing add action");
     await act(async () => add.click());
-    expect(edit).toHaveBeenCalledWith("custom", "one");
+    expect(edit).toHaveBeenCalledWith("custom", "one", undefined, "One");
   } finally {
     await act(async () => root.unmount());
     element.remove();

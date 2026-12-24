@@ -31,6 +31,7 @@ export function ProviderEditorModel({
   revision,
   provider,
   initialId,
+  initialName,
   target,
   definition,
   knownModels,
@@ -43,6 +44,7 @@ export function ProviderEditorModel({
   revision: string;
   provider: string;
   initialId: string;
+  initialName?: string;
   target: "custom" | "override";
   definition?: Record<string, unknown>;
   knownModels: string[];
@@ -58,7 +60,7 @@ export function ProviderEditorModel({
     Object.entries(sampling ?? {}).filter(([key]) => !common.includes(key)),
   );
   const [id, setId] = useState(initialId);
-  const [name, setName] = useState(text(definition?.name));
+  const [name, setName] = useState(initialName ?? text(definition?.name));
   const [context, setContext] = useState(text(definition?.contextWindow));
   const [maxTokens, setMaxTokens] = useState(text(definition?.maxTokens));
   const initialReasoning =
