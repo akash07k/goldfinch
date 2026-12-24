@@ -154,8 +154,18 @@ describe("desktop boundary", () => {
   it("requests the browser task manager through its scoped command and surfaces failures", async () => {
     const invoke = vi.fn().mockRejectedValue("WebView unavailable");
     vi.stubGlobal("window", { __TAURI__: { core: { invoke } } });
-    await expect(openBrowserTaskManager()).rejects.toBe("WebView unavailable");
+    await expect(openBrowserTaskManager()).rejects.toThrow("WebView unavailable");
     expect(invoke).toHaveBeenCalledExactlyOnceWith("plugin:desktop|open_browser_task_manager");
+  });
+
+  it.each([
+    ["folder picker", () => chooseWorkingDirectory()],
+    ["log folder", () => desktopAction("open-logs")],
+  ])("turns a native %s rejection string into an error", async (_name, run) => {
+    const invoke = vi.fn().mockRejectedValue("Cannot open: access denied.");
+    vi.stubGlobal("window", { __TAURI__: { core: { invoke } } });
+    await expect(run()).rejects.toBeInstanceOf(Error);
+    await expect(run()).rejects.toThrow("Cannot open: access denied.");
   });
 
   it("sends the draft acknowledgment to the scoped native command", async () => {

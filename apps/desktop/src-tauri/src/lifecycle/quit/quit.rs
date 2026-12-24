@@ -77,14 +77,19 @@ pub(crate) fn quit_ready(
     let switching = matches!(action, Some(AfterShutdown::Switch(_)));
     let (request, check) = prepare_drafts(app, drafts)?;
     let result = (|| {
-        if !confirm_local_drafts(app, &check)? {
+        if !confirm_local_drafts(app, check.as_ref())? {
             return Ok(QuitOutcome::Canceled);
         }
         check_and_confirm_quit(app, runtime)
     })()
     .and_then(|outcome| {
         if matches!(outcome, QuitOutcome::Graceful) {
-            settle_and_request_quit(app, runtime, drafts, action, local_endpoint)
+            let settle = if check.is_some() {
+                settle_drafts(app, drafts, local_endpoint)
+            } else {
+                Ok(())
+            };
+            settle_and_request_quit(app, runtime, settle, action)
         } else {
             Ok(outcome)
         }
@@ -103,21 +108,20 @@ pub(crate) fn quit_ready(
     Ok(())
 }
 
+/// Asks the editor to report its drafts. The check is `None` when the editor does not answer.
 fn prepare_drafts(
     app: &AppHandle,
     drafts: &DraftQuit,
-) -> io::Result<(DraftQuitRequest, DraftCheck)> {
+) -> io::Result<(DraftQuitRequest, Option<DraftCheck>)> {
     let request = drafts.begin()?;
     let prepare = draft_event(app, "prepare", &request.id, None)
         .and_then(|()| drafts.wait(&request, DRAFT_QUIT_TIMEOUT));
     let check = match prepare {
-        Ok(check) => check,
+        Ok(check) => Some(check),
+        Err(error) if error.kind() == io::ErrorKind::TimedOut => None,
         Err(error) => {
             drafts.cancel(&request.id)?;
-            let error = io::Error::new(
-                error.kind(),
-                format!("The draft was not saved: {error}. Retry saving it before quitting."),
-            );
+            let error = io::Error::new(error.kind(), format!("Goldfinch did not quit. {error}"));
             return match draft_event(app, "release", &request.id, None) {
                 Ok(()) => Err(error),
                 Err(release) => Err(io::Error::other(format!("{error}; {release}"))),
@@ -127,7 +131,10 @@ fn prepare_drafts(
     Ok((request, check))
 }
 
-fn confirm_local_drafts(app: &AppHandle, check: &DraftCheck) -> io::Result<bool> {
+fn confirm_local_drafts(app: &AppHandle, check: Option<&DraftCheck>) -> io::Result<bool> {
+    let Some(check) = check else {
+        return crate::desktop_startup::confirm_unchecked_local_drafts_quit(app);
+    };
     if !check.attachments.is_empty()
         && !crate::desktop_startup::confirm_attachment_quit(app, &check.attachments)?
     {
@@ -184,10 +191,12 @@ fn quit_remote(
 ) -> io::Result<()> {
     let (request, check) = prepare_drafts(app, drafts)?;
     let result = (|| {
-        if !confirm_local_drafts(app, &check)? {
+        if !confirm_local_drafts(app, check.as_ref())? {
             return Ok(QuitOutcome::Canceled);
         }
-        settle_drafts(app, drafts, None)?;
+        if check.is_some() {
+            settle_drafts(app, drafts, None)?;
+        }
         Ok(QuitOutcome::Graceful)
     })();
     release_canceled_drafts(app, &request.id, &result)?;
@@ -207,13 +216,15 @@ fn quit_remote_failed_local(
 ) -> io::Result<()> {
     let (request, check) = prepare_drafts(app, drafts)?;
     let result = (|| {
-        if !confirm_local_drafts(app, &check)? {
+        if !confirm_local_drafts(app, check.as_ref())? {
             return Ok(QuitOutcome::Canceled);
         }
         if !crate::desktop_startup::confirm_stalled_shutdown_force(app)? {
             return Ok(QuitOutcome::Canceled);
         }
-        settle_drafts(app, drafts, None)?;
+        if check.is_some() {
+            settle_drafts(app, drafts, None)?;
+        }
         runtime.force_failed_shutdown()?;
         Ok(QuitOutcome::Forced)
     })();
@@ -327,11 +338,9 @@ fn check_and_confirm_quit(app: &AppHandle, runtime: &DesktopRuntime) -> io::Resu
 fn settle_and_request_quit(
     app: &AppHandle,
     runtime: &DesktopRuntime,
-    drafts: &DraftQuit,
+    settle: io::Result<()>,
     action: Option<AfterShutdown>,
-    local_endpoint: Option<&str>,
 ) -> io::Result<QuitOutcome> {
-    let settle = settle_drafts(app, drafts, local_endpoint);
     let result = match settle {
         Ok(()) => match action {
             Some(AfterShutdown::Update(update)) => runtime.request_update_shutdown(*update),

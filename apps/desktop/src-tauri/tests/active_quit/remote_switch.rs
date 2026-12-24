@@ -47,7 +47,7 @@ fn remote_selection_keeps_local_alive_and_guards_quit() {
                 assert!(get(&local, "/api/conversation/selection").contains("200 OK"));
                 bootstrap::request_quit(handle.clone(), handle.state()).unwrap();
                 eprintln!("Remote-switch fixture: requested initial quit");
-                dialog::dismiss_error("The draft was not saved", deadline);
+                dialog::dismiss_error("Goldfinch did not quit", deadline);
                 wait_for_fragment(&window, "released", deadline);
                 assert!(get(&local, "/api/conversation/selection").contains("200 OK"));
                 window

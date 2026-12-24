@@ -1,4 +1,5 @@
 use super::*;
+use windows_sys::Win32::UI::WindowsAndMessaging::IDCANCEL;
 
 const ROOT: &str = "GOLDFINCH_TRAY_TEST_ROOT";
 
@@ -148,12 +149,17 @@ pub(super) fn recover_draft_failure(
     if !root.join("draft-failure").exists() {
         return;
     }
-    let error = if root.join("draft-timeout").exists() {
-        "The editor did not confirm its draft was saved"
+    if root.join("draft-timeout").exists() {
+        // The editor does not reply, so Quit asks before continuing unchecked.
+        dialog::choose(
+            "The frontend is unavailable",
+            IDCANCEL,
+            Some(IDCANCEL),
+            deadline,
+        );
     } else {
-        "The draft was not saved: Disk unavailable"
-    };
-    dialog::dismiss_error(error, deadline);
+        dialog::dismiss_error("Goldfinch did not quit. Disk unavailable", deadline);
+    }
     wait_for_draft(window, "draft-released", deadline);
     assert_eq!(
         handle

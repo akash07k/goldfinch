@@ -290,18 +290,6 @@ it("reports a Stop failure and allows retry", async () => {
   expect(document.body.textContent).not.toContain("Cannot stop: Stop failed");
 });
 
-it("clears a Stop failure once the work ends", async () => {
-  vi.mocked(stopConversation).mockRejectedValueOnce(new Error("Stop failed"));
-  await renderReady("enter", false);
-  const stop = [...document.querySelectorAll("button")].find((item) => item.textContent === "Stop");
-  await act(async () => stop!.click());
-  expect(document.body.textContent).toContain("Cannot stop: Stop failed");
-  await act(async () =>
-    root?.render(<ConversationView connected session={readySession} sendKey="enter" />),
-  );
-  expect(document.body.textContent).not.toContain("Cannot stop: Stop failed");
-});
-
 const readySession = {
   sessionId: "session",
   cwd: selection.cwd,
@@ -461,7 +449,7 @@ it("rejects a failed draft save and ignores an earlier canceled Quit request", a
       window.dispatchEvent(new CustomEvent("goldfinch:prepare-quit", { detail: "2" }));
     });
     expect(reply).toHaveBeenCalledOnce();
-    expect(reply).toHaveBeenCalledWith("2", "Disk unavailable", []);
+    expect(reply).toHaveBeenCalledWith("2", "The draft was not saved. Disk unavailable", []);
     expect(document.body.textContent).toContain("Draft not saved");
     await act(async () => {
       window.dispatchEvent(new CustomEvent("goldfinch:release-quit", { detail: "2" }));

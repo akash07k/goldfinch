@@ -13,37 +13,47 @@ type DesktopAction =
 
 export { hasDesktop } from "./desktop-detection";
 
-export async function providerFeedbackPresented(operation: string): Promise<boolean> {
+const updatesUnavailable = "Desktop updates are unavailable in this browser.";
+
+async function invokeNative<T = unknown>(
+  command: string,
+  args?: Record<string, unknown>,
+  unavailable = "Desktop actions are unavailable in this browser.",
+): Promise<T> {
   const core = window.__TAURI__?.core;
-  if (!core) throw new Error("Desktop feedback is unavailable.");
-  const result: unknown = await core.invoke("plugin:desktop|feedback_provider_presented", {
-    operation,
-  });
+  if (!core) throw new Error(unavailable);
+  try {
+    return await (args ? core.invoke<T>(command, args) : core.invoke<T>(command));
+  } catch (error) {
+    // Tauri rejects failed commands with a plain string.
+    if (typeof error === "string" && error) throw new Error(error);
+    throw error;
+  }
+}
+
+export async function providerFeedbackPresented(operation: string): Promise<boolean> {
+  const result = await invokeNative(
+    "plugin:desktop|feedback_provider_presented",
+    { operation },
+    "Desktop feedback is unavailable.",
+  );
   if (typeof result !== "boolean") throw new Error("Invalid provider feedback status.");
   return result;
 }
 
-async function invokeDesktop<T>(action: DesktopAction): Promise<T> {
-  const core = window.__TAURI__?.core;
-  if (!core) throw new Error("Desktop actions are unavailable in this browser.");
-  return core.invoke<T>("plugin:desktop|action", { action });
-}
-
 export async function desktopAction(action: Exclude<DesktopAction, "status">): Promise<void> {
-  await invokeDesktop(action);
+  await invokeNative("plugin:desktop|action", { action });
 }
 
 export async function reportFrontendFailure(
   action: "uncaught-error" | "unhandled-rejection",
   diagnostic: FrontendDiagnostic,
 ): Promise<void> {
-  const core = window.__TAURI__?.core;
-  if (!core) throw new Error("Desktop actions are unavailable in this browser.");
-  await core.invoke("plugin:desktop|action", { action, diagnostic });
+  await invokeNative("plugin:desktop|action", { action, diagnostic });
 }
 
 export async function desktopStatus(): Promise<string[]> {
-  const result = await invokeDesktop<unknown>("status");
+  const result = await invokeNative("plugin:desktop|action", { action: "status" });
   if (!Array.isArray(result) || !result.every((warning) => typeof warning === "string")) {
     throw new Error("Invalid desktop status.");
   }
@@ -51,9 +61,11 @@ export async function desktopStatus(): Promise<string[]> {
 }
 
 export async function desktopVersion(): Promise<string> {
-  const core = window.__TAURI__?.core;
-  if (!core) throw new Error("Desktop version is unavailable in this browser.");
-  const result: unknown = await core.invoke("plugin:desktop|desktop_version");
+  const result = await invokeNative(
+    "plugin:desktop|desktop_version",
+    undefined,
+    "Desktop version is unavailable in this browser.",
+  );
   if (typeof result !== "string" || !result) throw new Error("Invalid desktop version.");
   return result;
 }
@@ -65,11 +77,10 @@ export async function checkUpdates(
   | { status: "no-update" }
   | { status: "available"; version: string; notes: string }
 > {
-  const core = window.__TAURI__?.core;
-  if (!core) throw new Error("Desktop updates are unavailable in this browser.");
-  const result: unknown = await core.invoke(
+  const result = await invokeNative(
     "plugin:desktop|check_updates",
     includePrerelease === undefined ? undefined : { includePrerelease },
+    updatesUnavailable,
   );
   if (typeof result === "object" && result !== null && "status" in result) {
     if (result.status === "unsupported") return { status: "unsupported" };
@@ -88,26 +99,19 @@ export async function checkUpdates(
 }
 
 export async function downloadUpdate(): Promise<void> {
-  const core = window.__TAURI__?.core;
-  if (!core) throw new Error("Desktop updates are unavailable in this browser.");
-  await core.invoke("plugin:desktop|download_update");
+  await invokeNative("plugin:desktop|download_update", undefined, updatesUnavailable);
 }
 
 export async function installUpdate(): Promise<void> {
-  const core = window.__TAURI__?.core;
-  if (!core) throw new Error("Desktop updates are unavailable in this browser.");
-  await core.invoke("plugin:desktop|install_update");
+  await invokeNative("plugin:desktop|install_update", undefined, updatesUnavailable);
 }
 
 export async function openBrowserTaskManager(): Promise<void> {
-  const core = window.__TAURI__?.core;
-  if (!core) throw new Error("Desktop actions are unavailable in this browser.");
-  await core.invoke("plugin:desktop|open_browser_task_manager");
+  await invokeNative("plugin:desktop|open_browser_task_manager");
 }
 
 export async function openProviderUrl(url: string): Promise<void> {
-  const core = window.__TAURI__?.core;
-  if (!core) {
+  if (!window.__TAURI__?.core) {
     let target: URL;
     try {
       target = new URL(url);
@@ -127,7 +131,7 @@ export async function openProviderUrl(url: string): Promise<void> {
     link.click();
     return;
   }
-  await core.invoke("plugin:desktop|open_provider_url", { url });
+  await invokeNative("plugin:desktop|open_provider_url", { url });
 }
 
 export async function desktopQuitDraftReply(
@@ -136,9 +140,7 @@ export async function desktopQuitDraftReply(
   attachments: { cwd: string; sessionFile: string; count: number }[],
   localDrafts?: number,
 ): Promise<void> {
-  const core = window.__TAURI__?.core;
-  if (!core) throw new Error("Desktop actions are unavailable in this browser.");
-  await core.invoke("plugin:desktop|quit_draft_reply", {
+  await invokeNative("plugin:desktop|quit_draft_reply", {
     requestId,
     error,
     attachments,
@@ -150,9 +152,7 @@ async function chooseFolder(
   purpose: "working-directory" | "session-storage",
 ): Promise<string | null> {
   if (isRemoteMode()) throw new Error("Choose folders on the backend, not this computer.");
-  const core = window.__TAURI__?.core;
-  if (!core) throw new Error("Desktop actions are unavailable in this browser.");
-  return core.invoke<string | null>("plugin:desktop|choose_folder", { purpose });
+  return invokeNative<string | null>("plugin:desktop|choose_folder", { purpose });
 }
 
 export function chooseWorkingDirectory(): Promise<string | null> {
@@ -167,15 +167,11 @@ export async function chooseSessionFile(
   purpose: "import" | "export-jsonl" | "export-html",
 ): Promise<string | null> {
   if (isRemoteMode()) throw new Error("Session files belong to the remote backend.");
-  const core = window.__TAURI__?.core;
-  if (!core) throw new Error("The session file picker is unavailable in this browser.");
-  let result: unknown;
-  try {
-    result = await core.invoke("plugin:desktop|choose_session_file", { purpose });
-  } catch (error) {
-    if (typeof error === "string" && error) throw new Error(error);
-    throw error;
-  }
+  const result = await invokeNative(
+    "plugin:desktop|choose_session_file",
+    { purpose },
+    "The session file picker is unavailable in this browser.",
+  );
   if (result === null || (typeof result === "string" && result.length > 0)) return result;
   throw new Error("Invalid session file picker result.");
 }
@@ -207,15 +203,11 @@ function isAttachmentFile(item: unknown): item is AttachmentFile {
 
 export async function chooseAttachments(): Promise<AttachmentFile[] | null> {
   if (isRemoteMode()) throw new Error("Local attachments must be uploaded to the backend.");
-  const core = window.__TAURI__?.core;
-  if (!core) throw new Error("The attachment picker is unavailable in this browser.");
-  let result: unknown;
-  try {
-    result = await core.invoke("plugin:desktop|choose_attachments");
-  } catch (error) {
-    if (typeof error === "string" && error) throw new Error(error);
-    throw error;
-  }
+  const result = await invokeNative(
+    "plugin:desktop|choose_attachments",
+    undefined,
+    "The attachment picker is unavailable in this browser.",
+  );
   if (result === null) return null;
   if (Array.isArray(result) && result.every(isAttachmentFile)) return result;
   throw new Error("Invalid file picker result.");
@@ -240,15 +232,11 @@ function isClipboardFile(item: unknown): item is ClipboardFile {
 
 export async function clipboardFiles(names: string[]): Promise<ClipboardFile[]> {
   if (isRemoteMode()) throw new Error("Clipboard files must be uploaded to the backend.");
-  const core = window.__TAURI__?.core;
-  if (!core) throw new Error("Clipboard files are unavailable in this browser.");
-  let result: unknown;
-  try {
-    result = await core.invoke("plugin:desktop|clipboard_files", { names });
-  } catch (error) {
-    if (typeof error === "string" && error) throw new Error(error);
-    throw error;
-  }
+  const result = await invokeNative(
+    "plugin:desktop|clipboard_files",
+    { names },
+    "Clipboard files are unavailable in this browser.",
+  );
   if (Array.isArray(result) && result.every(isClipboardFile)) return result;
   throw new Error("Invalid clipboard file result.");
 }
@@ -296,15 +284,11 @@ export async function recycleSession(
 }> {
   if (isRemoteMode())
     throw new Error("Remote sessions cannot be deleted with the local Recycle Bin.");
-  const core = window.__TAURI__?.core;
-  if (!core) throw new Error("The Recycle Bin is unavailable in this browser.");
-  let result: unknown;
-  try {
-    result = await core.invoke("plugin:desktop|recycle_session", update);
-  } catch (error) {
-    if (typeof error === "string" && error) throw new Error(error);
-    throw error;
-  }
+  const result = await invokeNative(
+    "plugin:desktop|recycle_session",
+    update,
+    "The Recycle Bin is unavailable in this browser.",
+  );
   if (
     typeof result === "object" &&
     result !== null &&

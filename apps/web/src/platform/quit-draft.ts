@@ -168,6 +168,7 @@ export function installQuitDraftBridge(reply: QuitReply, countLocalDrafts?: () =
         if (inspectLocalDrafts && countLocalDrafts) localDrafts = await countLocalDrafts();
       } catch (failure) {
         error = failure instanceof Error ? failure.message : "Cannot save the draft.";
+        if (failure instanceof UnsavedDraftError) error = `The draft was not saved. ${error}`;
       }
       if (request !== activeRequest) return;
       try {

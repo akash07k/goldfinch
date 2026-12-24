@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ConversationState } from "contracts";
 import { Button } from "@/components/ui/button";
 import { stopConversation } from "./conversation";
@@ -18,6 +18,12 @@ export function StopControl({
   const [error, setError] = useState("");
   const requested = useRef(false);
   const stopButton = useRef<HTMLButtonElement | null>(null);
+  // A stop failure no longer applies once the work ends or another session is shown.
+  const work = `${session?.sessionId} ${session?.idle}`;
+  const latestWork = useRef(work);
+  useLayoutEffect(() => {
+    latestWork.current = work;
+  }, [work]);
   const available =
     connected &&
     !!session &&
@@ -57,6 +63,7 @@ export function StopControl({
     try {
       await stopConversation(session.sessionId);
     } catch (failure) {
+      if (latestWork.current !== work) return;
       const detail = failure instanceof Error ? failure.message : "Cannot stop the conversation.";
       setError(detail);
       toastForeground(`Cannot stop: ${detail}`, "error");
@@ -65,9 +72,7 @@ export function StopControl({
       setStopping(false);
       onStoppingChange?.(false);
     }
-  }, [available, connected, onStoppingChange, session]);
-  // A stop failure no longer applies once the work ends or another session is shown.
-  const work = `${session?.sessionId} ${session?.idle}`;
+  }, [available, connected, onStoppingChange, session, work]);
   const [shownWork, setShownWork] = useState(work);
   if (shownWork !== work) {
     setShownWork(work);
