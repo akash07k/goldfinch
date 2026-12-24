@@ -9,7 +9,7 @@ export function handoffTranscript(manager: SessionManager) {
     if (message.role === "compactionSummary") {
       summaries.push(`summary of earlier conversation:\n${message.summary}`);
     } else if (message.role === "branchSummary") {
-      summaries.push(`summary of a branch this conversation came back from:\n${message.summary}`);
+      messages.push(`summary of a branch this conversation came back from:\n${message.summary}`);
     } else if (message.role === "user" || message.role === "assistant") {
       const text =
         typeof message.content === "string"
@@ -23,7 +23,7 @@ export function handoffTranscript(manager: SessionManager) {
   }
   const summary = Array.from(summaries.join("\n\n"));
   const recent = Array.from(messages.join("\n\n"));
-  // Summaries stand for everything older, so recent messages cannot crowd them out.
+  // A compaction summary stands for everything older, so recent messages cannot crowd it out.
   const summaryLength = Math.min(
     summary.length,
     Math.max(transcriptLimit / 2, transcriptLimit - recent.length - 2),

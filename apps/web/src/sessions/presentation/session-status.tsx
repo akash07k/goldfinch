@@ -317,9 +317,9 @@ export function SessionStatus({
       if (
         target instanceof HTMLElement &&
         target.id !== "conversation-draft" &&
-        // F4 opens a native select, so leave selects alone everywhere.
-        (target.matches("select") ||
-          (!blocked && (target.matches("input, textarea") || target.isContentEditable)))
+        // F4 opens a native select, so leave it alone there even in a dialog.
+        ((event.key === "F4" && target.matches("select")) ||
+          (!blocked && (target.matches("input, textarea, select") || target.isContentEditable)))
       )
         return;
       event.preventDefault();

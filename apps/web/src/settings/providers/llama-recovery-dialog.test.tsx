@@ -5,6 +5,7 @@ import type { LlamaRecoveryState, ProviderSetupState } from "contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { ConversationStartupRecovery } from "../../conversation/conversation-startup-recovery";
 import { announceForeground } from "../../feedback/foreground-announcement";
+import { HttpError } from "../../platform/http";
 import { loadLlamaRecovery, sendLlamaRecovery } from "./llama-recovery-api";
 import { LlamaRecoveryDialog } from "./llama-recovery-dialog";
 import { loadProviderSetup, sendProviderAction } from "./provider-api";
@@ -252,6 +253,29 @@ it("keeps a failed action's message after later status checks", async () => {
     await act(async () => button("Check router models").click());
     await act(async () => vi.advanceTimersByTimeAsync(1100));
     expect(document.body.textContent).toContain("Cannot start the operation.");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.useRealTimers();
+    vi.resetAllMocks();
+  }
+});
+
+it("shows why the backend rejected an action", async () => {
+  vi.useFakeTimers();
+  recoveryFixture();
+  vi.mocked(sendLlamaRecovery).mockRejectedValue(
+    new HttpError("Unload a model first.", 409, "llama-action-rejected"),
+  );
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<LlamaRecoveryDialog />));
+    await act(async () => button("Manage llama.cpp models").click());
+    await act(async () => button("Check router models").click());
+    expect(announceForeground).toHaveBeenCalledWith("Unload a model first.");
+    expect(document.body.textContent).toContain("Unload a model first.");
   } finally {
     await act(async () => root.unmount());
     container.remove();

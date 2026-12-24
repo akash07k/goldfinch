@@ -21,7 +21,7 @@ export function createConversationViews(
     project(subscriber: Subscriber, event: ConversationEvent): ConversationEvent | undefined {
       if (event.type === "conversation-state") return snapshot(subscriber);
       if (views.get(subscriber.controller) === event.sessionId) return event;
-      if (event.type === "conversation-notice") return event.level === "error" ? event : undefined;
+      if (event.type === "conversation-notice") return event.level === "info" ? undefined : event;
       if (event.type !== "conversation-event") return undefined;
       const { type } = event.event;
       if (type === "agent_start" || type === "agent_settled")

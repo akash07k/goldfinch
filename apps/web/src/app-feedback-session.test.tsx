@@ -209,6 +209,21 @@ it("retains a background provider warning and presents its error when focus retu
       "Automatic provider catalog refresh failed. Session: Renamed",
       "warning",
     );
+    vi.mocked(toastForeground).mockReturnValueOnce(false);
+    await act(async () =>
+      receive({
+        type: "conversation-notice",
+        sessionId: "other",
+        level: "warning",
+        message: "Automatic provider catalog refresh timed out.",
+      }),
+    );
+    vi.mocked(toastForeground).mockClear();
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(toastForeground).toHaveBeenCalledExactlyOnceWith(
+      "Automatic provider catalog refresh timed out. Session: Renamed",
+      "warning",
+    );
   } finally {
     await act(async () => root.unmount());
     container.remove();

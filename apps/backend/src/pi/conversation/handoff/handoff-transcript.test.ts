@@ -33,6 +33,16 @@ it("includes visible conversation text without images, tool results or private r
   });
 });
 
+it("keeps a branch summary after the messages that preceded it", async () => {
+  const { manager } = await fixture();
+  const start = manager.appendMessage({ role: "user", content: "Before", timestamp: 1 });
+  manager.branchWithSummary(start, "Branch notes");
+  manager.appendMessage({ role: "user", content: "After", timestamp: 2 });
+  expect(handoffTranscript(manager).text).toBe(
+    "user:\nBefore\n\nsummary of a branch this conversation came back from:\nBranch notes\n\nuser:\nAfter",
+  );
+});
+
 it("keeps the most recent text and reports truncation", async () => {
   const { manager } = await fixture();
   manager.appendMessage({ role: "user", content: "a".repeat(24_000), timestamp: 1 });

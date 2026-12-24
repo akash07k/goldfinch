@@ -33,6 +33,7 @@ import { onHistoryError } from "./feedback/foreground-history";
 import { toastForeground } from "./feedback/foreground-toast";
 import { BackgroundDiagnostics } from "./feedback/background-diagnostics";
 import { useDeferredErrorToast } from "./feedback/use-deferred-error-toast";
+import { useDeferredToast } from "./feedback/use-deferred-toast";
 import { FeedbackConnectionStatus } from "./feedback/feedback-connection-status";
 import { useDesktopFeedback } from "./feedback/use-desktop-feedback";
 import { useRemoteSounds } from "./feedback/use-remote-sounds";
@@ -64,6 +65,7 @@ function App() {
   const [sessionReferences] = useState(createSessionReferences);
   const [openQuestion, setOpenQuestion] = useState<{ sessionId: string; id: string } | null>(null);
   const { report: reportNotice } = useDeferredErrorToast();
+  const { report: reportWarning } = useDeferredToast("warning");
   const focusStartupComposer = useStartupComposerFocus();
   const [state, setState] = useState<FoundationStateEvent>();
   const [discovery, setDiscovery] = useState<SessionDiscovery>();
@@ -228,21 +230,16 @@ function App() {
           }
         }
         if (event.type === "conversation-notice") {
-          if (event.level === "error") {
+          if (event.level !== "info") {
             const label = sessionReferences.capture(event.sessionId);
             const contextual = () => `${event.message} Session: ${label()}`;
-            reportNotice(
+            const report = event.level === "error" ? reportNotice : reportWarning;
+            report(
               event.sessionId === feed.sessionId() ? event.message : contextual(),
               contextual,
               `${event.sessionId}\0${event.message}`,
             );
-          } else if (event.sessionId === feed.sessionId())
-            toastForeground(event.message, event.level);
-          else if (event.level === "warning")
-            toastForeground(
-              `${event.message} Session: ${sessionReferences.capture(event.sessionId)()}`,
-              "warning",
-            );
+          } else if (event.sessionId === feed.sessionId()) toastForeground(event.message, "info");
         }
         announcements.receive(event);
         if (!valid && event.type !== "conversation-state") return;
@@ -285,7 +282,7 @@ function App() {
       feed.cancel();
       unsubscribe();
     };
-  }, [announcements, reportNotice, sessionReferences, subscription, observeBackend]);
+  }, [announcements, reportNotice, reportWarning, sessionReferences, subscription, observeBackend]);
 
   async function saveLogging(debug: boolean) {
     const previous = state?.settings.logging.debug;

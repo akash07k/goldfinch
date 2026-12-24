@@ -103,6 +103,10 @@ it("reports selected activity and context, and repeats foreground speech or Toas
       expect((await press(field, { key: "F9" })).defaultPrevented).toBe(true);
       expect(notify).toHaveBeenLastCalledWith(latest);
     }
+    const select = dialog.appendChild(document.createElement("select"));
+    expect((await press(select, { key: "F9" })).defaultPrevented).toBe(true);
+    expect(notify).toHaveBeenLastCalledWith(latest);
+    expect((await press(select, { key: "F4" })).defaultPrevented).toBe(false);
     expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
   } finally {
     await act(async () => root.unmount());

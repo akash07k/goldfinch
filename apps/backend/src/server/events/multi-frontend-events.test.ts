@@ -171,6 +171,12 @@ it("keeps each frontend's conversation snapshots on its own selection", async ()
       historyNotice,
     );
     expect(views.project({ ...subscriber, controller: "client-c" }, historyNotice)).toBeUndefined();
+    const otherWarning = {
+      ...historyNotice,
+      sessionId: second.getSessionId(),
+      level: "warning" as const,
+    };
+    expect(views.project(subscriber, otherWarning)).toEqual(otherWarning);
     const toolError = {
       type: "conversation-event" as const,
       sessionId: second.getSessionId(),

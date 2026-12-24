@@ -4,10 +4,11 @@ import { toastForeground } from "./foreground-toast";
 type DeferredMessage = string | (() => string);
 const messageText = (message: DeferredMessage) =>
   typeof message === "string" ? message : message();
-const showToast = (message: string, type: "error" | "success", record: boolean) =>
+type ToastType = "error" | "success" | "warning";
+const showToast = (message: string, type: ToastType, record: boolean) =>
   record ? toastForeground(message, type) : toastForeground(message, type, false);
 
-export function useDeferredToast(type: "error" | "success", record = true) {
+export function useDeferredToast(type: ToastType, record = true) {
   const pending = useRef<{ key: string; message: DeferredMessage }[]>([]);
   const flush = useCallback(() => {
     while (pending.current.length) {

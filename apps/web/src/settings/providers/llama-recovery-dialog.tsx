@@ -132,8 +132,8 @@ function RecoveryContents() {
     } catch (failure) {
       if (alive.current && request === generation.current) {
         const message =
-          failure instanceof HttpError && failure.code === "shutting-down"
-            ? "Goldfinch is preparing to quit."
+          failure instanceof HttpError && failure.code
+            ? failure.message
             : "Cannot start the operation. Wait for any provider operation or check the router list.";
         setActionError(message);
         announceForeground(message);
