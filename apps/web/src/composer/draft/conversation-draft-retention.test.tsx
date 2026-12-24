@@ -83,7 +83,7 @@ it("keeps background attachments registered for Quit when selection is cleared",
   };
   vi.mocked(loadConversationSelection)
     .mockResolvedValueOnce(selection)
-    .mockResolvedValueOnce(selection)
+    .mockResolvedValueOnce(null)
     .mockResolvedValueOnce(null)
     .mockResolvedValueOnce(selection);
   vi.mocked(loadSessionVisits).mockResolvedValue([]);

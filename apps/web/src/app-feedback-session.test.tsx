@@ -40,6 +40,50 @@ it("does not flood Toasts when desktop status polling repeatedly fails", async (
   }
 });
 
+it("announces compaction and retries for the current session only", async () => {
+  let emit!: (event: ConversationEvent) => void;
+  vi.mocked(subscribeFoundation).mockImplementation((_state, connection, _error, conversation) => {
+    emit = conversation!;
+    connection("connected");
+    return () => {};
+  });
+  const notify = vi.fn();
+  const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  Object.defineProperty(document, "ariaNotify", { configurable: true, value: notify });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<App />));
+    await act(async () =>
+      emit({
+        type: "conversation-state",
+        session: {
+          sessionId: "session",
+          cwd: "C:\\project",
+          status: "ready",
+          idle: true,
+          entries: [],
+          inputs: [],
+          diagnostics: [],
+        },
+      }),
+    );
+    notify.mockClear();
+    const send = (sessionId: string, event: { type: string; [key: string]: unknown }) =>
+      act(async () => emit({ type: "conversation-event", sessionId, event }));
+    await send("old", { type: "compaction_start" });
+    await send("session", { type: "compaction_start" });
+    await send("session", { type: "auto_retry_start", attempt: 2, maxAttempts: 3 });
+    expect(notify.mock.calls).toEqual([["Compacting."], ["Retrying response, attempt 2 of 3."]]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    Reflect.deleteProperty(document, "ariaNotify");
+    focused.mockRestore();
+    vi.clearAllMocks();
+  }
+});
+
 it("places Notifications before draft recovery and the main toolbar", async () => {
   vi.mocked(subscribeFoundation).mockReturnValue(() => {});
   const container = document.body.appendChild(document.createElement("div"));

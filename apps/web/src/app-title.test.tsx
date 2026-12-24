@@ -122,6 +122,11 @@ it("keeps the document title aligned with the selected session", async () => {
     expect(document.title).toBe("Renamed — Goldfinch");
     expect(container.textContent).toContain("Session Renamed: Tool read failed.");
     expect(container.querySelector("h1")?.textContent).toBe("Renamed");
+    await act(async () =>
+      discovery({ type: "session-discovery-error", message: "Cannot refresh sessions." }),
+    );
+    expect(document.title).toBe("Renamed — Goldfinch");
+    expect(container.textContent).toContain("Session Renamed: Tool read failed.");
     const retained = session("one", "First message");
     if (retained.type !== "conversation-state" || !retained.session)
       throw new Error("Missing retained session");

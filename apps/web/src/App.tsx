@@ -66,6 +66,8 @@ function App() {
   const focusStartupComposer = useStartupComposerFocus();
   const [state, setState] = useState<FoundationStateEvent>();
   const [discovery, setDiscovery] = useState<SessionDiscovery>();
+  // The last successful discovery, so a failed refresh keeps the session list.
+  const [sessionList, setSessionList] = useState<SessionDiscovery>();
   const [discoveryError, setDiscoveryError] = useState("");
   const [conversation, setConversation] = useState<ConversationState>();
   const [messages, setMessages] = useState<TranscriptMessage[]>([]);
@@ -128,12 +130,12 @@ function App() {
   const session = conversation?.session;
   const sessionFile = session?.sessionFile && sessionPathKey(session.sessionFile);
   const discovered = useMemo(() => {
-    if (discovery?.type !== "session-discovery" || !sessionFile) return;
-    for (const directory of discovery.directories) {
+    if (sessionList?.type !== "session-discovery" || !sessionFile) return;
+    for (const directory of sessionList.directories) {
       const match = directory.sessions.find((item) => sessionPathKey(item.path) === sessionFile);
       if (match) return match;
     }
-  }, [discovery, sessionFile]);
+  }, [sessionList, sessionFile]);
   const firstPart = messages
     .find((message) => message.role === "user")
     ?.parts.find((part) => part.type === "text");
@@ -233,6 +235,15 @@ function App() {
           event.event.type === "agent_start"
         )
           setActivity("");
+        if (event.type === "conversation-event" && event.sessionId === feed.sessionId()) {
+          if (event.event.type === "compaction_start") announceForeground("Compacting.");
+          if (event.event.type === "auto_retry_start") {
+            const { attempt, maxAttempts } = event.event as Record<string, unknown>;
+            announceForeground(
+              `Retrying response, attempt ${String(attempt)} of ${String(maxAttempts)}.`,
+            );
+          }
+        }
         if (event.type === "conversation-notice") {
           if (event.level === "error") {
             const label = sessionReferences.capture(event.sessionId);
@@ -272,7 +283,10 @@ function App() {
       },
       () => invalidate("Received invalid conversation state."),
       (event) => {
-        sessionReferences.setDiscovery(event);
+        if (event.type === "session-discovery") {
+          sessionReferences.setDiscovery(event);
+          setSessionList(event);
+        }
         setDiscovery(event);
         setDiscoveryError("");
       },
@@ -433,7 +447,11 @@ function App() {
     <SessionReferencesProvider references={sessionReferences}>
       <ForegroundLiveRegion scope="root" />
       <h1>{session ? label : "Goldfinch"}</h1>
-      <NotificationArea connection={connection} conversation={conversation} discovery={discovery} />
+      <NotificationArea
+        connection={connection}
+        conversation={conversation}
+        discovery={sessionList}
+      />
       <LocalDraftRecovery />
       <Toolbar.Root aria-label="Main actions">
         <KeyboardShortcuts
@@ -518,7 +536,7 @@ function App() {
           questionPresentation={state?.settings.composer?.questionPresentation ?? "modal"}
           onQuestionDialogChange={setOpenQuestion}
           feedback={state?.settings.feedback}
-          discovery={discovery}
+          discovery={sessionList}
           background={conversation.background}
           navigation={state?.settings.navigation}
           onNavigation={updateNavigation}
@@ -564,7 +582,7 @@ function App() {
       {conversation?.session?.diagnostics.map((diagnostic, index) => (
         <p key={index}>{diagnostic.message}</p>
       ))}
-      <BackgroundDiagnostics sessions={conversation?.background} discovery={discovery} />
+      <BackgroundDiagnostics sessions={conversation?.background} discovery={sessionList} />
       {state && (
         <SessionDiscoveryWarnings
           discovery={discovery}

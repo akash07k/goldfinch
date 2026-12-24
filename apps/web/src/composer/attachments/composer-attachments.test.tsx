@@ -148,6 +148,25 @@ it("focuses the editor when the last attachment is removed while adding another"
   await act(async () => finish([]));
 });
 
+it("says why Ctrl+U does nothing while attachments are pending", async () => {
+  let finish!: (value: AttachmentFile[]) => void;
+  vi.mocked(chooseAttachments).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+  await render();
+  const editor = container?.querySelector("textarea");
+  if (!editor) throw new Error("Missing editor");
+  const pressCtrlU = () =>
+    act(async () =>
+      editor.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "u", ctrlKey: true, bubbles: true, cancelable: true }),
+      ),
+    );
+  await pressCtrlU();
+  await pressCtrlU();
+  expect(chooseAttachments).toHaveBeenCalledOnce();
+  expect(announceForeground).toHaveBeenLastCalledWith("Wait for attachments to finish.");
+  await act(async () => finish([]));
+});
+
 it("offers Ctrl+U, names removal, and sends an attachment-only follow-up", async () => {
   await render();
   const editor = container?.querySelector("textarea");
@@ -454,6 +473,17 @@ it("leaves plain text paste to the browser without reading native file paths", a
   await act(async () => editor.dispatchEvent(event));
   expect(event.defaultPrevented).toBe(false);
   expect(clipboardFiles).not.toHaveBeenCalled();
+});
+
+it("pastes only the text when its rendered picture accompanies it", async () => {
+  await render();
+  let event: Event | undefined;
+  await act(async () => {
+    event = paste([new File(["pixels"], "image.png", { type: "image/png" })], "A1\tB1");
+  });
+  expect(event?.defaultPrevented).toBe(false);
+  expect(clipboardFiles).not.toHaveBeenCalled();
+  expect(document.querySelectorAll('[aria-label^="Remove "]')).toHaveLength(0);
 });
 
 it("reports files that have no native path", async () => {

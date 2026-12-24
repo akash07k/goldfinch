@@ -78,7 +78,11 @@ it("focuses dismissal confirmation and restores focus when keeping an answer", a
     expect(document.activeElement).toBe(keep);
     const description = document.getElementById(keep.getAttribute("aria-describedby") ?? "");
     expect(description?.textContent).toContain("Dismiss it anyway?");
-    await act(async () => keep.click());
+    await act(async () =>
+      keep.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "c", altKey: true, bubbles: true, cancelable: true }),
+      ),
+    );
     expect(document.activeElement).toBe(button("Dismiss saved answer", answer));
     expect(dismissQuestionRecovery).not.toHaveBeenCalled();
   } finally {

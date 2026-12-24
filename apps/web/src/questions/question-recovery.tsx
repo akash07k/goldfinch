@@ -3,6 +3,7 @@ import { questionFormEntries, type QuestionRecoveryRecord } from "contracts";
 import { Button } from "@/components/ui/button";
 import { focusConversationWhenRemoved, focusWhenRemoved } from "../composer/focus-when-removed";
 import { announceForeground } from "../feedback/foreground-announcement";
+import { handleActionShortcut } from "../action-shortcuts";
 import { writeClipboardText } from "../platform/clipboard";
 import { captureRequestOwner } from "../platform/http";
 import { useSessionReferences } from "../sessions/session-references";
@@ -201,7 +202,12 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
           <summary>Review saved answers ({recovery.records.length})</summary>
           <p>These answers may already have reached the session. Review before using them.</p>
           {recovery.records.map((record, index) => (
-            <section key={identity(record)} ref={focusCheckWhenRemoved}>
+            <section
+              key={identity(record)}
+              ref={focusCheckWhenRemoved}
+              data-action-shortcuts
+              onKeyDown={(event) => handleActionShortcut(event.nativeEvent, event.currentTarget)}
+            >
               <h3>{record.form.message}</h3>
               <p>Session: {sessionName(record.sessionId)}</p>
               <p>
@@ -253,6 +259,7 @@ export function QuestionRecovery({ connected }: { connected: boolean }) {
                   <Button
                     ref={(button) => focusPending(button, record, "keep")}
                     type="button"
+                    aria-keyshortcuts="Alt+C"
                     disabled={busy}
                     aria-describedby={warningId}
                     onClick={() => {

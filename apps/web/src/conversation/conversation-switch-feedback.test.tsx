@@ -95,6 +95,11 @@ it("reports a created branch that cannot be opened once", async () => {
     "error",
   );
   expect(container.textContent).toContain("Cannot open destination");
+  // The source conversation still works, so no startup recovery actions apply to it.
+  expect(
+    [...container.querySelectorAll("button")].map((button) => button.textContent),
+  ).not.toContain("Retry");
+  expect(container.textContent).not.toContain("Start a different conversation");
 });
 
 it("does not release the source when a clear destination cannot be opened", async () => {

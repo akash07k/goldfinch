@@ -93,6 +93,7 @@ export function useComposerCompletion({
   const current = useRef<Snapshot>(undefined);
   const highlighted = useRef<number | undefined>(undefined);
   const serial = useRef(0);
+  const loadingPath = useRef<number>(undefined);
   const queued = useRef<{ sequence: number; value: string; label: string }>(undefined);
   const composing = useRef(false);
   const pathTrigger = useRef<PathTrigger & { scope: Snapshot["scope"] }>(undefined);
@@ -264,8 +265,10 @@ export function useComposerCompletion({
       }
       return valid;
     };
+    if (context.kind === "path") loadingPath.current = sequence;
     void loadCompletion(sessionId, context).then(
       ({ items, catalog, warnings }) => {
+        if (loadingPath.current === sequence) loadingPath.current = undefined;
         if (!stillCurrent()) return;
         const selection = queued.current?.sequence === sequence ? queued.current : undefined;
         queued.current = undefined;
@@ -330,6 +333,7 @@ export function useComposerCompletion({
         setSnapshot(next);
       },
       (failure: unknown) => {
+        if (loadingPath.current === sequence) loadingPath.current = undefined;
         if (stillCurrent()) {
           queued.current = undefined;
           const message = failure instanceof Error ? failure.message : "Cannot load suggestions.";
@@ -348,15 +352,15 @@ export function useComposerCompletion({
     (index = highlighted.current) => {
       const state = current.current;
       const node = editor.current;
-      if (
-        !state ||
-        !node ||
-        composing.current ||
-        !scope.current.enabled ||
-        scope.current !== state.scope ||
-        document.activeElement !== node
-      )
+      if (!node || composing.current || !scope.current.enabled || document.activeElement !== node)
         return false;
+      if (!state) {
+        // Enter or Tab must not send or leave the composer with an unfinished path.
+        if (loadingPath.current !== serial.current) return false;
+        announceForeground("Waiting for suggestions.");
+        return true;
+      }
+      if (scope.current !== state.scope) return false;
       if (state.pending) {
         if (state.pending === "transition") {
           announceForeground("Waiting for suggestions.");

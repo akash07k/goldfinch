@@ -26,7 +26,12 @@ export function ForegroundSequenceRecovery({ failed }: { failed: boolean }) {
               setUnavailable(false);
               toastForeground("Announcement history restored.", "success");
             },
-            () => setUnavailable(true),
+            (error: unknown) => {
+              setUnavailable(true);
+              const detail = error instanceof Error ? error.message : String(error);
+              // Recording this would need the history that just failed.
+              toastForeground(`Cannot restore announcement history: ${detail}`, "error", false);
+            },
           )
           .finally(() => setRetrying(false));
       }}

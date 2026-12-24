@@ -10,7 +10,7 @@ vi.mock("./composer-completion-source", () => ({ loadCompletion: vi.fn(), rankCo
 vi.mock("../../feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-function Fixture() {
+function Fixture({ onEnter }: { onEnter?: (handled: boolean) => void }) {
   const editor = useRef<HTMLTextAreaElement>(null);
   const completion = useComposerCompletion({
     editor,
@@ -20,7 +20,13 @@ function Fixture() {
   });
   return (
     <>
-      <textarea ref={editor} onInput={completion.refresh} />
+      <textarea
+        ref={editor}
+        onInput={completion.refresh}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") onEnter?.(completion.accept());
+        }}
+      />
       {completion.error && <p>Cannot load suggestions: {completion.error}</p>}
       {completion.warning && <p>{completion.warning}</p>}
       {completion.items.map((item) => (
@@ -31,6 +37,34 @@ function Fixture() {
 }
 
 afterEach(() => vi.resetAllMocks());
+
+it.each([
+  { text: "@rea", handled: true },
+  { text: "ordinary text", handled: false },
+])("keeps Enter while the first path suggestions load, text=$text", async ({ text, handled }) => {
+  vi.mocked(loadCompletion).mockReturnValue(new Promise(() => {}));
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const onEnter = vi.fn();
+  try {
+    await act(async () => root.render(<Fixture onEnter={onEnter} />));
+    const editor = container.querySelector("textarea")!;
+    await act(async () => {
+      editor.focus();
+      editor.value = text;
+      editor.setSelectionRange(text.length, text.length);
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () =>
+      editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+    );
+    expect(onEnter).toHaveBeenCalledExactlyOnceWith(handled);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
 
 it.each([true, false])("only reports a current completion failure, current=%s", async (current) => {
   let reject!: (error: Error) => void;

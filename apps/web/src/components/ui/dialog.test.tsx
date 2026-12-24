@@ -211,8 +211,11 @@ it("routes action shortcuts only to an enabled, unambiguous action in the active
     expect((await press(target, "b", { keyCode: 229 })).defaultPrevented).toBe(false);
     expect((await press(target, "b", { repeat: true })).defaultPrevented).toBe(true);
     expect(browse).not.toHaveBeenCalled();
-    expect((await press(target, "b")).defaultPrevented).toBe(true);
+    button("Cancel").focus();
+    expect((await press(button("Cancel"), "b")).defaultPrevented).toBe(true);
     expect(browse).toHaveBeenCalledOnce();
+    // The action button takes focus, so disabling the starting field cannot drop it.
+    expect(document.activeElement).toBe(target);
     expect((await press(target, "s")).defaultPrevented).toBe(false);
     expect(start).not.toHaveBeenCalled();
     await act(async () => button("Open child").click());

@@ -9,6 +9,7 @@ export function ConversationStartupRecovery({
   loading,
   error,
   failed,
+  working,
   canRetry,
   onRestore,
   onStartNew,
@@ -19,6 +20,7 @@ export function ConversationStartupRecovery({
   loading: boolean;
   error: string;
   failed: boolean;
+  working: boolean;
   canRetry: boolean;
   onRestore: () => void;
   onStartNew: () => void;
@@ -30,24 +32,28 @@ export function ConversationStartupRecovery({
       {error && (
         <div>
           <p>{error}</p>
-          <Button
-            ref={focusConversationWhenRemoved}
-            id={connected && !loading ? "session-connection-recovery" : undefined}
-            type="button"
-            disabled={!connected || loading}
-            onClick={onRestore}
-          >
-            Retry
-          </Button>
-          <p>Saved local drafts remain available under Review saved local drafts.</p>
-          <Button
-            ref={focusConversationWhenRemoved}
-            type="button"
-            disabled={!connected || loading}
-            onClick={onStartNew}
-          >
-            Start a different conversation
-          </Button>
+          {!working && (
+            <>
+              <Button
+                ref={focusConversationWhenRemoved}
+                id={connected && !loading ? "session-connection-recovery" : undefined}
+                type="button"
+                disabled={!connected || loading}
+                onClick={onRestore}
+              >
+                Retry
+              </Button>
+              <p>Saved local drafts remain available under Review saved local drafts.</p>
+              <Button
+                ref={focusConversationWhenRemoved}
+                type="button"
+                disabled={!connected || loading}
+                onClick={onStartNew}
+              >
+                Start a different conversation
+              </Button>
+            </>
+          )}
         </div>
       )}
       {failed && (

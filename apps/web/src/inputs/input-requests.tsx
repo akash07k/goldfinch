@@ -221,7 +221,6 @@ export function InputRequests({
   const [dismissedForms, setDismissedForms] = useState<ReadonlySet<string>>(() => new Set());
   const keepFocus = useRetryFocus(() => document.getElementById("conversation-draft"));
   const { report: reportAnswerFailure } = useDeferredErrorToast();
-  const activeSession = useRef(session?.sessionId);
   const [openQuestion, setOpenQuestion] = useState<string>();
   const [showList, setShowList] = useState(false);
   const [returnToList, setReturnToList] = useState(false);
@@ -405,7 +404,6 @@ export function InputRequests({
   }, []);
 
   useEffect(() => {
-    activeSession.current = session?.sessionId;
     const pending = new Set([
       ...(session?.inputs.map((input) => input.id) ?? []),
       ...(background?.flatMap((item) => item.inputs.map((input) => input.id)) ?? []),
@@ -563,11 +561,7 @@ export function InputRequests({
               );
             else deferredFormNotices.current.delete(request.id);
           }}
-          onAnswerFailure={(message) => {
-            // Once the form is off screen, its own alert cannot report the failure.
-            if (activeSession.current !== request.sessionId)
-              reportAnswerFailure(message, message, request.id);
-          }}
+          onAnswerFailure={(message) => reportAnswerFailure(message, message, request.id)}
           keepFocus={keepFocus}
           onDismiss={() => {
             returnFocus.current = null;

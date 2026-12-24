@@ -52,6 +52,11 @@ export function QuestionFormRequestView({
   const [dismissible, setDismissible] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const inFlight = useRef(false);
+  const onScreen = useRef(false);
+
+  useLayoutEffect(() => {
+    onScreen.current = foreground && (presentation === "inline" ? Boolean(inlineTarget) : open);
+  });
 
   useLayoutEffect(() => {
     if (!foreground || presentation !== "inline" || !inlineTarget) return;
@@ -83,7 +88,8 @@ export function QuestionFormRequestView({
     } catch (failure) {
       const message = failure instanceof Error ? failure.message : "Cannot answer the question.";
       setError({ message });
-      onAnswerFailure(message);
+      // Off screen, the form's own alert cannot report the failure.
+      if (!onScreen.current) onAnswerFailure(message);
     } finally {
       setAnswering(false);
       inFlight.current = false;

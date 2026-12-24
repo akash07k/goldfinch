@@ -421,6 +421,7 @@ export function ConversationView({
         loading={loading}
         error={error}
         failed={session?.status === "failed"}
+        working={usable && session?.status === "ready"}
         canRetry={Boolean(
           canSwitch &&
           selection &&

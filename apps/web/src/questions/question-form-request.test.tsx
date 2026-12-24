@@ -62,7 +62,8 @@ it("retries an uncertain submission with the exact same identity and answer", as
       ),
     );
     await act(async () => button("Submit answers").click());
-    expect(onFailure).toHaveBeenCalledWith("Connection lost");
+    // The form is on screen, so its own alert reports the failure.
+    expect(onFailure).not.toHaveBeenCalled();
     expect(target.textContent).toContain("The submission outcome may be unknown.");
     expect(unavailable(button("Submit answers"))).toBe(true);
     await act(async () => button("Retry submission").click());
@@ -79,6 +80,69 @@ it("retries an uncertain submission with the exact same identity and answer", as
     await act(async () => root.unmount());
     container.remove();
     target.remove();
+  }
+});
+
+it("reports a failure that arrives after the form leaves the screen", async () => {
+  const request = validateQuestionFormRequest({
+    method: "question-form",
+    id: "request",
+    sessionId: "session",
+    toolCallId: "tool",
+    form: {
+      message: "Choose",
+      requestedSchema: { fieldOrder: ["note"], properties: { note: { type: "string" } } },
+    },
+  });
+  let reject!: (failure: Error) => void;
+  vi.mocked(submitQuestionForm).mockReturnValue(
+    new Promise((_, fail) => {
+      reject = fail;
+    }),
+  );
+  const onFailure = vi.fn();
+  const container = document.body.appendChild(document.createElement("div"));
+  const target = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const render = (presentation: "modal" | "inline") =>
+    root.render(
+      <QuestionFormRequestView
+        request={request}
+        foreground
+        connected
+        presentation={presentation}
+        inlineTarget={target}
+        open={false}
+        returnFocus={createRef<HTMLElement>()}
+        onHeading={() => {}}
+        onClose={() => {}}
+        onAnswerStart={() => {}}
+        onAnswerOutcome={() => {}}
+        onAnswerFailure={onFailure}
+        onDismiss={() => {}}
+        keepFocus={() => {}}
+      />,
+    );
+  try {
+    await act(async () => render("inline"));
+    await act(async () =>
+      [...target.querySelectorAll("button")]
+        .find((item) => item.textContent === "Submit answers")
+        ?.click(),
+    );
+    await act(async () =>
+      [...target.querySelectorAll("button")]
+        .find((item) => item.textContent === "Submit with skips")
+        ?.click(),
+    );
+    await act(async () => render("modal"));
+    await act(async () => reject(new Error("Connection lost")));
+    expect(onFailure).toHaveBeenCalledExactlyOnceWith("Connection lost");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    target.remove();
+    vi.resetAllMocks();
   }
 });
 

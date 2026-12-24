@@ -13,7 +13,10 @@ vi.mock("./foreground-sequence", () => ({
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 it("keeps the retry available after failure and restores focus after recovery", async () => {
-  mocks.initialize.mockRejectedValueOnce(new Error("not ready")).mockResolvedValueOnce(undefined);
+  mocks.initialize
+    .mockRejectedValueOnce(new Error("not ready"))
+    .mockRejectedValueOnce(new Error("not ready"))
+    .mockResolvedValueOnce(undefined);
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -31,7 +34,9 @@ it("keeps the retry available after failure and restores focus after recovery", 
     retry.focus();
     await act(async () => retry.click());
     expect(container.textContent).toContain("Retry announcement history");
-    expect(mocks.toast).not.toHaveBeenCalled();
+    await act(async () => retry.click());
+    const failure = ["Cannot restore announcement history: not ready", "error", false];
+    expect(mocks.toast.mock.calls).toEqual([failure, failure]);
     await act(async () => retry.click());
     expect(container.textContent).not.toContain("Retry announcement history");
     expect(document.activeElement?.id).toBe("notifications-trigger");

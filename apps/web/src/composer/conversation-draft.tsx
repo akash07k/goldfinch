@@ -526,8 +526,15 @@ export function ConversationDraft({
           onPaste={(event) => {
             if (!editable || isQuitDraftPaused() || isSwitchPaused()) return;
             const files = Array.from(event.clipboardData.files);
-            if (files.length || Array.from(event.clipboardData.types).includes("Files"))
-              attachments.paste(files);
+            const types = Array.from(event.clipboardData.types);
+            // Spreadsheets and other rich sources add a picture of the copied text.
+            if (
+              types.includes("text/plain") &&
+              files.length === 1 &&
+              files[0]?.name === "image.png"
+            )
+              return;
+            if (files.length || types.includes("Files")) attachments.paste(files);
           }}
           onSend={() => void send()}
         />

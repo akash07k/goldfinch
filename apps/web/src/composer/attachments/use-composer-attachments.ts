@@ -105,7 +105,10 @@ export function useComposerAttachments({
     });
   }, []);
   const pick = useCallback(() => {
-    if (pending.current.size) return;
+    if (pending.current.size) {
+      announceForeground("Wait for attachments to finish.");
+      return;
+    }
     setPicking(true);
     setError("");
     setWarning("");
