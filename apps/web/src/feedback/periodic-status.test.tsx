@@ -5,7 +5,12 @@ import { expect, it, vi } from "vite-plus/test";
 import type { ConversationState } from "contracts";
 import { SessionStatus } from "../sessions/presentation/session-status";
 import { InputRequests } from "../inputs/input-requests";
-import { nextProgressMessage } from "../sessions/presentation/progress-messages";
+import {
+  elapsedMessage,
+  nextProgressMessage,
+  type ProgressBags,
+} from "../sessions/presentation/progress-messages";
+import { plain } from "../sessions/presentation/progress-themes-mood";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -329,11 +334,21 @@ it("presents the active extension's working and status text without live regions
   }
 });
 
-it("plays every progress message before repeating one", () => {
-  const bag: string[] = [];
-  const drawn = Array.from({ length: 100 }, () => nextProgressMessage(bag));
-  expect(new Set(drawn).size).toBe(100);
-  expect(drawn).toContain(nextProgressMessage(bag));
+it("plays every progress message of a style before repeating one", () => {
+  const bags: ProgressBags = {};
+  const draw = (style: "mixed" | "plain", count: number) =>
+    Array.from({ length: count }, () => nextProgressMessage(bags, style));
+  expect(new Set(draw("mixed", 500)).size).toBe(500);
+  const drawn = draw("plain", 50);
+  expect(new Set(drawn)).toEqual(new Set(plain.messages));
+  expect(drawn).toContain(nextProgressMessage(bags, "plain"));
+});
+
+it("keeps elapsed lines in the chosen style", () => {
+  expect(elapsedMessage(1, "space")).toContain("1 minute");
+  expect(elapsedMessage(4, "space")).toBe(
+    elapsedMessage(1, "space").replace("1 minute", "4 minutes"),
+  );
 });
 
 it("reports each elapsed minute once, only for work seen starting", async () => {

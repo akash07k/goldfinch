@@ -368,9 +368,10 @@ export function SettingsDialog({
             >
               <h2 id="feedback-settings-heading">Speech and sound</h2>
               <p>
-                Defaults: speech and sound on, except tool speech; periodic status every 5 seconds,
-                timed input countdown on with warnings at 60 and 10 seconds, generation sound on and
-                starting every 2 seconds, sound first, and the Finch theme.
+                Defaults: speech and sound on, except tool speech; periodic status every 5 seconds
+                with mixed working messages, timed input countdown on with warnings at 60 and 10
+                seconds, generation sound on and starting every 2 seconds, sound first, and the
+                Finch theme.
               </p>
               {themeError && <p>Sound themes: {themeError}</p>}
               <FeedbackFields

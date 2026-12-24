@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { maxGenerationSoundPauseMs } from "contracts";
+import { maxGenerationSoundPauseMs, type WorkingMessageStyle } from "contracts";
 import type { FeedbackDraft, FeedbackErrors } from "./feedback-draft";
 import { useSoundPreview } from "./use-sound-preview";
 
@@ -42,6 +42,20 @@ const eventSounds = {
 } as const;
 const selectClass =
   "w-full rounded-md border border-input bg-transparent px-3 py-2 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
+const workingStyleLabels: Record<WorkingMessageStyle, string> = {
+  mixed: "Mixed (all styles)",
+  finch: "Finch",
+  energetic: "Energetic",
+  witty: "Witty",
+  calm: "Calm",
+  space: "Space",
+  kitchen: "Kitchen",
+  detective: "Detective",
+  romantic: "Romantic",
+  mischievous: "Mischievous",
+  plain: "Plain",
+};
+const workingStyles = Object.keys(workingStyleLabels) as WorkingMessageStyle[];
 
 export function FeedbackFields({
   value,
@@ -145,6 +159,27 @@ export function FeedbackFields({
             {errors.periodicIntervalSeconds}
           </FieldDescription>
         )}
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="working-message-style">Working message style</FieldLabel>
+        <NativeSelect
+          id="working-message-style"
+          className={selectClass}
+          value={value.workingMessageStyle}
+          disabled={disabled}
+          onChange={(event) => {
+            const workingMessageStyle = workingStyles.find(
+              (style) => style === event.currentTarget.value,
+            );
+            if (workingMessageStyle) onChange({ ...value, workingMessageStyle });
+          }}
+        >
+          {workingStyles.map((style) => (
+            <option key={style} value={style}>
+              {workingStyleLabels[style]}
+            </option>
+          ))}
+        </NativeSelect>
       </Field>
       <Field orientation="horizontal">
         <input

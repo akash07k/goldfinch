@@ -12,7 +12,7 @@ import {
   type ForegroundDetails,
 } from "../../feedback/foreground-history";
 import { modalOpen } from "../session-shortcuts";
-import { elapsedMessage, nextProgressMessage } from "./progress-messages";
+import { elapsedMessage, nextProgressMessage, type ProgressBags } from "./progress-messages";
 import { useTypingSound } from "../../feedback/use-typing-sound";
 import { useRemoteGenerationSound } from "../../feedback/use-remote-sounds";
 import type { RemoteSoundPlayer } from "../../feedback/remote-sounds";
@@ -143,6 +143,7 @@ export function SessionStatus({
   const {
     periodicStatus,
     periodicIntervalSeconds,
+    workingMessageStyle,
     typingSound,
     soundTheme,
     generationSoundPauseMs,
@@ -190,7 +191,7 @@ export function SessionStatus({
       invalidateFocus();
     };
   }, []);
-  const progressBag = useRef<string[]>([]);
+  const progressBags = useRef<ProgressBags>({});
   const run = useRef<{
     sessionId?: string;
     working: boolean;
@@ -267,8 +268,8 @@ export function SessionStatus({
               message = current.extensionUI.workingMessage;
             } else if (minutes > run.current.minutes) {
               run.current.minutes = minutes;
-              message = elapsedMessage(minutes);
-            } else message = nextProgressMessage(progressBag.current);
+              message = elapsedMessage(minutes, workingMessageStyle);
+            } else message = nextProgressMessage(progressBags.current, workingMessageStyle);
           } else {
             message = activity === "waiting" ? "Waiting for input." : `Session ${activity}.`;
           }
@@ -293,7 +294,7 @@ export function SessionStatus({
       window.removeEventListener("blur", syncTimer);
       document.removeEventListener("visibilitychange", syncTimer);
     };
-  }, [connected, sessionId, working, periodicStatus, periodicIntervalSeconds]);
+  }, [connected, sessionId, working, periodicStatus, periodicIntervalSeconds, workingMessageStyle]);
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (

@@ -643,6 +643,11 @@ full minute reports the elapsed time. In Settings under Speech and sound, turn
 off **Periodic status announcements** to stop this, or change **Periodic status
 interval (seconds)**. It is on by default, every 5 seconds.
 
+**Working message style** picks the personality of these messages: Finch,
+Energetic, Witty, Calm, Space, Kitchen, Detective, Romantic, Mischievous or
+Plain, with 50 messages each. The default, **Mixed (all styles)**, draws from all
+of them.
+
 When `ariaNotify` is unavailable, Goldfinch uses a live region for foreground
 announcements and repeats. Local desktop conversation feedback can still use
 native speech.

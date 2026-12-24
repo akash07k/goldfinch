@@ -244,6 +244,7 @@ export type {
   QuestionPresentation,
   ReadingSettings,
   Settings,
+  WorkingMessageStyle,
 } from "./settings/settings.js";
 export {
   sessionDiscoverySchema,

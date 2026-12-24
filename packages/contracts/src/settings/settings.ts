@@ -57,6 +57,19 @@ export const feedbackSettingsSchema = Type.Partial(
     events: feedbackEventsSchema,
     periodicStatus: Type.Boolean(),
     periodicIntervalSeconds: Type.Number({ exclusiveMinimum: 0 }),
+    workingMessageStyle: Type.Union([
+      Type.Literal("mixed"),
+      Type.Literal("finch"),
+      Type.Literal("energetic"),
+      Type.Literal("witty"),
+      Type.Literal("calm"),
+      Type.Literal("space"),
+      Type.Literal("kitchen"),
+      Type.Literal("detective"),
+      Type.Literal("romantic"),
+      Type.Literal("mischievous"),
+      Type.Literal("plain"),
+    ]),
     typingSound: Type.Boolean(),
     generationSoundPauseMs: Type.Integer({ minimum: 0, maximum: maxGenerationSoundPauseMs }),
     inputCountdown: Type.Boolean(),
@@ -70,6 +83,7 @@ export const feedbackSettingsSchema = Type.Partial(
   { additionalProperties: false },
 );
 export type FeedbackSettings = Static<typeof feedbackSettingsSchema>;
+export type WorkingMessageStyle = NonNullable<FeedbackSettings["workingMessageStyle"]>;
 
 const accessibilityActionSchema = Type.Union([
   Type.Object(
@@ -125,6 +139,7 @@ export const defaultFeedbackSettings = {
   },
   periodicStatus: true,
   periodicIntervalSeconds: 5,
+  workingMessageStyle: "mixed",
   typingSound: true,
   generationSoundPauseMs: undefined as number | undefined,
   inputCountdown: true,
