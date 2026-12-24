@@ -130,6 +130,7 @@ export function InputDialog({
       }}
     >
       <DialogContent
+        data-input-request-session={request.sessionId}
         initialFocus={title}
         showCloseButton={false}
         onFocusCapture={(event) => {

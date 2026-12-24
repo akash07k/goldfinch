@@ -658,7 +658,8 @@ full minute reports the elapsed time. In Settings under Speech and sound, turn
 off **Periodic status announcements** to stop this, or change **Periodic status
 interval (seconds)**. It is on by default, every 5 seconds. With an interval of
 a minute or more, each announcement gives the elapsed time followed by a
-progress message.
+progress message. "Waiting for input." is not repeated while focus is in the
+input dialog, or in the only pending question.
 
 **Working message style** picks the personality of these messages: Finch,
 Energetic, Witty, Calm, Space, Kitchen, Detective, Romantic, Mischievous or
@@ -1269,9 +1270,11 @@ With the `portable` marker present, Goldfinch stores `settings.toml` and
 portable marker, the runtime uses the local app-data directory for
 `dev.goldfinch.desktop`; this does not provide an installer.
 
-Each run has a directory under `logs` with `native.log` and, once backend
-logging starts, `backend.log`. The application retains the current owned run and up to
-nine previous owned runs. Use the Open logs control to find the directory.
+Each run that starts the local backend has a directory under `logs` with
+`native.log` and, once backend logging starts, `backend.log`. A desktop run in
+Remote mode writes no local log. The application retains the current owned run
+and up to nine previous owned runs. Use the Open logs control to find the
+directory.
 Settings, under **Logging and files**, has **Enable debug logging**, **Open
 logs**, and **Open settings file**. Manual edits to settings take effect after a full Quit and
 relaunch, not a tray hide. An externally changed settings file is reported

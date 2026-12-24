@@ -249,12 +249,17 @@ export function SessionStatus({
                 }
               : undefined;
           const activeQuestion = question ?? focusedQuestion;
+          const inInputRequest =
+            document.activeElement
+              ?.closest("[data-input-request-session]")
+              ?.getAttribute("data-input-request-session") === current.sessionId;
           if (
             activity === "waiting" &&
-            activeQuestion?.sessionId === current.sessionId &&
-            current.inputs.length === 0 &&
-            current.questions?.length === 1 &&
-            current.questions[0]?.id === activeQuestion.id
+            (inInputRequest ||
+              (activeQuestion?.sessionId === current.sessionId &&
+                current.inputs.length === 0 &&
+                current.questions?.length === 1 &&
+                current.questions[0]?.id === activeQuestion.id))
           ) {
             schedule(interval);
             return;

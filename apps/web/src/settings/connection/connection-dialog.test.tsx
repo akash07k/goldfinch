@@ -278,6 +278,9 @@ it("edits and removes a saved connection without changing the active backend", a
     expect(localStorage.getItem("goldfinch.desktop.connection")).toContain("Home server");
     await click("Remove connection");
     expect(document.body.textContent).toContain("Home server will be removed");
+    await click("Keep connection");
+    expect(document.activeElement).toBe(button("Remove connection"));
+    await click("Remove connection");
     await click("Remove connection");
     expect(JSON.parse(localStorage.getItem("goldfinch.desktop.connection")!)).toEqual({
       mode: "local",
@@ -342,6 +345,11 @@ it("asks before Cancel editing discards, and returns to the connection list", as
     expect((document.querySelector("#connection-name") as HTMLInputElement).value).toBe(
       "Unfinished",
     );
+    expect(document.activeElement).toBe(button("Cancel editing"));
+    await act(async () => document.getElementById("connection-address")?.focus());
+    await escape();
+    await click("Keep editing");
+    expect(document.activeElement).toBe(document.getElementById("connection-address"));
     await click("Cancel editing");
     await click("Discard changes");
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();

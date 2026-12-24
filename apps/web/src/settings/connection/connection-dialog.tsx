@@ -93,6 +93,8 @@ export function ConnectionDialog() {
   const selection = useRef<HTMLSelectElement>(null);
   const wasEditing = useRef(false);
   const wasWarning = useRef(false);
+  // The confirmation replaces the dialog body, so the opener is found again by id.
+  const returnTo = useRef("");
   const keepFocus = useRetryFocus(() => selection.current);
   const quitPaused = useSyncExternalStore(subscribeQuitDraft, isQuitDraftPaused, isQuitDraftPaused);
   const titleId = useId();
@@ -116,7 +118,11 @@ export function ConnectionDialog() {
   }, [busy]);
   useLayoutEffect(() => {
     if (warning || discard || removing) {
+      if (removing) returnTo.current = "connection-remove";
       cancel.current?.focus();
+    } else if (wasWarning.current && document.getElementById(returnTo.current)) {
+      document.getElementById(returnTo.current)?.focus();
+      returnTo.current = "";
     } else if (editing) {
       nameInput.current?.focus();
     } else if (wasEditing.current || wasWarning.current) {
@@ -178,19 +184,24 @@ export function ConnectionDialog() {
     setWarning(undefined);
   }
 
-  function close() {
+  function close(opener = document.activeElement?.id ?? "") {
     if (busy) return;
     if (warning) return cancelSwitch();
     if (quitPaused) return;
     if (discard) return setDiscard(undefined);
     if (removing) return setRemoving(false);
-    if (dirty) return setDiscard("close");
+    if (dirty) return confirmDiscard("close", opener);
     setEditing(undefined);
     setOpen(false);
   }
 
-  function stopEditing() {
-    if (dirty) return setDiscard("editing");
+  function confirmDiscard(kind: "close" | "editing", opener: string) {
+    returnTo.current = opener;
+    setDiscard(kind);
+  }
+
+  function stopEditing(opener: string) {
+    if (dirty) return confirmDiscard("editing", opener);
     setEditing(undefined);
     setError("");
   }
@@ -369,6 +380,7 @@ export function ConnectionDialog() {
                 type="button"
                 variant="outline"
                 onClick={() => {
+                  returnTo.current = "";
                   if (removing) return remove();
                   setDiscard(undefined);
                   setEditing(undefined);
@@ -518,10 +530,11 @@ export function ConnectionDialog() {
                   {editing ? (
                     <DialogFooter>
                       <Button
+                        id="connection-cancel-editing"
                         type="button"
                         variant="outline"
                         aria-keyshortcuts="Alt+C"
-                        onClick={stopEditing}
+                        onClick={(event) => stopEditing(event.currentTarget.id)}
                       >
                         Cancel editing
                       </Button>
@@ -564,6 +577,7 @@ export function ConnectionDialog() {
                         Edit connection
                       </Button>
                       <Button
+                        id="connection-remove"
                         type="button"
                         variant="outline"
                         disabled={busy || quitPaused || !entry}
@@ -587,10 +601,11 @@ export function ConnectionDialog() {
               )}
               <DialogFooter>
                 <Button
+                  id="connection-close"
                   type="button"
                   variant="outline"
                   disabled={busy || quitPaused}
-                  onClick={close}
+                  onClick={(event) => close(event.currentTarget.id)}
                 >
                   Close
                 </Button>

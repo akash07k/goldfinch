@@ -211,7 +211,7 @@ export function PackageManagerDialog({
                   onKeyDown={(event) => pressOnEnter(event, install.current)}
                 />
                 <FieldDescription id="package-source-description">
-                  Use a Pi npm, Git, or local source.
+                  Enter npm:name, a Git URL, or a local file or folder path.
                 </FieldDescription>
                 <Button
                   ref={install}
