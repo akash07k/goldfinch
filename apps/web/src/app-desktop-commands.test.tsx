@@ -254,7 +254,7 @@ it("copies the last assistant text and retains the command on failure", async ()
     writeText.mockRejectedValueOnce(new Error("Clipboard unavailable"));
     await submit("/copy");
     expect(editor.value).toBe("/copy");
-    expect(container.textContent).toContain("Clipboard unavailable");
+    expect(container.textContent).not.toContain("Cannot send");
     const recovery = document.querySelector<HTMLTextAreaElement>("#copy-recovery-text");
     expect(recovery?.value).toBe("Assistant reply");
     const close = document.querySelector<HTMLButtonElement>("[data-slot=dialog-close]");

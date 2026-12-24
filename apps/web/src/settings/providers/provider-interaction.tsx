@@ -99,7 +99,7 @@ export function ProviderPrompt({
             event.preventDefault();
             if (busy) return;
             if (required && !value.trim()) {
-              const message = "API key is required.";
+              const message = "This field is required.";
               setError(message);
               // Focusing the already focused input would not read the error.
               if (document.activeElement === input.current) announceForeground(message);

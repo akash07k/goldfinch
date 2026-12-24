@@ -20,7 +20,9 @@ it("reports storage failure, retains the latest text, and retries it", async () 
   const writer = createLocalDraftWriter("", save, report);
   writer.update("first");
   writer.update("latest");
-  expect(report).toHaveBeenLastCalledWith({ status: "failed", message: "Storage full" });
+  expect(report.mock.calls).toEqual([[{ status: "failed", message: "Storage full" }]]);
+  writer.retry();
+  expect(report).toHaveBeenCalledTimes(2);
   await expect(writer.flush()).rejects.toThrow("Storage full");
   save.mockImplementation(() => {});
   writer.retry();

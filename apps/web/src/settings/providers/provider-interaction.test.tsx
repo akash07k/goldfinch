@@ -208,9 +208,9 @@ it("focuses a required key and lets the user show it without accepting blank inp
     expect(input.getAttribute("aria-describedby")).toBe(
       "sign-in-instructions provider-answer-error",
     );
-    expect(container.textContent).toContain("API key is required");
+    expect(container.textContent).toContain("This field is required");
     expect(document.activeElement).toBe(input);
-    expect(announceForeground).toHaveBeenCalledWith("API key is required.");
+    expect(announceForeground).toHaveBeenCalledWith("This field is required.");
   } finally {
     await act(async () => root.unmount());
     container.remove();

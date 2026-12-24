@@ -300,8 +300,9 @@ export function SettingsDialog({
             {!available && <p>Reconnect before saving settings.</p>}
             {draft.failure && (
               <p>
-                {draft.failure} Unsaved:{" "}
-                {draft.dirty.map((section) => draft.labels[section]).join(", ")}.
+                {draft.failure}
+                {draft.dirty.length > 0 &&
+                  ` Unsaved: ${draft.dirty.map((section) => draft.labels[section]).join(", ")}.`}
               </p>
             )}
             {draft.warning && <p>{draft.warning}</p>}

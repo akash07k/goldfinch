@@ -514,7 +514,10 @@ export function ConnectionDialog() {
                         type="button"
                         variant="outline"
                         aria-keyshortcuts="Alt+C"
-                        onClick={() => setEditing(undefined)}
+                        onClick={() => {
+                          setEditing(undefined);
+                          setError("");
+                        }}
                       >
                         Cancel editing
                       </Button>
@@ -536,6 +539,7 @@ export function ConnectionDialog() {
                         onClick={() => {
                           setName("");
                           setEndpoint("");
+                          setError("");
                           setEditing("add");
                         }}
                       >
@@ -549,6 +553,7 @@ export function ConnectionDialog() {
                           if (!entry) return;
                           setName(entry.name);
                           setEndpoint(entry.endpoint);
+                          setError("");
                           setEditing("edit");
                         }}
                       >

@@ -180,8 +180,10 @@ export function SystemPromptDialog({
     const action = confirm;
     setConfirm(undefined);
     if (action === "close") setOpen(false);
-    else if (action === "revert") setDraft(state.content ?? "");
-    else if (action === "reload") select(selection(state), "Prompt file reloaded.");
+    else if (action === "revert") {
+      setDraft(state.content ?? "");
+      announceForeground("Draft reverted.");
+    } else if (action === "reload") select(selection(state), "Prompt file reloaded.");
     else if (action === "remove") void change("remove");
   }
 

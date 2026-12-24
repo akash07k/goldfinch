@@ -54,7 +54,8 @@ export function UpdateSettings({
   function reportFailure(action: "check" | "download" | "install", error: unknown) {
     const detail =
       error instanceof Error ? error.message : typeof error === "string" ? error : "Unknown error.";
-    const nextMessage = `Cannot ${action} update: ${detail}`;
+    const attempted = action === "check" ? "check for updates" : `${action} update`;
+    const nextMessage = `Cannot ${attempted}: ${detail}`;
     setMessage(nextMessage);
     toastForeground(nextMessage, "error", false);
   }

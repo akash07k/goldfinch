@@ -18,12 +18,14 @@ export function createLocalDraftWriter(
   let failure: string | undefined;
   let blocked = initiallyBlocked;
 
-  function write() {
+  function write(retried = false) {
     try {
       save(desired);
     } catch (error) {
-      failure = error instanceof Error ? error.message : String(error);
-      report({ status: "failed", message: failure });
+      const message = error instanceof Error ? error.message : String(error);
+      // Typing while saves keep failing must not repeat the warning.
+      if (retried || message !== failure) report({ status: "failed", message });
+      failure = message;
       return;
     }
     failure = undefined;
@@ -38,7 +40,7 @@ export function createLocalDraftWriter(
     },
     retry() {
       if (failure === undefined) return false;
-      write();
+      write(true);
       return failure === undefined;
     },
     isPaused: () => blocked,

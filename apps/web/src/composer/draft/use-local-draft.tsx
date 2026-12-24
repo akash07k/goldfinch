@@ -77,6 +77,7 @@ export function useLocalDraft(
       setLoadFailed(false);
       setStatus({ status: "saved" });
       editor.current?.focus();
+      announceForeground(restored ? "Saved draft loaded." : "No saved draft found.");
     } catch (failure) {
       setStatus({
         status: "failed",

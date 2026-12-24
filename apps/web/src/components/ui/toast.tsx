@@ -186,9 +186,15 @@ function ToastList() {
   ));
 }
 
-function Toaster({ children, toastManager = toast, ...props }: ToastPrimitive.Provider.Props) {
+function Toaster({
+  children,
+  toastManager = toast,
+  // Toasts beyond the limit are inert, so screen readers never announce them.
+  limit = 10,
+  ...props
+}: ToastPrimitive.Provider.Props) {
   return (
-    <ToastProvider toastManager={toastManager} {...props}>
+    <ToastProvider toastManager={toastManager} limit={limit} {...props}>
       {children}
       <ToastPortal>
         <ToastViewport

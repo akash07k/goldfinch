@@ -303,7 +303,7 @@ export function LocalDraftRecovery() {
             deleteTrigger.current?.isConnected &&
             deleteTrigger.current.getAttribute("aria-disabled") !== "true"
               ? deleteTrigger.current
-              : document.getElementById("notifications-trigger")
+              : (reviewTrigger.current ?? document.getElementById("notifications-trigger"))
           }
         >
           <DialogHeader>

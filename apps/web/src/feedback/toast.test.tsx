@@ -68,6 +68,26 @@ it("keeps focus on the action and makes the Toast reachable by keyboard", async 
   focused.mockRestore();
 });
 
+it("keeps several Toasts that arrive together announceable", async () => {
+  const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<Toaster />));
+    await act(async () => {
+      for (let index = 1; index <= 5; index++) toastForeground(`Warning ${index}.`, "warning");
+    });
+    const viewport = document.querySelector<HTMLElement>('[data-slot="toast-viewport"]')!;
+    expect(viewport.querySelectorAll('[data-slot="toast"]')).toHaveLength(5);
+    expect(viewport.querySelector("[inert]")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    focused.mockRestore();
+  }
+});
+
 it("keeps an error Toast accessible while a dialog is open", async () => {
   const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
   const container = document.createElement("div");

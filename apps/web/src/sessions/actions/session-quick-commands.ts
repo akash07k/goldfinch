@@ -30,8 +30,7 @@ export function quickSessionCommand(
     if (control === "copy") {
       const text = await loadAssistantText(id);
       if (!canPresent()) throw new Error("The conversation or draft changed.");
-      if (!(await writeClipboardText(text)))
-        throw new Error("Clipboard unavailable. Copy the text manually.");
+      if (!(await writeClipboardText(text))) return "canceled";
       announceForeground("Last assistant response copied.");
       return;
     }

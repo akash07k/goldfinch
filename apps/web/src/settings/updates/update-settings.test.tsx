@@ -137,10 +137,10 @@ it("reports an automatic desktop check failure as a local notice", async () => {
   try {
     await act(async () => root.render(<UpdateSettings available autoCheck />));
     await vi.waitFor(() =>
-      expect(container.textContent).toContain("Cannot check update: Feed unavailable"),
+      expect(container.textContent).toContain("Cannot check for updates: Feed unavailable"),
     );
     expect(toastForeground).toHaveBeenCalledWith(
-      "Cannot check update: Feed unavailable",
+      "Cannot check for updates: Feed unavailable",
       "error",
       false,
     );

@@ -181,7 +181,7 @@ it("confirms before deleting a saved draft that has no open editor", async () =>
   }
 });
 
-it("returns focus to notifications if the delete trigger becomes disabled", async () => {
+it("returns focus to the review button if the delete trigger becomes disabled", async () => {
   const storage = memoryStorage();
   const store = createLocalDrafts(storage, "backend", "current");
   store.save(selection);
@@ -209,7 +209,7 @@ it("returns focus to notifications if the delete trigger becomes disabled", asyn
     );
     if (!cancel) throw new Error("Missing cancel button");
     await act(async () => cancel.click());
-    await vi.waitFor(() => expect(document.activeElement).toBe(notifications));
+    await vi.waitFor(() => expect(document.activeElement).toBe(container.querySelector("button")));
   } finally {
     await act(async () => root.unmount());
     container.remove();

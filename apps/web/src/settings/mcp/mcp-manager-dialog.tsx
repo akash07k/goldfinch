@@ -228,7 +228,12 @@ export function McpManagerDialog({
                     require trust and cannot use provider authentication.
                   </p>
                 )}
-                {projectBlocked && <p>Trust this project before editing its MCP configuration.</p>}
+                {projectBlocked && (
+                  <p>
+                    Trust this project before editing its MCP configuration. Use /trust in a session
+                    for this folder, then reopen that session.
+                  </p>
+                )}
                 <h3>
                   Servers in {editor.target.scope === "global" ? "global" : "project"} configuration
                 </h3>

@@ -232,7 +232,12 @@ export function PackageManagerDialog({
                     Untrusted project declarations are not loaded.
                   </p>
                 )}
-                {projectBlocked && <p>Trust this project before changing its packages.</p>}
+                {projectBlocked && (
+                  <p>
+                    Trust this project before changing its packages. Use /trust in a session for
+                    this folder, then reopen that session.
+                  </p>
+                )}
                 {inspection.offline && (
                   <p>Pi is offline. Network installs and updates are unavailable.</p>
                 )}

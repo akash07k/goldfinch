@@ -345,6 +345,8 @@ function App() {
       )
         return;
       event.preventDefault();
+      // A focused tree row or folder must not also act on the Enter.
+      event.stopPropagation();
       if (!state || connection !== "connected") {
         announceForeground("Cannot change the send shortcut while disconnected.");
         return;

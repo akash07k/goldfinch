@@ -356,6 +356,21 @@ it("toasts each local draft save failure once across visibility changes", async 
   expect(document.activeElement).toBe(editor());
 });
 
+it("announces a saved draft loaded after a failed read", async () => {
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container, [selection]);
+  const read = vi.spyOn(root.storage, "getItem").mockImplementation(() => {
+    throw new Error("Storage blocked");
+  });
+  await render();
+  expect(container.textContent).toContain("Draft not saved or loaded: Storage blocked");
+  read.mockRestore();
+  await act(async () => button("Retry local draft storage").click());
+  expect(announceForeground).toHaveBeenCalledWith("Saved draft loaded.");
+  expect(editor().value).toBe(selection.draft);
+});
+
 it("moves focus to the message box when the focused Steer button goes away", async () => {
   await render();
   button("Steer").focus();

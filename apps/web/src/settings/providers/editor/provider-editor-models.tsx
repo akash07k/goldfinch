@@ -64,7 +64,14 @@ export function ProviderEditorModels({
       if (!alive.current) return;
       setDiscovered(result.models);
       onDiscovered?.(result.models);
-      announceForeground(`Found ${result.models.length} models. Review them before adding.`);
+      const count = result.models.length;
+      announceForeground(
+        count === 0
+          ? "No models found."
+          : count === 1
+            ? "Found 1 model. Review it before adding."
+            : `Found ${count} models. Review them before adding.`,
+      );
     } catch (reason) {
       if (!alive.current) return;
       const message =

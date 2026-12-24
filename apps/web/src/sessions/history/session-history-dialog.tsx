@@ -375,23 +375,26 @@ export function SessionHistoryDialog({
           <DialogTitle>
             {confirming ? question : editingLabel ? "Edit history label" : "Session history"}
           </DialogTitle>
-          <DialogDescription>
-            {confirming
-              ? confirmationDescription
-              : editingLabel
-                ? `Label for ${editingLabel.label}. Clear the text to remove it.`
-                : "Choose a point to continue from. Nothing is deleted."}
+          <DialogDescription render={confirming ? <div /> : undefined}>
+            {confirming ? (
+              <>
+                {confirmationDescription}
+                {confirmingAttachments.length > 0 && (
+                  <ul>
+                    {confirmingAttachments.map((name, index) => (
+                      <li key={index}>{name}</li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            ) : editingLabel ? (
+              `Label for ${editingLabel.label}. Clear the text to remove it.`
+            ) : (
+              "Choose a point to continue from. Nothing is deleted."
+            )}
           </DialogDescription>
         </DialogHeader>
-        {confirming ? (
-          confirmingAttachments.length > 0 && (
-            <ul>
-              {confirmingAttachments.map((name, index) => (
-                <li key={index}>{name}</li>
-              ))}
-            </ul>
-          )
-        ) : (
+        {!confirming && (
           <>
             {loading && <p>Loading history...</p>}
             {busy && <p>{editingLabel ? "Saving history label..." : "Navigating history..."}</p>}

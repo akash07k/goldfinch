@@ -459,22 +459,25 @@ function SessionDeleteDialog({
           <DialogTitle ref={title} tabIndex={-1}>
             Delete session
           </DialogTitle>
-          <DialogDescription>
-            Delete {target?.label}? This stops work, cancels input and discards queued messages.
-            Unsent text and attachments are discarded only after confirmed deletion. If deletion is
-            canceled after stopping, reopen the session to continue; stopped work does not resume.
-            If no history file exists, the local draft and attachments are discarded instead.
+          <DialogDescription render={<div />} className="space-y-2">
+            <p>
+              Delete {target?.label}? This stops work, cancels input and discards queued messages.
+              Unsent text and attachments are discarded only after confirmed deletion. If deletion
+              is canceled after stopping, reopen the session to continue; stopped work does not
+              resume. If no history file exists, the local draft and attachments are discarded
+              instead.
+            </p>
+            <p>{target?.sessionFile}</p>
+            <p>
+              Extension shutdown handlers can perform actions. Independently started extension work
+              may remain invisible, continue after deletion, recreate the file or perform other
+              actions. Recycling cannot undo those actions.
+            </p>
+            <p>
+              If Windows cannot recycle the file, it may ask separately before deleting it
+              permanently.
+            </p>
           </DialogDescription>
-          <p>{target?.sessionFile}</p>
-          <p>
-            Extension shutdown handlers can perform actions. Independently started extension work
-            may remain invisible, continue after deletion, recreate the file or perform other
-            actions. Recycling cannot undo those actions.
-          </p>
-          <p>
-            If Windows cannot recycle the file, it may ask separately before deleting it
-            permanently.
-          </p>
         </DialogHeader>
         <form
           onSubmit={(event) => {
