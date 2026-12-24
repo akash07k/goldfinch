@@ -2,8 +2,7 @@ use std::io;
 
 use tauri::{AppHandle, Manager};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    IDCANCEL, IDNO, IDOK, IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_OKCANCEL, MB_SETFOREGROUND,
-    MB_YESNO, MessageBoxW,
+    IDCANCEL, IDOK, MB_DEFBUTTON2, MB_ICONWARNING, MB_OKCANCEL, MB_SETFOREGROUND, MessageBoxW,
 };
 
 use crate::{control_message::QuitSession, draft_quit::AttachmentDraft};
@@ -100,7 +99,7 @@ pub fn confirm_connected_frontends_quit(app: &AppHandle, count: u32) -> io::Resu
 pub fn confirm_unchecked_local_drafts_quit(app: &AppHandle) -> io::Result<bool> {
     confirm_quit_warning(
         app,
-        "The Goldfinch window is not responding, so unsaved drafts and attachments cannot be checked or saved. Saved drafts remain on this device.\n\nContinue quitting?",
+        "Goldfinch cannot check the editor, so unsaved drafts and attachments cannot be checked or saved. Saved drafts remain on this device.\n\nContinue quitting?",
     )
 }
 
@@ -147,6 +146,10 @@ pub fn confirm_attachment_quit(app: &AppHandle, drafts: &[AttachmentDraft]) -> i
 }
 
 fn confirm_quit_warning(app: &AppHandle, message: &str) -> io::Result<bool> {
+    confirm(app, "Quit Goldfinch?", message)
+}
+
+fn confirm(app: &AppHandle, title: &str, message: &str) -> io::Result<bool> {
     show_main(app)
         .map_err(|error| io::Error::other(format!("Cannot show Quit confirmation: {error}")))?;
     let window = app
@@ -156,7 +159,7 @@ fn confirm_quit_warning(app: &AppHandle, message: &str) -> io::Result<bool> {
         .hwnd()
         .map_err(|error| io::Error::other(error.to_string()))?;
     let message: Vec<u16> = message.encode_utf16().chain([0]).collect();
-    let title: Vec<u16> = "Quit Goldfinch?".encode_utf16().chain([0]).collect();
+    let title: Vec<u16> = title.encode_utf16().chain([0]).collect();
     // SAFETY: The handle is owned by the live window; both UTF-16 strings are NUL-terminated.
     match unsafe {
         MessageBoxW(
@@ -180,7 +183,7 @@ fn confirm_quit_warning(app: &AppHandle, message: &str) -> io::Result<bool> {
 pub fn confirm_unresponsive_quit(app: &AppHandle) -> io::Result<bool> {
     confirm_force_quit(
         app,
-        "The backend did not answer the Quit check. Force quitting may lose unsaved data and active work. It may also interrupt extension cleanup, other backend work and pending credential writes.\n\nForce quit Goldfinch? Choose No to keep it open.",
+        "The backend did not answer the Quit check. Force quitting may lose unsaved data and active work. It may also interrupt extension cleanup, other backend work and pending credential writes.\n\nForce quit Goldfinch? Choose Cancel to keep it open.",
     )
 }
 
@@ -192,7 +195,7 @@ pub fn confirm_unresponsive_quit(app: &AppHandle) -> io::Result<bool> {
 pub fn confirm_unresponsive_settlement(app: &AppHandle) -> io::Result<bool> {
     confirm_force_quit(
         app,
-        "The pending send or draft check did not finish. Force quitting may lose unsaved data and active work. It may also interrupt extension cleanup, other backend work and pending credential writes.\n\nForce quit Goldfinch? Choose No to keep it open.",
+        "The pending send or draft check did not finish. Force quitting may lose unsaved data and active work. It may also interrupt extension cleanup, other backend work and pending credential writes.\n\nForce quit Goldfinch? Choose Cancel to keep it open.",
     )
 }
 
@@ -204,34 +207,12 @@ pub fn confirm_unresponsive_settlement(app: &AppHandle) -> io::Result<bool> {
 pub fn confirm_stalled_shutdown_force(app: &AppHandle) -> io::Result<bool> {
     confirm_force_quit(
         app,
-        "The backend has not exited. Force quitting may lose unsaved data and active work, and may interrupt extension cleanup, other backend work and pending credential writes. This is not a clean shutdown.\n\nForce quit Goldfinch? Choose No to keep it open.",
+        "The backend has not exited. Force quitting may lose unsaved data and active work, and may interrupt extension cleanup, other backend work and pending credential writes. This is not a clean shutdown.\n\nForce quit Goldfinch? Choose Cancel to keep it open.",
     )
 }
 
 fn confirm_force_quit(app: &AppHandle, message: &str) -> io::Result<bool> {
-    show_main(app)
-        .map_err(|error| io::Error::other(format!("Cannot show Quit recovery: {error}")))?;
-    let window = app
-        .get_webview_window("main")
-        .ok_or_else(|| io::Error::other("The main window is unavailable"))?;
-    let hwnd = window
-        .hwnd()
-        .map_err(|error| io::Error::other(error.to_string()))?;
-    let message: Vec<u16> = message.encode_utf16().chain([0]).collect();
-    let title: Vec<u16> = "Force quit Goldfinch?".encode_utf16().chain([0]).collect();
-    // SAFETY: The handle is owned by the live window; both UTF-16 strings are NUL-terminated.
-    match unsafe {
-        MessageBoxW(
-            hwnd.0.cast(),
-            message.as_ptr(),
-            title.as_ptr(),
-            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND,
-        )
-    } {
-        IDYES => Ok(true),
-        IDNO => Ok(false),
-        _ => Err(io::Error::other("Cannot show Quit recovery.")),
-    }
+    confirm(app, "Force quit Goldfinch?", message)
 }
 
 #[cfg(test)]

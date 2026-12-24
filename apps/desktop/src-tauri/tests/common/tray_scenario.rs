@@ -152,7 +152,7 @@ pub(super) fn recover_draft_failure(
     if root.join("draft-timeout").exists() {
         // The editor does not reply, so Quit asks before continuing unchecked.
         dialog::choose(
-            "The Goldfinch window is not responding",
+            "Goldfinch cannot check the editor",
             IDCANCEL,
             Some(IDCANCEL),
             deadline,

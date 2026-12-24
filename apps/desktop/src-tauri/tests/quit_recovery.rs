@@ -18,7 +18,7 @@ use app_lib::{
 };
 use deadlines::{CHILD_LIMIT, ExitOnPanic, POSITIVE_WAIT};
 use tauri::{Manager, utils::config::AppDirectoriesOverride};
-use windows_sys::Win32::UI::WindowsAndMessaging::{IDNO, IDYES};
+use windows_sys::Win32::UI::WindowsAndMessaging::{IDCANCEL, IDOK};
 
 #[path = "common/cleanup.rs"]
 mod cleanup;
@@ -101,8 +101,8 @@ fn unanswered_external_quit_offers_keep_open_or_force_quit() {
                     let force = root.join("force").exists();
                     dialog::choose(
                         "Force quitting may lose unsaved data and active work.",
-                        if force { IDYES } else { IDNO },
-                        Some(IDNO),
+                        if force { IDOK } else { IDCANCEL },
+                        Some(IDCANCEL),
                         deadline,
                     );
                     if force {

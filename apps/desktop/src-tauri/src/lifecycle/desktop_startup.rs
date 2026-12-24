@@ -10,8 +10,8 @@ use tauri::{
 use windows_sys::Win32::UI::{
     Input::KeyboardAndMouse::{MOD_ALT, MOD_NOREPEAT, MOD_SHIFT},
     WindowsAndMessaging::{
-        GetLastActivePopup, IDNO, IDYES, IsWindowVisible, MB_DEFBUTTON2, MB_ICONERROR,
-        MB_ICONQUESTION, MB_OK, MB_SETFOREGROUND, MB_YESNO, MessageBoxW, SetForegroundWindow,
+        GetLastActivePopup, IDCANCEL, IDOK, IsWindowVisible, MB_DEFBUTTON2, MB_ICONERROR,
+        MB_ICONQUESTION, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, MessageBoxW, SetForegroundWindow,
     },
 };
 
@@ -148,15 +148,15 @@ fn switch_existing(window: isize) -> io::Result<bool> {
             ptr::null_mut(),
             message.as_ptr(),
             title.as_ptr(),
-            MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND,
+            MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND,
         )
     };
     match answer {
-        IDNO => {
+        IDCANCEL => {
             window_owner::show_and_focus(window, SHOW_WAIT)?;
             Ok(false)
         }
-        IDYES => {
+        IDOK => {
             if window_owner::process_id(window)? != pid {
                 return Err(io::Error::other("The running Goldfinch window changed."));
             }

@@ -1,5 +1,5 @@
 use super::*;
-use windows_sys::Win32::UI::WindowsAndMessaging::{IDNO, IDYES};
+use windows_sys::Win32::UI::WindowsAndMessaging::{IDCANCEL, IDOK};
 
 #[test]
 fn unresponsive_settlement_can_be_canceled_or_force_quit() {
@@ -16,8 +16,8 @@ fn unresponsive_settlement_can_be_canceled_or_force_quit() {
             bootstrap::request_quit(handle.clone(), handle.state()).unwrap();
             dialog::choose(
                 "The pending send or draft check did not finish",
-                if force { IDYES } else { IDNO },
-                Some(IDNO),
+                if force { IDOK } else { IDCANCEL },
+                Some(IDCANCEL),
                 deadline,
             );
             if !force {
