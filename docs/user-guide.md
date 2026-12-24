@@ -278,7 +278,8 @@ separate Pi installation.
 **Review package updates** shows the global and trusted-project
 declarations that Pi can consider before you confirm. Pi's update applies to
 both shown scopes, not just the selected scope, and skips local sources and
-pinned npm versions. In offline mode, network installs and updates do not
+pinned npm versions. In offline mode (`PI_OFFLINE` set to `1`, `true`, or
+`yes`, in any letter case), network installs and updates do not
 run; removing a configured package remains available. Opening the manager
 does not install packages. Pi may still install missing configured packages
 when a conversation starts or reloads while online.
@@ -448,7 +449,8 @@ retains the unsaved draft for review.
 ## llama.cpp models
 
 If a selected llama.cpp model is missing, startup refreshes its configured
-router's catalog, unless Pi is offline. From conversation recovery or the
+router's catalog, unless Pi is offline (`PI_OFFLINE` set to `1`, `true`, or
+`yes`). From conversation recovery or the
 llama.cpp provider in Provider management, choose **Manage llama.cpp models**
 to check the configured router and explicitly load or unload a model.
 Unloading requires confirmation and may interrupt conversations using that

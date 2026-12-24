@@ -40,7 +40,7 @@ export function InputDialog({
   warned?: Set<number>;
   draft?: InputDraft;
   onDraftChange?: (draft: InputDraft) => void;
-  onHandleLater?: () => void;
+  onHandleLater: () => void;
   onAnswerStart?: (noticeReported?: boolean) => void;
   onAnswerSuccess?: () => void;
   onAnswerFailure?: (message: string) => void;
@@ -126,8 +126,7 @@ export function InputDialog({
       onOpenChange={(open) => {
         if (open || answering) return;
         if (confirming) setConfirming(false);
-        else if (onHandleLater) onHandleLater();
-        else cancel();
+        else onHandleLater();
       }}
     >
       <DialogContent
@@ -310,11 +309,9 @@ export function InputDialog({
             </div>
           )}
           <DialogFooter>
-            {onHandleLater && (
-              <Button type="button" variant="outline" disabled={answering} onClick={onHandleLater}>
-                Handle later
-              </Button>
-            )}
+            <Button type="button" variant="outline" disabled={answering} onClick={onHandleLater}>
+              Handle later
+            </Button>
             <Button
               type="button"
               variant="outline"

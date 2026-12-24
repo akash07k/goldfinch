@@ -9,6 +9,7 @@ import type {
   Settings,
 } from "contracts";
 import { toastForeground } from "../feedback/foreground-toast";
+import { HttpError } from "../platform/http";
 import {
   feedbackDraft,
   parseFeedbackDraft,
@@ -74,6 +75,7 @@ export function useSettingsDraft(
   const [editLatestKey, setEditLatestKey] = useState<ComposerEditLatestKey | null>(null);
   const [storage, setStorage] = useState<string | null>(null);
   const [logging, setLogging] = useState<boolean | null>(null);
+  const [storageError, setStorageError] = useState("");
   const [readingErrors, setReadingErrors] = useState<ReadingErrors>({});
   const [feedbackErrors, setFeedbackErrors] = useState<FeedbackErrors>({});
   const [failure, setFailure] = useState("");
@@ -117,6 +119,7 @@ export function useSettingsDraft(
     setEditLatestKey(null);
     setStorage(null);
     setLogging(null);
+    setStorageError("");
     setReadingErrors({});
     setFeedbackErrors({});
     setFailure("");
@@ -189,6 +192,7 @@ export function useSettingsDraft(
             setEditLatestKey(null);
             break;
           case "storage":
+            setStorageError("");
             await actions.storage(storageValue.split(/\r?\n/).filter((root) => root.length > 0));
             setStorage(null);
             break;
@@ -215,6 +219,10 @@ export function useSettingsDraft(
       const message = `Cannot save ${active ? labels[active] : "settings"}: ${detail}`;
       setFailure(message);
       toastForeground(message, "error");
+      if (active === "storage" && error instanceof HttpError && error.code === "invalid-request") {
+        setStorageError(detail);
+        setInvalidAttempt(["storage"]);
+      }
       if (nativeLoggingFailed) {
         setWarning(loggingWarning);
         toastForeground(loggingWarning, "warning");
@@ -245,7 +253,11 @@ export function useSettingsDraft(
     editLatestKey: editLatestKeyValue,
     setEditLatestKey,
     storage: storageValue,
-    setStorage,
+    setStorage(this: void, value: string) {
+      setStorageError("");
+      setStorage(value);
+    },
+    storageError,
     logging: loggingValue,
     setLogging,
     readingErrors,

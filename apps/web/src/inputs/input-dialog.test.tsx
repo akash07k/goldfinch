@@ -1,15 +1,20 @@
 // @vitest-environment happy-dom
-import { act, type ReactElement } from "react";
+import { act, type ComponentProps, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { unavailable } from "../test-support/unavailable";
 import { respondToInput } from "../conversation/conversation";
 import { toastForeground } from "../feedback/foreground-toast";
-import { InputDialog } from "./input-dialog";
+import { InputDialog as ShippedInputDialog } from "./input-dialog";
 
 vi.mock("../conversation/conversation", () => ({ respondToInput: vi.fn() }));
 vi.mock("../feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const handleLater = vi.fn();
+function InputDialog(props: Omit<ComponentProps<typeof ShippedInputDialog>, "onHandleLater">) {
+  return <ShippedInputDialog {...props} onHandleLater={handleLater} />;
+}
 
 let root: Root | undefined;
 let container: HTMLDivElement | undefined;
@@ -235,11 +240,7 @@ it("confirms a selected option before Escape cancels and reports a failed cancel
     select.value = "1";
     select.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  await act(async () => {
-    select.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
-    );
-  });
+  await act(async () => button("Cancel").click());
   expect(respondToInput).not.toHaveBeenCalled();
   await act(async () => button("Cancel request").click());
   await act(async () =>
@@ -256,8 +257,7 @@ it("confirms a selected option before Escape cancels and reports a failed cancel
   expect(select.value).toBe("1");
 });
 
-it("keeps Escape cancellation for an unchanged input", async () => {
-  vi.mocked(respondToInput).mockResolvedValue();
+it("handles an input later on Escape instead of cancelling it", async () => {
   await render(
     <InputDialog
       connected
@@ -269,7 +269,8 @@ it("keeps Escape cancellation for an unchanged input", async () => {
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
     ),
   );
-  expect(respondToInput).toHaveBeenCalledWith({ id: "request", sessionId: "session", value: null });
+  expect(handleLater).toHaveBeenCalledOnce();
+  expect(respondToInput).not.toHaveBeenCalled();
 });
 
 it("protects edits to a prefilled extension editor", async () => {
@@ -292,11 +293,7 @@ it("protects edits to a prefilled extension editor", async () => {
     Reflect.set(HTMLTextAreaElement.prototype, "value", "edited", editor);
     editor.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await act(async () =>
-    editor.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
-    ),
-  );
+  await act(async () => button("Cancel").click());
   expect(respondToInput).not.toHaveBeenCalled();
   await act(async () => button("Keep editing").click());
   expect(document.activeElement).toBe(editor);

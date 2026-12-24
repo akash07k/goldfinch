@@ -330,6 +330,28 @@ it("protects an unfinished connection edit on Quit or dialog close", async () =>
   }
 });
 
+it("asks before Cancel editing discards, and returns to the connection list", async () => {
+  desktop();
+  const dispose = await render();
+  try {
+    await click("Connections");
+    await click("Add connection");
+    await change("connection-name", "Unfinished");
+    await click("Cancel editing");
+    await click("Keep editing");
+    expect((document.querySelector("#connection-name") as HTMLInputElement).value).toBe(
+      "Unfinished",
+    );
+    await click("Cancel editing");
+    await click("Discard changes");
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.querySelector("#connection-name")).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector("#connection-selection"));
+  } finally {
+    await dispose();
+  }
+});
+
 it("closes an unchanged connection edit without asking to discard", async () => {
   desktop();
   saveConnectionSettings("desktop", {

@@ -476,10 +476,11 @@ export function SettingsDialog({
               </FieldGroup>
               {saveButton("composer")}
             </section>
-            <section aria-labelledby="storage-settings-heading">
+            <section aria-labelledby="storage-settings-heading" data-settings-validation="storage">
               <h2 id="storage-settings-heading">Session storage</h2>
               <SessionStorageEditor
                 value={draft.storage}
+                error={draft.storageError}
                 onChange={draft.setStorage}
                 disabled={!available || draft.saving || quitPaused}
                 onPickingChange={draft.setPicking}

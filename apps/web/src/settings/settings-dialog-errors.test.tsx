@@ -6,7 +6,7 @@ import { unavailable } from "../test-support/unavailable";
 import { defaultSettings } from "contracts";
 import { toastForeground } from "../feedback/foreground-toast";
 import { installQuitDraftBridge } from "../platform/quit-draft";
-import { setRemoteMode } from "../platform/http";
+import { setRemoteMode, HttpError } from "../platform/http";
 import { SettingsDialog } from "./settings-dialog";
 
 vi.mock("../feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
@@ -344,6 +344,52 @@ it("keeps a feedback field's error visible after saving reading settings", async
     expect(document.querySelector("#periodic-interval-error")?.textContent).toContain(
       "positive number",
     );
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("marks and focuses the storage folders field when a folder is rejected", async () => {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const message = "Folder 1 in the list must be an absolute path.";
+  try {
+    await act(async () =>
+      root.render(
+        <SettingsDialog
+          settings={defaultSettings}
+          available
+          desktopAvailable
+          actions={{
+            accessibility: vi.fn(),
+            composer: vi.fn(),
+            storage: vi.fn().mockRejectedValue(new HttpError(message, 400, "invalid-request")),
+            logging: vi.fn(),
+          }}
+          openFile={vi.fn()}
+        />,
+      ),
+    );
+    const button = (label: string) =>
+      [...document.querySelectorAll("button")].find((item) => item.textContent === label)!;
+    await act(async () => button("Settings").click());
+    const input = document.querySelector<HTMLTextAreaElement>("#session-roots")!;
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!;
+    const type = async (value: string) =>
+      act(async () => {
+        descriptor.set!.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    await type("relative");
+    await act(async () => button("Save session storage").click());
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(input.getAttribute("aria-describedby")).toContain("session-roots-error");
+    expect(document.querySelector("#session-roots-error")?.textContent).toBe(message);
+    expect(document.activeElement).toBe(input);
+    await type("relative-2");
+    expect(input.getAttribute("aria-invalid")).toBe("false");
+    expect(document.querySelector("#session-roots-error")).toBeNull();
   } finally {
     await act(async () => root.unmount());
     container.remove();

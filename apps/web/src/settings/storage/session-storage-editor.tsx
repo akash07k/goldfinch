@@ -12,11 +12,13 @@ export function SessionStorageEditor({
   value,
   onChange,
   disabled,
+  error,
   onPickingChange,
 }: {
   value: string;
   onChange: (value: string) => void;
   disabled: boolean;
+  error?: string;
   onPickingChange?: (picking: boolean) => void;
 }) {
   const [picking, setPicking] = useState(false);
@@ -77,7 +79,10 @@ export function SessionStorageEditor({
           id="session-roots"
           value={value}
           disabled={disabled || picking}
-          aria-describedby="session-roots-description"
+          aria-invalid={Boolean(error)}
+          aria-describedby={
+            error ? "session-roots-description session-roots-error" : "session-roots-description"
+          }
           onChange={(event) => {
             onChange(event.currentTarget.value);
             setPickerError("");
@@ -89,6 +94,7 @@ export function SessionStorageEditor({
           checked automatically. Historical --session-dir folders must be added here if they are not
           otherwise known. Removing a folder from this list does not delete its sessions.
         </FieldDescription>
+        {error && <p id="session-roots-error">{error}</p>}
       </Field>
       <Button
         ref={addButton}

@@ -194,9 +194,11 @@ export function useMcpConfig(sessionId: string | undefined, available: boolean) 
     let request: McpConfigRequest;
     const invalidName = !draft.name.trim()
       ? "Enter a server name."
-      : !remove && draft.isNew && Object.hasOwn(servers(state), draft.name)
-        ? "A server with this name already exists in this scope."
-        : "";
+      : !remove && draft.isNew && !/^[A-Za-z0-9_-]+$/u.test(draft.name)
+        ? "Use only letters, digits, _ and - in the server name."
+        : !remove && draft.isNew && Object.hasOwn(servers(state), draft.name)
+          ? "A server with this name already exists in this scope."
+          : "";
     if (invalidName) {
       setError("");
       setNameError({ message: invalidName });

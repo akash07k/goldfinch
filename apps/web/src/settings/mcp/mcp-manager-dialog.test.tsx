@@ -222,6 +222,16 @@ it("focuses and associates invalid new server names while preserving the draft",
     expect(config.value).toBe(value);
     expect(saveMcpConfig).not.toHaveBeenCalled();
     await act(async () => {
+      Reflect.set(HTMLInputElement.prototype, "value", "my server", name);
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("Save server").click());
+    expect(document.activeElement).toBe(name);
+    expect(document.getElementById(name.getAttribute("aria-describedby")!)?.textContent).toBe(
+      "Use only letters, digits, _ and - in the server name.",
+    );
+    expect(saveMcpConfig).not.toHaveBeenCalled();
+    await act(async () => {
       Reflect.set(HTMLInputElement.prototype, "value", "new", name);
       name.dispatchEvent(new Event("input", { bubbles: true }));
     });

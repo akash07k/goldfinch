@@ -79,7 +79,7 @@ export function ConnectionDialog() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [warning, setWarning] = useState<SwitchWarning>();
-  const [discard, setDiscard] = useState(false);
+  const [discard, setDiscard] = useState<"close" | "editing">();
   const [removing, setRemoving] = useState(false);
   const [resetPending, setResetPending] = useState(false);
   const transition = useRef<Transition>(undefined);
@@ -182,11 +182,17 @@ export function ConnectionDialog() {
     if (busy) return;
     if (warning) return cancelSwitch();
     if (quitPaused) return;
-    if (discard) return setDiscard(false);
+    if (discard) return setDiscard(undefined);
     if (removing) return setRemoving(false);
-    if (dirty) return setDiscard(true);
+    if (dirty) return setDiscard("close");
     setEditing(undefined);
     setOpen(false);
+  }
+
+  function stopEditing() {
+    if (dirty) return setDiscard("editing");
+    setEditing(undefined);
+    setError("");
   }
 
   function report(failure: unknown) {
@@ -353,7 +359,7 @@ export function ConnectionDialog() {
                 aria-keyshortcuts="Alt+C"
                 aria-describedby={`${titleId} ${descriptionId}`}
                 onClick={() => {
-                  setDiscard(false);
+                  setDiscard(undefined);
                   setRemoving(false);
                 }}
               >
@@ -364,9 +370,10 @@ export function ConnectionDialog() {
                 variant="outline"
                 onClick={() => {
                   if (removing) return remove();
-                  setDiscard(false);
+                  setDiscard(undefined);
                   setEditing(undefined);
-                  setOpen(false);
+                  setError("");
+                  if (discard === "close") setOpen(false);
                 }}
               >
                 {discard ? "Discard changes" : "Remove connection"}
@@ -514,10 +521,7 @@ export function ConnectionDialog() {
                         type="button"
                         variant="outline"
                         aria-keyshortcuts="Alt+C"
-                        onClick={() => {
-                          setEditing(undefined);
-                          setError("");
-                        }}
+                        onClick={stopEditing}
                       >
                         Cancel editing
                       </Button>
