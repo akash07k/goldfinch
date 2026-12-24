@@ -269,6 +269,10 @@ export function SessionStatus({
             } else if (minutes > run.current.minutes) {
               run.current.minutes = minutes;
               message = elapsedMessage(minutes, workingMessageStyle);
+              // At long intervals every report is a time report, so add a message to it.
+              if (periodicIntervalSeconds >= 60) {
+                message += ` ${nextProgressMessage(progressBags.current, workingMessageStyle)}`;
+              }
             } else message = nextProgressMessage(progressBags.current, workingMessageStyle);
           } else {
             message = activity === "waiting" ? "Waiting for input." : `Session ${activity}.`;

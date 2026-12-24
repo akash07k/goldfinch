@@ -5,13 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 import type { ConversationState } from "contracts";
 import { SessionStatus } from "../sessions/presentation/session-status";
 import { InputRequests } from "../inputs/input-requests";
-import {
-  elapsedMessage,
-  nextProgressMessage,
-  type ProgressBags,
-} from "../sessions/presentation/progress-messages";
 import { space } from "../sessions/presentation/progress-themes-world";
-import { plain } from "../sessions/presentation/progress-themes-mood";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -335,23 +329,6 @@ it("presents the active extension's working and status text without live regions
   }
 });
 
-it("plays every progress message of a style before repeating one", () => {
-  const bags: ProgressBags = {};
-  const draw = (style: "mixed" | "plain", count: number) =>
-    Array.from({ length: count }, () => nextProgressMessage(bags, style));
-  expect(new Set(draw("mixed", 500)).size).toBe(500);
-  const drawn = draw("plain", 50);
-  expect(new Set(drawn)).toEqual(new Set(plain.messages));
-  expect(drawn).toContain(nextProgressMessage(bags, "plain"));
-});
-
-it("keeps elapsed lines in the chosen style", () => {
-  expect(elapsedMessage(1, "space")).toContain("1 minute");
-  expect(elapsedMessage(4, "space")).toBe(
-    elapsedMessage(1, "space").replace("1 minute", "4 minutes"),
-  );
-});
-
 it("announces working messages in the chosen style", async () => {
   vi.useFakeTimers();
   const notify = vi.fn();
@@ -380,6 +357,51 @@ it("announces working messages in the chosen style", async () => {
     );
     await act(async () => vi.advanceTimersByTime(1000));
     expect(space.messages).toContain(notify.mock.lastCall?.[0]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    Reflect.deleteProperty(document, "ariaNotify");
+    focus.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+it("pairs the elapsed time with a message at intervals of a minute or more", async () => {
+  vi.useFakeTimers();
+  const notify = vi.fn();
+  const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  Object.defineProperty(document, "ariaNotify", { configurable: true, value: notify });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const session: NonNullable<ConversationState["session"]> = {
+    sessionId: "one",
+    cwd: "C:\\project",
+    status: "ready",
+    idle: true,
+    activity: "idle",
+    inputs: [],
+    diagnostics: [],
+    entries: [],
+  };
+  const render = (current: typeof session) =>
+    act(async () =>
+      root.render(
+        <SessionStatus
+          session={current}
+          connected
+          feedback={{ periodicIntervalSeconds: 90, workingMessageStyle: "space" }}
+        />,
+      ),
+    );
+  try {
+    await render(session);
+    await render({ ...session, idle: false, activity: "streaming" });
+    for (const time of ["1 minute in orbit. ", "3 minutes among the stars. "]) {
+      await act(async () => vi.advanceTimersByTime(90_000));
+      const spoken = String(notify.mock.lastCall?.[0]);
+      expect(spoken.startsWith(time)).toBe(true);
+      expect(space.messages).toContain(spoken.slice(time.length));
+    }
   } finally {
     await act(async () => root.unmount());
     container.remove();

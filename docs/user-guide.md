@@ -641,7 +641,9 @@ While a response is active, Goldfinch announces its status periodically, using
 varied progress messages. When it has seen the response start, one message per
 full minute reports the elapsed time. In Settings under Speech and sound, turn
 off **Periodic status announcements** to stop this, or change **Periodic status
-interval (seconds)**. It is on by default, every 5 seconds.
+interval (seconds)**. It is on by default, every 5 seconds. With an interval of
+a minute or more, each announcement gives the elapsed time followed by a
+progress message.
 
 **Working message style** picks the personality of these messages: Finch,
 Energetic, Witty, Calm, Space, Kitchen, Detective, Romantic, Mischievous or
