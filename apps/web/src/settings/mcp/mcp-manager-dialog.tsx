@@ -352,7 +352,7 @@ export function McpManagerDialog({
             )}
             {editor.sessionBusy && pendingInput && pendingInput.sessionId === sessionId && (
               <Button type="button" onClick={pendingInput.resume}>
-                Resume pending input
+                Answer pending input
               </Button>
             )}
             <McpSessionPanel

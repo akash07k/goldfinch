@@ -101,8 +101,12 @@ it("allows a sign-in input while the manager action is pending", async () => {
         link.textContent === "Open MCP sign-in page" && !link.closest('[aria-hidden="true"]'),
     );
     expect(managerLink?.href).toBe("https://example.test/authorize?code=fixture");
-    const pending = button("Resume pending input");
-    expect(pending.closest('[aria-hidden="true"], [inert]')).toBeNull();
+    const pending = [...document.querySelectorAll("button")].find(
+      (item) =>
+        item.textContent === "Answer pending input" &&
+        !item.closest('[aria-hidden="true"], [inert]'),
+    )!;
+    expect(pending.closest('[role="dialog"]')).not.toBeNull();
     pending.focus();
     expect(document.activeElement).toBe(pending);
     await act(async () => pending.click());

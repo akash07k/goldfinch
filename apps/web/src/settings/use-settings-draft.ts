@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type {
   AccessibilityAction,
   ComposerBusySend,
+  ComposerEditLatestKey,
   ComposerSendKey,
   DebugActionResult,
   QuestionPresentation,
@@ -29,6 +30,7 @@ export type SettingsActions = {
     sendKey: ComposerSendKey,
     busySend?: ComposerBusySend,
     questionPresentation?: QuestionPresentation,
+    editLatestKey?: ComposerEditLatestKey,
   ) => Promise<void>;
   storage: (roots: string[]) => Promise<void>;
   logging: (debug: boolean) => Promise<DebugActionResult["nativeLogLevel"]>;
@@ -69,6 +71,7 @@ export function useSettingsDraft(
   const [questionPresentation, setQuestionPresentation] = useState<QuestionPresentation | null>(
     null,
   );
+  const [editLatestKey, setEditLatestKey] = useState<ComposerEditLatestKey | null>(null);
   const [storage, setStorage] = useState<string | null>(null);
   const [logging, setLogging] = useState<boolean | null>(null);
   const [readingErrors, setReadingErrors] = useState<ReadingErrors>({});
@@ -85,6 +88,7 @@ export function useSettingsDraft(
   const busySendValue = busySend ?? settings?.composer?.busySend ?? "steer";
   const questionPresentationValue =
     questionPresentation ?? settings?.composer?.questionPresentation ?? "modal";
+  const editLatestKeyValue = editLatestKey ?? settings?.composer?.editLatestKey ?? "alt-up";
   const storageValue = storage ?? settings?.sessionRoots?.join("\n") ?? "";
   const loggingValue = logging ?? settings?.logging.debug ?? false;
   const dirty: SettingsSection[] = [];
@@ -96,7 +100,8 @@ export function useSettingsDraft(
     (composer !== null && composer !== (settings?.composer?.sendKey ?? "enter")) ||
     (busySend !== null && busySend !== (settings?.composer?.busySend ?? "steer")) ||
     (questionPresentation !== null &&
-      questionPresentation !== (settings?.composer?.questionPresentation ?? "modal"))
+      questionPresentation !== (settings?.composer?.questionPresentation ?? "modal")) ||
+    (editLatestKey !== null && editLatestKey !== (settings?.composer?.editLatestKey ?? "alt-up"))
   )
     dirty.push("composer");
   if (storage !== null && storage !== (settings?.sessionRoots?.join("\n") ?? ""))
@@ -109,6 +114,7 @@ export function useSettingsDraft(
     setComposer(null);
     setBusySend(null);
     setQuestionPresentation(null);
+    setEditLatestKey(null);
     setStorage(null);
     setLogging(null);
     setReadingErrors({});
@@ -162,7 +168,14 @@ export function useSettingsDraft(
             setFeedback(null);
             break;
           case "composer":
-            if (questionPresentation !== null)
+            if (editLatestKey !== null)
+              await actions.composer(
+                composerValue,
+                busySend !== null ? busySendValue : undefined,
+                questionPresentation !== null ? questionPresentationValue : undefined,
+                editLatestKeyValue,
+              );
+            else if (questionPresentation !== null)
               await actions.composer(
                 composerValue,
                 busySend !== null ? busySendValue : undefined,
@@ -173,6 +186,7 @@ export function useSettingsDraft(
             setComposer(null);
             setBusySend(null);
             setQuestionPresentation(null);
+            setEditLatestKey(null);
             break;
           case "storage":
             await actions.storage(storageValue.split(/\r?\n/).filter((root) => root.length > 0));
@@ -228,6 +242,8 @@ export function useSettingsDraft(
     setBusySend,
     questionPresentation: questionPresentationValue,
     setQuestionPresentation,
+    editLatestKey: editLatestKeyValue,
+    setEditLatestKey,
     storage: storageValue,
     setStorage,
     logging: loggingValue,

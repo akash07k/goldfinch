@@ -451,6 +451,28 @@ export function SettingsDialog({
                     Used by Send while a response is active. Default: Steer.
                   </FieldDescription>
                 </Field>
+                <Field>
+                  <FieldLabel htmlFor="settings-edit-latest-key">
+                    Edit latest message shortcut
+                  </FieldLabel>
+                  <NativeSelect
+                    id="settings-edit-latest-key"
+                    className="w-full rounded-md border border-input bg-transparent px-3 py-2 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                    value={draft.editLatestKey}
+                    disabled={disabled}
+                    aria-describedby="settings-edit-latest-key-description"
+                    onChange={(event) => {
+                      const next = event.currentTarget.value;
+                      if (next === "alt-up" || next === "ctrl-up") draft.setEditLatestKey(next);
+                    }}
+                  >
+                    <option value="alt-up">Alt+Up</option>
+                    <option value="ctrl-up">Ctrl+Up, only when the editor is empty</option>
+                  </NativeSelect>
+                  <FieldDescription id="settings-edit-latest-key-description">
+                    Recalls your latest message into the editor. Default: Alt+Up.
+                  </FieldDescription>
+                </Field>
               </FieldGroup>
               {saveButton("composer")}
             </section>

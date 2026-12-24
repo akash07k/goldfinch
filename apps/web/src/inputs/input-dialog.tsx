@@ -126,6 +126,7 @@ export function InputDialog({
       onOpenChange={(open) => {
         if (open || answering) return;
         if (confirming) setConfirming(false);
+        else if (onHandleLater) onHandleLater();
         else cancel();
       }}
     >

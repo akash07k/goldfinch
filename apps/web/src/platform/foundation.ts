@@ -7,6 +7,7 @@ import {
   type ComposerSendKey,
   type ComposerBusySend,
   type QuestionPresentation,
+  type ComposerEditLatestKey,
   type ConversationEvent,
   type FoundationStateEvent,
   type NavigationAction,
@@ -201,6 +202,7 @@ export async function saveComposerSendKey(
   sendKey: ComposerSendKey,
   busySend?: ComposerBusySend,
   questionPresentation?: QuestionPresentation,
+  editLatestKey?: ComposerEditLatestKey,
 ) {
   return validateSettings(
     await requestJson(
@@ -210,6 +212,7 @@ export async function saveComposerSendKey(
         sendKey,
         ...(busySend && { busySend }),
         ...(questionPresentation && { questionPresentation }),
+        ...(editLatestKey && { editLatestKey }),
       }),
     ),
   );

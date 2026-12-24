@@ -38,6 +38,7 @@ export function McpSessionPanel({
     setBusy(true);
     onBusyChange(true);
     setMessage("");
+    announceForeground("MCP action in progress.");
     try {
       const request: McpSessionAction =
         action === "status"

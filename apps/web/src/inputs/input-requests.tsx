@@ -330,7 +330,11 @@ export function InputRequests({
 
   function answerQuestions() {
     if (!questions.length) {
-      announceForeground("No questions are pending in this session.");
+      announceForeground(
+        extension
+          ? "No questions are pending. An input request is waiting for your answer."
+          : "No questions are pending in this session.",
+      );
       return;
     }
     if (modalOpen()) {

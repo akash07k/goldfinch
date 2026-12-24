@@ -189,7 +189,7 @@ it("reports an active request failure once and keeps the response", async () => 
   }
 });
 
-it("confirms Escape before canceling an unfinished extension input", async () => {
+it("treats Escape as Handle later and confirms Cancel on an unfinished extension input", async () => {
   vi.mocked(respondToInput).mockResolvedValue();
   const container = document.createElement("div");
   document.body.append(container);
@@ -201,29 +201,38 @@ it("confirms Escape before canceling an unfinished extension input", async () =>
       ),
     );
   }
+  function responseInput() {
+    const input = document.querySelector<HTMLInputElement>("#request-text");
+    if (!input) throw new Error("Missing response input");
+    return input;
+  }
   try {
     await act(async () =>
       root.render(<InputRequests session={session("first", [request])} connected />),
     );
-    const input = document.querySelector<HTMLInputElement>("#request-text");
-    if (!input) throw new Error("Missing response input");
     await act(async () => {
-      input.focus();
-      Reflect.set(HTMLInputElement.prototype, "value", "unfinished", input);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
+      responseInput().focus();
+      Reflect.set(HTMLInputElement.prototype, "value", "unfinished", responseInput());
+      responseInput().dispatchEvent(new Event("input", { bubbles: true }));
     });
     await escape();
-    expect(respondToInput).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await act(async () => button("Answer pending input").click());
+    const input = responseInput();
+    expect(input.value).toBe("unfinished");
+    await act(async () => input.focus());
+    await act(async () => button("Cancel").click());
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
       "Cancel input request?",
     );
     await escape();
     expect(document.activeElement).toBe(input);
     expect(input.value).toBe("unfinished");
-    await escape();
+    await act(async () => button("Cancel").click());
     await act(async () => button("Keep editing").click());
     expect(document.activeElement).toBe(input);
-    await escape();
+    expect(respondToInput).not.toHaveBeenCalled();
+    await act(async () => button("Cancel").click());
     await act(async () => button("Cancel request").click());
     expect(respondToInput).toHaveBeenCalledOnce();
     expect(respondToInput).toHaveBeenCalledWith({

@@ -83,7 +83,10 @@ it("reports a cancelled server picker without claiming the action finished", asy
     )!;
     await act(async () => reconnect.click());
     expect(element.textContent).toContain("MCP action cancelled. Nothing changed.");
-    expect(feedback.announce).toHaveBeenCalledExactlyOnceWith("MCP action cancelled.");
+    expect(feedback.announce.mock.calls).toEqual([
+      ["MCP action in progress."],
+      ["MCP action cancelled."],
+    ]);
   } finally {
     await act(async () => root.unmount());
     element.remove();
@@ -126,7 +129,7 @@ it("does not display a delayed result for a different selected session", async (
       "The conversation or connection changed. Check the original session's MCP state.",
       "warning",
     );
-    expect(feedback.announce).not.toHaveBeenCalled();
+    expect(feedback.announce).toHaveBeenCalledExactlyOnceWith("MCP action in progress.");
   } finally {
     await act(async () => root.unmount());
     element.remove();

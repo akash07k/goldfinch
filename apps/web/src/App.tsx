@@ -9,6 +9,7 @@ import {
   type FoundationStateEvent,
   type NavigationAction,
   type QuestionPresentation,
+  type ComposerEditLatestKey,
   type SessionDiscovery,
 } from "contracts";
 import {
@@ -303,18 +304,22 @@ function App() {
       sendKey: ComposerSendKey,
       busySend?: ComposerBusySend,
       questionPresentation?: QuestionPresentation,
+      editLatestKey?: ComposerEditLatestKey,
     ) => {
       const previous = state?.settings.composer;
-      const saved = questionPresentation
-        ? await saveComposerSendKey(sendKey, busySend, questionPresentation)
-        : busySend
-          ? await saveComposerSendKey(sendKey, busySend)
-          : await saveComposerSendKey(sendKey);
+      const saved = editLatestKey
+        ? await saveComposerSendKey(sendKey, busySend, questionPresentation, editLatestKey)
+        : questionPresentation
+          ? await saveComposerSendKey(sendKey, busySend, questionPresentation)
+          : busySend
+            ? await saveComposerSendKey(sendKey, busySend)
+            : await saveComposerSendKey(sendKey);
       setState((current) =>
         current &&
         current.settings.composer?.sendKey === previous?.sendKey &&
         current.settings.composer?.busySend === previous?.busySend &&
-        current.settings.composer?.questionPresentation === previous?.questionPresentation
+        current.settings.composer?.questionPresentation === previous?.questionPresentation &&
+        current.settings.composer?.editLatestKey === previous?.editLatestKey
           ? { ...current, settings: { ...current.settings, composer: saved.composer } }
           : current,
       );
@@ -443,6 +448,7 @@ function App() {
       <Toolbar.Root aria-label="Main actions">
         <KeyboardShortcuts
           sendKey={state?.settings.composer?.sendKey ?? "enter"}
+          editLatestKey={state?.settings.composer?.editLatestKey}
           controlRef={hotkeysControl}
           toolbar
         />
@@ -520,6 +526,7 @@ function App() {
           messages={messages}
           sendKey={state?.settings.composer?.sendKey ?? "enter"}
           busySend={state?.settings.composer?.busySend ?? "steer"}
+          editLatestKey={state?.settings.composer?.editLatestKey}
           questionPresentation={state?.settings.composer?.questionPresentation ?? "modal"}
           onQuestionDialogChange={setOpenQuestion}
           feedback={state?.settings.feedback}

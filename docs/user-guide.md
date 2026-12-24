@@ -587,7 +587,8 @@ editing text. The main shortcuts are:
 - Shift+Escape stops the active response.
 - Alt+R opens the latest reasoning in the latest assistant message.
 - Ctrl+U attaches files; Alt+Shift+Up or `/tree` opens session history.
-- Ctrl+Up in the editor selects the latest user message on the current branch.
+- Alt+Up in the editor selects the latest user message on the current branch;
+  see [Editing the latest message](#editing-the-latest-message).
 - Alt+A and Alt+U move to the latest assistant or user message heading;
   Alt+Shift+C copies only the latest message's text.
 - Alt+/ answers pending questions, and Alt+Enter toggles and saves the editor's
@@ -638,9 +639,14 @@ In Settings under Reading and navigation:
 - **Transcript load size (messages)** sets how many messages load at a time.
 - **Markdown heading levels** selects **Below the message heading** or **Keep
   authored levels**.
+- **Follow Pi's configured reasoning visibility** is described under
+  [Activity and reasoning](#activity-and-reasoning).
+- **Double-press interval (milliseconds)** sets how quickly a message shortcut
+  must be pressed twice to focus the message.
 
 By default, times are relative, previews stop at 50 words and announce the word
-count, 50 messages load at a time, and headings sit below the message heading.
+count, 50 messages load at a time, headings sit below the message heading, and
+the double-press interval is 500 milliseconds.
 
 ### Announcements
 
@@ -672,10 +678,11 @@ may already have been announced; F9 repeats the latest recorded announcement.
 ### Switching and deleting sessions
 
 Switch sessions while responses continue in the background. An input dialog
-offers Handle later; the request stays deferred, even after you switch
-sessions, its unfinished answer stays in memory while the request is pending,
-and Answer pending input reopens it. Escape asks before canceling
-an unfinished answer. Background input is marked in
+offers Handle later, and Escape does the same; the request stays deferred, even
+after you switch sessions, its unfinished answer stays in memory while the
+request is pending, and Answer pending input reopens it. To cancel the request,
+use the Cancel button; it asks first if you have an unfinished answer.
+Background input is marked in
 the tree and becomes available when its session is selected. Opened session
 runtimes remain in memory until Goldfinch exits or releases them for deletion
 or after `/clear`, and are reused on revisit.
@@ -730,13 +737,16 @@ current draft of the frontend that initiated Stop or Recall, even when another
 frontend sent the queued text. Other viewers see the shared queue change.
 Recall does not restore images, and an unresponsive submission can delay Stop
 recovery. Stopping compaction can start delivery of its queued messages.
+If delivering a queued message fails after compaction, Goldfinch holds the
+remaining ones. During a later compaction it refuses new messages, leaving
+your text in the editor, until you recall the held ones with Alt+Q.
 Code blocks and whole messages have separate copy actions. An extension can
 delay Stop indefinitely or perform independent actions Goldfinch cannot cancel.
 
 ### Questions from Pi
 
-When Pi asks a question, use Answer question or Alt+/ to open it. Under
-Settings → Composer → **Question presentation**, choose **Dialog** or
+When Pi asks a question, use Answer question or Alt+/ to open it. In Settings
+under Composer, set **Question presentation** to **Dialog** or
 **Inline in conversation**; **Dialog** is the default. Submit the form
 directly or review it first. You can skip optional fields, decline or cancel
 the whole question, or handle it later. Custom answers are available unless a
@@ -823,8 +833,9 @@ destination, or supply an `.html` or `.jsonl` path after the command. Replacing
 an existing file requires confirmation. Canceled or failed exports keep the
 command and attachments.
 `/import` opens a Pi JSONL file after confirmation; supply a path or choose a
-file. Import clears the current composer text even on cancellation or failure,
-but keeps its attachments with the original session. An imported session keeps
+file. A successful import clears the command and keeps the attachments with
+the original session. A canceled or failed import keeps the composer text and
+attachments. An imported session keeps
 its Pi ID; an ID already open under a different file is reported as a conflict.
 Cross-project imports are copied into the imported project's Pi session
 directory, unlike Pi's current behavior; same-project imports use the current
@@ -1066,6 +1077,25 @@ session and show when they were added. On a history entry, these keys also work:
 Optional branch summarization may send conversation content to the selected
 model provider and can be canceled.
 
+#### Editing the latest message
+
+Alt+Up in the editor selects the latest user message on the current branch; Pi
+moves the active context to that message's parent and restores its stored text.
+Submitting creates a new branch, without deleting the original entries.
+Goldfinch confirms before replacing unsent text or attachments, retains recalled
+queue text, and does not restore historical attachments. Selecting the current
+leaf is a no-op. On restart Pi uses the last persisted branch, which may differ
+from the position shown before Quit or a crash.
+
+In Settings under Composer, **Edit latest message shortcut** can change the key
+to Ctrl+Up, which then works only when the editor is empty, so it does not take
+over paragraph movement while you type. Your screen reader may use Alt+Up for
+its own command; choose Ctrl+Up if it does.
+
+There is no automatic regenerate action: history cannot reliably reconstruct
+every original input and attachment. If you navigate and resend manually,
+reattach what is needed and expect tools to run again.
+
 ### Activity and reasoning
 
 In the transcript, consecutive reasoning and tool entries are grouped under
@@ -1082,16 +1112,13 @@ does not specify it, reasoning still starts collapsed. The setting does not
 automatically open an existing activity group. Alt+R opens the latest reasoning
 in the latest assistant message, opening its activity group if needed.
 
-Ctrl+Up selects the latest user message on the current branch; Pi moves
-the active context to that message's parent and restores its stored text.
-Submitting creates a new branch, without deleting the original entries.
-Goldfinch confirms before replacing unsent text or attachments, retains recalled
-queue text, and does not restore historical attachments. Selecting the current
-leaf is a no-op. On restart Pi uses the last persisted branch, which may differ
-from the position shown before Quit or a crash.
-There is no automatic regenerate action: history cannot reliably reconstruct
-every original input and attachment. If you navigate and resend manually,
-reattach what is needed and expect tools to run again.
+## Desktop window and tray
+
+The window close button and Alt+F4 hide the window. Use Alt+Shift+G or the
+tray menu to show it, and the tray menu to quit. The shortcut works while
+Goldfinch is running; it does not start a quit application. A second launch
+in the same Windows session shows the existing instance instead of starting
+another backend.
 
 ## Portable package
 
@@ -1125,12 +1152,6 @@ CREDITS.md          Pi and Prism credits
 portable            selects adjacent portable data
 data\               settings and logs, created on use
 ```
-
-The window close button and Alt+F4 hide the window. Use Alt+Shift+G or the
-tray menu to show it, and the tray menu to quit. The shortcut works while
-Goldfinch is running; it does not start a quit application. A second launch
-in the same Windows session shows the existing instance instead of starting
-another backend.
 
 ### Replace an application payload
 

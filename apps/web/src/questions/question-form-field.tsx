@@ -44,6 +44,12 @@ export function QuestionFormFieldControl({
   const strict = field.validation?.strict === true;
   const descriptionId = field.description ? `${id}-description` : undefined;
   const errorId = error ? `${id}-error` : undefined;
+  // A comment is only at fault when it has no answer to go with it.
+  const commentInvalid =
+    Boolean(error) &&
+    Boolean(draft.comment) &&
+    draft.numericText === undefined &&
+    (!answer || answer.kind === "skipped");
   // The question and field description are read once, on the group, not on every control.
   const groupDescribedBy = [contextId, descriptionId].filter(Boolean).join(" ") || undefined;
   const customText = draft.customText ?? (answer?.kind === "custom" ? answer.text : "");
@@ -350,7 +356,7 @@ export function QuestionFormFieldControl({
               value={draft.comment ?? ""}
               disabled={disabled}
               aria-describedby={errorId}
-              aria-invalid={Boolean(error)}
+              aria-invalid={commentInvalid}
               onChange={(event) => onChange({ ...draft, comment: event.currentTarget.value })}
             />
           </Field>
