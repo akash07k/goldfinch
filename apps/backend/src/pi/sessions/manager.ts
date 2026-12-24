@@ -66,7 +66,8 @@ export function inspectSessionFile(
   sessionFile: string,
 ) {
   if (!statSync(sessionFile).isFile()) throw new Error(`Not a session file: ${sessionFile}`);
-  const entries: unknown[] = sdk.parseSessionEntries(readFileSync(sessionFile, "utf8"));
+  const content = readFileSync(sessionFile, "utf8");
+  const entries: unknown[] = sdk.parseSessionEntries(content);
   const header = entries[0];
   if (
     !header ||
@@ -90,7 +91,7 @@ export function inspectSessionFile(
   ) {
     throw new Error(`Invalid session entry: ${sessionFile}`);
   }
-  return { cwd: header.cwd, id: header.id, entries };
+  return { cwd: header.cwd, id: header.id, entries, endsWithNewline: content.endsWith("\n") };
 }
 
 export function assertRetainedHistory(
@@ -111,6 +112,8 @@ export function assertRetainedHistory(
     }
     const header = inspectSessionFile(sdk, file);
     if (
+      // Pi would append onto an unfinished last line, losing the new entry.
+      !header.endsWithNewline ||
       header.id !== manager.getSessionId() ||
       !samePath(header.cwd, manager.getCwd()) ||
       JSON.stringify(header.entries[0]) !== JSON.stringify(manager.getHeader()) ||

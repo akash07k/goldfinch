@@ -76,7 +76,8 @@ export function mcpSessionRoute(
         500,
       );
     }
-    if (request.action !== "status") {
+    // A cancelled server picker changes nothing, so it has no notices to record.
+    if (request.action !== "status" && validated.notices.length) {
       const level = validated.notices.some((notice) => notice.level === "error")
         ? "error"
         : validated.notices.some((notice) => notice.level === "warning")

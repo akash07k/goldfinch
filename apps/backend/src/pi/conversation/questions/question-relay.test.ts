@@ -76,7 +76,9 @@ it("requires approval before exposing the original question", async () => {
   if (prompt.method === "confirm") {
     expect(prompt.message).toContain(f.source.id);
     expect(prompt.message).toContain(f.destination.id);
-    expect(prompt.message).toContain('"message": "Choose"');
+    expect(prompt.message).toContain("Question: Choose");
+    expect(prompt.message).toContain("Choices:\n- a");
+    expect(prompt.message).not.toContain("{");
   }
   expect(await rejected).toEqual({ status: "declined" });
   expect(f.questions.pending(f.source.id)).toEqual([f.question]);
@@ -105,7 +107,7 @@ it("separately authorizes the exact answer and permits an identical retry", asyn
   const refused = f.relay.answer(f.destination.id, opened.relayId, submission);
   const prompt = f.decide(false);
   if (prompt.method !== "confirm") throw new Error("Expected an answer confirmation.");
-  expect(prompt.message).toContain('"value": "a"');
+  expect(prompt.message).toContain("Answer: a");
   expect(await refused).toEqual({ status: "declined" });
   expect(f.questions.pending(f.source.id)).toHaveLength(1);
   const answer = f.relay.answer(f.destination.id, opened.relayId, submission);

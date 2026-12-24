@@ -91,7 +91,7 @@ describe("settings storage", () => {
     const pending = { schemaVersion: 1 as const, logging: { debug: true } };
     await writeFile(path, external);
 
-    await rejects(store.save(pending), /changed/i);
+    await rejects(store.save(pending), /changed outside Goldfinch.*Quit and relaunch to load it\./);
     expect(await readFile(path, "utf8")).toBe(external);
     expect(store.settings.logging.debug).toBe(false);
     expect(pending.logging.debug).toBe(true);

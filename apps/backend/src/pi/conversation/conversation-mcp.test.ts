@@ -508,6 +508,40 @@ it("signs in to a loopback MCP server through Pi's non-terminal command", async 
   }
 });
 
+it("treats a cancelled MCP server picker as a result without notices", async () => {
+  const { cwd, agentDir, manager } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  await writeFile(
+    join(agentDir, "mcp.json"),
+    JSON.stringify({
+      mcpServers: {
+        first: { url: "http://127.0.0.1:1/mcp" },
+        second: { url: "http://127.0.0.1:1/mcp" },
+      },
+    }),
+  );
+  const pickerShown = Promise.withResolvers<void>();
+  const conversation = createConversation(
+    (event) => {
+      if (event.type === "conversation-state" && event.session?.inputs.length)
+        pickerShown.resolve();
+    },
+    () => {},
+  );
+  try {
+    expect(await conversation.open(manager)).toBe(true);
+    const id = manager.getSessionId();
+    const pending = conversation.mcpAction(id, "reconnect");
+    await pickerShown.promise;
+    const request = conversation.snapshot().session!.inputs[0]!;
+    expect(request.method).toBe("select");
+    conversation.respond({ sessionId: id, id: request.id, value: null });
+    expect((await pending).notices).toEqual([]);
+  } finally {
+    await conversation.close();
+  }
+});
+
 it("reports an unavailable built-in MCP command without prompting the model", async () => {
   const { cwd, agentDir, manager } = await fixture();
   new ProjectTrustStore(agentDir).set(cwd, true);

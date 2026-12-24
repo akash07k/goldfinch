@@ -21,7 +21,8 @@ export class SettingsLoadError extends Error {
 
 export class SettingsChangedError extends Error {
   constructor(path: string) {
-    super(`Settings changed outside Goldfinch: ${path}`);
+    // Settings are read once at startup, so only a restart picks up the external edit.
+    super(`Settings changed outside Goldfinch: ${path}. Quit and relaunch to load it.`);
   }
 }
 

@@ -50,6 +50,7 @@ export async function runMcpSessionAction(
 
   const finish = beginPreflight(record);
   const notices: McpSessionNotice[] = [];
+  let pickerCancelled = false;
   const work = async () => {
     const base = session.extensionRunner.createCommandContext();
     const context: ExtensionCommandContext = Object.create(base);
@@ -57,6 +58,11 @@ export async function runMcpSessionAction(
       get() {
         const original = base.ui;
         const ui: ExtensionUIContext = Object.create(original);
+        ui.select = async (title, options, dialogOptions) => {
+          const choice = await original.select(title, options, dialogOptions);
+          pickerCancelled ||= choice === undefined;
+          return choice;
+        };
         ui.notify = (message, level = "info") => {
           if (action === "login" && mcpSignInUrl(message) !== undefined) {
             original.notify(message, level);
@@ -84,7 +90,8 @@ export async function runMcpSessionAction(
         },
       );
     }
-    if (!notices.length)
+    // A cancelled server picker leaves no notices; that is not a failure.
+    if (!notices.length && !pickerCancelled)
       throw new Error("The MCP action returned no result. Check its state before retrying.");
     return {
       sessionId: record.manager.getSessionId(),

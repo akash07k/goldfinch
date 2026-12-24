@@ -9,15 +9,11 @@ import { createTranscript } from "./transcript";
 
 function fixture(sessionManager = SessionManager.inMemory(process.cwd())) {
   let listener: AgentSessionEventListener | undefined;
-  const state: { streamingMessage: AgentSession["state"]["streamingMessage"] } = {
-    streamingMessage: undefined,
-  };
   const events: Parameters<Parameters<typeof createTranscript>[1]>[0][] = [];
   const errors: Error[] = [];
   const transcript = createTranscript(
     {
       sessionManager,
-      state,
       subscribe(next) {
         listener = next;
         return () => {
@@ -30,7 +26,6 @@ function fixture(sessionManager = SessionManager.inMemory(process.cwd())) {
   );
   return {
     sessionManager,
-    state,
     events,
     errors,
     transcript,
@@ -44,13 +39,11 @@ describe("Pi transcript identity", () => {
   it("keeps live message IDs stable after Pi persists them and on reconnect", async () => {
     const f = fixture();
     const message = { role: "user" as const, content: "hello", timestamp: 1 };
-    f.state.streamingMessage = message;
     f.emit({ type: "message_start", message });
     const id = f.events[0]!.messageId;
     if (!id) throw new Error("Missing live message ID");
     expect(f.transcript.snapshot().streaming).toEqual({ id, message });
 
-    f.state.streamingMessage = undefined;
     f.emit({ type: "message_end", message });
     const entryId = f.sessionManager.appendMessage(message);
     await Promise.resolve();
@@ -193,6 +186,39 @@ describe("Pi transcript identity", () => {
       assistantMessageEvent: { type: "thinking_start", contentIndex: 1 },
       contentBlock: { type: "thinking", thinking: "redacted", redacted: true },
     });
+    f.transcript.close();
+  });
+
+  it("snapshots only published content while Pi's partial message is ahead", () => {
+    const f = fixture();
+    const block = { type: "text" as const, text: "hello world" };
+    const message = {
+      role: "assistant",
+      content: [block, { type: "text", text: "later" }],
+    } as unknown as Extract<
+      NonNullable<AgentSession["state"]["streamingMessage"]>,
+      { role: "assistant" }
+    >;
+    const update = (
+      assistantMessageEvent: Extract<
+        AgentSessionEvent,
+        { type: "message_update" }
+      >["assistantMessageEvent"],
+    ) => f.emit({ type: "message_update", message, assistantMessageEvent });
+    const content = () => f.transcript.snapshot().streaming?.message;
+
+    f.emit({ type: "message_start", message });
+    expect(f.events[0]?.event).toMatchObject({ message: { content: [] } });
+    expect(content()).toMatchObject({ content: [] });
+
+    update({ type: "text_start", contentIndex: 0, partial: message });
+    expect(f.events.at(-1)?.event).toMatchObject({ contentBlock: { type: "text", text: "" } });
+    expect(content()).toMatchObject({ content: [{ type: "text", text: "" }] });
+    update({ type: "text_delta", contentIndex: 0, delta: "hello", partial: message });
+    expect(content()).toMatchObject({ content: [{ type: "text", text: "hello" }] });
+
+    f.emit({ type: "message_end", message });
+    expect(f.transcript.snapshot().streaming).toBeUndefined();
     f.transcript.close();
   });
 

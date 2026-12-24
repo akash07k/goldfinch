@@ -47,14 +47,19 @@ export function managerProject(
   const cwd = projectDirectory();
   const sessionId = target.project?.kind === "selected" ? target.project.sessionId : undefined;
   const session = sessionId ? guard(() => conversation.mcpSessionTrust(sessionId)) : undefined;
-  const assertCurrent = () => {
+  // Ignores which conversation is shown, so finished file changes can still be saved.
+  const assertSaveable = () => {
     conversation.assertAdmission();
-    if (projectDirectory() !== cwd) throw changed();
     guard(() => session?.assertCurrent());
+  };
+  const assertCurrent = () => {
+    assertSaveable();
+    if (projectDirectory() !== cwd) throw changed();
   };
   return {
     cwd,
     sessionId,
+    assertSaveable,
     assertCurrent,
     sessionTrust: () => {
       assertCurrent();

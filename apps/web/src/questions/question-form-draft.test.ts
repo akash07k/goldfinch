@@ -92,7 +92,7 @@ it("reports required, strict, and skipped-comment errors by field", () => {
   expect(result).toEqual({
     status: "invalid",
     errors: {
-      required: "A required field cannot be skipped.",
+      required: "This field is required. Enter or choose an answer.",
       strict: "Invalid custom answer.",
       commented: "Remove the comment or provide an answer.",
     },

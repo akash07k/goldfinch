@@ -66,6 +66,8 @@ export function createPackageService(
     cwd: string | undefined,
     sessionTrust: () => boolean | undefined,
     assertCurrent: () => void,
+    // Checked after the file change, when another conversation may be shown.
+    assertSaveable = assertCurrent,
   ) {
     if (closed) throw new Error("Package management is closed.");
     if (blocked)
@@ -81,7 +83,7 @@ export function createPackageService(
       progress: [],
     };
     operation = current;
-    pending = run(request, cwd, sessionTrust, assertCurrent, current)
+    pending = run(request, cwd, sessionTrust, assertCurrent, assertSaveable, current)
       .then(
         (message) => {
           current.status = "complete";
@@ -121,9 +123,11 @@ export function createPackageService(
     cwd: string | undefined,
     sessionTrust: () => boolean | undefined,
     assertCurrent: () => void,
+    assertSaveable: () => void,
     current: PackageOperation,
   ) {
-    const context = await open(agentDir, cwd, sessionTrust());
+    const trust = sessionTrust();
+    const context = await open(agentDir, cwd, trust);
     assertCurrent();
     if (revision(context, cwd) !== request.revision)
       throw new Error("Package declarations or project trust changed. Reload the manager.");
@@ -147,7 +151,7 @@ export function createPackageService(
           cause: error,
         });
       }
-      return "Update finished. Pi skips local sources and pinned npm versions; changed packages are listed above.";
+      return "Update finished. Pi skips local sources and pinned npm versions; changed packages are listed below.";
     }
     const source = request.source.trim();
     if (!source) throw new Error("Enter a package source.");
@@ -166,9 +170,9 @@ export function createPackageService(
     try {
       if (request.action === "remove") await manager.remove(source, options);
       else await manager.install(source, options);
-      assertCurrent();
-      const latest = await open(agentDir, cwd, sessionTrust());
-      assertCurrent();
+      assertSaveable();
+      const latest = await open(agentDir, cwd, trust);
+      assertSaveable();
       if (revision(latest, cwd) !== request.revision)
         throw new Error("Package declarations changed before saving.");
       if (request.action === "remove") {

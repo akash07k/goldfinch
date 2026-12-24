@@ -77,10 +77,13 @@ export function createProviderSetupService(
           const kind = outcome.status === "failed" ? "error" : "completion";
           const operation = outcome.operation === "logout" ? "Credential removal" : "Sign in";
           const result = outcome.status === "complete" ? "complete" : outcome.status;
+          // Flow messages are fixed texts, so they cannot carry credentials.
+          const reason =
+            outcome.status === "failed" && outcome.message ? ` ${outcome.message}` : "";
           const event: ClassifiedFeedback = {
             kind,
             operationId: outcome.id,
-            message: `${outcome.provider}: ${operation} ${result}.`,
+            message: `${outcome.provider}: ${operation} ${result}.${reason}`,
             completion: kind === "completion",
             ...settings.events[kind],
             soundOrder: settings.soundOrder,

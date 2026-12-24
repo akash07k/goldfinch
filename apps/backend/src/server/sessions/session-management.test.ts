@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
-import { link, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { appendFile, link, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   parseSessionEntries,
@@ -252,6 +252,13 @@ it("detects removal of a retained file even when it contains no messages", async
   await writeFile(file, `${JSON.stringify(manager.getHeader())}\n`);
   const retained = SessionManager.open(file, undefined, cwd);
   expect(() => assertRetainedHistory({ parseSessionEntries }, retained, true)).not.toThrow();
+  await appendFile(file, '{"type":');
+  expect(() => assertRetainedHistory({ parseSessionEntries }, retained, true)).toThrow(
+    "Restart before reopening",
+  );
+  // Loading repairs the missing newline, so a reopened session passes.
+  const reopened = SessionManager.open(file, undefined, cwd);
+  expect(() => assertRetainedHistory({ parseSessionEntries }, reopened, true)).not.toThrow();
   await unlink(file);
   expect(() => assertRetainedHistory({ parseSessionEntries }, retained, true)).toThrow(
     "Restart before reopening",

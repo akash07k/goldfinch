@@ -9,6 +9,7 @@ import {
 import type { createQuestionRequests } from "../../extensions/question-requests";
 import type { ConversationRuntime } from "../lifecycle/conversation-runtime";
 import { quitSessionName } from "../lifecycle/quit-session";
+import { describeRelay } from "./question-relay-text";
 
 type Questions = ReturnType<typeof createQuestionRequests>;
 type Relay = {
@@ -121,7 +122,7 @@ export function createQuestionRelay(
       source,
       requestId,
       "Approve question relay?",
-      `Allow the destination session to receive this question?\n\n${JSON.stringify(details, null, 2)}`,
+      `Allow the destination session to receive this question?\n\n${describeRelay(details)}`,
       signal,
     );
     if (confirmation !== "approved") return { status: confirmation } as const;
@@ -182,11 +183,7 @@ export function createQuestionRelay(
         relay.source,
         relay.requestId,
         "Authorize relayed answer?",
-        `Allow this exact answer to be submitted to the source session?\n\n${JSON.stringify(
-          { ...details, response },
-          null,
-          2,
-        )}`,
+        `Allow this exact answer to be submitted to the source session?\n\n${describeRelay(details, response)}`,
         signal,
       );
       if (confirmation !== "approved") return { status: confirmation } as const;

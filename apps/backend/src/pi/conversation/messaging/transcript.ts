@@ -7,12 +7,56 @@ import type {
 
 type TranscriptSession = {
   sessionManager: Pick<SessionManager, "getBranch" | "getSessionId">;
-  state: Pick<AgentSession["state"], "streamingMessage">;
   subscribe: AgentSession["subscribe"];
 };
 
+type StreamingMessage = NonNullable<AgentSession["state"]["streamingMessage"]>;
+type AssistantMessage = Extract<StreamingMessage, { role: "assistant" }>;
+type AssistantUpdate = Extract<
+  AgentSessionEvent,
+  { type: "message_update" }
+>["assistantMessageEvent"];
+
+// Pi's partial block may already hold text that later deltas repeat.
+function startedBlock(partial: AssistantMessage, index: number) {
+  const block = partial.content[index];
+  if (block?.type === "text") return { ...block, text: "" };
+  // A redacted block gets no deltas, so its placeholder stays.
+  if (block?.type === "thinking" && !block.redacted) return { ...block, thinking: "" };
+  return block && { ...block };
+}
+
+// Applies a published update as the web does. Pi's own partial message can be further ahead.
+function applyUpdate(current: AssistantMessage["content"], update: AssistantUpdate) {
+  if (!("contentIndex" in update)) return current;
+  const content = [...current];
+  const index = update.contentIndex;
+  const block = content[index];
+  if (
+    update.type === "text_start" ||
+    update.type === "thinking_start" ||
+    update.type === "toolcall_start"
+  ) {
+    const started = startedBlock(update.partial, index);
+    if (started) content[index] = started;
+  } else if (update.type === "toolcall_end") content[index] = update.toolCall;
+  else if (block?.type === "text") {
+    if (update.type === "text_delta")
+      content[index] = { ...block, text: block.text + update.delta };
+    if (update.type === "text_end") content[index] = { ...block, text: update.content };
+  } else if (block?.type === "thinking") {
+    if (update.type === "thinking_delta")
+      content[index] = { ...block, thinking: block.thinking + update.delta };
+    if (update.type === "thinking_end") content[index] = { ...block, thinking: update.content };
+  }
+  return content;
+}
+
 function wireEvent(event: AgentSessionEvent, reportError: (error: Error) => void) {
   if (event.type === "agent_end") return { type: event.type, willRetry: event.willRetry };
+  // Content arrives with the block events. Pi's partial message may already hold some of them.
+  if (event.type === "message_start" && event.message.role === "assistant")
+    return { type: event.type, message: { ...event.message, content: [] } };
   if (event.type !== "message_update") return event;
   const update = event.assistantMessageEvent;
   if (!("partial" in update)) return { type: event.type, assistantMessageEvent: update };
@@ -21,7 +65,7 @@ function wireEvent(event: AgentSessionEvent, reportError: (error: Error) => void
     update.type === "text_start" ||
     update.type === "thinking_start" ||
     update.type === "toolcall_start";
-  const contentBlock = isStart ? partial.content[update.contentIndex] : undefined;
+  const contentBlock = isStart ? startedBlock(partial, update.contentIndex) : undefined;
   if (isStart && !contentBlock) reportError(new Error("Pi streamed a missing content block."));
   return {
     type: event.type,
@@ -49,6 +93,8 @@ export function createTranscript(
   const sessionId = session.sessionManager.getSessionId();
   let liveId: string | undefined;
   let livePersisted = false;
+  // The streaming message as of the last published event, not Pi's newer state.
+  let streaming: StreamingMessage | undefined;
   const unsubscribe = session.subscribe((event) => {
     if (event.type === "bash_execution_update") return;
     if (event.type === "message_start") {
@@ -77,7 +123,15 @@ export function createTranscript(
         : undefined;
     const previousId =
       event.type === "message_end" ? session.sessionManager.getBranch().at(-1)?.id : undefined;
-    publish({ sessionId, messageId, event: wireEvent(event, reportError) });
+    const published = wireEvent(event, reportError);
+    if (published.type === "message_start") streaming = { ...published.message };
+    else if (event.type === "message_update" && streaming?.role === "assistant")
+      streaming = {
+        ...streaming,
+        content: applyUpdate(streaming.content, event.assistantMessageEvent),
+      };
+    else if (event.type === "message_end") streaming = undefined;
+    publish({ sessionId, messageId, event: published });
     if (event.type !== "message_end") return;
     if (!messageId) {
       reportError(new Error("Pi completed a message without starting it."));
@@ -117,10 +171,7 @@ export function createTranscript(
           id: aliases.get(entry.id) ?? entry.id,
           entry,
         })),
-        streaming:
-          liveId && session.state.streamingMessage
-            ? { id: liveId, message: session.state.streamingMessage }
-            : undefined,
+        streaming: liveId && streaming ? { id: liveId, message: streaming } : undefined,
       };
     },
     close: unsubscribe,

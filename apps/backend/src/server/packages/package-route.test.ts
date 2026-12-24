@@ -105,7 +105,7 @@ it("shares operation state and rejects overlapping operations across clients", a
   }
 });
 
-it("uses selected-session trust and rejects a different client's selection", async () => {
+it("uses selected-session trust, rejects another client and saves after a mid-install switch", async () => {
   const { agentDir, cwd, manager } = await fixture();
   const path = join(cwd, "package");
   await mkdir(path);
@@ -123,9 +123,19 @@ it("uses selected-session trust and rejects a different client's selection", asy
     () => {},
   );
   const id = manager.getSessionId();
-  const service = createPackageService(agentDir, () => {});
+  let viewed = id;
+  const open: typeof createPackageContext = async (...args) => {
+    const context = await createPackageContext(...args);
+    const install = context.manager.install.bind(context.manager);
+    context.manager.install = async (...rest) => {
+      await install(...rest);
+      viewed = "another";
+    };
+    return context;
+  };
+  const service = createPackageService(agentDir, () => {}, open);
   const app = packageRoute(service, conversation, (controller) =>
-    controller === "one" ? id : null,
+    controller === "one" ? viewed : null,
   );
   const target = { scope: "project", project: { kind: "selected", sessionId: id } };
   const post = (body: unknown, controller: string) =>

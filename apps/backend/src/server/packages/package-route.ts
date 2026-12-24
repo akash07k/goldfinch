@@ -31,7 +31,7 @@ export function packageRoute(
       );
     }
     try {
-      const { cwd, sessionTrust, assertCurrent } = managerProject(
+      const { cwd, sessionTrust, assertCurrent, assertSaveable } = managerProject(
         conversation,
         request.target,
         context.req.header("x-goldfinch-controller"),
@@ -43,7 +43,10 @@ export function packageRoute(
         assertCurrent();
         return context.json(state);
       }
-      return context.json(service.start(request, cwd, sessionTrust, assertCurrent), 202);
+      return context.json(
+        service.start(request, cwd, sessionTrust, assertCurrent, assertSaveable),
+        202,
+      );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return context.json(

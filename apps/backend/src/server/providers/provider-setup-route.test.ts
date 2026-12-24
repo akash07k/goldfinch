@@ -224,7 +224,8 @@ it("reports a provider failure with configured feedback preferences and no priva
       {
         kind: "error",
         operationId: expect.any(String),
-        message: "anthropic: Sign in failed.",
+        message:
+          "anthropic: Sign in failed. Provider setup failed. Check the provider settings and try again.",
         completion: false,
         speech: false,
         sound: true,

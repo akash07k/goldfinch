@@ -115,7 +115,7 @@ it("validates fields, reviews labeled defaults, and confirms skipped answers", a
     expect(region?.getAttribute("aria-labelledby")).toBe(region?.querySelector("h2")?.id);
     expect(region?.querySelectorAll("fieldset")).toHaveLength(3);
     await act(async () => button("Review answers").click());
-    expect(container.textContent).toContain("A required field cannot be skipped.");
+    expect(container.textContent).toContain("This field is required. Enter or choose an answer.");
     expect(submit).not.toHaveBeenCalled();
     const note = [...container.querySelectorAll("fieldset")].find((item) =>
       item.querySelector("legend")?.textContent?.includes("note"),

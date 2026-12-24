@@ -295,7 +295,8 @@ export function validateQuestionFormResponse(
     if ("comment" in answer && answer.comment !== undefined && !field.allowComment)
       throw new Error("Comments are not allowed for this field.");
     if (answer.kind === "skipped") {
-      if (field.validation?.required) throw new Error("A required field cannot be skipped.");
+      if (field.validation?.required)
+        throw new Error("This field is required. Enter or choose an answer.");
     } else if (answer.kind === "selected") {
       if (field.type !== "string" || !options?.includes(answer.value))
         throw new Error("Invalid selected option.");
@@ -319,7 +320,11 @@ export function validateQuestionFormResponse(
       (field.type === "integer" && !Number.isInteger(answer.value)) ||
       (typeof answer.value === "number" && !Number.isFinite(answer.value))
     ) {
-      throw new Error("Invalid typed answer.");
+      throw new Error(
+        field.type === "integer"
+          ? "Enter a whole number."
+          : "Enter an answer of the type this field asks for.",
+      );
     }
   }
   return value;
