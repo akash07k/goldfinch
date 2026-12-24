@@ -181,7 +181,10 @@ it("renders ordered events and reports a malformed stream until a new snapshot a
   };
   await act(async () => emit(snapshot));
   expect(container.querySelector("#conversation-title")?.tagName).toBe("P");
-  expect([...container.querySelectorAll("h2")].map((item) => item.textContent)).toEqual(["You"]);
+  expect([...container.querySelectorAll("h2")].map((item) => item.textContent)).toEqual([
+    "Sessions",
+    "You",
+  ]);
   expect(container.textContent).toContain("Question");
   await act(async () =>
     emit(

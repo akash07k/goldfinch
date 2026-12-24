@@ -125,8 +125,25 @@ pub fn request(
     if let Err(error) = thread::Builder::new()
         .name("announcement-repeat".into())
         .spawn(move || {
-            let dispatched = app
-                .get_webview_window("main")
+            let window = app.get_webview_window("main");
+            // The startup document cannot answer, so say so instead of timing out.
+            if window.as_ref().is_some_and(|window| {
+                window
+                    .url()
+                    .is_ok_and(|url| crate::bootstrap::is_bootstrap_document(window.label(), &url))
+            }) {
+                if let Err(error) = sync
+                    .cancel(request.id)
+                    .and_then(|_| feedback.repeat_on_startup())
+                {
+                    feedback.report(
+                        "announcement-repeat",
+                        format!("Cannot answer repeat during startup: {error}"),
+                    );
+                }
+                return;
+            }
+            let dispatched = window
                 .ok_or_else(|| io::Error::other("The main window is unavailable"))
                 .and_then(|window| {
                     window

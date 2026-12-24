@@ -3,7 +3,7 @@ import { toastForeground } from "../feedback/foreground-toast";
 import { desktopStatus } from "./platform";
 
 export function useDesktopStatus(enabled: boolean) {
-  const [notice, setNotice] = useState("");
+  const [warnings, setWarnings] = useState<string[]>([]);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -24,7 +24,9 @@ export function useDesktopStatus(enabled: boolean) {
           for (const warning of warnings)
             if (!presented.has(warning) && toastForeground(warning, "warning"))
               presented.add(warning);
-          setNotice(warnings.join("\n"));
+          setWarnings((current) =>
+            current.join("\n") === warnings.join("\n") ? current : warnings,
+          );
           setError("");
         }
       } catch (failure) {
@@ -41,5 +43,5 @@ export function useDesktopStatus(enabled: boolean) {
     };
   }, [enabled]);
 
-  return { notice, error };
+  return { warnings, error };
 }

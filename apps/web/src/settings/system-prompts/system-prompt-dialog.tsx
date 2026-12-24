@@ -152,10 +152,9 @@ export function SystemPromptDialog({
       setState(loaded);
       setDraft(loaded.content ?? "");
       setNeedsReload(false);
-      setNotice(
-        `Prompt file ${action === "save" ? "saved" : "removed"}. Reload an open conversation to apply the change.`,
-      );
-      announceForeground(`Prompt file ${action === "save" ? "saved" : "removed"}.`);
+      const notice = `Prompt file ${action === "save" ? "saved" : "removed"}. Reload an open conversation to apply the change.`;
+      setNotice(notice);
+      announceForeground(notice);
     } catch {
       setNeedsReload(true);
       const message =

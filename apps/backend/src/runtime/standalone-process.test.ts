@@ -53,9 +53,9 @@ await import(${JSON.stringify(join(import.meta.dir, "..", "standalone.ts"))});`,
   );
   try {
     const reader = child.stdout.getReader();
-    expect(await readTextUntil(reader, `listening at ${endpoint}`)).toContain(
-      `listening at ${endpoint}`,
-    );
+    const output = await readTextUntil(reader, `listening at ${endpoint}`);
+    expect(output).toContain(`listening at ${endpoint}`);
+    if (!output.includes("Backend logs: ")) await readTextUntil(reader, "Backend logs: ");
     allowFixtureOrigin(endpoint);
     expect(await (await fetch(endpoint)).text()).toBe("standalone process");
     await child.stdin.write("stop\n");

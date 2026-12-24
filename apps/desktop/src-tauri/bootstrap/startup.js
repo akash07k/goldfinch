@@ -23,6 +23,8 @@ let navigationPending = false;
 let draftQuit = null;
 let lastError = "";
 let resetConnection = false;
+let failures = 0;
+const maxFailures = 30;
 
 window.addEventListener("goldfinch:prepare-quit", (event) => {
   if (navigationPending || draftQuit !== null || typeof event.detail !== "string") return;
@@ -210,14 +212,23 @@ async function poll() {
   } catch (error) {
     setText(heading, "Goldfinch could not start");
     setText(details, `Cannot continue startup: ${String(error)}`);
-    showToast(details.textContent);
-    actions.hidden = true;
+    if (details.textContent !== lastError) showToast(details.textContent);
+    lastError = details.textContent;
+    actions.hidden = false;
+    retry.hidden = true;
+    retryQuit.hidden = true;
+    forceQuit.hidden = true;
+    cancelQuit.hidden = true;
+    logs.disabled = false;
+    settings.disabled = true;
     quit.hidden = false;
     quit.disabled = false;
     if (focusPending) focusStartingSurface();
     focusPending = false;
+    if (++failures < maxFailures) setTimeout(poll, 2000);
     return;
   }
+  failures = 0;
   setTimeout(poll, 250);
 }
 

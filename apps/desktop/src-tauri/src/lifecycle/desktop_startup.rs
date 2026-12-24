@@ -97,10 +97,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// Registers the desktop-wide show shortcut and reports a registration failure.
+/// Registers the desktop-wide show shortcut and warns about a registration failure.
 pub fn register_show_shortcut(app: &tauri::App) {
     if let Err(error) = try_register_show_shortcut(app) {
-        report_failure(&format!("Cannot register Alt+Shift+G: {error}"));
+        app.state::<Bootstrap>().feedback().report(
+            "show-shortcut-registration",
+            format!("Cannot register Alt+Shift+G: {error}"),
+        );
     }
 }
 

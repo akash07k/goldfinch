@@ -1,5 +1,10 @@
 import { useId, useRef } from "react";
-import { getPiSettingsField, piSettingsFields, type PiSettingsValue } from "contracts";
+import {
+  getPiSettingsField,
+  piSettingsFields,
+  piSettingsNumberRule,
+  type PiSettingsValue,
+} from "contracts";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -23,6 +28,11 @@ import { useRetryFocus } from "../use-retry-focus";
 import { useConfirmationFocus } from "../use-confirmation-focus";
 
 const groups = [...new Set(piSettingsFields.map((field) => field.group))];
+const integerHelp = {
+  whole: " Enter a nonnegative whole number.",
+  nonnegative: " Enter a nonnegative number.",
+  any: " Enter a number.",
+};
 
 export function PiSettingsDialog({
   sessionId,
@@ -287,13 +297,7 @@ export function PiSettingsDialog({
                     {definition.kind === "lines"
                       ? "Enter one item per line; an empty list is explicit."
                       : ""}
-                    {definition.kind === "integer"
-                      ? field.startsWith("compaction.")
-                        ? " Enter a nonnegative whole number."
-                        : field === "codemode.inlineBudget"
-                          ? " Enter a nonnegative number."
-                          : " Enter a number."
-                      : ""}
+                    {definition.kind === "integer" ? integerHelp[piSettingsNumberRule(field)] : ""}
                     {definition.kind === "timeout"
                       ? ' Enter a nonnegative number or "disabled".'
                       : ""}

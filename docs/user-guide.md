@@ -33,6 +33,8 @@ fresh installation. To expose it, open **Settings**, find **Local network
 access**, choose a port, and select **Enable network access**. Use one of the
 displayed connection URLs to open the bundled browser frontend on a reachable
 machine. The default port is `4771`; you can change it in the same section.
+If the new port cannot be opened, network access remains disabled until you
+choose a working port.
 Goldfinch remembers the setting and shows when access is enabled and how many
 clients are connected. Binding or
 restoration errors are reported in Settings. A setting that fails to start
@@ -124,6 +126,7 @@ prevents startup, as does failure to create a missing config even when
 `--data-dir` points elsewhere.
 
 Goldfinch backend settings, uploads, and logs use the selected data directory.
+The backend prints the log folder for the current run when it starts.
 Pi uses its existing configuration and credentials on the backend machine,
 separately from that directory. Existing data in another directory is not
 moved; use `--data-dir` to keep using it. Stop the backend explicitly with
@@ -617,15 +620,18 @@ including while editing text:
 - In the desktop app, Alt+Ctrl+X quits Goldfinch from its foreground main
   window, with the same checks and warnings as tray Quit.
 - Alt+Shift+G shows the running desktop from another application, including
-  when its window is hidden in the tray.
+  when its window is hidden in the tray. If another application already uses
+  it, Goldfinch shows a warning instead.
 - In the desktop app, Alt+Shift+Delete opens the WebView2 browser task manager.
 - F4 announces session activity and queues; Shift+F4 announces model, thinking,
   and context usage. F9 repeats the latest foreground announcement or
   notification. Press the same shortcut twice within one second to read its
-  details in a dialog.
+  details in a dialog. While a dialog or menu is open, F9 still repeats but does
+  not open details, and F4 and Shift+F4 ask you to close it first.
 - In the desktop app, Alt+Ctrl+F9 requests a desktop-wide repeat. If the
   frontend cannot confirm the latest announcement, Goldfinch reports
-  uncertainty instead of repeating potentially stale text.
+  uncertainty instead of repeating potentially stale text. It does not repeat
+  announcements on the startup screen.
 - Error Toasts use assertive announcements. While a Toast is showing, press F6
   to focus toast messages; Shift+Tab returns to the previous control.
 - Ctrl+L opens model selection; Alt+T cycles the available thinking levels.

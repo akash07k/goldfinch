@@ -17,7 +17,7 @@ export function BackgroundSessionList({
   if (!sessions.length) return null;
   return (
     <section aria-label="Other sessions">
-      <p>Other sessions</p>
+      <h3>Other sessions</h3>
       <ul>
         {sessions.map((session) => (
           <li key={session.sessionId}>

@@ -23,6 +23,7 @@ try {
   let shutdownError: unknown;
   try {
     console.log(`Goldfinch standalone backend listening at ${runtime.endpoint}`);
+    console.log(`Backend logs: ${runtime.runDirectory}`);
     console.warn(
       "WARNING: This backend has no authentication. Anyone who can reach it can access its data and run tools as the backend user. Restrict access with a firewall, VPN, or authenticated proxy.",
     );

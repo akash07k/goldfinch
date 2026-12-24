@@ -1,7 +1,13 @@
 import type { ToolOutcome, TranscriptState } from "./transcript-state";
 import { assistantRequest, type AssistantRequest } from "./assistant-usage";
 
-type TextPart = { id: string; type: "text" | "thinking"; text: string; streaming: boolean };
+type TextPart = {
+  id: string;
+  type: "text" | "thinking";
+  text: string;
+  extension?: boolean;
+  streaming: boolean;
+};
 type ToolPart = {
   id: string;
   type: "tool";
@@ -212,6 +218,7 @@ export function transcriptMessages(state: TranscriptState): TranscriptMessage[] 
         id: `${item.id}:0`,
         type: "text",
         text: contentText(message.content),
+        extension: true,
         streaming: item.streaming,
       });
     } else if (message.role === "toolResult") {

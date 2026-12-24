@@ -391,7 +391,7 @@ export function SessionTree({
       data-light-theme="light"
       data-dark-theme="dark"
     >
-      <p id="sessions-title">Sessions</p>
+      <h2 id="sessions-title">Sessions</h2>
       {pinError && <p>Cannot update pins: {pinError}</p>}
       {snapshot?.errors.some((error) => error.kind === "external-change") && (
         <div>

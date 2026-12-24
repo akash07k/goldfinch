@@ -187,7 +187,9 @@ it("confirms linked-file removal without deleting its target", async () => {
       revision: "a",
     });
     expect(document.body.textContent).toContain("Missing");
-    expect(document.body.textContent).toContain("Reload an open conversation");
+    expect(announceForeground).toHaveBeenLastCalledWith(
+      "Prompt file removed. Reload an open conversation to apply the change.",
+    );
   } finally {
     await act(async () => root.unmount());
     element.remove();

@@ -55,6 +55,7 @@ export {
   getPiSettingsField,
   isPiSettingsValue,
   piSettingsFields,
+  piSettingsNumberRule,
   validatePiSettingsRequest,
   validatePiSettingsSaveResult,
   validatePiSettingsState,

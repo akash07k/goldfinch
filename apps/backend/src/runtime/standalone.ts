@@ -15,7 +15,7 @@ export async function startStandalone(
   const runId = randomUUID();
   const runDirectory = join(options.dataRoot, "logs", runId);
   await mkdir(runDirectory, { recursive: true });
-  return startBackendRuntime(
+  const runtime = await startBackendRuntime(
     {
       type: "start",
       dataRoot: options.dataRoot,
@@ -30,4 +30,5 @@ export async function startStandalone(
     undefined,
     options,
   );
+  return { ...runtime, runDirectory };
 }

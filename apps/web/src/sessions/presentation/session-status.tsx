@@ -309,21 +309,28 @@ export function SessionStatus({
         event.altKey ||
         event.ctrlKey ||
         event.metaKey ||
-        modalOpen()
+        (event.key !== "F4" && (event.key !== "F9" || event.shiftKey))
       )
         return;
+      const blocked = modalOpen();
       const target = event.target;
       if (
         target instanceof HTMLElement &&
         target.id !== "conversation-draft" &&
-        (target.matches("input, textarea, select") || target.isContentEditable)
+        // F4 opens a native select, so leave selects alone everywhere.
+        (target.matches("select") ||
+          (!blocked && (target.matches("input, textarea") || target.isContentEditable)))
       )
         return;
-      if (event.key !== "F4" && (event.key !== "F9" || event.shiftKey)) return;
       event.preventDefault();
+      if (blocked && event.key === "F4") {
+        repeatForeground("Close the dialog or menu to use session status shortcuts.");
+        return;
+      }
       const key = event.key === "F4" && event.shiftKey ? "Shift+F4" : event.key;
       const now = performance.now();
-      if (previous.current?.key === key && now - previous.current.time <= 1000) {
+      // Details would open a second dialog, so an open dialog or menu only repeats.
+      if (!blocked && previous.current?.key === key && now - previous.current.time <= 1000) {
         const focus = document.activeElement;
         const version = focusVersion.current;
         void previous.current.details.then((snapshot) => {

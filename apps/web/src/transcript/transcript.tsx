@@ -437,6 +437,7 @@ const TranscriptRow = memo(function TranscriptRow({
           return (
             <Bubble key={part.id} variant={message.role === "user" ? "secondary" : "ghost"}>
               <BubbleContent>
+                {part.extension && <p>Extension message</p>}
                 <TranscriptMarkdown
                   text={part.text}
                   streaming={part.streaming}

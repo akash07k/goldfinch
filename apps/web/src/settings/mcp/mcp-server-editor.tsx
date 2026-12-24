@@ -204,7 +204,11 @@ export function McpServerEditor({
             onText(
               setMcpToolExposure(text, tool, toolExposure === "default" ? undefined : toolExposure),
             );
-            announceForeground(`Tool exposure for ${tool} updated in the draft.`);
+            announceForeground(
+              toolExposure === "default"
+                ? `Tool exposure override for ${tool} cleared in the draft.`
+                : `Tool exposure for ${tool} updated in the draft.`,
+            );
           }}
         >
           Apply tool exposure

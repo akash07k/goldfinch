@@ -316,7 +316,7 @@ it("announces unique search results, no matches, and clearing the filter", async
         </StrictMode>,
       ),
     );
-    expect(container.querySelector("#sessions-title")?.tagName).toBe("P");
+    expect(container.querySelector("#sessions-title")?.tagName).toBe("H2");
     expect(container.querySelector('section[aria-labelledby="sessions-title"]')).not.toBeNull();
     await showSearch(container);
     const search = container.querySelector<HTMLInputElement>("#search-sessions")!;

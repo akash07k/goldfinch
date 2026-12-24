@@ -56,6 +56,14 @@ it("edits enabled and tool exposure without dropping server fields", async () =>
       toolExposure: { "original-tool": "hidden" },
     });
     expect(element.textContent).toContain("not a normalized registered tool name");
+    await act(async () => {
+      exposure.value = "default";
+      exposure.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => element.querySelector("button")!.click());
+    expect(announceForeground).toHaveBeenLastCalledWith(
+      "Tool exposure override for original-tool cleared in the draft.",
+    );
   } finally {
     await act(async () => root.unmount());
     element.remove();

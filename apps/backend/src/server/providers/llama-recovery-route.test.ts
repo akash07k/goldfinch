@@ -112,7 +112,11 @@ it("loads and unloads a selected router model without an active conversation", a
     );
     await entered.promise;
     expect((await f.state()).status).toBe("loading");
-    expect((await f.request("/llama", { type: "list" })).status).toBe(409);
+    const busy = await f.request("/llama", { type: "list" });
+    expect(busy.status).toBe(409);
+    expect(await busy.json()).toMatchObject({
+      error: { message: "A provider operation is already in progress." },
+    });
     expect(
       (await f.request("", { type: "login", provider: "anthropic", method: "api_key" })).status,
     ).toBe(409);

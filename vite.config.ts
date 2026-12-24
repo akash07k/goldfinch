@@ -16,7 +16,6 @@ export default defineConfig({
   },
   run: {
     tasks: {
-      build: ["vp run contracts#build", "vp run web#build", "cargo build -p goldfinch"],
       check: [
         "vp check --continue-on-error --deny-warnings apps packages tools vite.config.ts package.json",
         "bun run --filter backend typecheck",

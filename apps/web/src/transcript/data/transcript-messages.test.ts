@@ -210,7 +210,7 @@ it("includes visible extension messages while ignoring hidden ones", () => {
     {
       id: "visible",
       role: "assistant",
-      parts: [{ id: "visible:0", type: "text", text: "Notice", streaming: false }],
+      parts: [{ id: "visible:0", type: "text", text: "Notice", extension: true, streaming: false }],
     },
   ]);
 });

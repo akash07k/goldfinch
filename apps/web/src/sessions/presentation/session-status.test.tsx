@@ -92,8 +92,18 @@ it("reports selected activity and context, and repeats foreground speech or Toas
     );
     expect((await press(editor, { key: "F4" })).defaultPrevented).toBe(false);
     expect((await press(target, { key: "F4", isComposing: true })).defaultPrevented).toBe(false);
+    const field = dialog.appendChild(document.createElement("input"));
     document.body.append(dialog);
-    expect((await press(target, { key: "F4" })).defaultPrevented).toBe(false);
+    const latest = notify.mock.lastCall?.[0];
+    expect((await press(field, { key: "F4" })).defaultPrevented).toBe(true);
+    expect(notify).toHaveBeenLastCalledWith(
+      "Close the dialog or menu to use session status shortcuts.",
+    );
+    for (let index = 0; index < 2; index++) {
+      expect((await press(field, { key: "F9" })).defaultPrevented).toBe(true);
+      expect(notify).toHaveBeenLastCalledWith(latest);
+    }
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
   } finally {
     await act(async () => root.unmount());
     container.remove();

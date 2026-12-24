@@ -289,6 +289,19 @@ function isField(id: string): id is PiSettingsField {
   return piSettingsFields.some((field) => field.id === id);
 }
 
+export function piSettingsNumberRule(fieldId: PiSettingsField): "whole" | "nonnegative" | "any" {
+  // Thinking budgets accept -1 for a model-chosen budget.
+  if (fieldId.startsWith("thinkingBudgets.")) return "any";
+  if (fieldId.startsWith("compaction.") || fieldId.endsWith(".maxRetries")) return "whole";
+  return "nonnegative";
+}
+
+function isSettingNumber(fieldId: PiSettingsField, value: number): boolean {
+  const rule = piSettingsNumberRule(fieldId);
+  if (rule === "whole") return Number.isSafeInteger(value) && value >= 0;
+  return Number.isFinite(value) && (rule === "any" || value >= 0);
+}
+
 export function isPiSettingsValue(
   fieldId: PiSettingsField,
   candidate: unknown,
@@ -299,10 +312,7 @@ export function isPiSettingsValue(
     (field.kind === "boolean" && typeof candidate === "boolean") ||
     (field.kind === "integer" &&
       typeof candidate === "number" &&
-      Number.isFinite(candidate) &&
-      (fieldId.startsWith("compaction.")
-        ? Number.isSafeInteger(candidate) && candidate >= 0
-        : fieldId !== "codemode.inlineBudget" || candidate >= 0)) ||
+      isSettingNumber(fieldId, candidate)) ||
     (field.kind === "timeout" &&
       typeof candidate === "number" &&
       Number.isFinite(candidate) &&

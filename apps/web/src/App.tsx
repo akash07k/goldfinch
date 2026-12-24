@@ -21,6 +21,7 @@ import {
 import { ConversationView } from "./conversation/conversation-view";
 import { desktopAction, hasDesktop } from "./platform/platform";
 import { useDesktopStatus } from "./platform/use-desktop-status";
+import { DesktopWarnings } from "./platform/desktop-warnings";
 import { useDesktopAvailability } from "./platform/use-desktop-availability";
 import { useQuitShortcut } from "./platform/use-quit-shortcut";
 import { isRemoteMode } from "./platform/http";
@@ -94,7 +95,7 @@ function App() {
   const [historyError, setHistoryError] = useState("");
   // Recording this toast would retry the failed history write recursively.
   const { report: reportHistoryNotice, clear: clearHistoryNotice } = useDeferredErrorToast(false);
-  const { notice: desktopNotice, error: desktopStatusError } = useDesktopStatus(
+  const { warnings: desktopWarnings, error: desktopStatusError } = useDesktopStatus(
     desktop === "available",
   );
   const localNetwork = useLocalNetwork(
@@ -483,14 +484,14 @@ function App() {
       <ForegroundSupportNotice nativeFeedback={desktop === "available" && !isRemoteMode()} />
       <RemoteSoundControl blocked={remoteSounds.blocked} enable={remoteSounds.enable} />
       {localNetwork.status?.active &&
-        !desktopNotice.includes("Local network access is enabled.") && (
-          <p>Local network access is enabled.</p>
-        )}
+        !desktopWarnings.some((warning) =>
+          warning.includes("Local network access is enabled."),
+        ) && <p>Local network access is enabled.</p>}
       {localNetworkError &&
-        !desktopNotice.includes(`Local network access error: ${localNetworkError}`) && (
-          <p>Local network access error: {localNetworkError}</p>
-        )}
-      {desktopNotice && <p>{desktopNotice}</p>}
+        !desktopWarnings.some((warning) =>
+          warning.includes(`Local network access error: ${localNetworkError}`),
+        ) && <p>Local network access error: {localNetworkError}</p>}
+      <DesktopWarnings warnings={desktopWarnings} />
       {streamError && <p>{streamError}</p>}
       {transcriptError && (
         <div>

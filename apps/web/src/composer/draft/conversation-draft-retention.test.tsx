@@ -380,6 +380,7 @@ it("keeps a rejected shell command and its attachments in the owning draft", asy
       editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
     );
     expect(container.textContent).toContain("Shell commands cannot receive attachments.");
+    expect(container.textContent).not.toContain("Cannot send");
     expect(container.textContent).toContain("one.txt");
     expect(editor.value).toBe("! echo hello");
   } finally {

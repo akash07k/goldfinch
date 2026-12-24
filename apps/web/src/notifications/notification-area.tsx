@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { ConversationState, SessionDiscovery } from "contracts";
 import { Button } from "@/components/ui/button";
 import {
@@ -71,14 +72,21 @@ export function NotificationArea({
         return;
       event.preventDefault();
       if (event.repeat) return;
-      if (open && panel.current?.contains(document.activeElement)) trigger.current?.focus();
-      setOpen(!open);
+      if (!open) setOpen(true);
+      else if (panel.current?.contains(document.activeElement)) {
+        // Collapse first so the trigger is read as collapsed.
+        flushSync(() => setOpen(false));
+        trigger.current?.focus();
+      } else {
+        setOpen(false);
+        announceForeground("Notifications closed.");
+      }
     }
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [open]);
   function close() {
-    setOpen(false);
+    flushSync(() => setOpen(false));
     trigger.current?.focus();
   }
   function setConfirmation(value: boolean) {
@@ -188,7 +196,7 @@ export function NotificationArea({
             ) : null
           ) : (
             <ul>
-              {[...history].reverse().map((entry, index) => {
+              {[...history].reverse().map((entry, index, entries) => {
                 const label = entry.sessionId
                   ? sessionReference(names, entry.sessionId)
                   : undefined;
@@ -213,12 +221,19 @@ export function NotificationArea({
                       variant="outline"
                       disabled={!historyFresh || clearing}
                       aria-label={`Clear notification: ${message}`}
+                      data-notification={entry.id}
                       onClick={(event) => {
                         const button = event.currentTarget;
                         const focused = document.activeElement === button;
+                        const neighbour = (entries[index + 1] ?? entries[index - 1])?.id;
                         void clear(entry.id).then((cleared) => {
-                          if (cleared && focused && document.activeElement === button)
-                            heading.current?.focus();
+                          if (!cleared || !focused || document.activeElement !== button) return;
+                          const next = [
+                            ...(panel.current?.querySelectorAll<HTMLElement>(
+                              "[data-notification]",
+                            ) ?? []),
+                          ].find((item) => item.dataset.notification === neighbour);
+                          (next ?? heading.current)?.focus();
                         });
                       }}
                     >

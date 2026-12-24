@@ -39,6 +39,32 @@ it.each(["{", "null"])(
   },
 );
 
+it("keeps logs available and reports a repeated startup failure once", async () => {
+  vi.useFakeTimers();
+  document.body.innerHTML = html.match(/<body>([\s\S]*)<\/body>/)?.[1] ?? "";
+  const invoke = vi.fn(async (command: string) => {
+    if (command === "bootstrap_snapshot") return { phase: "ready", endpoint: "http://local" };
+    if (command === "bootstrap_open_frontend") throw new Error("The frontend is missing");
+    return null;
+  });
+  Object.defineProperty(window, "__TAURI__", { configurable: true, value: { core: { invoke } } });
+  // @ts-expect-error The native bootstrap is an independent script.
+  await import("../../../desktop/src-tauri/bootstrap/startup.js");
+  const toast = document.getElementById("startup-toast")!;
+  await vi.waitFor(() => expect(toast.hidden).toBe(false));
+  expect(document.getElementById("actions")!.hidden).toBe(false);
+  expect(document.getElementById("retry")!.hidden).toBe(true);
+  expect((document.getElementById("logs") as HTMLButtonElement).disabled).toBe(false);
+
+  document.getElementById("dismiss-toast")!.click();
+  const attempts = invoke.mock.calls.filter(([command]) => command === "bootstrap_snapshot");
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(
+    invoke.mock.calls.filter(([command]) => command === "bootstrap_snapshot").length,
+  ).toBeGreaterThan(attempts.length);
+  expect(toast.hidden).toBe(true);
+});
+
 it("passes the remembered remote choice to native startup", async () => {
   vi.useFakeTimers();
   document.body.innerHTML = html.match(/<body>([\s\S]*)<\/body>/)?.[1] ?? "";

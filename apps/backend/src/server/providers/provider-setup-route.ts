@@ -5,6 +5,8 @@ import {
   validateProviderSetupState,
 } from "contracts";
 import { Hono } from "hono";
+import { LlamaRecoveryError } from "../../pi/providers/llama-recovery";
+import { ProviderOperationBusyError } from "../../pi/providers/provider-setup";
 import { providerEditorRoute } from "./provider-editor-route";
 import type { createProviderSetupService } from "./provider-setup-service";
 
@@ -73,13 +75,15 @@ export function providerSetupRoute(
     try {
       setup.llamaRecovery.start(action);
       return context.json(validateLlamaRecoveryState(setup.llamaRecovery.snapshot()), 202);
-    } catch {
+    } catch (error) {
       return context.json(
         {
           error: {
             code: "llama-action-rejected",
             message:
-              "Wait for the current operation or update the router model list and try again.",
+              error instanceof LlamaRecoveryError || error instanceof ProviderOperationBusyError
+                ? error.message
+                : "Wait for the current operation or update the router model list and try again.",
           },
         },
         409,

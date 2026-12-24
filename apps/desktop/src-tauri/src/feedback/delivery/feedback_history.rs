@@ -119,6 +119,18 @@ impl FeedbackDelivery {
         Ok(true)
     }
 
+    /// Announces that the startup screen cannot repeat announcements.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if speech cannot be requested.
+    pub fn repeat_on_startup(&self) -> io::Result<()> {
+        self.speak(
+            "Repeat is not available on the startup screen.".into(),
+            None,
+        )
+    }
+
     /// Announces that history may be incomplete instead of repeating it.
     ///
     /// # Errors

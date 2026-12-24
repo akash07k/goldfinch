@@ -184,8 +184,52 @@ it("toggles notifications with Alt+Shift+N except during modal, repeat, or compo
     expect(document.activeElement).toBe(trigger);
     await act(async () => window.dispatchEvent(shortcut()));
     trigger.focus();
+    const notify = vi.fn();
+    Object.defineProperty(document, "ariaNotify", { configurable: true, value: notify });
     await act(async () => window.dispatchEvent(shortcut()));
     expect(document.activeElement).toBe(trigger);
+    expect(notify).toHaveBeenLastCalledWith("Notifications closed.");
+  } finally {
+    Reflect.deleteProperty(document, "ariaNotify");
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("moves focus to a neighbouring notification after clearing one", async () => {
+  let entries = ["oldest", "middle", "newest"].map((id) => ({
+    id,
+    source: "backend",
+    kind: "error",
+    message: id,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        const { value } = JSON.parse(init.body as string) as { value: string };
+        entries = entries.filter((entry) => entry.id !== value);
+        return Response.json({ ok: true });
+      }
+      if (url.endsWith("/pending")) return Response.json([]);
+      if (url.endsWith("/status")) return Response.json({ writeFailures: 0 });
+      return Response.json({ entries });
+    }),
+  );
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const clear = (message: string) =>
+    container.querySelector<HTMLButtonElement>(`[aria-label="Clear notification: ${message}"]`)!;
+  try {
+    await act(async () => root.render(<NotificationArea connection="connected" />));
+    await act(async () => container.querySelector("button")!.click());
+    clear("middle").focus();
+    await act(async () => clear("middle").click());
+    expect(document.activeElement).toBe(clear("oldest"));
+    await act(async () => clear("oldest").click());
+    expect(document.activeElement).toBe(clear("newest"));
   } finally {
     await act(async () => root.unmount());
     container.remove();

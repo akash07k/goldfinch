@@ -19,14 +19,11 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, MOD_ALT, MOD_NOREPEAT, MOD_SHIFT,
     RegisterHotKey, SendInput, UnregisterHotKey, VK_MENU, VK_SHIFT,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{IsWindowVisible, PostMessageW, WM_CLOSE};
 
 #[path = "common/cleanup.rs"]
 mod cleanup;
 #[path = "common/deadlines.rs"]
 mod deadlines;
-#[path = "common/dialog.rs"]
-mod dialog;
 #[path = "common/isolated.rs"]
 mod isolated;
 
@@ -105,25 +102,14 @@ fn shortcut_restores_and_focuses_the_running_window() {
                     )
                 };
                 assert_ne!(reserved, 0, "reserve the shortcut for the conflict test");
-                let error_dialog = thread::spawn(|| {
-                    let _exit = ExitOnPanic;
-                    let hwnd = dialog::wait_for_text(
-                        "Cannot register Alt+Shift+G",
-                        Instant::now() + POSITIVE_WAIT,
-                    );
-                    let hwnd = std::ptr::with_exposed_provenance_mut(hwnd.cast_unsigned());
-                    // SAFETY: hwnd is a window returned by the dialog search.
-                    wait_for(
-                        "visible error dialog",
-                        || unsafe { IsWindowVisible(hwnd) } != 0,
-                    );
-                    // SAFETY: WM_CLOSE has no pointer arguments.
-                    assert_ne!(unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) }, 0);
-                });
                 register_show_shortcut(app);
-                error_dialog
-                    .join()
-                    .expect("observe the shortcut conflict dialog");
+                let warnings = app.state::<Bootstrap>().snapshot()?.warnings;
+                assert!(
+                    warnings
+                        .iter()
+                        .any(|warning| warning.starts_with("Cannot register Alt+Shift+G")),
+                    "{warnings:?}"
+                );
                 // SAFETY: This thread registered the shortcut above with the same ID.
                 assert_ne!(unsafe { UnregisterHotKey(std::ptr::null_mut(), 1) }, 0);
                 register_show_shortcut(app);

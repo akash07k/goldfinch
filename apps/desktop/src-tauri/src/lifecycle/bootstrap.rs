@@ -35,7 +35,7 @@ fn authorize_bootstrap(window: &tauri::WebviewWindow) -> Result<(), String> {
     }
 }
 
-fn is_bootstrap_document(label: &str, url: &tauri::Url) -> bool {
+pub(crate) fn is_bootstrap_document(label: &str, url: &tauri::Url) -> bool {
     label == "main"
         && url.origin().ascii_serialization() == "http://tauri.localhost"
         && url.path() == "/bootstrap.html"

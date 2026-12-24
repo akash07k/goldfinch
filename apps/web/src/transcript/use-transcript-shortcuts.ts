@@ -50,7 +50,10 @@ function descriptor(message: TranscriptMessage, reading?: ReadingSettings) {
   const thinking = message.parts.some((part) => part.type === "thinking")
     ? ". Thinking included"
     : "";
-  return `${sender}${time}${count}${preview ? `. ${preview}` : ". No message text"}${remainder}${thinking}.`;
+  const extension = message.parts.some((part) => part.type === "text" && part.extension)
+    ? ". Extension message included"
+    : "";
+  return `${sender}${time}${count}${preview ? `. ${preview}` : ". No message text"}${remainder}${thinking}${extension}.`;
 }
 
 export function useTranscriptShortcuts({

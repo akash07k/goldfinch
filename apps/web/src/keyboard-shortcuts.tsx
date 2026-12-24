@@ -174,6 +174,7 @@ export function KeyboardShortcuts({
             <li>Shift+F4: announce model, thinking, and context usage.</li>
             <li>F9: repeat the latest foreground announcement or notification.</li>
             <li>Press F4, Shift+F4, or F9 twice within one second to read its details.</li>
+            <li>While a dialog or menu is open, F9 repeats but F4 and Shift+F4 need it closed.</li>
             {hasDesktop() && (
               <li>Alt+Ctrl+F9: repeat the latest announcement from any application.</li>
             )}

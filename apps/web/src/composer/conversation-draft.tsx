@@ -39,6 +39,7 @@ import { useRestoreRecall } from "./draft/use-restore-recall";
 import { useDeferredErrorToast } from "../feedback/use-deferred-error-toast";
 import { useUncertainSend } from "./draft/use-uncertain-send";
 import { sendAvailability } from "./draft/send-availability";
+import { sendErrorText } from "./draft/send-error-text";
 import {
   desktopSessionCommand,
   immediateSessionControl,
@@ -440,8 +441,8 @@ export function ConversationDraft({
           setSendError(message);
           const label = acceptedAfterDisconnect ? "Send accepted" : "Cannot send";
           reportSendError(
-            `${label}${activeRef.current ? "" : ` in session ${sessionLabel()}`}: ${message}`,
-            () => `${label} in session ${sessionLabel()}: ${message}`,
+            sendErrorText(message, label, activeRef.current ? undefined : sessionLabel()),
+            () => sendErrorText(message, label, sessionLabel()),
             `${session.sessionId}\0${label}\0${message}`,
           );
         }
@@ -565,7 +566,9 @@ export function ConversationDraft({
         busySend={busySend}
         send={send}
       />
-      {sendError && <p>{`${sendError === acceptedMessage ? "" : "Cannot send: "}${sendError}`}</p>}
+      {sendError && (
+        <p>{sendError === acceptedMessage ? sendError : sendErrorText(sendError, "Cannot send")}</p>
+      )}
       {uncertainRecovery}
       {recovery}
       {compaction.recovery}
