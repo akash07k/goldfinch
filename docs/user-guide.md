@@ -1,8 +1,7 @@
 # User guide
 
 Goldfinch is a full-featured, accessibility-focused desktop interface for AI
-coding agents and harnesses. It currently supports Pi, with plans to support
-others.
+agents and harnesses. It currently supports Pi, with plans to support others.
 
 The first conversation uses existing Pi configuration and its shared model
 catalog. To add or change a provider, see
@@ -295,12 +294,18 @@ Restarting alone does not establish that the earlier processes have stopped.
 
 ## Providers and settings
 
-Configure a Pi model before opening a conversation. Goldfinch uses Pi's
-existing configuration, credentials, resources, extensions, trust
-decisions, and session history. By default these are under `~\.pi\agent`;
-`PI_CODING_AGENT_DIR` can select another agent directory. Changes can affect
-both Goldfinch and Pi CLI. Some tools or extensions may require external
-system tools; no separate Pi installation is intended to be necessary.
+Pi is built in, so you don't need to install it. Configure a Pi model before
+opening a conversation. Goldfinch uses Pi's existing configuration,
+credentials, resources, extensions, trust decisions, and session history. By
+default these are under `~\.pi\agent`; `PI_CODING_AGENT_DIR` can select another
+agent directory. Changes can affect both Goldfinch and Pi CLI.
+
+By default the agent runs commands with Bash, which Windows does not include.
+Install [Git for Windows](https://git-scm.com/download/win) to provide it. To
+use PowerShell instead, choose **Edit Pi settings** in Settings, enter `-bash`
+and `+powershell` on separate lines under **Default tools**, and restart
+Goldfinch. This setting also changes Pi CLI. Your own `!` and `!!` commands
+still need Bash. Some tools or extensions may require other system tools.
 
 ### Provider management and sign-in
 
@@ -1133,13 +1138,10 @@ another backend.
 ## Portable package
 
 The portable package targets Windows x64 and requires the Microsoft Edge
-WebView2 Runtime and the x64 Microsoft Visual C++ v14 Redistributable. The
-package does not install these prerequisites. WebView2 is included with
+WebView2 Runtime. The package does not install it. WebView2 is included with
 Windows 11 and is often present on Windows 10, but check or install it if
 needed from [Microsoft's WebView2 download page](https://developer.microsoft.com/microsoft-edge/webview2/).
-Install or update the [x64 Visual C++ Redistributable](https://aka.ms/vc14/vc_redist.x64.exe)
-to a version at least as recent as the MSVC build tools used for the package.
-These runtimes are serviced separately from the portable Goldfinch files.
+The runtime is serviced separately from the portable Goldfinch files.
 
 Releases provide `Goldfinch-win-Portable.zip`, a Velopack portable package
 that can update itself. Extract all of it and run its `Goldfinch.exe`. The
