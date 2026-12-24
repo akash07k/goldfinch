@@ -33,7 +33,8 @@ fresh installation. To expose it, open **Settings**, find **Local network
 access**, choose a port, and select **Enable network access**. Use one of the
 displayed connection URLs to open the bundled browser frontend on a reachable
 machine. The default port is `4771`; you can change it in the same section.
-Goldfinch remembers the setting and shows when access is enabled. Binding or
+Goldfinch remembers the setting and shows when access is enabled and how many
+clients are connected. Binding or
 restoration errors are reported in Settings. A setting that fails to start
 stays saved and is tried again at the next start; select **Disable network
 access** to turn it off. Disabling network access
@@ -148,14 +149,14 @@ separate `--browser-origin` option for each allowed HTTP or HTTPS origin,
 without a path. Command-line origin options replace the configured list for
 that run. The Local network listener has no configurable cross-origin
 allowlist; open its own browser address instead, using an IP address or a
-local hostname. The embedded desktop frontend and same-origin browser access
-do not need an origin option when a proxy preserves the public Host header
-and that host is an IP address, a name without dots, or a name ending in
-`.localhost`, `.local`, `.lan`, `.home.arpa`, `.internal`, or `.ts.net`. For
-any other hostname, or if the proxy replaces Host with the backend address,
-explicitly allow the browser origin on a standalone backend, or configure the
-proxy to send a Host that meets these rules. An origin allowlist is not
-authentication.
+local hostname. The embedded desktop frontend does not need an origin option.
+Same-origin browser access does not need one when a proxy preserves the public
+Host header and that host is an IP address, a name without dots, or a name
+ending in `.localhost`, `.local`, `.lan`, `.home.arpa`, `.internal`, or
+`.ts.net`. Host must match the host in the browser's address, so a proxy that
+replaces it, even with another name that meets these rules, is refused. In that
+case, or for any other hostname, explicitly allow the browser origin on a
+standalone backend. An origin allowlist is not authentication.
 
 Selection and draft text belong to the frontend, not the backend. Goldfinch
 saves them in the frontend's local storage separately for each backend and
@@ -794,7 +795,8 @@ directory, unlike Pi's current behavior; same-project imports use the current
 session directory.
 `/fork` creates a session before a chosen user message and restores its text
 to the initiating frontend's destination draft; historical attachments must
-be added again. The message list shows the newest first. `/clone` copies the
+be added again. The message list shows the newest first; its search field
+narrows the list and shows the best matches first. `/clone` copies the
 current branch.
 Both wait for active and queued source work to settle. `/clear` starts an empty
 session with the current model and thinking level; `/clear <name>` names it.
@@ -830,7 +832,11 @@ If you change sessions or edit the source draft while a handoff is pending,
 the new session stays in the background. If destination creation or draft
 saving fails, use **Review handoff prompt** to edit it or choose a different
 continuation and retry without another writer request. The unsaved prompt is
-retained only while that frontend remains open and can receive it. If the
+retained only while that frontend remains open and can receive it. While a
+handoff is generating or waiting for review, quitting is blocked until it
+finishes or you cancel or discard it, and a browser asks before reloading or
+leaving. If generation fails or is canceled, your instructions are filled in
+the next time you open handoff for that session. If the
 frontend disconnects before saving, recovery is not guaranteed; check the
 session before retrying rather than automatically repeating the writer.
 
@@ -937,8 +943,10 @@ history or uncertain persistence is reported rather than silently replaced.
 
 Closing the window hides it to the tray. Before explicit Quit, Goldfinch checks
 that an open editor's latest draft was saved and asks for confirmation when it
-observes active work or pending input. If the draft cannot be confirmed saved,
-Goldfinch stays open. Quit also warns about connected frontends and when local
+observes active work or pending input. If saving the draft fails, Goldfinch
+stays open. If the editor does not answer, Quit warns that unsaved drafts and
+attachments cannot be checked or saved, and you can cancel or continue. Quit
+also warns about connected frontends and when local
 never-sent drafts or queued messages could be at risk, and allows cancellation.
 Other devices' drafts cannot be inspected by the desktop. A crash or force
 quit can still lose unsaved drafts. For a large active-session inventory, the
@@ -1061,6 +1069,7 @@ Bun executable from PATH. Its main contents are:
 Goldfinch.exe       native shell and embedded frontend and startup pages
 backend.exe         compiled Bun backend sidecar
 app\manifest.json   payload compatibility and version information
+app\frontend\       web interface files
 app\backend\sounds\ bundled sounds
 pi\                 bundled Pi resources and provider
 photon\             image-processing WASM

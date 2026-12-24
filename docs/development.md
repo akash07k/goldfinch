@@ -54,8 +54,9 @@ source instead:
 vp run release:prism:source
 ```
 
-That DLL stays in use until you run `vp run release:prism` again or
-`cargo clean`. Builds from a clean checkout use the stable release.
+That DLL stays in use until you run `vp run release:prism` again or delete
+`target\prism` in the repository. `cargo clean` does not remove it when
+`CARGO_TARGET_DIR` is set. Builds from a clean checkout use the stable release.
 
 ## Build and test
 
@@ -130,6 +131,12 @@ written to `dist\velopack\stable`, and prerelease output to
 Stable output must not contain prerelease packages. The builder creates a fresh
 application payload and does not include data from an existing portable package.
 It does not publish a GitHub release.
+
+The build fails if the output directory already has the full package for the
+current version. To rebuild that version, first delete its full and delta
+`.nupkg` files there. If no `.nupkg` files remain, also delete
+`releases.win.json`.
+
 For a debug fixture, run:
 
 ```text
