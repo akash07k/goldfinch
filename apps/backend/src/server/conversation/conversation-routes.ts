@@ -181,6 +181,23 @@ export function conversationRoutes(
     }
   });
 
+  app.post("/clear", async (context) => {
+    let sessionId: string;
+    try {
+      ({ sessionId } = validateStopConversation(await context.req.json()));
+    } catch {
+      return context.json({ error: { code: "invalid-request", message: "Invalid session" } }, 400);
+    }
+    try {
+      await conversation.clearContext(sessionId);
+      return context.json({ ok: true });
+    } catch (error) {
+      const failure = error instanceof Error ? error : new Error(String(error));
+      reportError(failure);
+      return context.json({ error: { code: "clear-failed", message: failure.message } }, 409);
+    }
+  });
+
   app.post("/reload", async (context) => {
     let sessionId: string;
     try {

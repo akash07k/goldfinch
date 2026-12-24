@@ -445,7 +445,7 @@ export function createFoundationHandler(
         if (conversation.snapshot(destinationId).session?.status !== "ready")
           throw new Error("The new session is no longer ready.");
         if (views.hasOther(sessionId, controller)) return "shared";
-        await conversation.releaseClearedSession(sessionId, destinationId);
+        await conversation.releaseFreshSource(sessionId, destinationId);
         return "released";
       },
     ),

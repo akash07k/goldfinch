@@ -9,7 +9,7 @@ import {
   loadSessionVisits,
   openConversation,
   prepareConversationImport,
-  releaseClearedSession,
+  releaseFreshSource,
 } from "./conversation";
 import { ConversationView } from "./conversation-view";
 import { toastForeground } from "../feedback/foreground-toast";
@@ -21,7 +21,7 @@ vi.mock("./conversation", () => ({
   loadSessionVisits: vi.fn(),
   openConversation: vi.fn(),
   prepareConversationImport: vi.fn(),
-  releaseClearedSession: vi.fn(),
+  releaseFreshSource: vi.fn(),
 }));
 vi.mock("../feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
 vi.mock("../feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
@@ -102,16 +102,16 @@ it("reports a created branch that cannot be opened once", async () => {
   expect(container.textContent).not.toContain("Start a different conversation");
 });
 
-it("does not release the source when a clear destination cannot be opened", async () => {
+it("does not release the source when a fresh destination cannot be opened", async () => {
   vi.mocked(createSessionBranch).mockResolvedValue({
     status: "created",
     sessionId: "destination",
     ...destination,
   });
   const { submit } = await setup();
-  await submit("/clear");
+  await submit("/fresh");
   expect(openConversation).toHaveBeenCalledWith(destination);
-  expect(releaseClearedSession).not.toHaveBeenCalled();
+  expect(releaseFreshSource).not.toHaveBeenCalled();
 });
 
 it("reports an import that cannot be opened once", async () => {

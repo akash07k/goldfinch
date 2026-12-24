@@ -8,7 +8,7 @@ import { createFoundationHandler } from "../../foundation";
 
 afterEach(cleanupFixtures);
 
-it("releases a cleared source only after the destination is selected and no other frontend views it", async () => {
+it("releases a fresh source only after the destination is selected and no other frontend views it", async () => {
   const { root, cwd, agentDir } = await fixture();
   new ProjectTrustStore(agentDir).set(cwd, true);
   const source = SessionManager.create(cwd, join(root, "sessions"));
@@ -44,7 +44,7 @@ it("releases a cleared source only after the destination is selected and no othe
     expect((await post("open", { cwd, sessionFile: sourceFile }, "two")).status).toBe(202);
     const response = await post(
       "branch",
-      { sessionId: source.getSessionId(), kind: "clear" },
+      { sessionId: source.getSessionId(), kind: "fresh" },
       "one",
     );
     const destination = validateSessionBranchResult(await response.json());

@@ -86,7 +86,7 @@ it.each(["reload", "scoped-models"])(
   },
 );
 
-it("keeps attachments when clearing the session", async () => {
+it("keeps attachments when starting a fresh session", async () => {
   const control = vi.fn().mockReturnValue(true);
   await render(true, control);
   await click("Attach files");
@@ -95,14 +95,14 @@ it("keeps attachments when clearing the session", async () => {
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
       editor,
-      "/clear",
+      "/fresh",
     );
     editor.dispatchEvent(new Event("input", { bubbles: true }));
     editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   });
   expect(editor.value).toBe("");
   expect(container?.textContent).toContain("one.txt");
-  expect(control).toHaveBeenCalledWith("session", "clear", undefined, expect.any(Function));
+  expect(control).toHaveBeenCalledWith("session", "fresh", undefined, expect.any(Function));
   expect(sendConversation).not.toHaveBeenCalled();
 });
 

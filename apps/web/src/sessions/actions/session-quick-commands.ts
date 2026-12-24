@@ -1,4 +1,8 @@
-import { loadAssistantText, reloadConversation } from "../../conversation/conversation";
+import {
+  clearContext,
+  loadAssistantText,
+  reloadConversation,
+} from "../../conversation/conversation";
 import { announceForeground } from "../../feedback/foreground-announcement";
 import { toastForeground } from "../../feedback/foreground-toast";
 import { HttpError } from "../../platform/http";
@@ -10,16 +14,18 @@ export function useQuickSessionCommand() {
   return (
     id: string,
     selectedId: string | undefined,
-    control: "reload" | "copy",
+    control: QuickControl,
     argument: string | undefined,
     canPresent: () => boolean,
   ) => quickSessionCommand(id, selectedId, control, argument, canPresent, references.capture(id));
 }
 
+type QuickControl = "reload" | "copy" | "clear";
+
 export function quickSessionCommand(
   id: string,
   selectedId: string | undefined,
-  control: "reload" | "copy",
+  control: QuickControl,
   argument: string | undefined,
   canPresent: () => boolean,
   sessionLabel: () => string,
@@ -27,6 +33,8 @@ export function quickSessionCommand(
   if (argument) return Promise.reject(new Error(`/${control} takes no arguments.`));
   if (id !== selectedId || !canPresent()) return false;
   return (async () => {
+    // The backend notice announces the result.
+    if (control === "clear") return clearContext(id);
     if (control === "copy") {
       const text = await loadAssistantText(id);
       if (!canPresent()) throw new Error("The conversation or draft changed.");

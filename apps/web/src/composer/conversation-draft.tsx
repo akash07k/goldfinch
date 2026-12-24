@@ -376,7 +376,7 @@ export function ConversationDraft({
         mounted.current &&
         activeRef.current &&
         (revision.current === sentRevision ||
-          (["fork", "clone", "clear", "hand-off"].includes(control ?? "") &&
+          (["fork", "clone", "fresh", "hand-off"].includes(control ?? "") &&
             revision.current === sentRevision + 1 &&
             latest.current === "")) &&
         !isQuitDraftPaused() &&

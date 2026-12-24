@@ -19,7 +19,7 @@ import {
   validateHistoryTextResult,
   validateSessionHistory,
   validateSessionBranchResult,
-  validateClearReleaseResult,
+  validateFreshReleaseResult,
   validateHandoffResult,
   validateSessionVisits,
   validateStopConversationResult,
@@ -130,6 +130,16 @@ export async function compactConversation(sessionId: string, instructions?: stri
   );
 }
 
+export async function clearContext(sessionId: string) {
+  validateConversationActionResult(
+    await requestJson(
+      "/api/conversation/clear",
+      "Cannot clear the context",
+      postJson({ sessionId }),
+    ),
+  );
+}
+
 export async function reloadConversation(sessionId: string) {
   validateConversationActionResult(
     await requestJson(
@@ -201,8 +211,8 @@ export async function createSessionBranch(request: SessionBranch) {
   );
 }
 
-export async function releaseClearedSession(sessionId: string, destinationId: string) {
-  return validateClearReleaseResult(
+export async function releaseFreshSource(sessionId: string, destinationId: string) {
+  return validateFreshReleaseResult(
     await requestJson(
       "/api/conversation/branch/release",
       "Cannot release the source session",

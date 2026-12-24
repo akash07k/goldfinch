@@ -21,6 +21,7 @@ const desktopControls = [
   "import",
   "fork",
   "clone",
+  "fresh",
   "clear",
   "delete",
   "hand-off",
@@ -51,6 +52,7 @@ export function immediateSessionControl(control: DesktopSessionControl) {
     "changelog",
     "trust",
     "reload",
+    "clear",
     "scoped-models",
     "hand-off",
   ].includes(control);

@@ -6,7 +6,7 @@ import type { SessionBranchResult, SessionHistory } from "contracts";
 import {
   createSessionBranch,
   loadSessionHistory,
-  releaseClearedSession,
+  releaseFreshSource,
 } from "../../../conversation/conversation";
 import { announceForeground } from "../../../feedback/foreground-announcement";
 import { toastForeground } from "../../../feedback/foreground-toast";
@@ -18,7 +18,7 @@ import { setRemoteController, setRemoteMode } from "../../../platform/http";
 vi.mock("../../../conversation/conversation", () => ({
   createSessionBranch: vi.fn(),
   loadSessionHistory: vi.fn(),
-  releaseClearedSession: vi.fn(),
+  releaseFreshSource: vi.fn(),
 }));
 vi.mock("../../../feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
 vi.mock("../../../feedback/foreground-toast", () => ({ toastForeground: vi.fn(() => true) }));
@@ -33,7 +33,7 @@ afterEach(async () => {
 });
 
 async function setup() {
-  vi.mocked(releaseClearedSession).mockResolvedValue({ status: "released" });
+  vi.mocked(releaseFreshSource).mockResolvedValue({ status: "released" });
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -113,7 +113,7 @@ async function chooseFork(control: ReturnType<typeof createRef<SessionBranchCont
   });
 }
 
-it("opens a created clear destination only while the original selection and draft remain current", async () => {
+it("opens a created fresh destination only while the original selection and draft remain current", async () => {
   const { control, switchSession } = await setup();
   vi.mocked(createSessionBranch).mockResolvedValue({
     status: "created",
@@ -122,20 +122,20 @@ it("opens a created clear destination only while the original selection and draf
     sessionFile: "C:\\sessions\\destination.jsonl",
   });
   await act(async () => {
-    expect(control.current?.show("source", "clear", undefined, () => true)).toBe(true);
+    expect(control.current?.show("source", "fresh", undefined, () => true)).toBe(true);
     await Promise.resolve();
   });
-  expect(createSessionBranch).toHaveBeenCalledWith({ sessionId: "source", kind: "clear" });
+  expect(createSessionBranch).toHaveBeenCalledWith({ sessionId: "source", kind: "fresh" });
   expect(switchSession).toHaveBeenCalledWith({
     cwd: "C:\\project",
     sessionFile: "C:\\sessions\\destination.jsonl",
   });
-  expect(releaseClearedSession).toHaveBeenCalledWith("source", "destination");
+  expect(releaseFreshSource).toHaveBeenCalledWith("source", "destination");
 });
 
 it("reports when another frontend keeps the source open", async () => {
   const { control } = await setup();
-  vi.mocked(releaseClearedSession).mockResolvedValue({ status: "shared" });
+  vi.mocked(releaseFreshSource).mockResolvedValue({ status: "shared" });
   vi.mocked(createSessionBranch).mockResolvedValue({
     status: "created",
     sessionId: "destination",
@@ -143,7 +143,7 @@ it("reports when another frontend keeps the source open", async () => {
     sessionFile: "C:\\sessions\\destination.jsonl",
   });
   await act(async () => {
-    expect(control.current?.show("source", "clear", undefined, () => true)).toBe(true);
+    expect(control.current?.show("source", "fresh", undefined, () => true)).toBe(true);
     await Promise.resolve();
   });
   expect(announceForeground).toHaveBeenCalledWith(expect.stringContaining("another frontend"));
@@ -151,7 +151,7 @@ it("reports when another frontend keeps the source open", async () => {
 
 it("reports a source-release failure after opening the new session", async () => {
   const { control } = await setup();
-  vi.mocked(releaseClearedSession).mockRejectedValue(new Error("Source has queued work."));
+  vi.mocked(releaseFreshSource).mockRejectedValue(new Error("Source has queued work."));
   vi.mocked(createSessionBranch).mockResolvedValue({
     status: "created",
     sessionId: "destination",
@@ -159,7 +159,7 @@ it("reports a source-release failure after opening the new session", async () =>
     sessionFile: "C:\\sessions\\destination.jsonl",
   });
   await act(async () => {
-    expect(control.current?.show("source", "clear", undefined, () => true)).toBe(true);
+    expect(control.current?.show("source", "fresh", undefined, () => true)).toBe(true);
     await Promise.resolve();
   });
   expect(toastForeground).toHaveBeenCalledWith(
@@ -168,7 +168,7 @@ it("reports a source-release failure after opening the new session", async () =>
   );
 });
 
-it("passes the full name to a clear destination", async () => {
+it("passes the full name to a fresh destination", async () => {
   const { control } = await setup();
   vi.mocked(createSessionBranch).mockResolvedValue({
     status: "created",
@@ -177,12 +177,12 @@ it("passes the full name to a clear destination", async () => {
     sessionFile: "C:\\sessions\\destination.jsonl",
   });
   await act(async () => {
-    expect(control.current?.show("source", "clear", "A new conversation", () => true)).toBe(true);
+    expect(control.current?.show("source", "fresh", "A new conversation", () => true)).toBe(true);
     await Promise.resolve();
   });
   expect(createSessionBranch).toHaveBeenCalledWith({
     sessionId: "source",
-    kind: "clear",
+    kind: "fresh",
     name: "A new conversation",
   });
 });
@@ -191,7 +191,7 @@ it("reports an extension veto without opening a destination", async () => {
   const { control, switchSession } = await setup();
   vi.mocked(createSessionBranch).mockResolvedValue({ status: "cancelled" });
   await act(async () => {
-    expect(control.current?.show("source", "clear", undefined, () => true)).toBe(true);
+    expect(control.current?.show("source", "fresh", undefined, () => true)).toBe(true);
     await Promise.resolve();
   });
   expect(switchSession).not.toHaveBeenCalled();
@@ -313,8 +313,8 @@ it("announces fork loading and an empty result without a live region", async () 
 it.each([
   ["clone", "selection"],
   ["clone", "draft"],
-  ["clear", "selection"],
-  ["clear", "draft"],
+  ["fresh", "selection"],
+  ["fresh", "draft"],
 ] as const)("keeps a late %s in the background after a %s change", async (kind, change) => {
   const { control, generation, switchSession } = await setup();
   let resolve!: (value: SessionBranchResult) => void;
@@ -336,7 +336,7 @@ it.each([
     await Promise.resolve();
   });
   expect(switchSession).not.toHaveBeenCalled();
-  expect(releaseClearedSession).not.toHaveBeenCalled();
+  expect(releaseFreshSource).not.toHaveBeenCalled();
   expect(toastForeground).toHaveBeenCalledWith("Session created in the background.", "info");
 });
 

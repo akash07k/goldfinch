@@ -462,6 +462,7 @@ it("executes extension commands and expands hidden skills and prompt templates",
         "import",
         "fork",
         "clone",
+        "fresh",
         "clear",
         "hand-off",
       ]) {

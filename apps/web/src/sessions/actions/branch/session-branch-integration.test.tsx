@@ -10,7 +10,7 @@ import {
   loadSessionHistory,
   loadSessionVisits,
   openConversation,
-  releaseClearedSession,
+  releaseFreshSource,
   sendConversation,
 } from "../../../conversation/conversation";
 
@@ -20,14 +20,14 @@ vi.mock("../../../conversation/conversation", () => ({
   loadSessionHistory: vi.fn(),
   loadSessionVisits: vi.fn(),
   openConversation: vi.fn(),
-  releaseClearedSession: vi.fn(),
+  releaseFreshSource: vi.fn(),
   sendConversation: vi.fn(),
 }));
 vi.mock("../../../feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
 vi.mock("../../../feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-it("consumes a named /clear and flushes its source draft", async () => {
+it("consumes a named /fresh and flushes its source draft", async () => {
   const name = "My new conversation";
   const source = {
     cwd: "C:\\project",
@@ -53,7 +53,7 @@ it("consumes a named /clear and flushes its source draft", async () => {
   };
   vi.mocked(loadConversationSelection).mockResolvedValue(source);
   vi.mocked(loadSessionVisits).mockResolvedValue([]);
-  vi.mocked(releaseClearedSession).mockResolvedValue({ status: "released" });
+  vi.mocked(releaseFreshSource).mockResolvedValue({ status: "released" });
   vi.mocked(createSessionBranch).mockResolvedValue({
     status: "created",
     sessionId: "destination",
@@ -74,7 +74,7 @@ it("consumes a named /clear and flushes its source draft", async () => {
     if (!editor) throw new Error("Missing composer");
     const descriptor = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
     await act(async () => {
-      descriptor?.set?.call(editor, name ? `/clear ${name}` : "/clear");
+      descriptor?.set?.call(editor, name ? `/fresh ${name}` : "/fresh");
       editor.dispatchEvent(new Event("input", { bubbles: true }));
     });
     const send = [...container.querySelectorAll("button")].find(
@@ -93,10 +93,10 @@ it("consumes a named /clear and flushes its source draft", async () => {
     );
     expect(createSessionBranch).toHaveBeenCalledWith({
       sessionId: "source",
-      kind: "clear",
+      kind: "fresh",
       ...(name ? { name } : {}),
     });
-    expect(releaseClearedSession).toHaveBeenCalledWith("source", "destination");
+    expect(releaseFreshSource).toHaveBeenCalledWith("source", "destination");
     expect(root.store.load(source.sessionFile)?.draft).toBe("");
     expect(sendConversation).not.toHaveBeenCalled();
   } finally {
@@ -107,7 +107,7 @@ it("consumes a named /clear and flushes its source draft", async () => {
 });
 
 it.each([false, true])(
-  "reports a refused /clear without opening another session (active: %s)",
+  "reports a refused /fresh without opening another session (active: %s)",
   async (active) => {
     const source = {
       cwd: "C:\\project",
@@ -130,7 +130,7 @@ it.each([false, true])(
     vi.mocked(loadConversationSelection).mockResolvedValue(source);
     vi.mocked(loadSessionVisits).mockResolvedValue([]);
     vi.mocked(createSessionBranch).mockRejectedValue(
-      new Error("Resolve queued or recalled messages before clearing the session."),
+      new Error("Resolve queued or recalled messages before starting a fresh session."),
     );
     const container = document.createElement("div");
     document.body.append(container);
@@ -142,7 +142,7 @@ it.each([false, true])(
       await act(async () => {
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
           editor,
-          "/clear",
+          "/fresh",
         );
         editor.dispatchEvent(new Event("input", { bubbles: true }));
       });
@@ -152,7 +152,7 @@ it.each([false, true])(
       });
       await vi.waitFor(() =>
         expect(toastForeground).toHaveBeenCalledWith(
-          expect.stringContaining("Resolve queued or recalled messages before clearing"),
+          expect.stringContaining("Resolve queued or recalled messages before starting"),
           "error",
         ),
       );

@@ -88,7 +88,7 @@ export const sessionBranchSchema = Type.Union([
   Type.Object(
     {
       sessionId: Type.String({ minLength: 1 }),
-      kind: Type.Literal("clear"),
+      kind: Type.Literal("fresh"),
       name: Type.Optional(Type.String({ minLength: 1 })),
     },
     { additionalProperties: false },
@@ -125,7 +125,7 @@ export const sessionBranchResultSchema = Type.Union([
   ),
 ]);
 
-const clearReleaseSchema = Type.Object(
+const freshReleaseSchema = Type.Object(
   {
     sessionId: Type.String({ minLength: 1 }),
     destinationId: Type.String({ minLength: 1 }),
@@ -133,7 +133,7 @@ const clearReleaseSchema = Type.Object(
   { additionalProperties: false },
 );
 
-const clearReleaseResultSchema = Type.Object(
+const freshReleaseResultSchema = Type.Object(
   { status: Type.Union([Type.Literal("released"), Type.Literal("shared")]) },
   { additionalProperties: false },
 );
@@ -161,16 +161,16 @@ type HistoryText = Static<typeof historyTextSchema>;
 export type SessionBranch = Static<typeof sessionBranchSchema>;
 export type SessionBranchResult = Static<typeof sessionBranchResultSchema>;
 
-export function validateClearRelease(value: unknown): Static<typeof clearReleaseSchema> {
-  if (Value.Check(clearReleaseSchema, value)) return value;
-  throw new Error("Invalid clear release request");
+export function validateFreshRelease(value: unknown): Static<typeof freshReleaseSchema> {
+  if (Value.Check(freshReleaseSchema, value)) return value;
+  throw new Error("Invalid source release request");
 }
 
-export function validateClearReleaseResult(
+export function validateFreshReleaseResult(
   value: unknown,
-): Static<typeof clearReleaseResultSchema> {
-  if (Value.Check(clearReleaseResultSchema, value)) return value;
-  throw new Error("Invalid clear release result");
+): Static<typeof freshReleaseResultSchema> {
+  if (Value.Check(freshReleaseResultSchema, value)) return value;
+  throw new Error("Invalid source release result");
 }
 
 export function validateSessionHistory(value: unknown): SessionHistory {

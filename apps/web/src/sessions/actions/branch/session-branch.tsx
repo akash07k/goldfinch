@@ -21,7 +21,7 @@ import {
 import {
   createSessionBranch,
   loadSessionHistory,
-  releaseClearedSession,
+  releaseFreshSource,
 } from "../../../conversation/conversation";
 import { captureRequestOwner } from "../../../platform/http";
 import { announceForeground } from "../../../feedback/foreground-announcement";
@@ -152,10 +152,10 @@ export function SessionBranch({
           );
           return;
         }
-        if (request.kind === "clear") {
+        if (request.kind === "fresh") {
           try {
             if (!sameOwner()) throw new Error("The backend connection changed.");
-            const release = await releaseClearedSession(request.sessionId, result.sessionId);
+            const release = await releaseFreshSource(request.sessionId, result.sessionId);
             announceForeground(
               release.status === "shared"
                 ? "New session opened. The source remains open because another frontend is viewing it."
@@ -233,13 +233,13 @@ export function SessionBranch({
 
   useImperativeHandle(controlRef, () => ({
     show(id, kind, argument, canPresent) {
-      if (argument && kind !== "clear")
+      if (argument && kind !== "fresh")
         return Promise.reject(new Error(`/${kind} takes no arguments.`));
       if (id !== sessionId || !canPresent() || modalOpen()) return false;
       const startedAt = generation.current;
       if (kind !== "fork") {
         run(
-          kind === "clear"
+          kind === "fresh"
             ? { sessionId: id, kind, ...(argument ? { name: argument } : {}) }
             : { sessionId: id, kind },
           startedAt,

@@ -29,7 +29,7 @@ export function conversationBranch(
 ) {
   function createBranch(
     request:
-      | { sessionId: string; kind: "clear"; name?: string }
+      | { sessionId: string; kind: "fresh"; name?: string }
       | { sessionId: string; kind: "clone" }
       | { sessionId: string; kind: "fork"; targetId: string; expectedLeafId: string | null },
     prepareDestination: (
@@ -53,12 +53,12 @@ export function conversationBranch(
     const session = record.session;
     if (record.navigating || record.reloading || record.stopping)
       throw new Error("Wait for the conversation to settle.");
-    if (request.kind !== "clear" && hasPendingRecall(request.sessionId))
+    if (request.kind !== "fresh" && hasPendingRecall(request.sessionId))
       throw new Error("Resolve recalled messages before branching.");
-    const clear = request.kind === "clear" && !options?.handoff;
-    const assertClearAvailable = () => {
+    const fresh = request.kind === "fresh" && !options?.handoff;
+    const assertFreshAvailable = () => {
       if (sessionQueued(record, hasPendingRecall(request.sessionId)))
-        throw new Error("Resolve queued or recalled messages before clearing the session.");
+        throw new Error("Resolve queued or recalled messages before starting a fresh session.");
       if (
         sessionBusy({ ...record, navigating: false }) ||
         record.preflighting ||
@@ -68,9 +68,11 @@ export function conversationBranch(
         record.shellRunning ||
         record.handoff
       )
-        throw new Error("Wait for active work to finish or stop it before clearing the session.");
+        throw new Error(
+          "Wait for active work to finish or stop it before starting a fresh session.",
+        );
     };
-    if (clear) assertClearAvailable();
+    if (fresh) assertFreshAvailable();
     const valid = () => {
       assertAdmission();
       if (
@@ -84,7 +86,7 @@ export function conversationBranch(
       assertRetainedHistory({ parseSessionEntries }, record.manager, record.existedAtOpen);
     };
     valid();
-    let locked = request.kind !== "clear" || clear;
+    let locked = request.kind !== "fresh" || fresh;
     if (locked) {
       record.navigating = true;
       publish();
@@ -93,7 +95,7 @@ export function conversationBranch(
       record,
       Promise.resolve().then(async () => {
         try {
-          if (request.kind !== "clear") {
+          if (request.kind !== "fresh") {
             await settleConversation(record, valid, () => hasPendingRecall(request.sessionId), {
               pendingMessage: "Resolve pending messages before branching.",
             });
@@ -108,7 +110,7 @@ export function conversationBranch(
           if (request.kind === "fork" && !record.manager.getEntry(request.targetId))
             throw new Error("The selected history entry no longer exists.");
           const result =
-            request.kind === "clear"
+            request.kind === "fresh"
               ? await session.extensionRunner.emit({ type: "session_before_switch", reason: "new" })
               : await session.extensionRunner.emit({
                   type: "session_before_fork",
@@ -117,8 +119,8 @@ export function conversationBranch(
                 });
           if (result?.cancel) return { status: "cancelled" as const };
           valid();
-          if (clear) assertClearAvailable();
-          if (request.kind !== "clear" && record.manager.getLeafId() !== leafId)
+          if (fresh) assertFreshAvailable();
+          if (request.kind !== "fresh" && record.manager.getLeafId() !== leafId)
             throw new Error("History changed. Reopen the history tree.");
           const model = session.model;
           const initialSelection =
@@ -132,7 +134,7 @@ export function conversationBranch(
             throw new Error("The source model is unavailable. Choose a model first.");
           const previousSessionFile = record.manager.getSessionFile();
           const branch =
-            request.kind === "clear"
+            request.kind === "fresh"
               ? {
                   manager: SessionManager.create(
                     record.manager.getCwd(),
@@ -150,14 +152,14 @@ export function conversationBranch(
             branch.manager,
             {
               type: "session_start",
-              reason: request.kind === "clear" ? "new" : "fork",
+              reason: request.kind === "fresh" ? "new" : "fork",
               previousSessionFile,
             },
             {
               background: true,
               initialSelection,
               prepareDestination: async () => {
-                if (request.kind === "clear" && request.name)
+                if (request.kind === "fresh" && request.name)
                   branch.manager.appendSessionInfo(request.name);
                 await prepareDestination(branch.manager, branch.selectedText);
               },
@@ -187,7 +189,7 @@ export function conversationBranch(
     selection: NonNullable<Parameters<typeof startPiSession>[0]["initialSelection"]>,
     prepareDestination: (manager: SessionManager) => Promise<void>,
   ) {
-    return createBranch({ sessionId, kind: "clear" }, prepareDestination, {
+    return createBranch({ sessionId, kind: "fresh" }, prepareDestination, {
       initialSelection: selection,
       handoff: true,
     });

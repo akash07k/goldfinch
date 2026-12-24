@@ -1,5 +1,9 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import { loadAssistantText, reloadConversation } from "../../conversation/conversation";
+import {
+  clearContext,
+  loadAssistantText,
+  reloadConversation,
+} from "../../conversation/conversation";
 import { announceForeground } from "../../feedback/foreground-announcement";
 import { toastForeground } from "../../feedback/foreground-toast";
 import { writeClipboardText } from "../../platform/clipboard";
@@ -8,6 +12,7 @@ import { setRemoteController, setRemoteMode } from "../../platform/http";
 import { quickSessionCommand } from "./session-quick-commands";
 
 vi.mock("../../conversation/conversation", () => ({
+  clearContext: vi.fn(),
   loadAssistantText: vi.fn(),
   reloadConversation: vi.fn(),
 }));
@@ -42,6 +47,26 @@ it("reports a completed copy after the draft changes without changing the new dr
 
   expect(draft).toBe("New draft");
   expect(announceForeground).toHaveBeenCalledExactlyOnceWith("Last assistant response copied.");
+});
+
+it("clears the context of the selected session and rejects arguments", async () => {
+  vi.mocked(clearContext).mockResolvedValue();
+  const run = (argument: string | undefined) =>
+    quickSessionCommand(
+      "one",
+      "one",
+      "clear",
+      argument,
+      () => true,
+      () => "Session",
+    );
+
+  await expect(run("name")).rejects.toThrow("/clear takes no arguments.");
+  expect(clearContext).not.toHaveBeenCalled();
+  await run(undefined);
+  expect(clearContext).toHaveBeenCalledExactlyOnceWith("one");
+  // The backend notice is the only announcement.
+  expect(announceForeground).not.toHaveBeenCalled();
 });
 
 it.each(["rename", "replacement backend"])(

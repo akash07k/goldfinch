@@ -687,7 +687,7 @@ use the Cancel button; it asks first if you have an unfinished answer.
 Background input is marked in
 the tree and becomes available when its session is selected. Opened session
 runtimes remain in memory until Goldfinch exits or releases them for deletion
-or after `/clear`, and are reused on revisit.
+or after `/fresh`, and are reused on revisit.
 Detected external changes are reported; a restart may be needed before
 reopening a retained session safely.
 
@@ -847,17 +847,24 @@ to the initiating frontend's destination draft; historical attachments must
 be added again. The message list shows the newest first; its search field
 narrows the list and shows the best matches first. `/clone` copies the
 current branch.
-Both wait for active and queued source work to settle. `/clear` starts an empty
-session with the current model and thinking level; `/clear <name>` names it.
+Both wait for active and queued source work to settle. `/fresh` starts an empty
+session with the current model and thinking level; `/fresh <name>` names it.
 After the new session opens, Goldfinch closes the old runtime without deleting
 its history. It stays open if another frontend is viewing it or if work becomes
-active or queued. Resolve queued or recalled messages before clearing.
+active or queued. Resolve queued or recalled messages before using `/fresh`.
 These commands leave drafts and attachments with their source.
 If you change sessions or edit the draft while creation is pending, the new
 session remains available in the background. A model restoration failure is
 reported rather than silently choosing a replacement. If a submission is still
-in an extension input hook, wait for preflight to settle before using `/clear`;
+in an extension input hook, wait for preflight to settle before using `/fresh`;
 an extension question may need an answer or dismissal first.
+
+`/clear` empties the context of the current session, so the next message starts
+without the earlier conversation. The session keeps its name, folder, model,
+thinking level, draft and attachments. It does not ask for confirmation,
+because nothing is deleted: use `/tree` to return to the earlier conversation.
+The session file and `/session` statistics still include the earlier messages.
+Wait for current work and queued messages to finish before using `/clear`.
 
 #### Handoff
 

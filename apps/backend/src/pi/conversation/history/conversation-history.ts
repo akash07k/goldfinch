@@ -41,6 +41,8 @@ function contentSummary(content: unknown) {
 
 type ToolCall = { name: string; detail: string };
 
+const clearedEntryType = "goldfinch-clear";
+
 function toolDetail(name: string, args: Record<string, unknown>) {
   const value = (key: string) => (typeof args[key] === "string" ? args[key] : "");
   if (name === "bash") return value("command");
@@ -85,7 +87,9 @@ function entryLabel(entry: SessionEntry, tool?: ToolCall) {
     case "branch_summary":
       return `Branch summary: ${contentSummary(entry.summary)}`;
     case "custom":
-      return `Extension entry: ${entry.customType}`;
+      return entry.customType === clearedEntryType
+        ? "Context cleared"
+        : `Extension entry: ${entry.customType}`;
     case "session_info":
       return `Session information${entry.name ? `: ${entry.name}` : ""}`;
     case "label":
@@ -253,6 +257,52 @@ export function conversationHistory(
     }
   }
 
+  async function clearContext(sessionId: string) {
+    const { record, session } = selected(sessionId);
+    if (
+      record.reloading ||
+      record.shellRunning ||
+      record.handoff ||
+      unsettled({ record, session }, sessionId)
+    )
+      throw new Error("Wait for current work and queued messages to finish before clearing.");
+    const { manager } = record;
+    const hasContext = manager
+      .getBranch()
+      .some((entry) =>
+        entry.type === "message"
+          ? entry.message.role !== "system"
+          : ["custom_message", "compaction", "branch_summary"].includes(entry.type),
+      );
+    if (!hasContext) throw new Error("There is nothing to clear.");
+    const oldLeafId = manager.getLeafId();
+    record.navigating = true;
+    try {
+      // Start a new root, so the earlier messages stay in the session tree.
+      manager.resetLeaf();
+      if (session.model) manager.appendModelChange(session.model.provider, session.model.id);
+      manager.appendThinkingLevelChange(session.thinkingLevel);
+      // Reopening a session selects its last entry, so the cleared position must be saved.
+      manager.appendCustomEntry(clearedEntryType);
+      session.refreshContext();
+      publish();
+      await session.extensionRunner.emit({
+        type: "session_tree",
+        newLeafId: manager.getLeafId(),
+        oldLeafId,
+      });
+      publish({
+        type: "conversation-notice",
+        sessionId,
+        message: "Context cleared. Use /tree to return to it.",
+        level: "info",
+      });
+    } finally {
+      record.navigating = false;
+      publish();
+    }
+  }
+
   async function stopHistory(
     { sessionId, targetId, expectedLeafId }: HistoryNavigation,
     owner: string | null = null,
@@ -322,5 +372,13 @@ export function conversationHistory(
     }
   }
 
-  return { history, historyText, navigateHistory, stopHistory, cancelHistory, labelHistory };
+  return {
+    history,
+    historyText,
+    clearContext,
+    navigateHistory,
+    stopHistory,
+    cancelHistory,
+    labelHistory,
+  };
 }

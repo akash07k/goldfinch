@@ -13,7 +13,7 @@ export function retainedSessions(
   hasPendingRecall: (sessionId: string) => boolean,
   assertEditorUpdatesSettled: (sessionId: string) => void,
 ) {
-  async function releaseClearedSession(sessionId: string, destinationId: string) {
+  async function releaseFreshSource(sessionId: string, destinationId: string) {
     assertAdmission();
     const record = retained.get(sessionId);
     const destination = retained.get(destinationId);
@@ -138,7 +138,7 @@ export function retainedSessions(
   }
 
   return {
-    releaseClearedSession,
+    releaseFreshSource,
     retainedManager,
     renameRetained,
     retainedConflicts,

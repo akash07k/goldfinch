@@ -8,7 +8,7 @@ import { cleanupFixtures, fixture, loadFaux } from "../../test-fixture";
 
 afterEach(cleanupFixtures);
 
-it("keeps a source open if it starts work after the clear destination is ready", async () => {
+it("keeps a source open if it starts work after the fresh destination is ready", async () => {
   const { root, cwd, agentDir } = await fixture();
   new ProjectTrustStore(agentDir).set(cwd, true);
   const source = SessionManager.create(cwd, join(root, "sessions"));
@@ -32,17 +32,17 @@ it("keeps a source open if it starts work after the clear destination is ready",
   try {
     expect(await conversation.open(source)).toBe(true);
     const result = await conversation.startBranch(
-      { sessionId: source.getSessionId(), kind: "clear" },
+      { sessionId: source.getSessionId(), kind: "fresh" },
       async () => {},
     );
-    if (result.status !== "created") throw new Error("Clear was unexpectedly canceled");
+    if (result.status !== "created") throw new Error("Fresh was unexpectedly canceled");
     const destination = conversation.retainedManager(cwd, result.sessionFile);
     if (!destination) throw new Error("Missing session");
     expect(await conversation.open(destination)).toBe(true);
     const prompt = conversation.prompt(source.getSessionId(), "New work");
     await streaming.promise;
     await rejects(
-      conversation.releaseClearedSession(source.getSessionId(), result.sessionId),
+      conversation.releaseFreshSource(source.getSessionId(), result.sessionId),
       /active or queued work/i,
     );
     expect(conversation.snapshot(source.getSessionId()).session?.status).toBe("ready");

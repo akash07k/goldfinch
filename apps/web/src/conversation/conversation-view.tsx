@@ -552,7 +552,7 @@ export function ConversationView({
             onSessionControl={(id, control, argument, canPresent) => {
               if (control === "hand-off")
                 return sessionHandoff.current?.show(id, argument, canPresent) ?? false;
-              if (control === "fork" || control === "clone" || control === "clear")
+              if (control === "fork" || control === "clone" || control === "fresh")
                 return sessionBranch.current?.show(id, control, argument, canPresent) ?? false;
               if (control === "export")
                 return sessionExport.current?.show(id, argument, canPresent) ?? false;
@@ -564,7 +564,7 @@ export function ConversationView({
                 return sessionTrust.current?.show(id, argument, canPresent) ?? false;
               if (control === "scoped-models")
                 return sessionModelScope.current?.show(id, argument, canPresent) ?? false;
-              if (control === "reload" || control === "copy")
+              if (control === "reload" || control === "copy" || control === "clear")
                 return quickSessionCommand(id, session?.sessionId, control, argument, canPresent);
               if (
                 control !== "new" &&

@@ -211,8 +211,8 @@ export {
   validateSessionHistory,
   validateSessionBranch,
   validateSessionBranchResult,
-  validateClearRelease,
-  validateClearReleaseResult,
+  validateFreshRelease,
+  validateFreshReleaseResult,
 } from "./sessions/session-history.js";
 export type {
   HistoryNavigation,

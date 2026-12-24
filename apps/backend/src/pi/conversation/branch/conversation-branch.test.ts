@@ -12,7 +12,7 @@ import { cleanupFixtures, fixture, loadFaux } from "../../test-fixture";
 afterEach(cleanupFixtures);
 const prepare = async () => {};
 
-it("names a cleared session without changing the source", async () => {
+it("names a fresh session without changing the source", async () => {
   const { root, cwd, agentDir } = await fixture();
   new ProjectTrustStore(agentDir).set(cwd, true);
   const source = SessionManager.create(cwd, join(root, "sessions"));
@@ -24,10 +24,10 @@ it("names a cleared session without changing the source", async () => {
   try {
     expect(await conversation.open(source)).toBe(true);
     const result = await conversation.startBranch(
-      { sessionId: source.getSessionId(), kind: "clear", name: "A new conversation" },
+      { sessionId: source.getSessionId(), kind: "fresh", name: "A new conversation" },
       prepare,
     );
-    if (result.status !== "created") throw new Error("Clear was unexpectedly canceled");
+    if (result.status !== "created") throw new Error("Fresh was unexpectedly canceled");
     const destination = conversation.retainedManager(cwd, result.sessionFile);
     expect(destination?.getSessionName()).toBe("A new conversation");
     expect(source.getSessionName()).toBeUndefined();
@@ -56,23 +56,23 @@ it("keeps queued work and can reopen an unsaved source after it becomes idle", a
   try {
     expect(await conversation.open(source)).toBe(true);
     const result = await conversation.startBranch(
-      { sessionId: source.getSessionId(), kind: "clear" },
+      { sessionId: source.getSessionId(), kind: "fresh" },
       prepare,
     );
-    if (result.status !== "created") throw new Error("Clear was unexpectedly canceled");
+    if (result.status !== "created") throw new Error("Fresh was unexpectedly canceled");
     const destination = conversation.retainedManager(cwd, result.sessionFile);
     if (!destination || !session) throw new Error("Missing session");
     expect(await conversation.open(destination)).toBe(true);
     await session.followUp("Queued while opening");
     await rejects(
-      conversation.releaseClearedSession(source.getSessionId(), result.sessionId),
+      conversation.releaseFreshSource(source.getSessionId(), result.sessionId),
       /active or queued work/i,
     );
     expect(conversation.snapshot(source.getSessionId()).session?.queues?.followUp).toEqual([
       "Queued while opening",
     ]);
     session.clearQueue();
-    await conversation.releaseClearedSession(source.getSessionId(), result.sessionId);
+    await conversation.releaseFreshSource(source.getSessionId(), result.sessionId);
     expect(conversation.snapshot(source.getSessionId()).session?.status).toBe("closed");
     expect(await Bun.file(source.getSessionFile()!).exists()).toBe(false);
     expect(conversation.renameRetained(cwd, source.getSessionFile()!, "Saved name")).toBe(true);
@@ -143,7 +143,7 @@ it.each([["default"], ["custom"]] as const)(
     try {
       expect(await conversation.open(source)).toBe(true);
       const before = await Bun.file(oldFile).text();
-      for (const kind of ["clear", "fork", "clone"] as const) {
+      for (const kind of ["fresh", "fork", "clone"] as const) {
         const request =
           kind === "fork"
             ? {
@@ -164,7 +164,7 @@ it.each([["default"], ["custom"]] as const)(
   },
 );
 
-it("honors Pi hooks and preserves the source during fork, clone, and clear", async () => {
+it("honors Pi hooks and preserves the source during fork, clone, and fresh", async () => {
   const { root, cwd, agentDir } = await fixture();
   new ProjectTrustStore(agentDir).set(cwd, true);
   const events: Array<{ type: string; reason?: string; position?: string }> = [];
@@ -205,7 +205,7 @@ it("honors Pi hooks and preserves the source during fork, clone, and clear", asy
       ),
     ).toEqual({ status: "cancelled" });
     expect(
-      await conversation.startBranch({ sessionId: source.getSessionId(), kind: "clear" }, prepare),
+      await conversation.startBranch({ sessionId: source.getSessionId(), kind: "fresh" }, prepare),
     ).toEqual({ status: "cancelled" });
     expect(source.getLeafId()).toBe(leaf);
     control.veto = false;
@@ -230,16 +230,16 @@ it("honors Pi hooks and preserves the source during fork, clone, and clear", asy
     expect(SessionManager.open(clone.sessionFile, source.getSessionDir(), cwd).getBranch()).toEqual(
       expect.arrayContaining([expect.objectContaining({ id: second })]),
     );
-    const clear = await conversation.startBranch(
-      { sessionId: source.getSessionId(), kind: "clear" },
+    const fresh = await conversation.startBranch(
+      { sessionId: source.getSessionId(), kind: "fresh" },
       prepare,
     );
-    if (clear.status !== "created") throw new Error("Clear was unexpectedly canceled");
+    if (fresh.status !== "created") throw new Error("Fresh was unexpectedly canceled");
     expect(conversation.snapshot().session?.sessionId).toBe(source.getSessionId());
     const sourceSelection = conversation.snapshot().session;
-    expect(clear.sessionId).not.toBe(source.getSessionId());
-    const destination = conversation.retainedManager(cwd, clear.sessionFile);
-    if (!destination) throw new Error("Missing cleared session");
+    expect(fresh.sessionId).not.toBe(source.getSessionId());
+    const destination = conversation.retainedManager(cwd, fresh.sessionFile);
+    if (!destination) throw new Error("Missing fresh session");
     expect(await conversation.open(destination)).toBe(true);
     expect(conversation.snapshot().session?.model).toEqual(sourceSelection?.model);
     expect(conversation.snapshot().session?.thinkingLevel).toBe(sourceSelection?.thinkingLevel);
@@ -303,7 +303,7 @@ it("rejects stale fork selections and empty clones", async () => {
   }
 });
 
-it("refuses clear during active work and preserves queued input and handoff", async () => {
+it("refuses a fresh session during active work and preserves queued input and handoff", async () => {
   const { root, cwd, agentDir } = await fixture();
   new ProjectTrustStore(agentDir).set(cwd, true);
   const source = SessionManager.create(cwd, join(root, "sessions"));
@@ -330,11 +330,11 @@ it("refuses clear during active work and preserves queued input and handoff", as
     const prompt = conversation.prompt(source.getSessionId(), "First");
     await streaming;
     expect(() =>
-      conversation.startBranch({ sessionId: source.getSessionId(), kind: "clear" }, prepare),
+      conversation.startBranch({ sessionId: source.getSessionId(), kind: "fresh" }, prepare),
     ).toThrow(/active work/i);
     await conversation.prompt(source.getSessionId(), "Queued", undefined, "followUp");
     expect(() =>
-      conversation.startBranch({ sessionId: source.getSessionId(), kind: "clear" }, prepare),
+      conversation.startBranch({ sessionId: source.getSessionId(), kind: "fresh" }, prepare),
     ).toThrow(/queued/i);
     expect(conversation.snapshot().session?.sessionId).toBe(source.getSessionId());
     expect(conversation.snapshot().session?.queues?.followUp).toContain("Queued");
@@ -352,7 +352,7 @@ it("refuses clear during active work and preserves queued input and handoff", as
   }
 });
 
-it("refuses clear when an idle source has queued messages", async () => {
+it("refuses a fresh session when an idle source has queued messages", async () => {
   const { root, cwd, agentDir } = await fixture();
   new ProjectTrustStore(agentDir).set(cwd, true);
   const source = SessionManager.create(cwd, join(root, "sessions"));
@@ -373,7 +373,7 @@ it("refuses clear when an idle source has queued messages", async () => {
     await session.followUp("Queued");
     expect(conversation.snapshot().session?.idle).toBe(true);
     expect(() =>
-      conversation.startBranch({ sessionId: source.getSessionId(), kind: "clear" }, prepare),
+      conversation.startBranch({ sessionId: source.getSessionId(), kind: "fresh" }, prepare),
     ).toThrow(/queued|pending/i);
     expect(conversation.snapshot().session?.queues?.followUp).toEqual(["Queued"]);
   } finally {
@@ -383,7 +383,7 @@ it("refuses clear when an idle source has queued messages", async () => {
   }
 });
 
-it("rechecks queued work after a clear hook and prevents concurrent submissions", async () => {
+it("rechecks queued work after a fresh-session hook and prevents concurrent submissions", async () => {
   const { root, cwd, agentDir } = await fixture();
   new ProjectTrustStore(agentDir).set(cwd, true);
   const entered = Promise.withResolvers<void>();
@@ -411,7 +411,7 @@ it("rechecks queued work after a clear hook and prevents concurrent submissions"
   try {
     expect(await conversation.open(source)).toBe(true);
     const pending = conversation.startBranch(
-      { sessionId: source.getSessionId(), kind: "clear" },
+      { sessionId: source.getSessionId(), kind: "fresh" },
       prepare,
     );
     await entered.promise;

@@ -48,6 +48,7 @@ const interactiveCommands = new Set([
   "hotkeys",
   "fork",
   "clone",
+  "fresh",
   "clear",
   "delete",
   "hand-off",
@@ -98,7 +99,8 @@ export function sessionCommands(session: AgentSession, sessionId: string): Sessi
     { name: "import", source: "builtin", description: "Import a Pi JSONL session" },
     { name: "fork", source: "builtin", description: "Fork from a user message" },
     { name: "clone", source: "builtin", description: "Clone the current session" },
-    { name: "clear", source: "builtin", description: "Start a fresh session" },
+    { name: "fresh", source: "builtin", description: "Start a fresh session" },
+    { name: "clear", source: "builtin", description: "Clear the context in this session" },
     { name: "delete", source: "builtin", description: "Delete the current session" },
     { name: "hand-off", source: "builtin", description: "Hand off the conversation" },
   ];
