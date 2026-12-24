@@ -60,7 +60,13 @@ async function build() {
   let vpk: string | null = null;
   let releaseOutput: string | null = null;
   let previous: string | undefined;
+  let releaseNotesText = "";
   if (velopack) {
+    releaseNotesText = releaseNotes(
+      await readFile(join(root, "CHANGELOG.md"), "utf8"),
+      version,
+      true,
+    );
     vpk = Bun.which("vpk");
     if (!vpk) throw new Error("Velopack CLI 1.2.161 is required on PATH.");
     const help = Bun.spawn([vpk, "--skip-updates", "--help"], {
@@ -182,10 +188,7 @@ async function build() {
     });
     if (vpk && releaseOutput) {
       const notes = join(packageInputs, "release-notes.md");
-      await writeFile(
-        notes,
-        releaseNotes(await readFile(join(root, "CHANGELOG.md"), "utf8"), version),
-      );
+      await writeFile(notes, releaseNotesText);
       await run(vpk, [
         "--skip-updates",
         ...velopackPackArguments(version, destination, releaseOutput, notes),

@@ -26,7 +26,7 @@ export function suggestVersion(baseline: string, commits: string[]) {
 type Section = { headingEnd: number; bodyEnd: number; body: string };
 
 function sections(text: string) {
-  const headings = [...text.matchAll(/^## ([^\r\n]+)\r?$/gm)];
+  const headings = [...text.matchAll(/^## ([^\r\n]+)(?=\r?$)/gm)];
   const result = new Map<string, Section>();
   for (const [index, heading] of headings.entries()) {
     const name = heading[0].slice(3).trim();
@@ -57,9 +57,12 @@ export function appendDraftNotes(text: string, draft: string) {
   };
 }
 
-export function releaseNotes(text: string, version: string) {
-  const section = parseVersion(version).prerelease ? "Unreleased" : version;
-  const found = sections(text).get(section);
+/** `allowUnreleased` lets a local package build run before the version has its section. */
+export function releaseNotes(text: string, version: string, allowUnreleased = false) {
+  const all = sections(text);
+  const unreleased = parseVersion(version).prerelease || (allowUnreleased && !all.has(version));
+  const section = unreleased ? "Unreleased" : version;
+  const found = all.get(section);
   if (!found) throw new Error(`The changelog is missing its ${section} section.`);
   return found.body;
 }

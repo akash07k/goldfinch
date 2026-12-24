@@ -156,7 +156,9 @@ written to `dist\velopack\stable`, and prerelease output to
 `releases.win.json` feed in the matching output directory for delta generation.
 Stable output must not contain prerelease packages. The builder creates a fresh
 application payload and does not include data from an existing portable package.
-It does not publish a GitHub release.
+It does not publish a GitHub release. The package's release notes come from the
+current version's `CHANGELOG.md` section. A stable version without a section yet,
+and every prerelease, uses `Unreleased`.
 
 The build fails if the output directory already has the full package for the
 current version. To rebuild that version, first delete its full and delta

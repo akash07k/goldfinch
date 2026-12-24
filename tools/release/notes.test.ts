@@ -84,9 +84,9 @@ describe("release notes", () => {
 
   it("preserves Windows line endings and rejects ambiguous sections", () => {
     const windows = changelog.replaceAll("\n", "\r\n");
-    expect(
-      prepareChangelog(windows, "0.2.0", false).changelog.replaceAll("\r\n", ""),
-    ).not.toContain("\n");
+    expect(prepareChangelog(windows, "0.2.0", false).changelog).toBe(
+      prepareChangelog(changelog, "0.2.0", false).changelog.replaceAll("\n", "\r\n"),
+    );
     expect(() => prepareChangelog(changelog, "0.1.0", false)).toThrow("already contains");
     expect(() => prepareChangelog("## Unreleased\n\n## Unreleased\n", "0.2.0", false)).toThrow(
       "Duplicate",
@@ -98,6 +98,8 @@ describe("release notes", () => {
     expect(releaseNotes(changelog, "0.1.0")).toBe("- Initial release.");
     expect(releaseNotes(changelog, "0.2.0-beta.1")).toBe("- New feature.");
     expect(() => releaseNotes(changelog, "0.2.0")).toThrow("missing");
+    expect(releaseNotes(changelog, "0.2.0", true)).toBe("- New feature.");
+    expect(releaseNotes(changelog, "0.1.0", true)).toBe("- Initial release.");
     expect(() => releaseNotes("# Changelog\n", "0.2.0-beta.1")).toThrow("missing");
   });
 });
