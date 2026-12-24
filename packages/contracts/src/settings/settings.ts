@@ -118,7 +118,7 @@ export const defaultFeedbackSettings = {
     thinking: defaultEventFeedback,
     tools: { speech: false, sound: true },
     toolInterrupted: defaultEventFeedback,
-    queue: { speech: false, sound: false },
+    queue: defaultEventFeedback,
     completion: defaultEventFeedback,
     error: defaultEventFeedback,
     input: defaultEventFeedback,

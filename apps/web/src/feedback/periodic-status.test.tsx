@@ -5,6 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 import type { ConversationState } from "contracts";
 import { SessionStatus } from "../sessions/presentation/session-status";
 import { InputRequests } from "../inputs/input-requests";
+import { nextProgressMessage } from "../sessions/presentation/progress-messages";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -328,6 +329,62 @@ it("presents the active extension's working and status text without live regions
   }
 });
 
+it("plays every progress message before repeating one", () => {
+  const bag: string[] = [];
+  const drawn = Array.from({ length: 100 }, () => nextProgressMessage(bag));
+  expect(new Set(drawn).size).toBe(100);
+  expect(drawn).toContain(nextProgressMessage(bag));
+});
+
+it("reports each elapsed minute once, only for work seen starting", async () => {
+  vi.useFakeTimers();
+  const notify = vi.fn();
+  const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  Object.defineProperty(document, "ariaNotify", { configurable: true, value: notify });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const session: NonNullable<ConversationState["session"]> = {
+    sessionId: "one",
+    cwd: "C:\\project",
+    status: "ready",
+    idle: true,
+    activity: "idle",
+    inputs: [],
+    diagnostics: [],
+    entries: [],
+  };
+  const render = (current: typeof session) =>
+    act(async () =>
+      root.render(
+        <SessionStatus session={current} connected feedback={{ periodicIntervalSeconds: 20 }} />,
+      ),
+    );
+  const spoken = async () => {
+    notify.mockClear();
+    for (let index = 0; index < 6; index++) {
+      await act(async () => vi.advanceTimersByTime(20_000));
+    }
+    return notify.mock.calls.map(([message]) => String(message));
+  };
+  const timed = (messages: string[]) => messages.filter((message) => /minute/u.test(message));
+  try {
+    await render(session);
+    await render({ ...session, idle: false, activity: "streaming" });
+    expect(timed(await spoken())).toEqual([
+      "Still pecking, 1 minute in.",
+      "2 minutes in, going strong!",
+    ]);
+    await render({ ...session, sessionId: "two", idle: false, activity: "streaming" });
+    expect(timed(await spoken())).toEqual([]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    Reflect.deleteProperty(document, "ariaNotify");
+    focus.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
 it("announces only the selected working session at the configured foreground interval", async () => {
   vi.useFakeTimers();
   const notify = vi.fn();
@@ -357,14 +414,11 @@ it("announces only the selected working session at the configured foreground int
     await act(async () => vi.advanceTimersByTime(1999));
     expect(notify).not.toHaveBeenCalled();
     await act(async () => vi.advanceTimersByTime(1));
-    const first = notify.mock.calls[0]?.[0];
     for (let index = 0; index < 9; index++) {
       await act(async () => vi.advanceTimersByTime(2000));
     }
     expect(new Set(notify.mock.calls.map(([message]) => message)).size).toBe(10);
     expect(notify.mock.calls.every(([message]) => !message.includes("queued"))).toBe(true);
-    await act(async () => vi.advanceTimersByTime(2000));
-    expect(notify).toHaveBeenLastCalledWith(first);
     notify.mockClear();
     await act(async () =>
       root.render(

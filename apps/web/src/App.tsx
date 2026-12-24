@@ -38,7 +38,7 @@ import { useRemoteSounds } from "./feedback/use-remote-sounds";
 import { RemoteSoundControl } from "./feedback/remote-sound-control";
 import { saveSessionRoots } from "./sessions/navigation/session-discovery";
 import { SessionDiscoveryWarnings } from "./sessions/navigation/session-discovery-warnings";
-import { modalOpen, preventShortcutDefault } from "./sessions/session-shortcuts";
+import { modalOpen, useGlobalShortcuts } from "./sessions/session-shortcuts";
 import { KeyboardShortcuts } from "./keyboard-shortcuts";
 import { sessionPathKey } from "./sessions/session-path";
 import { SessionStatus } from "./sessions/presentation/session-status";
@@ -128,6 +128,7 @@ function App() {
   }, [historyError, reportHistoryNotice, clearHistoryNotice]);
 
   const session = conversation?.session;
+  useGlobalShortcuts(Boolean(session));
   const sessionFile = session?.sessionFile && sessionPathKey(session.sessionFile);
   const discovered = useMemo(() => {
     if (sessionList?.type !== "session-discovery" || !sessionFile) return;
@@ -150,25 +151,6 @@ function App() {
   useEffect(() => {
     document.title = title;
   }, [title]);
-
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      const shortcut = preventShortcutDefault(event);
-      if (
-        shortcut?.kind === "focus" &&
-        !event.repeat &&
-        !document.getElementById("conversation-title")
-      )
-        announceForeground("The session tree is unavailable or empty.");
-      // The toolbar has one Tab stop: the action last used in it.
-      if (shortcut?.kind === "toolbar" && !event.repeat)
-        document
-          .querySelector<HTMLElement>('[role="toolbar"][aria-label="Main actions"] [tabindex="0"]')
-          ?.focus();
-    }
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, []);
 
   useEffect(() => {
     if (!activity) return;

@@ -58,7 +58,7 @@ describe("settings contract", () => {
       headingLevels: "nested",
       doublePressIntervalMs: 500,
     });
-    const saved = { periodicStatus: false, events: { queue: { speech: true } } };
+    const saved = { periodicStatus: false, events: { queue: { speech: false } } };
     const feedback = resolveFeedbackSettings(saved);
     expect(feedback.periodicStatus).toBe(false);
     expect(feedback.periodicIntervalSeconds).toBe(5);
@@ -72,9 +72,9 @@ describe("settings contract", () => {
     expect(feedback.soundTheme).toBe("finch");
     expect(resolveFeedbackSettings({ soundTheme: "" }).soundTheme).toBe("");
     expect(resolveFeedbackSettings({ soundTheme: "Ocean" }).soundTheme).toBe("Ocean");
-    expect(feedback.events.queue).toEqual({ speech: true, sound: false });
+    expect(feedback.events.queue).toEqual({ speech: false, sound: true });
     expect(feedback.events.tools).toEqual({ speech: false, sound: true });
-    expect(saved).toEqual({ periodicStatus: false, events: { queue: { speech: true } } });
+    expect(saved).toEqual({ periodicStatus: false, events: { queue: { speech: false } } });
     expect(
       Value.Check(settingsSchema, {
         ...defaultSettings,

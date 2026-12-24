@@ -12,24 +12,12 @@ import {
   type ForegroundDetails,
 } from "../../feedback/foreground-history";
 import { modalOpen } from "../session-shortcuts";
+import { elapsedMessage, nextProgressMessage } from "./progress-messages";
 import { useTypingSound } from "../../feedback/use-typing-sound";
 import { useRemoteGenerationSound } from "../../feedback/use-remote-sounds";
 import type { RemoteSoundPlayer } from "../../feedback/remote-sounds";
 
 type Session = ConversationState["session"];
-
-const progressMessages = [
-  "Work in progress.",
-  "Still working.",
-  "The session is working.",
-  "Work is underway.",
-  "Continuing to work.",
-  "The session is busy.",
-  "Still processing.",
-  "Session work is ongoing.",
-  "The work is continuing.",
-  "Still busy.",
-];
 
 function contextDetails(session: NonNullable<Session>) {
   const usage = session.contextUsage;
@@ -202,10 +190,29 @@ export function SessionStatus({
       invalidateFocus();
     };
   }, []);
+  const progressBag = useRef<string[]>([]);
+  const run = useRef<{
+    sessionId?: string;
+    working: boolean;
+    startedAt?: number;
+    minutes: number;
+  }>({ working: false, minutes: 0 });
+  // Elapsed time is reported only for work seen starting; other start times are unknown.
+  useEffect(() => {
+    const last = run.current;
+    const watched = connected ? sessionId : undefined;
+    if (last.sessionId === watched && last.working === working) return;
+    const started = watched !== undefined && last.sessionId === watched && working;
+    run.current = {
+      sessionId: watched,
+      working,
+      startedAt: started ? Date.now() : undefined,
+      minutes: 0,
+    };
+  }, [connected, sessionId, working]);
   useEffect(() => {
     if (!connected || !sessionId || !working || !periodicStatus) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let progressIndex = 0;
     const interval = periodicIntervalSeconds * 1000;
     function schedule(remaining: number) {
       const delay = Math.min(remaining, 2_147_483_647);
@@ -253,8 +260,15 @@ export function SessionStatus({
           }
           let message: string;
           if (activity === "streaming" || activity === "working") {
-            message = current.extensionUI?.workingMessage || progressMessages[progressIndex]!;
-            progressIndex = (progressIndex + 1) % progressMessages.length;
+            const { startedAt } = run.current;
+            const minutes =
+              startedAt === undefined ? 0 : Math.floor((Date.now() - startedAt) / 60_000);
+            if (current.extensionUI?.workingMessage) {
+              message = current.extensionUI.workingMessage;
+            } else if (minutes > run.current.minutes) {
+              run.current.minutes = minutes;
+              message = elapsedMessage(minutes);
+            } else message = nextProgressMessage(progressBag.current);
           } else {
             message = activity === "waiting" ? "Waiting for input." : `Session ${activity}.`;
           }

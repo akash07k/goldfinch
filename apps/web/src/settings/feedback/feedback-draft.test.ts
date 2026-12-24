@@ -5,7 +5,7 @@ describe("feedback settings draft", () => {
   it("resolves partial event settings without losing defaults", () => {
     const draft = feedbackDraft({ events: { thinking: { sound: false } } });
     expect(draft.events.thinking).toEqual({ sound: false, speech: true });
-    expect(draft.events.queue).toEqual({ sound: false, speech: false });
+    expect(draft.events.queue).toEqual({ sound: true, speech: true });
     expect(parseFeedbackDraft(draft).value?.periodicIntervalSeconds).toBe(5);
   });
 

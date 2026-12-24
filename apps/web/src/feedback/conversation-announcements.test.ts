@@ -599,10 +599,12 @@ it("distinguishes selected submissions from queued messages and applies independ
   receive({ type: "conversation-feedback", sessionId: "other", kind: "submission" });
   receive({ type: "conversation-feedback", sessionId: "session", kind: "submission" });
   receive({ type: "conversation-feedback", sessionId: "session", kind: "steering-queued" });
-  expect(notify.mock.calls.map(([message]) => message)).toEqual(["Message submitted."]);
-  setFeedback({ events: { submission: { speech: false }, queue: { speech: true } } });
+  expect(notify.mock.calls.map(([message]) => message)).toEqual([
+    "Message submitted.",
+    "Steering message queued.",
+  ]);
+  setFeedback({ events: { submission: { speech: false } } });
   receive({ type: "conversation-feedback", sessionId: "session", kind: "submission" });
-  receive({ type: "conversation-feedback", sessionId: "session", kind: "steering-queued" });
   receive({ type: "conversation-feedback", sessionId: "session", kind: "follow-up-queued" });
   expect(notify.mock.calls.map(([message]) => message)).toEqual([
     "Message submitted.",

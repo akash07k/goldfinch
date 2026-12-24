@@ -14,7 +14,7 @@ import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
 import { chooseWorkingDirectory } from "../platform/platform";
 import type { TranscriptMessage } from "../transcript/data/transcript-messages";
-import { sessionShortcutFor } from "./session-shortcuts";
+import { sessionShortcutFor, useGlobalShortcuts } from "./session-shortcuts";
 
 vi.mock("../conversation/conversation", () => ({
   loadConversationSelection: vi.fn(),
@@ -112,6 +112,51 @@ async function press(target: HTMLElement, options: KeyboardEventInit) {
   await act(async () => target.dispatchEvent(event));
   return event;
 }
+
+it("says why a message or session shortcut cannot run", async () => {
+  function Notice({ open }: { open: boolean }) {
+    useGlobalShortcuts(open);
+    return null;
+  }
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container, [selection]);
+  const message = { key: "1", code: "Digit1", altKey: true };
+  const cancel = { key: "c", altKey: true };
+  const expectSpoken = async (target: HTMLElement, options: KeyboardEventInit, spoken?: string) => {
+    vi.mocked(announceForeground).mockClear();
+    await press(target, options);
+    if (spoken) expect(announceForeground).toHaveBeenCalledExactlyOnceWith(spoken);
+    else expect(announceForeground).not.toHaveBeenCalled();
+  };
+  await act(async () => root?.render(<Notice open={false} />));
+  await expectSpoken(document.body, message, "No conversation open.");
+  await expectSpoken(document.body, cancel, "No conversation open.");
+  await expectSpoken(document.body, { key: "1", code: "Digit1", ctrlKey: true });
+  await act(async () => root?.render(<Notice open />));
+  await expectSpoken(document.body, message);
+
+  const overlay = document.createElement("div");
+  overlay.innerHTML = `<div role="dialog" aria-labelledby="title"><h2 id="title">Settings</h2>
+    <input type="checkbox"><input type="text"></div>`;
+  document.body.append(overlay);
+  try {
+    const [checkbox, field] = overlay.querySelectorAll("input");
+    const blocked = "Settings is open. Close it to use this shortcut.";
+    await expectSpoken(checkbox!, message, blocked);
+    await expectSpoken(checkbox!, { key: "1", code: "Digit1", ctrlKey: true }, blocked);
+    await expectSpoken(checkbox!, cancel);
+    await expectSpoken(field!, message);
+    overlay.innerHTML += `<div role="menu"></div>`;
+    await expectSpoken(
+      document.body,
+      message,
+      "A menu is open. Press Escape to use this shortcut.",
+    );
+  } finally {
+    overlay.remove();
+  }
+});
 
 it("announces the current pin without moving focus and opens slot zero after saving the draft", async () => {
   const { editor } = await setup();

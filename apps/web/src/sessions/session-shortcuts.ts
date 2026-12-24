@@ -11,17 +11,93 @@ type Shortcut =
   | { kind: "toolbar" }
   | { kind: "pinned" | "recent"; index: number };
 
-export function modalOpen() {
+function openModals() {
   return [
     ...document.querySelectorAll(
       '[role="dialog"], [role="alertdialog"], dialog[open], [role="menu"]',
     ),
-  ].some(
+  ].filter(
     (element) =>
       !element.closest(
         '[data-slot="toast-viewport"], [hidden], [inert], [aria-hidden="true"], [data-closed]',
       ),
   );
+}
+
+export function modalOpen() {
+  return openModals().length > 0;
+}
+
+function dialogName(dialog: Element) {
+  const labelled = dialog
+    .getAttribute("aria-labelledby")
+    ?.split(" ")
+    .map((id) => document.getElementById(id)?.textContent ?? "")
+    .join(" ");
+  return (labelled || dialog.getAttribute("aria-label") || "").trim().replace(/[.?!:]+$/, "");
+}
+
+// Shortcuts that work with or without an open conversation.
+export function useGlobalShortcuts(hasConversation: boolean) {
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      const shortcut = preventShortcutDefault(event);
+      if (
+        shortcut?.kind === "focus" &&
+        !event.repeat &&
+        !document.getElementById("conversation-title")
+      )
+        announceForeground("The session tree is unavailable or empty.");
+      // The toolbar has one Tab stop: the action last used in it.
+      if (shortcut?.kind === "toolbar" && !event.repeat)
+        document
+          .querySelector<HTMLElement>('[role="toolbar"][aria-label="Main actions"] [tabindex="0"]')
+          ?.focus();
+    }
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, []);
+
+  // Says why a message or session shortcut did nothing, so the key press is never silent.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.repeat || event.isComposing || event.keyCode === 229 || event.metaKey) return;
+      const kind = sessionShortcutFor(event)?.kind;
+      const session = kind === "pinned" || kind === "recent";
+      const key = event.key.toLowerCase();
+      const message =
+        event.altKey &&
+        !event.ctrlKey &&
+        (event.shiftKey ? key === "c" : /^Digit[0-9]$/.test(event.code) || /^[0-9aucr]$/.test(key));
+      if (!session && !message) return;
+      const target = event.target instanceof HTMLElement ? event.target : undefined;
+      if (
+        message &&
+        target &&
+        target.id !== "conversation-draft" &&
+        (target.matches(
+          'textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"])',
+        ) ||
+          target.isContentEditable)
+      )
+        return;
+      // In dialogs and action sections, Alt+C means Cancel.
+      const cancel = message && key === "c" && !event.shiftKey;
+      const modals = openModals();
+      if (modals.some((element) => element.getAttribute("role") === "menu")) {
+        announceForeground("A menu is open. Press Escape to use this shortcut.");
+      } else if (modals.length) {
+        if (cancel) return;
+        const name = dialogName(modals.at(-1)!) || "A dialog";
+        announceForeground(`${name} is open. Close it to use this shortcut.`);
+      } else if (message && !hasConversation) {
+        if (cancel && target?.closest("[data-action-shortcuts]")) return;
+        announceForeground("No conversation open.");
+      }
+    }
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [hasConversation]);
 }
 
 export function openedSessionMessage(discovery: SessionDiscovery | undefined, sessionFile: string) {
@@ -92,7 +168,7 @@ export function useSessionShortcuts({
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       const shortcut = preventShortcutDefault(event);
-      // App handles "toolbar", which also works with no conversation open.
+      // useGlobalShortcuts handles "toolbar", which also works with no conversation open.
       if (!shortcut || shortcut.kind === "pin" || shortcut.kind === "toolbar") return;
       if (event.repeat || modalOpen()) return;
       if (shortcut.kind === "focus") {
