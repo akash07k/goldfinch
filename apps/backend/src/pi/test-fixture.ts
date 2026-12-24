@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, mkdir, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, realpath, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -7,6 +7,7 @@ import {
   hasTrustRequiringProjectResources,
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
+import { removeTestDirectory } from "../../../../tools/test-temp";
 import { testTempRoot } from "../test-support/temp";
 
 const originalEnv = process.env;
@@ -192,7 +193,7 @@ export async function cleanupFixtures() {
   allowedOrigins.clear();
   for (const root of fixtures.splice(0)) {
     try {
-      await rm(root, { recursive: true });
+      await removeTestDirectory(root);
     } catch (error) {
       let remaining: string[];
       try {

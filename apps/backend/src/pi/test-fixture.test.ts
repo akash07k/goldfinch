@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "bun:test";
+import { afterEach, expect, it, spyOn } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { mkdir, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -77,13 +77,15 @@ it.skipIf(process.platform !== "win32")(
     );
     try {
       await child.stdout.getReader().read();
+      // Skip the waits between cleanup retries; the folder stays busy throughout.
+      const sleep = spyOn(Bun, "sleep").mockResolvedValue(undefined);
       await rejects(cleanupFixtures(), (error: unknown) => {
         expect(error).toBeInstanceOf(Error);
         if (!(error instanceof Error)) return false;
         expect(error.message).toContain('"held"');
         expect(error.cause).toMatchObject({ code: "EBUSY" });
         return true;
-      });
+      }).finally(() => sleep.mockRestore());
     } finally {
       await child.stdin.end();
       await child.exited;
