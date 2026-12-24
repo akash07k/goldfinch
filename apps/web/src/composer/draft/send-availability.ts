@@ -18,7 +18,8 @@ export function sendAvailability(
   if (!connected) unavailable = "Disconnected. Your draft is kept.";
   else if (!editable || !session || session.status !== "ready")
     unavailable = "Sending is unavailable. Your draft is kept.";
-  else if (!canSend || session.inputs.length)
-    unavailable = "The conversation is busy. Your draft is kept.";
+  else if (session.inputs.length)
+    unavailable = "Answer the pending input before sending. Your draft is kept.";
+  else if (!canSend) unavailable = "The conversation is busy. Your draft is kept.";
   return { available, unavailable };
 }

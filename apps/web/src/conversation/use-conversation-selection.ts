@@ -6,18 +6,6 @@ import { captureRequestOwner, isRemoteMode } from "../platform/http";
 import { sessionPathKey } from "../sessions/session-path";
 import { useFrontendDrafts } from "../composer/draft/frontend-drafts";
 
-export function replacedUnsentFile(
-  target: string | undefined,
-  saved: ConversationSelection,
-  drafts: (ConversationSelection | null)[],
-) {
-  if (!target || sessionPathKey(target) === sessionPathKey(saved.sessionFile)) return undefined;
-  const source = drafts.find(
-    (draft) => draft && sessionPathKey(draft.sessionFile) === sessionPathKey(target),
-  );
-  return source?.persistence === "unpersisted" ? target : undefined;
-}
-
 export function useConversationSelection(
   connected: boolean,
   setUsable: (usable: boolean) => void,
@@ -145,7 +133,6 @@ export function useConversationSelection(
       .then(async (saved) => {
         if (!active || !ownerIsCurrent()) return;
         const previous = currentSelection.current;
-        let replacedFile: string | undefined;
         if (
           previous &&
           (!saved || sessionPathKey(saved.sessionFile) !== sessionPathKey(previous.sessionFile))
@@ -154,16 +141,11 @@ export function useConversationSelection(
           if (!active || !ownerIsCurrent()) return;
           saved = await loadConversationSelection();
           if (!saved) throw new Error("The reopened conversation has no saved selection.");
-          if (
-            previous.persistence !== "unpersisted" &&
-            sessionPathKey(saved.sessionFile) !== sessionPathKey(previous.sessionFile)
-          )
-            throw new Error("A different conversation was selected while reconnecting.");
           if (sessionPathKey(saved.sessionFile) !== sessionPathKey(previous.sessionFile))
-            replacedFile = previous.sessionFile;
+            throw new Error("A different conversation was selected while reconnecting.");
         }
         if (!active || !ownerIsCurrent()) return;
-        replacedFile = await prepareReplacement(saved, replacedFile);
+        const replacedFile = await prepareReplacement(saved);
         if (!active || !ownerIsCurrent()) return;
         select(saved, replacedFile);
         setError("");

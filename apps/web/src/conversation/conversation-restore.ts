@@ -16,10 +16,7 @@ export function useConversationRestore(
   setUsable: (usable: boolean) => void,
   setError: (message: string) => void,
   setLoading: (loading: boolean) => void,
-  prepareReplacement: (
-    saved: ConversationSelection | null,
-    replacedFile?: string,
-  ) => Promise<string | undefined>,
+  prepareReplacement: (saved: ConversationSelection | null) => Promise<string | undefined>,
 ) {
   const { store } = useFrontendDrafts();
   const mounted = useRef(false);
@@ -83,10 +80,7 @@ export async function restoreConversation({
   setUsable: (usable: boolean) => void;
   setError: (message: string) => void;
   setLoading: (loading: boolean) => void;
-  prepareReplacement: (
-    saved: ConversationSelection | null,
-    replacedFile?: string,
-  ) => Promise<string | undefined>;
+  prepareReplacement: (saved: ConversationSelection | null) => Promise<string | undefined>;
   localSelection?: () => ConversationSelection | null;
   restoreLastVisit?: boolean;
   latestSession?: () => ConversationState["session"];
@@ -117,20 +111,14 @@ export async function restoreConversation({
           sessionPathKey(current.sessionFile) !== sessionPathKey(local.sessionFile)));
     if (saved && (!current || localNeedsOpen)) {
       const previousFile = saved.sessionFile;
-      const previousPersistence = saved.persistence;
       await openConversation({ cwd: saved.cwd, sessionFile: saved.sessionFile });
       if (!active()) return;
       saved = await loadConversationSelection();
       if (!saved) throw new Error("The opened conversation has no saved selection.");
       if (!active()) return;
-      const replaced = sessionPathKey(saved.sessionFile) !== sessionPathKey(previousFile);
-      if (replaced) {
-        if (previousPersistence !== "unpersisted")
-          throw new Error("A different conversation was selected while restoring.");
-        await prepareReplacement(saved, previousFile);
-        if (!active()) return;
-      }
-      select(saved, replaced ? previousFile : undefined);
+      if (sessionPathKey(saved.sessionFile) !== sessionPathKey(previousFile))
+        throw new Error("A different conversation was selected while restoring.");
+      select(saved);
     } else if (current && !saved) {
       throw new Error("The open conversation has no saved selection.");
     }

@@ -189,7 +189,7 @@ it("opens shortcut help at the top and restores the invoking focus", async () =>
     expect(dialog?.textContent).toContain("Alt+S: start the applicable action");
     expect(dialog?.textContent).toContain("Alt+C: cancel the applicable action");
     expect(dialog?.textContent).toContain("Alt+Shift+Up: browse the current session");
-    expect(dialog?.textContent).toContain("Ctrl+Up: edit the latest user message");
+    expect(dialog?.textContent).toContain("Alt+Up: edit the latest user message");
     expect(dialog?.textContent).toContain("Alt+1 through Alt+0: preview a recent message");
     expect(dialog?.textContent).toContain("Alt+R: open and move to the latest reasoning");
     expect(dialog?.textContent).toContain("Alt+Enter: toggle and save");

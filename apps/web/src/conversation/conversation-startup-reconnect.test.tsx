@@ -92,14 +92,14 @@ it("waits for the first remote controller before restoring", async () => {
   }
 });
 
-it("keeps an unsaved editor mounted if reconnect changes the session identity", async () => {
+it("keeps an unsaved editor mounted if reconnect returns a different session", async () => {
   const unsent = {
     cwd: "C:\\project",
     sessionFile: "C:\\unsent.jsonl",
     persistence: "unpersisted" as const,
     draft: "saved text",
   };
-  const reopened = { ...unsent, sessionFile: "C:\\new.jsonl", persistence: "uncertain" as const };
+  const other = { ...unsent, sessionFile: "C:\\new.jsonl", persistence: "uncertain" as const };
   const session = {
     sessionId: "unsent",
     sessionFile: unsent.sessionFile,
@@ -123,9 +123,6 @@ it("keeps an unsaved editor mounted if reconnect changes the session identity", 
     if (!editor) throw new Error("Missing editor");
     setRemoteController(undefined);
     await act(async () => root.render(<ConversationView session={session} connected={false} />));
-    const failingStorage = vi.spyOn(root.storage, "setItem").mockImplementation(() => {
-      throw new Error("Storage full");
-    });
 
     const descriptor = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
     if (!descriptor?.set) throw new Error("Textarea value setter not found");
@@ -133,104 +130,21 @@ it("keeps an unsaved editor mounted if reconnect changes the session identity", 
       descriptor.set?.call(editor, "unsaved text");
       editor.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    vi.mocked(loadConversationSelection)
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(reopened);
+    vi.mocked(loadConversationSelection).mockResolvedValueOnce(null).mockResolvedValueOnce(other);
     vi.mocked(openConversation).mockResolvedValueOnce({ sessionId: "new" });
     setRemoteController("second");
     await act(async () => root.render(<ConversationView session={session} connected />));
-    await vi.waitFor(() => expect(container.textContent).toContain("Storage full"));
+    await vi.waitFor(() => expect(container.textContent).toContain("A different conversation"));
     expect(container.querySelector("textarea")).toBe(editor);
     expect(editor.value).toBe("unsaved text");
-    expect(root.store.load(unsent.sessionFile)?.draft).toBe("saved text");
-    expect(root.store.load(reopened.sessionFile)).toBeNull();
-    failingStorage.mockRestore();
-    const retryStorage = [...container.querySelectorAll("button")].find(
-      (item) => item.textContent === "Retry local draft storage",
-    );
-    if (!retryStorage) throw new Error("Missing local draft retry");
-    await act(async () => retryStorage.click());
-    vi.mocked(loadConversationSelection).mockResolvedValue(reopened);
-    const retry = [...container.querySelectorAll("button")].find(
-      (item) => item.textContent === "Retry",
-    );
-    if (!retry) throw new Error("Missing conversation retry");
-    await act(async () => retry.click());
-    await vi.waitFor(() =>
-      expect(root.store.load(reopened.sessionFile)?.draft).toBe("unsaved text"),
-    );
+    expect(root.store.load(other.sessionFile)).toBeNull();
   } finally {
     await act(async () => root.unmount());
     container.remove();
     setRemoteMode(false);
-    vi.restoreAllMocks();
     vi.resetAllMocks();
   }
 });
-
-it.each(["accepted", "uncertain"] as const)(
-  "requires review of an in-flight %s send before copying a replaced draft",
-  async (outcome) => {
-    const unsent = {
-      cwd: "C:\\project",
-      sessionFile: "C:\\unsent.jsonl",
-      persistence: "unpersisted" as const,
-      draft: "pending text",
-    };
-    const reopened = { ...unsent, sessionFile: "C:\\new.jsonl", persistence: "uncertain" as const };
-    const session = {
-      sessionId: "unsent",
-      sessionFile: unsent.sessionFile,
-      cwd: unsent.cwd,
-      status: "ready" as const,
-      idle: true,
-      inputs: [],
-      diagnostics: [],
-      entries: [],
-    };
-    vi.mocked(loadConversationSelection).mockResolvedValueOnce(unsent);
-    vi.mocked(loadSessionVisits).mockResolvedValue([]);
-    let finish!: () => void;
-    vi.mocked(sendConversation).mockReturnValueOnce(
-      new Promise<void>((resolve, reject) => {
-        finish = () => (outcome === "accepted" ? resolve() : reject(new Error("Connection lost")));
-      }),
-    );
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container, [unsent]);
-    try {
-      setRemoteMode(true);
-      setRemoteController("first");
-      await act(async () => root.render(<ConversationView session={session} connected />));
-      const editor = container.querySelector("textarea");
-      if (!editor) throw new Error("Missing editor");
-      await act(async () =>
-        editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
-      );
-      setRemoteController(undefined);
-      await act(async () => root.render(<ConversationView session={session} connected={false} />));
-      vi.mocked(loadConversationSelection)
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce(reopened);
-      vi.mocked(openConversation).mockResolvedValueOnce({ sessionId: "new" });
-      setRemoteController("second");
-      await act(async () => root.render(<ConversationView session={session} connected />));
-      await vi.waitFor(() => expect(openConversation).toHaveBeenCalledOnce());
-      expect(root.store.load(reopened.sessionFile)).toBeNull();
-      await act(async () => finish());
-      await vi.waitFor(() => expect(container.textContent).toContain("needs review"));
-      expect(root.store.load(unsent.sessionFile)?.draft).toBe("pending text");
-      expect(root.store.load(reopened.sessionFile)).toBeNull();
-    } finally {
-      await act(async () => root.unmount());
-      container.remove();
-      setRemoteMode(false);
-      vi.restoreAllMocks();
-      vi.resetAllMocks();
-    }
-  },
-);
 
 it("does not reopen an unsent session while its hidden draft has a failed save", async () => {
   const saved = {

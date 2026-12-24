@@ -1,6 +1,6 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Toolbar } from "@base-ui/react/toolbar";
-import type { ComposerSendKey } from "contracts";
+import type { ComposerEditLatestKey, ComposerSendKey } from "contracts";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -16,10 +16,12 @@ import { modalOpen } from "./sessions/session-shortcuts";
 
 export function KeyboardShortcuts({
   sendKey,
+  editLatestKey,
   controlRef,
   toolbar = false,
 }: {
   sendKey: ComposerSendKey;
+  editLatestKey?: ComposerEditLatestKey;
   controlRef?: Ref<{ open: () => boolean }>;
   toolbar?: boolean;
 }) {
@@ -214,7 +216,11 @@ export function KeyboardShortcuts({
             <li>Ctrl+Q: send a follow-up while busy or a message while idle.</li>
             <li>Alt+Q: recall queued messages to the draft.</li>
             <li>Ctrl+U: attach files.</li>
-            <li>Ctrl+Up: edit the latest user message on the current branch from the editor.</li>
+            <li>
+              {editLatestKey === "ctrl-up"
+                ? "Ctrl+Up: edit the latest user message on the current branch from an empty editor."
+                : "Alt+Up: edit the latest user message on the current branch from the editor."}
+            </li>
             <li>
               Enter (including Ctrl+Enter), Tab or Ctrl+Q: accept a highlighted composer suggestion;
               Escape dismisses it. Tab otherwise moves focus normally.

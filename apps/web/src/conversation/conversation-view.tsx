@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Toolbar } from "@base-ui/react/toolbar";
 import type {
   ComposerSendKey,
   ComposerBusySend,
-  ConversationSelection,
+  ComposerEditLatestKey,
   ConversationState,
   FeedbackSettings,
   OpenConversation,
@@ -36,15 +36,15 @@ import { isQuitDraftPaused } from "../platform/quit-draft";
 import { hasDesktop } from "../platform/desktop-detection";
 import { ConversationDraft } from "../composer/conversation-draft";
 import { focusConversationWhenRemoved } from "../composer/focus-when-removed";
-import { useFrontendDrafts } from "../composer/draft/frontend-drafts";
 import {
   ConversationStartupRecovery,
   UnsentDraft,
   UnsentDraftError,
 } from "./conversation-startup-recovery";
 import { useConversationRestore } from "./conversation-restore";
-import { replacedUnsentFile, useConversationSelection } from "./use-conversation-selection";
+import { useConversationSelection } from "./use-conversation-selection";
 import { switchBlocked, useSwitchDraft } from "./use-switch-draft";
+import { useUnsentDraft } from "./use-unsent-draft";
 import { isDeletionDraftPaused } from "../sessions/recovery/deletion-draft";
 import { useNewSession } from "../sessions/navigation/new-session";
 import { SessionTree } from "../sessions/navigation/tree/session-tree";
@@ -68,6 +68,7 @@ export function ConversationView({
   messages = [],
   sendKey = "enter",
   busySend = "steer",
+  editLatestKey,
   discovery,
   background,
   navigation,
@@ -86,6 +87,7 @@ export function ConversationView({
   messages?: TranscriptMessage[];
   sendKey?: ComposerSendKey;
   busySend?: ComposerBusySend;
+  editLatestKey?: ComposerEditLatestKey;
   discovery?: SessionDiscovery;
   background?: ConversationState["background"];
   navigation?: NavigationPreferences;
@@ -102,7 +104,6 @@ export function ConversationView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [restored, setRestored] = useState(false);
-  const { store, error: storageError } = useFrontendDrafts();
   const quickSessionCommand = useQuickSessionCommand();
   const {
     flushDraft,
@@ -143,9 +144,6 @@ export function ConversationView({
     setLoading,
     prepareReplacement,
   );
-  const [unsent, setUnsent] = useState<ConversationSelection | null>(null);
-  const [unsentError, setUnsentError] = useState("");
-  const [unsentRetry, setUnsentRetry] = useState(0);
   const [switching, setSwitching] = useState(false);
   const [historyRequest, setHistoryRequest] = useState<{ sessionId: string; key: number }>();
   const [inlineQuestionsTarget, setInlineQuestionsTarget] = useState<HTMLDivElement | null>(null);
@@ -162,24 +160,11 @@ export function ConversationView({
   const switchAnnouncement = useRef<string>(undefined);
   const historyRequestId = useRef(0);
   const recent = useSessionVisits(connected && usable, selection?.sessionFile);
-
-  useEffect(() => {
-    if (!usable) return;
-    try {
-      if (!store) throw new Error(storageError ?? "Local draft storage is unavailable.");
-      const current = selection?.sessionFile && sessionPathKey(selection.sessionFile);
-      // oxlint-disable-next-line react/set-state-in-effect -- Synchronize with persistent draft storage.
-      setUnsent(
-        store.listOwn().find((draft) => sessionPathKey(draft.sessionFile) !== current) ?? null,
-      );
-      setUnsentError("");
-    } catch (failure) {
-      setUnsent(null);
-      const message = failure instanceof Error ? failure.message : "Unknown error.";
-      setUnsentError(message);
-      toastForeground(`Cannot check unsent drafts: ${message}`, "error");
-    }
-  }, [usable, selection?.sessionFile, session?.sessionId, unsentRetry, store, storageError]);
+  const { unsent, setUnsent, unsentError, retryUnsent } = useUnsentDraft(
+    usable,
+    selection?.sessionFile,
+    session?.sessionId,
+  );
 
   useLayoutEffect(() => {
     if (!switching && focusAfterSwitch.current) {
@@ -262,9 +247,7 @@ export function ConversationView({
         sessionPathKey(target.sessionFile) === sessionPathKey(saved.sessionFile)
       )
         switchAnnouncement.current = openedSessionMessage(discovery, saved.sessionFile);
-      const replacedFile =
-        copyDraftFrom ?? replacedUnsentFile(target.sessionFile, saved, [unsent, ...drafts]);
-      const preparedFile = await prepareReplacement(saved, replacedFile, Boolean(copyDraftFrom));
+      const preparedFile = await prepareReplacement(saved, copyDraftFrom, Boolean(copyDraftFrom));
       if (!mounted.current) return false;
       select(saved, preparedFile);
       setUnsent(null);
@@ -482,11 +465,7 @@ export function ConversationView({
         />
       )}
       {unsentError && (
-        <UnsentDraftError
-          connected={connected}
-          error={unsentError}
-          onRetry={() => setUnsentRetry((value) => value + 1)}
-        />
+        <UnsentDraftError connected={connected} error={unsentError} onRetry={retryUnsent} />
       )}
       {!drafts.some(
         (draft) =>
@@ -564,6 +543,7 @@ export function ConversationView({
             connected={connected}
             sendKey={sendKey}
             busySend={busySend}
+            editLatestKey={editLatestKey}
             switching={switching}
             registerSwitchDraft={registerSwitchDraft}
             isSwitchPaused={isSwitchPaused}

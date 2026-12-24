@@ -260,7 +260,7 @@ it("confirms before replacing an attachment-only draft with history", async () =
   expect(container?.textContent).not.toContain("one.txt");
 });
 
-it("identifies attachment-only drafts before Ctrl+Up replaces them", async () => {
+it("identifies attachment-only drafts before Alt+Up replaces them", async () => {
   await render();
   await click("Attach files");
   const editor = container?.querySelector("textarea");
@@ -268,7 +268,7 @@ it("identifies attachment-only drafts before Ctrl+Up replaces them", async () =>
   editor.focus();
   await act(async () =>
     editor.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "ArrowUp", ctrlKey: true, bubbles: true }),
+      new KeyboardEvent("keydown", { key: "ArrowUp", altKey: true, bubbles: true }),
     ),
   );
   expect(document.body.textContent).toContain("These unsent attachments will be discarded:");

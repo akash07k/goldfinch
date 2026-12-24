@@ -1,4 +1,5 @@
 import { useEffect, type RefObject } from "react";
+import type { ComposerEditLatestKey } from "contracts";
 import { modalOpen } from "../../sessions/session-shortcuts";
 
 export function useDraftShortcuts({
@@ -6,6 +7,7 @@ export function useDraftShortcuts({
   editor,
   recall,
   showHistory,
+  editLatestKey = "alt-up",
   editLatest,
   composingCompletion,
   acceptCompletion,
@@ -16,6 +18,7 @@ export function useDraftShortcuts({
   editor: RefObject<HTMLTextAreaElement | null>;
   recall: () => Promise<void>;
   showHistory: () => boolean;
+  editLatestKey?: ComposerEditLatestKey;
   editLatest: () => void;
   composingCompletion: () => boolean;
   acceptCompletion: () => boolean;
@@ -84,10 +87,11 @@ export function useDraftShortcuts({
   useEffect(() => {
     if (!active) return;
     function onKeyDown(event: KeyboardEvent) {
+      const ctrlUp = editLatestKey === "ctrl-up";
       if (
         event.key !== "ArrowUp" ||
-        !event.ctrlKey ||
-        event.altKey ||
+        event.ctrlKey !== ctrlUp ||
+        event.altKey === ctrlUp ||
         event.shiftKey ||
         event.metaKey ||
         event.repeat ||
@@ -99,12 +103,14 @@ export function useDraftShortcuts({
         modalOpen()
       )
         return;
+      // Control+Up also moves by paragraph, so it only recalls from an empty editor.
+      if (ctrlUp && editor.current?.value) return;
       event.preventDefault();
       editLatest();
     }
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [active, editor, editLatest, composingCompletion]);
+  }, [active, editor, editLatestKey, editLatest, composingCompletion]);
 
   useEffect(() => {
     if (!active) return;

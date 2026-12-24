@@ -526,7 +526,6 @@ export function Transcript({
       return;
     }
     pending.current = true;
-    announceForeground("Loading older messages.");
     setFirstId(messages[Math.max(0, start - loadSize)]?.id);
   }
 

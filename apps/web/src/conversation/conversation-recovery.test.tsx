@@ -158,32 +158,26 @@ it("keeps a failed extension command in the draft and reports possible side effe
 
 it("flushes the current draft before opening a remembered draft and focuses the new editor", async () => {
   const { editor, button } = await setup();
-  root!.store.save({ ...restored, draft: "" });
   let finishOpen!: (value: { sessionId: string }) => void;
   vi.mocked(openConversation).mockImplementationOnce(() => {
     expect(root!.store.load(saved.sessionFile)?.draft).toBe("latest saved draft");
     return new Promise((resolve) => (finishOpen = resolve));
   });
-  vi.mocked(loadConversationSelection).mockResolvedValue(restored);
+  vi.mocked(loadConversationSelection).mockResolvedValue(unsent);
   await edit(editor, "latest saved draft");
   await act(async () => button.click());
-  expect(openConversation).toHaveBeenCalledOnce();
+  expect(openConversation).toHaveBeenCalledExactlyOnceWith({
+    cwd: unsent.cwd,
+    sessionFile: unsent.sessionFile,
+  });
   expect(editor.readOnly).toBe(true);
   await edit(editor, "must not replace pending draft");
   expect(editor.value).toBe("latest saved draft");
-  await act(async () => finishOpen({ sessionId: "fresh" }));
-  await vi.waitFor(() =>
-    expect(openConversation).toHaveBeenCalledWith({
-      cwd: unsent.cwd,
-      sessionFile: unsent.sessionFile,
-    }),
-  );
+  await act(async () => finishOpen({ sessionId: "unsent" }));
   await act(async () =>
-    root?.render(<ConversationView session={session(restored.sessionFile, "fresh")} connected />),
+    root?.render(<ConversationView session={session(unsent.sessionFile, "unsent")} connected />),
   );
   await vi.waitFor(() => expect(container?.querySelector("textarea")?.value).toBe(unsent.draft));
-  expect(root!.store.load(unsent.sessionFile)?.draft).toBe(unsent.draft);
-  expect(root!.store.load(restored.sessionFile)?.draft).toBe(unsent.draft);
   expect(document.activeElement).toBe(container?.querySelector("textarea"));
 });
 

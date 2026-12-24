@@ -230,6 +230,7 @@ export function useComposerCompletion({
                 : ("transition" as const),
           }
         : undefined;
+    const listWasOpen = !!previousSnapshot?.items.length && previousSnapshot.text !== text;
     current.current = retained ?? pending;
     if (!retained && !pending) highlight(undefined);
     else if (retained && previousSnapshot?.text !== text) highlight(0);
@@ -295,7 +296,7 @@ export function useComposerCompletion({
           current.current = undefined;
           highlight(undefined);
           setSnapshot(undefined);
-          if (pending && !selection) announceForeground("No suggestions.");
+          if ((pending || listWasOpen) && !selection) announceForeground("No suggestions.");
           return;
         }
         const next: Snapshot = { scope: scopeKey, text, context, items, catalog };

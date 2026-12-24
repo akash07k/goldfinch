@@ -8,6 +8,7 @@ import {
 } from "react";
 import type {
   ComposerBusySend,
+  ComposerEditLatestKey,
   ComposerSendKey,
   ConversationSelection,
   ConversationState,
@@ -59,6 +60,7 @@ export function ConversationDraft({
   connected,
   sendKey,
   busySend = "steer",
+  editLatestKey,
   switching: sessionSwitching,
   registerSwitchDraft,
   isSwitchPaused: isSessionSwitchPaused,
@@ -74,6 +76,7 @@ export function ConversationDraft({
   connected: boolean;
   sendKey: ComposerSendKey;
   busySend?: ComposerBusySend;
+  editLatestKey?: ComposerEditLatestKey;
   switching: boolean;
   registerSwitchDraft: (
     flush: () => Promise<void>,
@@ -176,7 +179,6 @@ export function ConversationDraft({
   });
   const acceptCompletion = completion.accept;
   const cancelQueuedCompletion = completion.cancelQueuedSelection;
-  const composingCompletion = completion.isComposing;
   const restoreRecall = useRestoreRecall({
     pendingSend: sendFinished,
     uncertainSend,
@@ -489,12 +491,13 @@ export function ConversationDraft({
     editor,
     recall,
     showHistory,
+    editLatestKey,
     editLatest: () => {
       if (attachmentsPending())
         announceForeground("Wait for attachments to finish before editing history.");
       else void history.editLatest();
     },
-    composingCompletion,
+    composingCompletion: completion.isComposing,
     acceptCompletion,
     pickAttachments,
     send,

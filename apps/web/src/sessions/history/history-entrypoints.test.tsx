@@ -77,7 +77,7 @@ let root: DraftTestRoot | undefined;
 let container: HTMLDivElement | undefined;
 let references = createSessionReferences();
 
-async function render(session = ready) {
+async function render(session = ready, editLatestKey?: "alt-up" | "ctrl-up") {
   if (!container) {
     container = document.createElement("div");
     document.body.append(container);
@@ -93,6 +93,7 @@ async function render(session = ready) {
           session={session}
           connected
           sendKey="enter"
+          editLatestKey={editLatestKey}
           switching={false}
           registerSwitchDraft={() => () => {}}
           isSwitchPaused={() => false}
@@ -191,7 +192,7 @@ it("shows a history shortcut failure in a Toast", async () => {
   vi.mocked(loadSessionHistory).mockRejectedValue(new Error("History unavailable"));
   await render();
   editor().focus();
-  await shortcut({ altKey: false, shiftKey: false, ctrlKey: true });
+  await shortcut({ shiftKey: false });
   expect(toastForeground).toHaveBeenCalledWith("History unavailable", "error");
   expect(announceForeground).not.toHaveBeenCalledWith("History unavailable");
 });
@@ -205,7 +206,7 @@ it("retains a history shortcut failure after the session changes", async () => {
     session: { ...ready, name: "Original" },
   });
   await render();
-  await shortcut({ altKey: false, shiftKey: false, ctrlKey: true });
+  await shortcut({ shiftKey: false });
   await render({ ...ready, sessionId: "other" });
   await act(async () => reject(new Error("History unavailable")));
   references.setConversation({
@@ -227,7 +228,7 @@ it("does not use a replacement backend's name for a deferred history failure", a
   vi.mocked(loadSessionHistory).mockReturnValue(new Promise((_, fail) => (reject = fail)));
   vi.mocked(toastForeground).mockReturnValueOnce(false).mockReturnValueOnce(true);
   await render();
-  await shortcut({ altKey: false, shiftKey: false, ctrlKey: true });
+  await shortcut({ shiftKey: false });
   await act(async () => reject(new Error("History unavailable")));
   setRemoteController("second");
   references.setConversation({
@@ -245,7 +246,7 @@ it("shows a shortcut navigation failure without replacing the draft", async () =
   vi.mocked(navigateSessionHistory).mockRejectedValue(new Error("Navigation failed"));
   await render();
   editor().focus();
-  await shortcut({ altKey: false, shiftKey: false, ctrlKey: true });
+  await shortcut({ shiftKey: false });
   await button("Replace text");
   expect(toastForeground).toHaveBeenCalledWith("Navigation failed", "error");
   expect(announceForeground).not.toHaveBeenCalledWith("Navigation failed");
@@ -287,10 +288,10 @@ it("does not override focus moved after canceling draft replacement", async () =
   }
 });
 
-it("edits the latest user entry with Ctrl+Up after confirming the draft", async () => {
+it("edits the latest user entry with Alt+Up after confirming the draft", async () => {
   await render();
   editor().focus();
-  const event = await shortcut({ altKey: false, shiftKey: false, ctrlKey: true });
+  const event = await shortcut({ shiftKey: false });
   expect(event.defaultPrevented).toBe(true);
   expect(document.body.textContent).toContain("Replace your unsent text");
   const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
@@ -312,9 +313,9 @@ it("edits the latest user entry with Ctrl+Up after confirming the draft", async 
   expect(document.activeElement).toBe(editor());
 });
 
-it("does not stop or change a draft when Ctrl+Up confirmation is canceled", async () => {
+it("does not stop or change a draft when Alt+Up confirmation is canceled", async () => {
   await render({ ...ready, activity: "streaming", idle: false, canSend: true });
-  await shortcut({ altKey: false, shiftKey: false, ctrlKey: true });
+  await shortcut({ shiftKey: false });
   await button("Cancel");
   expect(editor().value).toBe("unsent draft");
   expect(stopConversationForHistory).not.toHaveBeenCalled();
@@ -329,7 +330,7 @@ it("reports when there is no user message to edit", async () => {
     entries: [],
   });
   await render();
-  await shortcut({ altKey: false, shiftKey: false, ctrlKey: true });
+  await shortcut({ shiftKey: false });
   expect(announceForeground).toHaveBeenCalledWith("There is no user message to edit.");
   expect(navigateSessionHistory).not.toHaveBeenCalled();
 });
@@ -337,19 +338,19 @@ it("reports when there is no user message to edit", async () => {
 it("reports a user entry that is already the current leaf without replacing the draft", async () => {
   vi.mocked(loadSessionHistory).mockResolvedValue({ ...history, leafId: "question" });
   await render();
-  await shortcut({ altKey: false, shiftKey: false, ctrlKey: true });
+  await shortcut({ shiftKey: false });
   expect(announceForeground).toHaveBeenCalledWith("This is the current history position.");
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(editor().value).toBe("unsent draft");
   expect(navigateSessionHistory).not.toHaveBeenCalled();
 });
 
-it("ignores Ctrl+Up while composing, repeating, modified, or outside the editor", async () => {
+it("ignores Alt+Up while composing, repeating, modified, or outside the editor", async () => {
   await render();
-  const keys = { altKey: false, shiftKey: false, ctrlKey: true };
+  const keys = { shiftKey: false };
   await shortcut({ ...keys, isComposing: true });
   await shortcut({ ...keys, repeat: true });
-  await shortcut({ ...keys, shiftKey: true });
+  await shortcut({ ...keys, ctrlKey: true });
   await act(async () =>
     editor().dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })),
   );
@@ -362,7 +363,7 @@ it("ignores Ctrl+Up while composing, repeating, modified, or outside the editor"
   try {
     await act(async () =>
       other.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "ArrowUp", ctrlKey: true, bubbles: true }),
+        new KeyboardEvent("keydown", { key: "ArrowUp", altKey: true, bubbles: true }),
       ),
     );
     expect(loadSessionHistory).not.toHaveBeenCalled();
@@ -371,7 +372,19 @@ it("ignores Ctrl+Up while composing, repeating, modified, or outside the editor"
   }
 });
 
-it("keeps recalled queue text when Ctrl+Up stops an active response", async () => {
+it("recalls with Control+Up from an empty editor only, when that key is chosen", async () => {
+  await render(ready, "ctrl-up");
+  const keys = { altKey: false, shiftKey: false, ctrlKey: true };
+  const moved = await shortcut(keys);
+  expect(moved.defaultPrevented).toBe(false);
+  await shortcut({ shiftKey: false });
+  expect(loadSessionHistory).not.toHaveBeenCalled();
+  await edit("");
+  await shortcut(keys);
+  expect(loadSessionHistory).toHaveBeenCalledOnce();
+});
+
+it("keeps recalled queue text when Alt+Up stops an active response", async () => {
   const streaming: Session = { ...ready, activity: "streaming", idle: false, canSend: true };
   vi.mocked(stopConversationForHistory).mockResolvedValue({
     ok: true,
@@ -381,7 +394,7 @@ it("keeps recalled queue text when Ctrl+Up stops an active response", async () =
   let release!: () => void;
   vi.mocked(acknowledgeQueueRecall).mockReturnValue(new Promise((resolve) => (release = resolve)));
   await render(streaming);
-  await shortcut({ altKey: false, shiftKey: false, ctrlKey: true });
+  await shortcut({ shiftKey: false });
   await button("Replace text");
   await render({
     ...streaming,
@@ -419,7 +432,7 @@ it("does not navigate when the latest user entry changes after Stop", async () =
   vi.mocked(loadSessionHistory).mockResolvedValueOnce(history).mockResolvedValueOnce(updated);
   vi.mocked(stopConversationForHistory).mockResolvedValue({ ok: true, stopped: true });
   await render({ ...ready, activity: "streaming", idle: false, canSend: true });
-  await shortcut({ altKey: false, shiftKey: false, ctrlKey: true });
+  await shortcut({ shiftKey: false });
   await button("Replace text");
   expect(navigateSessionHistory).not.toHaveBeenCalled();
   expect(editor().value).toBe("unsent draft");
@@ -433,7 +446,7 @@ it("does not navigate when the session changes while shortcut history loads", as
   let release!: (result: SessionHistory) => void;
   vi.mocked(loadSessionHistory).mockReturnValue(new Promise((resolve) => (release = resolve)));
   await render();
-  await shortcut({ altKey: false, shiftKey: false, ctrlKey: true });
+  await shortcut({ shiftKey: false });
   await render({ ...ready, sessionId: "other", sessionFile: "C:\\other.jsonl" });
   await act(async () => release(history));
   expect(navigateSessionHistory).not.toHaveBeenCalled();

@@ -603,7 +603,7 @@ it("honors the configured shortcut, IME and busy-send behavior", async () => {
   await press(editor, {});
   expect(sendConversation).toHaveBeenCalledOnce();
   expect(announceForeground).toHaveBeenLastCalledWith(
-    "The conversation is busy. Your draft is kept.",
+    "Answer the pending input before sending. Your draft is kept.",
   );
   await act(async () =>
     root?.render(<ConversationView connected={false} session={readySession} sendKey="enter" />),

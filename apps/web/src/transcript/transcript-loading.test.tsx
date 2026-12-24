@@ -90,7 +90,7 @@ it("loads older messages in bounded batches without replacing loaded messages or
     expect(ids(container)).toEqual(["message-3", "message-4", "message-5", "message-6"]);
     expect(container.querySelector('[data-message-id="message-5"]')).toBe(existing);
     expect(document.activeElement).toBe(button);
-    expect(announceForeground).toHaveBeenCalledWith("Loading older messages.");
+    expect(announceForeground).not.toHaveBeenCalledWith("Loading older messages.");
     expect(announceForeground).toHaveBeenCalledWith("Older messages loaded.");
     await act(async () => button.click());
     await act(async () => button.click());

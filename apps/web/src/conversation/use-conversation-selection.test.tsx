@@ -32,11 +32,9 @@ let container: HTMLDivElement | undefined;
 function Harness({
   connected,
   initial = first,
-  flushDraft,
 }: {
   connected: boolean;
   initial?: ConversationSelection;
-  flushDraft?: () => Promise<void>;
 }) {
   const [usable, setUsable] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -46,22 +44,18 @@ function Harness({
     setUsable,
     setLoading,
     setError,
-    true,
-    flushDraft,
   );
   useEffect(() => select(initial), [initial, select]);
   return <p>{JSON.stringify({ selection, drafts, usable, loading, error })}</p>;
 }
 
-async function render(connected: boolean, initial = first, flushDraft?: () => Promise<void>) {
+async function render(connected: boolean, initial = first) {
   if (!container) {
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container, [initial]);
   }
-  await act(async () =>
-    root?.render(<Harness connected={connected} initial={initial} flushDraft={flushDraft} />),
-  );
+  await act(async () => root?.render(<Harness connected={connected} initial={initial} />));
 }
 
 function state(): {
@@ -220,59 +214,18 @@ it("retains its unsent selection when another frontend selected a different sess
   expect(state().drafts).toEqual([unsent]);
 });
 
-it("moves an unsent draft when reopening gives its session a new identity", async () => {
+it("keeps an unsent draft when reopening returns a different session", async () => {
   const unsent = { ...first, persistence: "unpersisted" as const };
-  const reopened = { ...unsent, sessionFile: "/new.jsonl", persistence: "uncertain" as const };
   setRemoteMode(true);
   setRemoteController("first");
   await render(true, unsent);
   setRemoteController(undefined);
   await render(false, unsent);
-  vi.mocked(loadConversationSelection).mockResolvedValueOnce(null).mockResolvedValueOnce(reopened);
-  vi.mocked(openConversation).mockResolvedValueOnce({ sessionId: "new" });
+  vi.mocked(loadConversationSelection).mockResolvedValueOnce(null).mockResolvedValueOnce(second);
+  vi.mocked(openConversation).mockResolvedValueOnce({ sessionId: "second" });
   setRemoteController("second");
   await render(true, unsent);
-  await vi.waitFor(() => expect(state().selection).toEqual(reopened));
-  expect(state().drafts).toEqual([unsent, reopened]);
-  expect(root!.store.load(reopened.sessionFile)?.draft).toBe("first draft");
-  expect(root!.store.load(unsent.sessionFile)?.draft).toBe("first draft");
-});
-
-it("keeps both drafts when a reopened session identity already has local text", async () => {
-  const unsent = { ...first, persistence: "unpersisted" as const };
-  const reopened = { ...unsent, sessionFile: "/new.jsonl", persistence: "uncertain" as const };
-  setRemoteMode(true);
-  setRemoteController("first");
-  await render(true, unsent);
-  root!.store.save({ ...reopened, draft: "another draft" });
-  setRemoteController(undefined);
-  await render(false, unsent);
-  vi.mocked(loadConversationSelection).mockResolvedValueOnce(null).mockResolvedValueOnce(reopened);
-  vi.mocked(openConversation).mockResolvedValueOnce({ sessionId: "new" });
-  setRemoteController("second");
-  await render(true, unsent);
-  await vi.waitFor(() => expect(state().error).toContain("already has a draft"));
-  expect(root!.store.load(unsent.sessionFile)?.draft).toBe("first draft");
-  expect(root!.store.load(reopened.sessionFile)?.draft).toBe("another draft");
+  await vi.waitFor(() => expect(state().error).toContain("A different conversation"));
   expect(state().selection).toEqual(unsent);
-});
-
-it("preserves the original editor when its draft cannot be saved before replacement", async () => {
-  const unsent = { ...first, persistence: "unpersisted" as const };
-  const reopened = { ...unsent, sessionFile: "/new.jsonl", persistence: "uncertain" as const };
-  const flushDraft = vi.fn().mockRejectedValue(new Error("Storage full"));
-  setRemoteMode(true);
-  setRemoteController("first");
-  await render(true, unsent, flushDraft);
-  setRemoteController(undefined);
-  await render(false, unsent, flushDraft);
-  vi.mocked(loadConversationSelection).mockResolvedValueOnce(null).mockResolvedValueOnce(reopened);
-  vi.mocked(openConversation).mockResolvedValueOnce({ sessionId: "new" });
-  setRemoteController("second");
-  await render(true, unsent, flushDraft);
-  await vi.waitFor(() => expect(state().error).toContain("Storage full"));
-  expect(flushDraft).toHaveBeenCalledOnce();
-  expect(state().selection).toEqual(unsent);
-  expect(root!.store.load(reopened.sessionFile)).toBeNull();
   expect(root!.store.load(unsent.sessionFile)?.draft).toBe("first draft");
 });

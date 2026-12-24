@@ -29,7 +29,7 @@ it("reopens the most recent visit when a fresh desktop has no selection", async 
     restoreLastVisit: true,
   });
   expect(fetch.mock.calls[3]?.[1]?.body).toBe(JSON.stringify(visit));
-  expect(select).toHaveBeenLastCalledWith(opened, undefined);
+  expect(select).toHaveBeenLastCalledWith(opened);
   expect(setError).not.toHaveBeenCalled();
 });
 
@@ -207,7 +207,7 @@ it("reopens this frontend's selected conversation instead of another frontend's 
   expect(fetch.mock.calls[1]?.[1]?.body).toBe(
     JSON.stringify({ cwd: local.cwd, sessionFile: local.sessionFile }),
   );
-  expect(select).toHaveBeenLastCalledWith(local, undefined);
+  expect(select).toHaveBeenLastCalledWith(local);
   expect(setUsable).toHaveBeenCalledWith(true);
   expect(setError).not.toHaveBeenCalled();
 });
