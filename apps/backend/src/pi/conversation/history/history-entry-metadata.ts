@@ -70,6 +70,7 @@ export function historyEntryMetadata(
       break;
     case "custom":
       parts.push("custom", entry.customType);
+      if (entry.customType === clearedEntryType) parts.push("Context cleared");
       break;
     case "context_edit":
       parts.push("context edit", entry.replacement === null ? "omit" : "replace", entry.targetId);

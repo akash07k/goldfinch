@@ -194,6 +194,8 @@ export function createPackageService(
         );
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
+      // Pi checks a local path before changing any files.
+      if (detail.startsWith("Path does not exist:")) throw error;
       throw new Error(`Package files may have changed. Inspect them before retrying. ${detail}`, {
         cause: error,
       });

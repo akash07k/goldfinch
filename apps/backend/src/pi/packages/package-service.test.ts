@@ -175,7 +175,7 @@ it("reports an install failure without changing the configured packages", async 
   const result = await settled(service);
   expect(result.status).toBe("failed");
   expect(result.message).toContain("Path does not exist");
-  expect(result.message).toContain("Package files may have changed");
+  expect(result.message).not.toContain("Package files may have changed");
   expect((await service.inspect(target, cwd)).packages).toEqual([]);
   expect(entries).toMatchObject([{ kind: "error" }]);
   await service.close();

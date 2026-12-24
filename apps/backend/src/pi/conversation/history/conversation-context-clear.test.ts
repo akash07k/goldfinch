@@ -1,4 +1,5 @@
 import { afterEach, expect, it, spyOn } from "bun:test";
+import { rejects } from "node:assert/strict";
 import { join } from "node:path";
 import {
   type AgentSession,
@@ -61,6 +62,7 @@ it("clears the context in the same session, keeps the old messages, and survives
     const history = conversation.history(manager.getSessionId());
     const current = history.entries.find((entry) => entry.id === history.leafId);
     expect(current?.label).toBe("Context cleared");
+    expect(current?.searchText).toContain("Context cleared");
     expect(current?.filters).toContain("default");
     expect(history.entries.some((entry) => entry.id === oldLeaf)).toBe(true);
     const reopened = SessionManager.open(manager.getSessionFile()!, undefined, cwd);
@@ -69,6 +71,13 @@ it("clears the context in the same session, keeps the old messages, and survives
     const repeated = await clear();
     expect(repeated.status).toBe(409);
     expect(await repeated.text()).toContain("There is nothing to clear.");
+    await rejects(
+      conversation.startBranch(
+        { sessionId: manager.getSessionId(), kind: "clone" },
+        async () => {},
+      ),
+      /no history to clone/i,
+    );
   } finally {
     session?.clearQueue();
     await conversation.close();

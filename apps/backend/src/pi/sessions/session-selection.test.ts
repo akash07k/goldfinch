@@ -95,6 +95,35 @@ it("keeps the model and thinking level when a cleared session is reopened", asyn
   }
 });
 
+it("warns and keeps the saved choice when a cleared session's model is unavailable", async () => {
+  const { root, cwd } = await fixture();
+  const manager = SessionManager.create(cwd, join(root, "sessions"));
+  const { fauxAssistantMessage } = await loadFaux();
+  manager.appendMessage({ role: "user", content: "Fixture", timestamp: 1 });
+  manager.appendMessage(fauxAssistantMessage("Answer"));
+  manager.resetLeaf();
+  manager.appendModelChange("anthropic", "missing-model");
+  manager.appendThinkingLevelChange("high");
+  manager.appendCustomEntry(clearedEntryType);
+  const reopened = await startPiSession({
+    sessionManager: SessionManager.open(manager.getSessionFile()!, manager.getSessionDir(), cwd),
+    askProjectTrust: async () => true,
+    bindings,
+  });
+  if (!reopened) throw new Error("Session was unexpectedly canceled");
+  try {
+    expect(reopened.diagnostics).toContainEqual({
+      type: "warning",
+      message: expect.stringContaining("Could not restore model anthropic/missing-model. Using "),
+    });
+    const saved = SessionManager.open(manager.getSessionFile()!).buildSessionContext();
+    expect(saved.model).toEqual({ provider: "anthropic", modelId: "missing-model" });
+    expect(saved.thinkingLevel).toBe("high");
+  } finally {
+    reopened.session.dispose();
+  }
+});
+
 it("reports an unavailable requested model instead of using a startup default", async () => {
   const { manager } = await fixture();
   await rejects(

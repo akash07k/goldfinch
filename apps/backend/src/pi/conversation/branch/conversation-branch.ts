@@ -104,7 +104,8 @@ export function conversationBranch(
           const leafId = record.manager.getLeafId();
           if (request.kind === "fork" && request.expectedLeafId !== leafId)
             throw new Error("History changed. Reopen the history tree.");
-          if (request.kind === "clone" && (!leafId || !hasConversationMessages(record.manager)))
+          const current = { getEntries: () => record.manager.getBranch() };
+          if (request.kind === "clone" && (!leafId || !hasConversationMessages(current)))
             throw new Error("There is no history to clone.");
           const targetId = request.kind === "fork" ? request.targetId : leafId;
           if (request.kind === "fork" && !record.manager.getEntry(request.targetId))

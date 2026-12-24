@@ -220,6 +220,14 @@ export async function startPiSession(options: {
         );
       options.sessionManager.appendModelChange(requested.provider, requested.modelId);
       options.sessionManager.appendThinkingLevelChange(requested.thinkingLevel);
+    } else if (cleared && context.model && !clearedModel && session.model) {
+      diagnostics.push({
+        type: "warning",
+        message: `Could not restore model ${context.model.provider}/${context.model.modelId}. Using ${session.model.provider}/${session.model.id}`,
+      });
+      // Pi saves the fallback for a session without messages. Keep the saved choice instead.
+      options.sessionManager.appendModelChange(context.model.provider, context.model.modelId);
+      options.sessionManager.appendThinkingLevelChange(context.thinkingLevel);
     }
     return { session, diagnostics, resourceDiagnostics };
   } catch (error) {
