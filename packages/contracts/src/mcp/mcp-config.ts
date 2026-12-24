@@ -23,7 +23,7 @@ const change = Type.Union([
   ),
 ]);
 
-export const mcpConfigRequestSchema = Type.Union([
+const mcpConfigRequestSchema = Type.Union([
   Type.Object({ action: Type.Literal("load"), target: providerDefaultsTargetSchema }, strict),
   Type.Object(
     {
@@ -37,7 +37,7 @@ export const mcpConfigRequestSchema = Type.Union([
   ),
 ]);
 
-export const mcpConfigStateSchema = Type.Object(
+const mcpConfigStateSchema = Type.Object(
   {
     target: providerDefaultsTargetSchema,
     personalPath: text,

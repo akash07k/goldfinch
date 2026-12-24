@@ -28,7 +28,7 @@ export function addedDiagnostics<T extends Diagnostic>(
   });
 }
 
-export const classifiedConversationFeedbackSchema = Type.Object(
+const classifiedConversationFeedbackSchema = Type.Object(
   {
     kind: Type.Union([
       Type.Literal("input"),
@@ -54,7 +54,7 @@ export const classifiedConversationFeedbackSchema = Type.Object(
   },
   { additionalProperties: false },
 );
-export const classifiedProviderFeedbackSchema = Type.Object(
+const classifiedProviderFeedbackSchema = Type.Object(
   {
     kind: Type.Union([Type.Literal("error"), Type.Literal("completion")]),
     operationId: Type.String({ minLength: 1 }),

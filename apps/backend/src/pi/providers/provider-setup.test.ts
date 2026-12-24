@@ -376,7 +376,7 @@ it("reports safe actionable failures without exposing provider details", async (
     for (const [error, expected] of [
       [
         new Error("Could not reach llama.cpp server at https://secret.example/?key=secret: failed"),
-        "Cannot reach the llama.cpp server.",
+        "Cannot reach the llama.cpp router.",
       ],
       [new Error("Server is not running in llama.cpp router mode"), "must run in router mode"],
       [Object.assign(new Error("secret file"), { code: "EACCES" }), "Access denied."],

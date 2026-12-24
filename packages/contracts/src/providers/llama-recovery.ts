@@ -11,7 +11,7 @@ const modelStatus = Type.Union([
   Type.Literal("unknown"),
 ]);
 
-export const llamaRecoveryStateSchema = Type.Object(
+const llamaRecoveryStateSchema = Type.Object(
   {
     status: Type.Union([
       Type.Literal("idle"),
@@ -78,7 +78,7 @@ export const llamaRecoveryStateSchema = Type.Object(
   strict,
 );
 
-export const llamaRecoveryActionSchema = Type.Union([
+const llamaRecoveryActionSchema = Type.Union([
   Type.Object({ type: Type.Literal("list") }, strict),
   Type.Object({ type: Type.Literal("refresh") }, strict),
   Type.Object(

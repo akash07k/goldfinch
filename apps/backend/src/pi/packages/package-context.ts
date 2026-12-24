@@ -1,7 +1,7 @@
 import { isAbsolute } from "node:path";
 import { DefaultPackageManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { statProjectFolder } from "../project-folder";
-import { isProjectTrusted } from "../project-trust";
+import { isProjectTrusted, piSettingsLoadError } from "../project-trust";
 
 export async function createPackageContext(agentDir: string, cwd?: string, sessionTrust?: boolean) {
   if (
@@ -15,15 +15,7 @@ export async function createPackageContext(agentDir: string, cwd?: string, sessi
     projectTrusted: projectTrusted === true,
   });
   const errors = settings.drainErrors();
-  if (errors.length)
-    throw new Error(
-      errors
-        .map(
-          ({ scope, path, error }) =>
-            `Cannot load ${scope} Pi settings${path ? ` (${path})` : ""}: ${error.message}`,
-        )
-        .join("\n"),
-    );
+  if (errors.length) throw piSettingsLoadError(errors);
   const manager = new DefaultPackageManager({
     cwd: cwd ?? agentDir,
     agentDir,

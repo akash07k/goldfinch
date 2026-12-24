@@ -480,8 +480,15 @@ describe("backend startup", () => {
         });
       const first = join(start.dataRoot, "sessions-a");
       const second = join(start.dataRoot, "sessions-b");
-      expect((await post(["relative"])).status).toBe(400);
-      expect((await post([first, first])).status).toBe(400);
+      const relative = await post([first, "relative"]);
+      expect(relative.status).toBe(400);
+      expect(await relative.json()).toMatchObject({
+        error: { message: "Folder 2 in the list must be an absolute path." },
+      });
+      const repeated = await post([first, first]);
+      expect(await repeated.json()).toMatchObject({
+        error: { message: "Folder 2 in the list repeats an earlier folder." },
+      });
       const saved = await post([first, second]);
       expect(saved.status).toBe(200);
       expect(await saved.json()).toMatchObject({ sessionRoots: [first, second] });

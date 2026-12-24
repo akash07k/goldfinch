@@ -1,7 +1,7 @@
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { ProviderDiscoveryRequest } from "contracts";
 import { loadModelsConfig, ModelsConfigChangedError } from "./editor/models-config-file";
-import { ProviderEditorError } from "./editor/provider-editor";
+import { parseProviderUrl, ProviderEditorError } from "./editor/provider-editor";
 import { ProviderOperationBusyError, type createProviderSetup } from "./provider-setup";
 
 export async function discoverProviderModels(
@@ -29,14 +29,7 @@ export async function discoverProviderModels(
     ].includes(api)
   )
     throw new ProviderEditorError("Discovery is not supported for this API. Add models manually.");
-  let url: URL;
-  try {
-    url = new URL(baseUrl);
-  } catch {
-    throw new ProviderEditorError("Enter a valid provider base URL.");
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:")
-    throw new ProviderEditorError("Provider base URLs must use HTTP or HTTPS.");
+  const url = parseProviderUrl(baseUrl);
   const effective = runtime.getProvider(request.provider)?.baseUrl;
   if (effective && new URL(effective).href !== url.href)
     throw new ProviderEditorError(

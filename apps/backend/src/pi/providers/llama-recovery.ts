@@ -411,7 +411,7 @@ export function createLlamaRecovery({
       } catch (error) {
         if (completed) {
           state.status = "failed";
-          state.message = `The model ${completed}, but Pi's model catalog refresh did not complete. Check and retry the refresh.`;
+          state.message = `The model was ${completed}, but Pi's model catalog refresh did not complete. Check and retry the refresh.`;
         } else if (cancelTarget && cancelRequested) {
           let cancellationSent = false;
           try {
@@ -530,7 +530,7 @@ export function createLlamaRecovery({
       state.message =
         state.status === "uncertain"
           ? "The model operation outcome is unknown. Check the router before retrying."
-          : "Cannot complete llama.cpp recovery. Check the provider setup.";
+          : "Cannot complete the llama.cpp model operation. Check the provider setup.";
     },
   };
 }

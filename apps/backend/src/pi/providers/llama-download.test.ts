@@ -178,6 +178,6 @@ it("does not claim a failed router download or catalog refresh succeeded", async
   await h.settled();
   expect(h.recovery.snapshot()).toMatchObject({
     status: "failed",
-    message: expect.stringContaining("model downloaded, but Pi's model catalog"),
+    message: expect.stringContaining("model was downloaded, but Pi's model catalog"),
   });
 });

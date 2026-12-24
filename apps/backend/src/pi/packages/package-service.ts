@@ -14,6 +14,8 @@ type Context = Awaited<ReturnType<typeof createPackageContext>>;
 
 class UpdateUncertainError extends Error {}
 
+const offlineUpdateMessage = "Pi is offline. No packages were updated.";
+
 function offline() {
   return /^(1|true|yes)$/i.test(process.env.PI_OFFLINE ?? "");
 }
@@ -90,9 +92,9 @@ export function createPackageService(
           current.message = message;
           record({
             source: "backend",
-            kind: message === "Pi is offline. No packages were updated." ? "info" : "completion",
+            kind: message === offlineUpdateMessage ? "info" : "completion",
             message:
-              message === "Pi is offline. No packages were updated."
+              message === offlineUpdateMessage
                 ? message
                 : `Pi package ${request.action} completed.`,
           });
@@ -103,7 +105,7 @@ export function createPackageService(
           const detail = error instanceof Error ? error.message : String(error);
           current.message =
             current.status === "uncertain"
-              ? `Pi package update failed: ${detail} Other updates may still be running. Package operations are blocked; check package processes and files before restarting the backend.`
+              ? `Pi package update failed: ${detail.replace(/\.$/, "")}. Other updates may still be running. Package operations are blocked; check package processes and files before restarting the backend.`
               : `Pi package ${request.action} failed: ${detail}`;
           record({
             source: "backend",
@@ -145,7 +147,7 @@ export function createPackageService(
       ].slice(-50);
     });
     if (request.action === "update") {
-      if (offline()) return "Pi is offline. No packages were updated.";
+      if (offline()) return offlineUpdateMessage;
       try {
         await manager.update();
       } catch (error) {
@@ -153,7 +155,7 @@ export function createPackageService(
           cause: error,
         });
       }
-      return "Update finished. Pi skips local sources and pinned npm versions.";
+      return "Update completed. Pi skips local sources and pinned npm versions.";
     }
     const source = request.source.trim();
     if (!source) throw new Error("Enter a package source.");

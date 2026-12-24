@@ -12,8 +12,11 @@ it("runs shell submissions in the owning directory and persists their context ch
   const { root, cwd, agentDir } = await fixture();
   new ProjectTrustStore(agentDir).set(cwd, true);
   const manager = SessionManager.create(cwd, join(root, "sessions"));
+  const sent: string[] = [];
   const conversation = createConversation(
-    () => {},
+    (event) => {
+      if (event.type === "conversation-feedback") sent.push(event.kind);
+    },
     () => {},
   );
   const id = manager.getSessionId();
@@ -26,6 +29,7 @@ it("runs shell submissions in the owning directory and persists their context ch
 
     expect(accepted).toBe(true);
     await conversation.prompt(id, "!! echo private");
+    expect(sent.filter((kind) => kind === "submission")).toHaveLength(2);
     const messages = manager
       .getEntries()
       .flatMap((entry) =>

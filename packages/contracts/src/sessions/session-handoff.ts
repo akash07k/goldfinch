@@ -7,7 +7,7 @@ const model = {
   id: Type.String({ minLength: 1 }),
 };
 
-export const handoffRequestSchema = Type.Object(
+const handoffRequestSchema = Type.Object(
   {
     sessionId: Type.String({ minLength: 1 }),
     writer: Type.Union([
@@ -19,7 +19,7 @@ export const handoffRequestSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export const handoffResultSchema = Type.Object(
+const handoffResultSchema = Type.Object(
   {
     sessionId: Type.String({ minLength: 1 }),
     prompt: Type.String({ minLength: 1 }),
@@ -32,7 +32,7 @@ export const handoffResultSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export const handoffDestinationSchema = Type.Object(
+const handoffDestinationSchema = Type.Object(
   {
     sessionId: Type.String({ minLength: 1 }),
     continuation: Type.Object(

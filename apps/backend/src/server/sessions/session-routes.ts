@@ -202,14 +202,13 @@ export function sessionRoutes(
       const selectedId = selectedView(controller);
       if (
         !selectedId ||
-        (selectedId &&
-          !conversation.hasRetained(selectedId) &&
+        (!conversation.hasRetained(selectedId) &&
           conversation.snapshot().session?.sessionId !== selectedId)
       )
         return context.json(validateSelectionResponse({ selection: null }));
       const session = conversation.snapshot(selectedId).session;
       if (!session) return context.json(validateSelectionResponse({ selection: null }));
-      if (!session?.sessionFile) throw new Error("The selected conversation has no session file.");
+      if (!session.sessionFile) throw new Error("The selected conversation has no session file.");
       const selection = {
         cwd: session.cwd,
         sessionFile: session.sessionFile,

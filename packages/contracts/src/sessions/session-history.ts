@@ -157,7 +157,7 @@ export type SessionHistory = Static<typeof sessionHistorySchema>;
 export type HistoryNavigation = Static<typeof historyNavigationSchema>;
 export type HistoryNavigationResult = Static<typeof historyNavigationResultSchema>;
 export type HistoryLabel = Static<typeof historyLabelSchema>;
-export type HistoryText = Static<typeof historyTextSchema>;
+type HistoryText = Static<typeof historyTextSchema>;
 export type SessionBranch = Static<typeof sessionBranchSchema>;
 export type SessionBranchResult = Static<typeof sessionBranchResultSchema>;
 

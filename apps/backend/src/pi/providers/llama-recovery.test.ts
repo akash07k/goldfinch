@@ -139,7 +139,7 @@ it("distinguishes a loaded model from a failed catalog refresh", async () => {
   await settled();
   expect(recovery.snapshot()).toMatchObject({
     status: "failed",
-    message: expect.stringContaining("model loaded"),
+    message: expect.stringContaining("model was loaded"),
     models: [{ id: "fixture", status: "loaded" }],
   });
   expect(JSON.stringify(recovery.snapshot())).not.toContain("fixture-secret");
@@ -393,7 +393,7 @@ it("allows retrying a failed catalog refresh after the last model is unloaded", 
   await settled();
   expect(recovery.snapshot()).toMatchObject({
     status: "failed",
-    message: expect.stringContaining("model unloaded"),
+    message: expect.stringContaining("model was unloaded"),
   });
   recovery.start({ type: "refresh" });
   await settled();
@@ -504,7 +504,7 @@ it("reports an unrefreshed catalog when session refresh times out after unload",
     await pending;
     expect(recovery.snapshot()).toMatchObject({
       status: "failed",
-      message: expect.stringContaining("model unloaded, but Pi's model catalog"),
+      message: expect.stringContaining("model was unloaded, but Pi's model catalog"),
     });
   } finally {
     timeoutSpy.mockRestore();

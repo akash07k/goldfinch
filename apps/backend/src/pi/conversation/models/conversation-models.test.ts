@@ -208,7 +208,7 @@ it.each([
       (error: unknown) => error,
     );
     if (!(failure instanceof Error)) throw new Error("Expected session model refresh to fail");
-    expect(failure.message).toBe("Cannot refresh one or more session model catalogs.");
+    expect(failure.message).toBe("Cannot refresh one or more session provider catalogs.");
     expect(
       (await conversation.catalog(second.getSessionId())).all.some((m) => m.provider === "openai"),
     ).toBe(true);

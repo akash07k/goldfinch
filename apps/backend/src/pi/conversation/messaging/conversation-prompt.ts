@@ -51,7 +51,15 @@ export function createConversationPrompt(
     text = validateCommand(session, text);
     if (text.trimStart().startsWith("!")) {
       if (attachments.length) throw new Error("Shell commands cannot receive attachments.");
-      return executeShell(record, text.trimStart(), onAccepted, publish);
+      return executeShell(
+        record,
+        text.trimStart(),
+        () => {
+          onAccepted?.();
+          feedback(sessionId, "submission");
+        },
+        publish,
+      );
     }
     const queuedKind = mode === "steer" ? "steering-queued" : "follow-up-queued";
     if (record.compacting && !isExtensionCommand(record, text) && !attachments.length) {

@@ -1,5 +1,4 @@
 export { parseVersion, versionFromTag } from "./release/versions.js";
-export { attachmentSchema } from "./conversation/attachment.js";
 export type { Attachment } from "./conversation/attachment.js";
 export {
   validateProviderDiscoveryRequest,
@@ -48,7 +47,6 @@ export {
 export type {
   Notification,
   NotificationDraft,
-  NotificationHistory,
   PendingNotification,
 } from "./notifications/notifications.js";
 export {
@@ -68,15 +66,8 @@ export type {
   PiSettingsValue,
 } from "./settings/pi-settings.js";
 export {
-  questionFormAnswerSchema,
   questionFormEntries,
-  questionFormFieldSchema,
   questionFormOptions,
-  questionFormRequestSchema,
-  questionFormResponseSchema,
-  questionFormSchema,
-  questionFormSubmissionResultSchema,
-  questionFormSubmissionSchema,
   validateQuestionForm,
   validateQuestionFormRequest,
   validateQuestionFormResponse,
@@ -97,55 +88,20 @@ export {
   questionFormFromToolArguments,
   questionToolSchema,
 } from "./conversation/question-tool.js";
-export type { QuestionToolArguments } from "./conversation/question-tool.js";
 export {
   answerRelayedQuestionSchema,
   listPendingQuestionsSchema,
   requestQuestionRelaySchema,
 } from "./conversation/question-relay.js";
 export {
-  questionRecoveryRecordSchema,
-  questionRecoveryListSchema,
-  questionRecoveryDismissResultSchema,
   validateQuestionRecoveryRecord,
   validateQuestionRecoveryList,
   validateQuestionRecoveryDismissResult,
 } from "./conversation/question-recovery.js";
 export type { QuestionRecoveryRecord } from "./conversation/question-recovery.js";
-export {
-  backendControlSchema,
-  parentControlSchema,
-  validateBackendControl,
-  validateParentControl,
-} from "./control.js";
+export { validateBackendControl, validateParentControl } from "./control.js";
 export type { BackendControl, ParentControl } from "./control.js";
 export {
-  acknowledgeEditorActionSchema,
-  acknowledgeRecallSchema,
-  claimRecallSchema,
-  claimRecallResultSchema,
-  conversationActionResultSchema,
-  conversationEventSchema,
-  conversationSelectionSchema,
-  editorActionSchema,
-  editorActionClaimSchema,
-  editorActionClaimResultSchema,
-  inputRequestSchema,
-  inputResponseSchema,
-  modelCatalogSchema,
-  modelSelectionSchema,
-  openConversationSchema,
-  openConversationResultSchema,
-  promptConversationSchema,
-  queueRecallResultSchema,
-  selectionResponseSchema,
-  sessionVisitSchema,
-  sessionVisitsSchema,
-  stopConversationSchema,
-  stopConversationResultSchema,
-  thinkingLevelSchema,
-  thinkingResultSchema,
-  thinkingSelectionSchema,
   validateAcknowledgeEditorAction,
   validateAcknowledgeRecall,
   validateClaimRecall,
@@ -172,7 +128,6 @@ export {
 } from "./conversation/conversation.js";
 export type {
   AcknowledgeEditorAction,
-  AcknowledgeRecall,
   ConversationEvent,
   ConversationSelection,
   ConversationState,
@@ -181,12 +136,8 @@ export type {
   InputResponse,
   ModelSelection,
   OpenConversation,
-  OpenConversationResult,
   PromptConversation,
-  SelectionResponse,
   SessionVisit,
-  SessionVisits,
-  StopConversation,
   ThinkingSelection,
 } from "./conversation/conversation.js";
 export {
@@ -200,12 +151,6 @@ export type {
   ConversationFeedbackKind,
 } from "./conversation/conversation-announcements.js";
 export {
-  debugActionResultSchema,
-  debugActionSchema,
-  composerSendKeyActionSchema,
-  foundationStateEventSchema,
-  navigationActionSchema,
-  sessionRootsActionSchema,
   validateDebugAction,
   validateDebugActionResult,
   validateComposerSendKeyAction,
@@ -215,19 +160,13 @@ export {
 } from "./foundation.js";
 export type { DebugActionResult, FoundationStateEvent, NavigationAction } from "./foundation.js";
 export {
-  composerSendKeySchema,
   defaultFeedbackSettings,
   defaultLocalNetworkSettings,
   defaultReadingSettings,
   defaultSettings,
-  feedbackSettingsSchema,
-  localNetworkSettingsSchema,
   maxGenerationSoundPauseMs,
-  questionPresentationSchema,
-  readingSettingsSchema,
   resolveFeedbackSettings,
   resolveReadingSettings,
-  settingsSchema,
   SettingsValidationError,
   validateAccessibilityAction,
   validateLocalNetworkSettings,
@@ -249,7 +188,6 @@ export type {
   WorkingMessageStyle,
 } from "./settings/settings.js";
 export {
-  sessionDiscoverySchema,
   validateRenameSession,
   validateSessionDeletionAction,
   validateSessionDeletionPreparation,
@@ -263,13 +201,6 @@ export type {
   SessionDiscovery,
 } from "./sessions/session-discovery.js";
 export {
-  historyNavigationResultSchema,
-  historyStopResultSchema,
-  historyNavigationSchema,
-  historyLabelSchema,
-  sessionHistorySchema,
-  sessionBranchSchema,
-  sessionBranchResultSchema,
   validateHistoryNavigation,
   validateHistoryNavigationResult,
   validateHistoryLabel,
@@ -303,9 +234,6 @@ export type {
 export { validateSessionModelScopeRequest } from "./sessions/session-model-scope.js";
 export type { SessionModelScopeRequest } from "./sessions/session-model-scope.js";
 export {
-  commandArgumentsRequestSchema,
-  commandArgumentsSchema,
-  sessionCommandsSchema,
   validateAssistantText,
   validateChangelog,
   validateCompactRequest,
@@ -320,21 +248,13 @@ export {
 } from "./sessions/session-commands.js";
 export type {
   CommandArgumentsRequest,
-  CommandArguments,
   ExportSessionRequest,
   SessionCommands,
 } from "./sessions/session-commands.js";
 export { validateSessionTrust, validateSessionTrustRequest } from "./sessions/session-trust.js";
+export { validateSessionPathsRequest, validateSessionPaths } from "./sessions/session-paths.js";
+export type { SessionPathsRequest } from "./sessions/session-paths.js";
 export {
-  sessionPathsRequestSchema,
-  sessionPathsSchema,
-  validateSessionPathsRequest,
-  validateSessionPaths,
-} from "./sessions/session-paths.js";
-export type { SessionPathsRequest, SessionPaths } from "./sessions/session-paths.js";
-export {
-  providerSetupActionSchema,
-  providerSetupStateSchema,
   validateProviderSetupAction,
   validateProviderSetupState,
 } from "./providers/provider-setup.js";

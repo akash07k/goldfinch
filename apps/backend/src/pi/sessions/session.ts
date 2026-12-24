@@ -133,7 +133,7 @@ export async function startPiSession(options: {
     const error = refresh.errors.get("llama.cpp");
     if (error)
       throw new Error(
-        "Cannot refresh the llama.cpp model catalog. Check the server and provider settings.",
+        "Cannot refresh the llama.cpp model catalog. Check the router and provider settings.",
       );
     if (refresh.aborted) throw new Error("The llama.cpp model catalog refresh was canceled.");
     if (enabledModels?.length) {

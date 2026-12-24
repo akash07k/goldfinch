@@ -89,7 +89,7 @@ export function createProviderRefresh(
           type: "conversation-notice",
           sessionId: record.manager.getSessionId(),
           message,
-          level: "error",
+          level: "warning",
         });
         publish();
       };
@@ -130,7 +130,7 @@ export function createProviderRefresh(
         ),
       );
       if (results.some((result) => result.status === "rejected"))
-        throw new Error("Cannot refresh one or more session model catalogs.");
+        throw new Error("Cannot refresh one or more session provider catalogs.");
     },
   };
 }

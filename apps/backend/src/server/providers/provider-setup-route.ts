@@ -29,7 +29,7 @@ export function providerSetupRoute(
       return context.json(validateLlamaRecoveryState(setup.llamaRecovery.snapshot()));
     } catch {
       return context.json(
-        { error: { code: "provider-unavailable", message: "Cannot load llama.cpp recovery." } },
+        { error: { code: "provider-unavailable", message: "Cannot load llama.cpp models." } },
         503,
       );
     }
@@ -41,7 +41,7 @@ export function providerSetupRoute(
       action = validateLlamaRecoveryAction(await context.req.json());
     } catch {
       return context.json(
-        { error: { code: "invalid-request", message: "Invalid llama.cpp recovery action." } },
+        { error: { code: "invalid-request", message: "Invalid llama.cpp model action." } },
         400,
       );
     }
@@ -50,7 +50,7 @@ export function providerSetupRoute(
       setup = await service.get();
     } catch {
       return context.json(
-        { error: { code: "provider-unavailable", message: "Cannot load llama.cpp recovery." } },
+        { error: { code: "provider-unavailable", message: "Cannot load llama.cpp models." } },
         503,
       );
     }

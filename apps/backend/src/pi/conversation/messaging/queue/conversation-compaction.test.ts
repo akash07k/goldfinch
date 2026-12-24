@@ -383,6 +383,21 @@ it("flushes queued messages after Stop cancels compaction", async () => {
   }
 });
 
+it("does not mention queued messages when a canceled compaction has none", async () => {
+  const f = await setup();
+  try {
+    const canceled = f.runtime.compact().catch((error: unknown) => error);
+    await f.started;
+    const stopping = f.conversation.stop(f.manager.getSessionId());
+    f.release();
+    await stopping;
+    expect(await canceled).toBeInstanceOf(Error);
+    expect(f.notices).toContain("Compaction canceled.");
+  } finally {
+    await f.close();
+  }
+});
+
 it("does not flush pending messages after confirmed Quit", async () => {
   const f = await setup();
   try {

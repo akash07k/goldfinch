@@ -5,7 +5,7 @@ const strict = { additionalProperties: false };
 const sessionId = Type.String({ minLength: 1 });
 const server = Type.String({ minLength: 1, pattern: "^\\S+$" });
 
-export const mcpSessionActionSchema = Type.Union([
+const mcpSessionActionSchema = Type.Union([
   Type.Object({ sessionId, action: Type.Literal("status") }, strict),
   Type.Object(
     {
@@ -21,7 +21,7 @@ export const mcpSessionActionSchema = Type.Union([
   ),
 ]);
 
-export const mcpSessionResultSchema = Type.Object(
+const mcpSessionResultSchema = Type.Object(
   {
     sessionId,
     notices: Type.Array(

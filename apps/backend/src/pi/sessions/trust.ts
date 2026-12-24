@@ -4,7 +4,7 @@ import {
   hasTrustRequiringProjectResources,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { projectTrustPath } from "../project-trust";
+import { piSettingsLoadError, projectTrustPath } from "../project-trust";
 import { ProjectTrustStore } from "../project-trust-store";
 
 export type ProjectTrustAnswer = boolean | "trust-session" | "deny-session" | "trust-parent";
@@ -21,15 +21,7 @@ export async function resolveProjectTrust(
 
   const settings = SettingsManager.create(cwd, agentDir, { projectTrusted: false });
   const errors = settings.drainErrors();
-  if (errors.length)
-    throw new Error(
-      errors
-        .map(
-          ({ scope, path, error }) =>
-            `Cannot load ${scope} Pi settings${path ? ` (${path})` : ""}: ${error.message}`,
-        )
-        .join("\n"),
-    );
+  if (errors.length) throw piSettingsLoadError(errors);
   const defaultTrust = settings.getDefaultProjectTrust();
   if (defaultTrust !== "ask") return defaultTrust === "always";
 

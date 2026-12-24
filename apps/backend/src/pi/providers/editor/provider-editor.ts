@@ -30,8 +30,7 @@ function requireId(value: string) {
     );
 }
 
-function checkUrl(value: Json | undefined) {
-  if (typeof value !== "string") throw new ProviderEditorError("A provider base URL is required.");
+export function parseProviderUrl(value: string): URL {
   let url: URL;
   try {
     url = new URL(value);
@@ -40,6 +39,12 @@ function checkUrl(value: Json | undefined) {
   }
   if (url.protocol !== "http:" && url.protocol !== "https:")
     throw new ProviderEditorError("Provider base URLs must use HTTP or HTTPS.");
+  return url;
+}
+
+function checkUrl(value: Json | undefined) {
+  if (typeof value !== "string") throw new ProviderEditorError("A provider base URL is required.");
+  parseProviderUrl(value);
 }
 
 function hasEntries(value: Json | undefined): boolean {

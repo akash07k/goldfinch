@@ -43,7 +43,7 @@ const sampling = Type.Object(
 );
 const common = { revision: id, provider: id };
 
-export const providerEditorStateSchema = Type.Object(
+const providerEditorStateSchema = Type.Object(
   {
     revision: id,
     refreshError: Type.Optional(Type.String()),
@@ -71,15 +71,15 @@ export const providerEditorStateSchema = Type.Object(
   strict,
 );
 
-export const providerDiscoveryRequestSchema = Type.Object(common, strict);
-export const providerDiscoveryResultSchema = Type.Object(
+const providerDiscoveryRequestSchema = Type.Object(common, strict);
+const providerDiscoveryResultSchema = Type.Object(
   {
     models: Type.Array(Type.Object({ id, name: Type.String() }, strict)),
   },
   strict,
 );
 
-export const providerEditorActionSchema = Type.Union([
+const providerEditorActionSchema = Type.Union([
   Type.Object(
     {
       ...common,

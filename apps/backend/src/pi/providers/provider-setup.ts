@@ -37,13 +37,13 @@ export class ProviderEditRefreshError extends Error {
 function failureMessage(provider: string, error: unknown) {
   if (provider === "llama.cpp" && error instanceof Error) {
     if (error.message.startsWith("Could not reach llama.cpp server at "))
-      return "Cannot reach the llama.cpp server. Check its address and that it is running.";
+      return "Cannot reach the llama.cpp router. Check its address and that it is running.";
     if (error.message === "Server URL must use http or https")
       return "The llama.cpp server URL must use http or https.";
     if (error.message === "Server is not running in llama.cpp router mode")
       return "The llama.cpp server must run in router mode.";
     if (error.message === "llama.cpp returned an invalid model catalog")
-      return "The llama.cpp server returned an invalid model catalog.";
+      return "The llama.cpp router returned an invalid model catalog.";
   }
   if (typeof error === "object" && error !== null && "code" in error) {
     if (error.code === "EACCES" || error.code === "EPERM")

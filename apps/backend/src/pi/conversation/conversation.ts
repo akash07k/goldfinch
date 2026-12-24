@@ -306,7 +306,11 @@ export function createConversation(
                 if (event.event.type === "compaction_end") {
                   record.compacting = false;
                   if (event.event.aborted) {
-                    notify("Compaction canceled. Queued messages may start new work.");
+                    notify(
+                      session.pendingMessageCount || record.compactionMessages.length
+                        ? "Compaction canceled. Queued messages may start new work."
+                        : "Compaction canceled.",
+                    );
                   } else if (event.event.errorMessage && event.event.reason !== "manual") {
                     // Manual compaction failures are already reported by the command itself.
                     notify(event.event.errorMessage, "error");
