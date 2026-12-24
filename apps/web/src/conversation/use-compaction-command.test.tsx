@@ -8,6 +8,7 @@ import { toastForeground } from "../feedback/foreground-toast";
 import { HttpError, setRemoteController, setRemoteMode } from "../platform/http";
 import { startBackendSwitch } from "../platform/quit-draft";
 import { useCompactionCommand } from "./use-compaction-command";
+import { sendErrorText } from "../composer/draft/send-error-text";
 import { createSessionReferences } from "../sessions/session-references";
 import { SessionReferencesProvider } from "../sessions/session-references-provider";
 
@@ -190,6 +191,10 @@ it("reports a blocked second command and restores a failed command without overw
     await act(async () => reject(new HttpError("Cancelled", 409, "compact-failed")));
     expect(container.textContent).toContain("/compact details");
     expect(container.textContent).toContain("Cancelled");
+    expect(sendErrorText("Compaction failed: Cancelled", "Cannot send")).toBe(
+      "Compaction failed: Cancelled",
+    );
+    expect(container.querySelectorAll("p")[1]?.textContent).toBe("Compaction failed: Cancelled");
     expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(toastForeground).toHaveBeenLastCalledWith("Compaction failed: Cancelled", "error");
   } finally {

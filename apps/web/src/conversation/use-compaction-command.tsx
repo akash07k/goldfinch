@@ -109,7 +109,7 @@ export function useCompactionCommand({
               : `${detail} Compaction outcome is uncertain; check the conversation before retrying.`;
           if (!writer.isPaused() && revisionRef.current === clearedRevision) {
             replace(command);
-            setSendError(message);
+            setSendError(`Compaction failed: ${message}`);
           } else {
             failed.current = { command, detail: message };
             setFailure(failed.current);

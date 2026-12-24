@@ -10,7 +10,7 @@ import {
   useRemoteSounds,
 } from "./use-remote-sounds";
 import { RemoteSoundControl } from "./remote-sound-control";
-import type { RemoteSoundPlayer } from "./remote-sounds";
+import { SoundBlockedError, type RemoteSoundPlayer } from "./remote-sounds";
 import { createSessionReferences } from "../sessions/session-references";
 
 const environment = vi.hoisted(() => ({ remote: false, desktop: false, report: vi.fn() }));
@@ -88,6 +88,16 @@ it("reports sound failures without losing the speech announcement", async () => 
   deliverRemoteFeedback(event, audio, report);
   await Promise.resolve();
   expect(report).toHaveBeenCalledWith("Cannot play sound: device unavailable");
+  expect(announceForeground).toHaveBeenCalledWith("Finished.");
+});
+
+it("keeps speaking without reporting a browser block it already reported", async () => {
+  const audio = player();
+  vi.mocked(audio.play).mockRejectedValue(new SoundBlockedError(true));
+  const report = vi.fn();
+  deliverRemoteFeedback(event, audio, report);
+  await Promise.resolve();
+  expect(report).not.toHaveBeenCalled();
   expect(announceForeground).toHaveBeenCalledWith("Finished.");
 });
 

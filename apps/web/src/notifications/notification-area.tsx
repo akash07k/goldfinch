@@ -35,6 +35,7 @@ export function NotificationArea({
   const heading = useRef<HTMLHeadingElement>(null);
   const panel = useRef<HTMLElement>(null);
   const clearAllTrigger = useRef<HTMLButtonElement>(null);
+  const focusAfterClear = useRef<{ button: HTMLElement; id?: string }>(undefined);
   const {
     history,
     historyFresh,
@@ -50,6 +51,18 @@ export function NotificationArea({
   useLayoutEffect(() => {
     if (open) heading.current?.focus();
   }, [open]);
+  // The list stays disabled until it reloads after a clear, so focus moves then.
+  useLayoutEffect(() => {
+    const target = focusAfterClear.current;
+    if (!target || !historyFresh || clearing) return;
+    focusAfterClear.current = undefined;
+    if (document.activeElement !== target.button && document.activeElement !== document.body)
+      return;
+    const next = [
+      ...(panel.current?.querySelectorAll<HTMLElement>("[data-notification]") ?? []),
+    ].find((item) => item.dataset.notification === target.id);
+    (next ?? heading.current)?.focus();
+  }, [history, historyFresh, clearing]);
   // A status region inserted with its text is often not read.
   useEffect(() => {
     if (delivery.message) announceForeground(delivery.message);
@@ -218,14 +231,13 @@ export function NotificationArea({
                         const button = event.currentTarget;
                         const focused = document.activeElement === button;
                         const neighbour = (entries[index + 1] ?? entries[index - 1])?.id;
+                        focusAfterClear.current = undefined;
                         void clear(entry.id).then((cleared) => {
-                          if (!cleared || !focused || document.activeElement !== button) return;
-                          const next = [
-                            ...(panel.current?.querySelectorAll<HTMLElement>(
-                              "[data-notification]",
-                            ) ?? []),
-                          ].find((item) => item.dataset.notification === neighbour);
-                          (next ?? heading.current)?.focus();
+                          if (focused)
+                            focusAfterClear.current = {
+                              button,
+                              id: cleared ? neighbour : entry.id,
+                            };
                         });
                       }}
                     >

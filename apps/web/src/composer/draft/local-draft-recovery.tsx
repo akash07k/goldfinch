@@ -141,6 +141,13 @@ export function LocalDraftRecovery() {
       announceForeground(`Cannot refresh local drafts: ${next.error}`);
   }
 
+  function reportDeleteError(failure: unknown) {
+    const message = failure instanceof Error ? failure.message : String(failure);
+    // The alert speaks a new error by itself, but not a repeated one.
+    if (message === deleteError) announceForeground(`Cannot delete saved draft: ${message}`);
+    setDeleteError(message);
+  }
+
   function cancelDelete() {
     if (activeDelete.current?.committing) return;
     activeDelete.current?.abort?.abort();
@@ -192,8 +199,7 @@ export function LocalDraftRecovery() {
       setDeleteError("");
       toastForeground("Saved draft deleted.", "success");
     } catch (failure) {
-      if (activeDelete.current === operation)
-        setDeleteError(failure instanceof Error ? failure.message : String(failure));
+      if (activeDelete.current === operation) reportDeleteError(failure);
     } finally {
       operation.control?.release();
       if (activeDelete.current === operation) {
@@ -276,9 +282,7 @@ export function LocalDraftRecovery() {
                           });
                           setDeleteError("");
                         } catch (failure) {
-                          setDeleteError(
-                            failure instanceof Error ? failure.message : String(failure),
-                          );
+                          reportDeleteError(failure);
                         }
                       }}
                     >

@@ -4,11 +4,17 @@ import { captureRequestOwner, isRemoteMode } from "../platform/http";
 import { hasDesktop } from "../platform/platform";
 import { announceForeground, isForeground } from "./foreground-announcement";
 import { rememberForeground } from "./foreground-history";
-import { createRemoteSoundPlayer, type RemoteSoundPlayer } from "./remote-sounds";
+import {
+  createRemoteSoundPlayer,
+  SoundBlockedError,
+  type RemoteSoundPlayer,
+} from "./remote-sounds";
 import { useDeferredErrorToast } from "./use-deferred-error-toast";
 import { sessionMessage } from "../sessions/session-names";
 import type { SessionReferences } from "../sessions/session-references";
 import { errorText as detail } from "../error-text";
+
+const alreadyReported = (error: unknown) => error instanceof SoundBlockedError && error.repeated;
 
 export function deliverRemoteFeedback(
   event: ClassifiedConversationFeedback,
@@ -44,7 +50,7 @@ export function deliverRemoteFeedback(
     },
     (error: unknown) => {
       if (!owner()) return;
-      report(`Cannot play sound: ${detail(error)}`);
+      if (!alreadyReported(error)) report(`Cannot play sound: ${detail(error)}`);
       if (event.soundOrder === "sound-first") announce();
     },
   );
@@ -128,7 +134,7 @@ export function useRemoteGenerationSound(
         } catch (error) {
           if (!current.signal.aborted) {
             active = undefined;
-            report(`Cannot play generation sound: ${detail(error)}`);
+            if (!alreadyReported(error)) report(`Cannot play generation sound: ${detail(error)}`);
           }
         }
       };

@@ -122,12 +122,18 @@ it("offers recovery for blocked audio and plays after an explicit enable", async
   const blocked = vi.fn();
   http.request.mockResolvedValue({ data: null });
   const player = createRemoteSoundPlayer(vi.fn(), blocked);
-  await expect(player.play("input", "")).rejects.toThrow("Select Enable sounds");
-  expect(blocked).toHaveBeenCalledOnce();
+  await expect(player.play("input", "")).rejects.toMatchObject({
+    message: "Sound playback is blocked. Select Enable sounds.",
+    repeated: false,
+  });
+  await expect(player.play("completion", "")).rejects.toMatchObject({ repeated: true });
+  expect(blocked).toHaveBeenCalled();
   expect(http.request).not.toHaveBeenCalled();
   await player.enable();
   await player.play("input", "");
   expect(FakeAudioContext.current.started).toHaveLength(1);
+  FakeAudioContext.current.state = "suspended";
+  await expect(player.play("input", "")).rejects.toMatchObject({ repeated: false });
   player.close();
 });
 

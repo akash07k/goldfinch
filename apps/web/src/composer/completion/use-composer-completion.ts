@@ -91,6 +91,8 @@ export function useComposerCompletion({
   const lastWarning = useRef("");
   const [highlightedIndex, setHighlightedIndex] = useState<number>();
   const current = useRef<Snapshot>(undefined);
+  // The text of the last suggestions shown, kept while the next lookup is loading.
+  const shownFor = useRef<string>(undefined);
   const highlighted = useRef<number | undefined>(undefined);
   const serial = useRef(0);
   const loadingPath = useRef<number>(undefined);
@@ -143,6 +145,7 @@ export function useComposerCompletion({
     serial.current++;
     queued.current = undefined;
     current.current = undefined;
+    shownFor.current = undefined;
     highlight(undefined);
     setSnapshot(undefined);
     setError(undefined);
@@ -230,7 +233,8 @@ export function useComposerCompletion({
                 : ("transition" as const),
           }
         : undefined;
-    const listWasOpen = !!previousSnapshot?.items.length && previousSnapshot.text !== text;
+    const listWasOpen = shownFor.current !== undefined && shownFor.current !== text;
+    if (!context) shownFor.current = undefined;
     current.current = retained ?? pending;
     if (!retained && !pending) highlight(undefined);
     else if (retained && previousSnapshot?.text !== text) highlight(0);
@@ -294,6 +298,7 @@ export function useComposerCompletion({
         }
         if (!items.length) {
           current.current = undefined;
+          shownFor.current = undefined;
           highlight(undefined);
           setSnapshot(undefined);
           if ((pending || listWasOpen) && !selection) announceForeground("No suggestions.");
@@ -330,6 +335,7 @@ export function useComposerCompletion({
           }
         }
         current.current = next;
+        shownFor.current = text;
         if (!retained && (!pending || pending.pending === "transition")) highlight(0);
         setSnapshot(next);
       },
@@ -339,6 +345,7 @@ export function useComposerCompletion({
           queued.current = undefined;
           const message = failure instanceof Error ? failure.message : "Cannot load suggestions.";
           current.current = undefined;
+          shownFor.current = undefined;
           highlight(undefined);
           setSnapshot(undefined);
           lastWarning.current = "";

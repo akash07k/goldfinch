@@ -205,6 +205,8 @@ it("moves focus to a neighbouring notification after clearing one", async () => 
     message: id,
     createdAt: "2026-01-01T00:00:00.000Z",
   }));
+  let held: Promise<void> | undefined;
+  let release!: () => void;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -215,6 +217,7 @@ it("moves focus to a neighbouring notification after clearing one", async () => 
       }
       if (url.endsWith("/pending")) return Response.json([]);
       if (url.endsWith("/status")) return Response.json({ writeFailures: 0 });
+      await held;
       return Response.json({ entries });
     }),
   );
@@ -226,7 +229,14 @@ it("moves focus to a neighbouring notification after clearing one", async () => 
     await act(async () => root.render(<NotificationArea connection="connected" />));
     await act(async () => container.querySelector("button")!.click());
     clear("middle").focus();
+    held = new Promise((resolve) => (release = resolve));
     await act(async () => clear("middle").click());
+    // Browsers drop focus from a button that becomes disabled.
+    const disabled = document.activeElement as HTMLButtonElement;
+    disabled.disabled = false;
+    disabled.blur();
+    disabled.disabled = true;
+    await act(async () => release());
     expect(document.activeElement).toBe(clear("oldest"));
     await act(async () => clear("oldest").click());
     expect(document.activeElement).toBe(clear("newest"));

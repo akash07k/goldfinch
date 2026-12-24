@@ -41,9 +41,20 @@ function builtin(context: AudioContext, cue: Cue) {
   return buffer;
 }
 
+/** `repeated` lets automatic cues report a blocked browser once instead of on every cue. */
+export class SoundBlockedError extends Error {
+  readonly repeated: boolean;
+
+  constructor(repeated: boolean) {
+    super("Sound playback is blocked. Select Enable sounds.");
+    this.repeated = repeated;
+  }
+}
+
 export function createRemoteSoundPlayer(report: (message: string) => void, blocked: () => void) {
   let context: AudioContext | undefined;
   let revision = 0;
+  let refused = false;
   const cache = new Map<string, { owner: () => boolean; buffer: Promise<AudioBuffer> }>();
   const audio = () => (context ??= new AudioContext());
 
@@ -80,6 +91,17 @@ export function createRemoteSoundPlayer(report: (message: string) => void, block
     return buffer;
   }
 
+  function requireRunning(ctx: AudioContext) {
+    if (ctx.state === "running") {
+      refused = false;
+      return;
+    }
+    blocked();
+    const error = new SoundBlockedError(refused);
+    refused = true;
+    throw error;
+  }
+
   return {
     async enable() {
       const ctx = audio();
@@ -91,10 +113,7 @@ export function createRemoteSoundPlayer(report: (message: string) => void, block
       const owner = captureRequestOwner();
       const current = revision;
       const ctx = audio();
-      if (ctx.state !== "running") {
-        blocked();
-        throw new Error("Sound playback is blocked. Select Enable sounds.");
-      }
+      requireRunning(ctx);
       let buffer: AudioBuffer;
       try {
         buffer = await load(ctx, theme, cue);
@@ -103,10 +122,7 @@ export function createRemoteSoundPlayer(report: (message: string) => void, block
         throw error;
       }
       if (current !== revision || !owner() || signal?.aborted) return;
-      if (ctx.state !== "running") {
-        blocked();
-        throw new Error("Sound playback is blocked. Select Enable sounds.");
-      }
+      requireRunning(ctx);
       await new Promise<void>((resolve, reject) => {
         const source = ctx.createBufferSource();
         source.buffer = buffer;

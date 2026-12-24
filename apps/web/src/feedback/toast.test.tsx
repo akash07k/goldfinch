@@ -134,6 +134,38 @@ it("keeps an error Toast accessible while a dialog is open", async () => {
   }
 });
 
+it("keeps a later error announceable when an error Toast is showing as a dialog opens", async () => {
+  const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <Toaster>
+          <Dialog>
+            <DialogTrigger>Open</DialogTrigger>
+            <DialogContent>
+              <DialogTitle>Example</DialogTitle>
+            </DialogContent>
+          </Dialog>
+        </Toaster>,
+      ),
+    );
+    await act(async () => toastForeground("First failure.", "error"));
+    await act(async () => container.querySelector("button")!.click());
+    await act(async () => toastForeground("Second failure.", "error"));
+    const second = [...document.querySelectorAll('[role="alert"]')].find((item) =>
+      item.textContent?.includes("Second failure."),
+    )!;
+    expect(second.closest('[aria-hidden="true"], [inert]')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    focused.mockRestore();
+  }
+});
+
 it("does not create foreground Toasts while unfocused", async () => {
   const focused = vi.spyOn(document, "hasFocus").mockReturnValue(false);
   const container = document.createElement("div");

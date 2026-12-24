@@ -196,7 +196,10 @@ function Toaster({
   return (
     <ToastProvider toastManager={toastManager} limit={limit} {...props}>
       {children}
-      <ToastPortal>
+      <ToastPortal
+        // Dialogs hide outside content except live regions, which would hide error alerts.
+        aria-live="polite"
+      >
         <ToastViewport
           aria-label="Toast messages"
           onKeyDown={(event) => {

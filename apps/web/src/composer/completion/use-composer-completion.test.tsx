@@ -3,10 +3,12 @@ import { act, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { loadCompletion } from "./composer-completion-source";
+import { announceForeground } from "../../feedback/foreground-announcement";
 import { toastForeground } from "../../feedback/foreground-toast";
 import { useComposerCompletion } from "./use-composer-completion";
 
 vi.mock("./composer-completion-source", () => ({ loadCompletion: vi.fn(), rankCommands: vi.fn() }));
+vi.mock("../../feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
 vi.mock("../../feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -171,6 +173,32 @@ it.each([true, false])(
     }
   },
 );
+
+it("announces no suggestions after typing past the list before the lookup answers", async () => {
+  let finish!: (value: Awaited<ReturnType<typeof loadCompletion>>) => void;
+  vi.mocked(loadCompletion)
+    .mockResolvedValueOnce({ items: [{ value: "good.txt", label: "good.txt" }] })
+    .mockReturnValue(new Promise((resolve) => (finish = resolve)));
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<Fixture />));
+    const editor = container.querySelector("textarea")!;
+    for (const value of ["@good", "@goodx", "@goodxy"])
+      await act(async () => {
+        editor.focus();
+        editor.value = value;
+        editor.setSelectionRange(value.length, value.length);
+        editor.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    await act(async () => finish({ items: [] }));
+    expect(announceForeground).toHaveBeenCalledExactlyOnceWith("No suggestions.");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
 
 it("presents a still-current path warning when the window regains focus", async () => {
   vi.mocked(loadCompletion).mockResolvedValue({
