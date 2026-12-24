@@ -202,7 +202,7 @@ export function KeyboardShortcuts({
             <li>
               On a history entry, Ctrl+D shows the default filter, Ctrl+O cycles filters, and Ctrl+T
               (no tools; desktop app only), Ctrl+U (user messages), Ctrl+L (bookmarked) or Ctrl+A
-              (all) switches a filter on or off.
+              (all) selects that filter; pressing it again returns to Default.
             </li>
           </ul>
           <h3>Composer and questions</h3>

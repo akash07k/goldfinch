@@ -26,8 +26,8 @@ session and select its working directory. Goldfinch shares Pi configuration,
 credentials, resources, trust decisions, and session history with Pi CLI.
 Changes in either application can affect the other.
 
-Closing the window hides Goldfinch in the tray. Choose **Quit** from the tray
-to stop it. See the [user guide](docs/user-guide.md) for sessions, keyboard
+Closing the window hides Goldfinch in the tray. Choose **Quit Goldfinch** from
+the tray to stop it. See the [user guide](docs/user-guide.md) for sessions, keyboard
 shortcuts, announcements, providers, remote connections, and data storage.
 
 ## Updates and troubleshooting

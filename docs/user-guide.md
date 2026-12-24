@@ -53,29 +53,8 @@ Local desktop continues to use its native sound player. On direct LAN HTTP,
 Goldfinch attempts a browser-supported copy; if automatic copying fails, it
 opens the selected text for manual copying with Ctrl+C (Command+C on macOS).
 
-To build on each target operating system, use Bun 1.5.0 and a Node.js
-runtime compatible with the project's Vite+ toolchain. Install the locked
-workspace dependencies from the repository root:
-
-```text
-bun install --frozen-lockfile
-```
-
-Then run the standalone build from the same directory:
-
-```text
-bunx --no-install vp run build:standalone
-```
-
-The output is `dist\standalone` on Windows or `dist/standalone` on Linux.
-To choose another location, append `--output` and an absolute directory path.
-A rebuild may overwrite files in `web`, `pi`, `sounds`, and `photon`, as well
-as the backend executable, `LICENSE`, and `CREDITS.md`; these are reserved
-generated paths.
-Do not keep your own files there. Rebuilds preserve `data`, `config.toml`,
-and unrelated files outside those paths. Unreferenced generated assets may
-remain after a rebuild. Stop the backend before rebuilding in its
-package directory.
+To build a standalone package, see
+[Standalone build](development.md#standalone-build).
 
 The standalone package is separate from the desktop and portable builds.
 It contains the backend executable, browser files, sounds, and Pi resources.
@@ -269,7 +248,7 @@ can still prevent an upload or send.
 
 ## MCP servers and Pi packages
 
-In Settings, **Manage MCP servers** edits Pi's personal configuration or a
+In Settings, **Manage MCP servers** edits Pi's global configuration or a
 trusted project's configuration, even without an open conversation. Choose
 the selected conversation's project or a folder on the backend. Server
 enablement, exposure and tool overrides are file changes, not live actions;
@@ -285,7 +264,7 @@ sign-in request in the conversation. The manager checks relevant file
 revisions before saving, but an external write between that check and file
 replacement can still be overwritten.
 
-In Settings, **Manage Pi packages** lists personal and trusted-project package
+In Settings, **Manage Pi packages** lists global and trusted-project package
 declarations, their sources, and whether Pi finds them on the backend.
 Install or remove a whole package in the chosen scope. Pi accepts npm, Git,
 and local sources; local paths refer to the backend machine. Packages can
@@ -293,7 +272,7 @@ contain executable extensions, skills, prompts, and themes and may require
 external tools such as Git or a package manager. Goldfinch does not need a
 separate Pi installation.
 
-**Review package updates** shows the personal and trusted-project
+**Review package updates** shows the global and trusted-project
 declarations that Pi can consider before you confirm. Pi's update applies to
 both shown scopes, not just the selected scope, and skips local sources and
 pinned npm versions. In offline mode, network installs and updates do not
@@ -343,10 +322,10 @@ After a credential change Goldfinch refreshes the provider catalog and retained
 sessions; the provider catalog refresh may use the network. A request already
 in progress continues with its original settings.
 
-### Model catalogs
+### Provider catalogs
 
-By default, each newly opened conversation refreshes its Pi model catalogs in
-the background. Turn off **Automatically refresh model catalogs** in Providers
+By default, each newly opened conversation refreshes its Pi provider catalogs in
+the background. Turn off **Automatically refresh provider catalogs** in Providers
 settings to cancel ongoing automatic refreshes and disable new ones; turning it
 back on affects subsequently opened conversations. Setting `PI_OFFLINE`, even
 to an empty value, also disables automatic network refresh. Cancellation is
@@ -479,7 +458,7 @@ restoration have no time limit; select **Cancel** to stop waiting.
 The manager can search Hugging Face, inspect a selected model and its available
 quantizations, and start a download. Search and download require explicit
 actions. Search uses credentials on the backend; gated models also require
-approval and credentials available to the llama.cpp server. Progress and
+approval and credentials available to the llama.cpp router. Progress and
 failures appear in the manager. Cancellation is a request, not proof that
 the router stopped. Check the router before retrying an uncertain operation.
 After a confirmed model change, Goldfinch attempts to refresh Pi's catalog and
@@ -503,8 +482,8 @@ current session's scope when a scope is active; use `/scoped-models` to
 change the scope if needed.
 
 Goldfinch never unloads a model automatically, but the router's resource policy
-may affect other loaded models. Closing the recovery dialog does not stop a
-server operation. Quitting may end observation without stopping the router; if
+may affect other loaded models. Closing the model dialog does not stop a
+router operation. Quitting may end observation without stopping the router; if
 the outcome is unknown, check the model list after restarting before retrying.
 An unloaded model may disappear from Pi's catalog until it is loaded again.
 
@@ -565,7 +544,7 @@ Use the session context menu to rename, delete, pin, unpin, or reorder pins.
 To open it, focus a session or directory in the tree and press Shift+F10 or
 the Applications key, or right-click it.
 With the menu open, P pins or unpins, U moves a pin up, N moves it down, R
-renames, H opens the history tree, and D deletes, when the action is available.
+renames, H opens session history, and D deletes, when the action is available.
 In a directory's menu, N starts a new session there and P pins or unpins the
 directory. Each menu item shows its letter in parentheses.
 Directory pins show their sessions in Pinned without assigning individual
@@ -618,7 +597,7 @@ including while editing text:
   limit applies to this spoken content; code punctuation remains available
   to the screen reader.
 - In the desktop app, Alt+Ctrl+X quits Goldfinch from its foreground main
-  window, with the same checks and warnings as tray Quit.
+  window, with the same checks and warnings as **Quit Goldfinch** in the tray.
 - Alt+Shift+G shows the running desktop from another application, including
   when its window is hidden in the tray. If another application already uses
   it, Goldfinch shows a warning instead.
@@ -640,6 +619,24 @@ When a message or numbered session shortcut cannot run, Goldfinch says why: a
 dialog is open, a menu is open, or no conversation is open. Message shortcuts
 stay silent in other text fields.
 
+### Reading and navigation settings
+
+In Settings under Reading and navigation:
+
+- **Use relative time (otherwise local time)** sets how message and label times
+  read. With relative time, **Also announce local time** adds the local time,
+  and **Exclude local time for recent messages** leaves it out for messages
+  newer than the **Recent message interval (hours)**.
+- **Message preview** selects **Limited preview** or **Full message**. A limited
+  preview stops at the **Preview limit (words)**, and **Announce total word
+  count** adds the length of the whole message.
+- **Transcript load size (messages)** sets how many messages load at a time.
+- **Markdown heading levels** selects **Below the message heading** or **Keep
+  authored levels**.
+
+By default, times are relative, previews stop at 50 words and announce the word
+count, 50 messages load at a time, and headings sit below the message heading.
+
 ### Announcements
 
 While a response is active, Goldfinch announces its status periodically, using
@@ -654,6 +651,9 @@ progress message.
 Energetic, Witty, Calm, Space, Kitchen, Detective, Romantic, Mischievous or
 Plain, with 50 messages each. The default, **Mixed (all styles)**, draws from all
 of them.
+
+In Settings under Speech and sound, **Sound and speech order** selects **Sound
+first** or **Simultaneous**. The default is **Sound first**.
 
 When `ariaNotify` is unavailable, Goldfinch uses a live region for foreground
 announcements and repeats. Local desktop conversation feedback can still use
@@ -708,10 +708,11 @@ does not finish, force quit requires separate confirmation.
 ### Sending messages
 
 Type in Message and select Send, or press Enter. Shift+Enter inserts a newline.
-In Settings under Composer, use Send shortcut and Save composer to switch to
-Ctrl+Enter for sending. Choose whether normal Send and the configured send
-key steer or queue a follow-up while a response is active; the default is
-Steer. Explicit Steer and Follow-up actions remain available while busy.
+In Settings under Composer, use **Send shortcut** and **Save composer** to
+switch to Ctrl+Enter for sending. **Default send while busy** chooses **Steer**
+or **Follow-up** for Send and the configured send key while a response is
+active; the default is **Steer**. Explicit Steer and Follow-up actions remain
+available while busy.
 Ctrl+Q sends an explicit follow-up, and idle sends are normal. If a browser
 keeps Ctrl+Q for itself, use the Follow-up button. Additional sends
 are unavailable during startup or prompt preflight, and while input is pending.
@@ -779,6 +780,8 @@ tools in the request. Provider and model support can vary.
 
 ### Slash commands
 
+#### App commands
+
 Composer commands `/settings`, `/hotkeys`, `/login`, `/logout` and `/debug`
 open the corresponding desktop settings, shortcut help, provider management or
 logging settings. `/new` opens the new-session dialog; `/new <name>` starts a
@@ -799,6 +802,9 @@ level, case-insensitively. An invalid level leaves the command in the draft and
 reports available levels.
 `/delete` opens the confirmation to delete only the current session. Remote
 session deletion is unavailable.
+
+#### Session commands
+
 `/session` shows message and usage statistics across the whole session file,
 including branches. It includes prompt-cache activity, cache-warming status,
 model and tool/summary usage, and estimated cache re-billing when applicable.
@@ -835,6 +841,8 @@ reported rather than silently choosing a replacement. If a submission is still
 in an extension input hook, wait for preflight to settle before using `/clear`;
 an extension question may need an answer or dismissal first.
 
+#### Handoff
+
 `/hand-off` prepares an unsent, editable prompt in a new session. Choose the
 current agent or a fresh model as the writer, add optional instructions, and
 choose whether to keep the source model and thinking level or select the
@@ -866,6 +874,8 @@ leaving. If generation fails or is canceled, your instructions are filled in
 the next time you open handoff for that session. If the
 frontend disconnects before saving, recovery is not guaranteed; check the
 session before retrying rather than automatically repeating the writer.
+
+#### Extensions, compaction and shell commands
 
 Goldfinch runs Pi's applicable before-fork and before-switch hooks but retains
 the source session. Unlike Pi's replacement flow, it does not send the source
@@ -1017,9 +1027,9 @@ When Pi's image blocking is enabled, Goldfinch rejects submissions with
 attached images and keeps the draft and attachments. Pi replaces images in
 tool results with a placeholder before sending them to the model.
 
-### History tree
+### Session history
 
-Open the history tree from the session menu, with `/tree`, or with
+Open session history from the session menu, with `/tree`, or with
 Alt+Shift+Up. Entries that follow one another are listed at one level. A branch
 starts with **Other branch:** and sits under the entry that replaced it, which
 says how many other branches it has. Search and filters can narrow the tree; a

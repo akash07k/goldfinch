@@ -107,6 +107,32 @@ long build path, set `CARGO_TARGET_DIR` to a shorter absolute directory and
 rerun the command in the same shell. Portable and local release builds use
 that target directory as well.
 
+## Standalone build
+
+To build on each target operating system, use Bun 1.5.0 and a Node.js
+runtime compatible with the project's Vite+ toolchain. Install the locked
+workspace dependencies from the repository root:
+
+```text
+bun install --frozen-lockfile
+```
+
+Then run the standalone build from the same directory:
+
+```text
+bunx --no-install vp run build:standalone
+```
+
+The output is `dist\standalone` on Windows or `dist/standalone` on Linux.
+To choose another location, append `--output` and an absolute directory path.
+A rebuild may overwrite files in `web`, `pi`, `sounds`, and `photon`, as well
+as the backend executable, `LICENSE`, and `CREDITS.md`; these are reserved
+generated paths.
+Do not keep your own files there. Rebuilds preserve `data`, `config.toml`,
+and unrelated files outside those paths. Unreferenced generated assets may
+remain after a rebuild. Stop the backend before rebuilding in its
+package directory.
+
 ## Portable and Velopack packages
 
 The portable build compiles the frontend, backend, and release shell and stages
