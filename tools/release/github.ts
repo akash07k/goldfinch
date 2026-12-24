@@ -2,6 +2,8 @@ import type { ReleaseHost } from "./publish";
 
 export async function gh(...args: string[]) {
   const child = Bun.spawn(["gh", ...args], {
+    // Without `env`, the child gets the startup environment and misses a later GH_REPO.
+    env: process.env,
     stdout: "pipe",
     stderr: "pipe",
     windowsHide: true,

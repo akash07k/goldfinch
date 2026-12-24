@@ -55,6 +55,7 @@ function fixture() {
   let loadFailure = false;
   let loadGate: Promise<void> | undefined;
   let slot: PiSettingsState["global"] = { present: false, invalid: false, value: null };
+  let unresolved = false;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (_url: string, options: RequestInit) => {
@@ -109,7 +110,9 @@ function fixture() {
         revisions: { global: "one", project: request.target.project ? "two" : null },
         global: slot,
         project: request.target.project ? slot : null,
-        effective: { source: "built-in", value: request.field === "compaction.enabled" },
+        effective: unresolved
+          ? null
+          : { source: "built-in", value: request.field === "compaction.enabled" },
       };
       return Response.json(state);
     }),
@@ -132,6 +135,9 @@ function fixture() {
     },
     setSaved: (value: PiSettingsState["global"]) => {
       slot = value;
+    },
+    setUnresolved: () => {
+      unresolved = true;
     },
     render: async (sessionId = "session-a", desktopAvailable = true) =>
       act(async () =>
@@ -276,6 +282,24 @@ it.each([false, true])(
           ? "Project folder selected. Enter a model key to load its setting."
           : "Project folder selected. Pi setting loaded.",
       );
+    } finally {
+      await app.dispose();
+    }
+  },
+);
+
+it.each([false, true])(
+  "marks an empty value invalid only when the saved value is invalid: %s",
+  async (invalid) => {
+    const app = fixture();
+    app.setUnresolved();
+    if (invalid) app.setSaved({ present: true, invalid: true, value: null });
+    try {
+      await app.render();
+      await click("Edit Pi settings");
+      const input = document.querySelector("#pi-setting-value");
+      expect(input?.getAttribute("aria-invalid")).toBe(invalid ? "true" : null);
+      expect(button("Save setting").getAttribute("aria-disabled")).toBe("true");
     } finally {
       await app.dispose();
     }

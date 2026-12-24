@@ -62,6 +62,7 @@ export function PiSettingsDialog({
   const definition = getPiSettingsField(field);
   const saved = state?.target.scope === "global" ? state.global : state?.project;
   const valid = parsePiSetting(field, draft) !== undefined;
+  const showInvalid = !valid && (dirty || Boolean(saved?.invalid));
   const mode = target.scope === "global" ? "global" : target.project.kind;
   const disabled = busy || !available;
   const writing = busy && !reading;
@@ -239,7 +240,7 @@ export function PiSettingsDialog({
                 </Field>
               )}
               {state && definition && (
-                <Field data-invalid={!valid || undefined}>
+                <Field data-invalid={showInvalid || undefined}>
                   <FieldLabel htmlFor="pi-setting-value">{definition.label}</FieldLabel>
                   {definition.kind === "boolean" || definition.kind === "choice" ? (
                     <NativeSelect
@@ -247,7 +248,7 @@ export function PiSettingsDialog({
                       className={providerSelectClass}
                       value={draft}
                       disabled={disabled}
-                      aria-invalid={!valid || undefined}
+                      aria-invalid={showInvalid || undefined}
                       aria-describedby="pi-setting-help"
                       onChange={(event) => editor.setDraft(event.currentTarget.value)}
                     >
@@ -266,7 +267,7 @@ export function PiSettingsDialog({
                       id="pi-setting-value"
                       value={draft}
                       disabled={disabled}
-                      aria-invalid={!valid || undefined}
+                      aria-invalid={showInvalid || undefined}
                       aria-describedby="pi-setting-help"
                       onChange={(event) => editor.setDraft(event.currentTarget.value)}
                     />
@@ -275,7 +276,7 @@ export function PiSettingsDialog({
                       id="pi-setting-value"
                       value={draft}
                       disabled={disabled}
-                      aria-invalid={!valid || undefined}
+                      aria-invalid={showInvalid || undefined}
                       aria-describedby="pi-setting-help"
                       onChange={(event) => editor.setDraft(event.currentTarget.value)}
                       onKeyDown={(event) => pressOnEnter(event, save.current)}

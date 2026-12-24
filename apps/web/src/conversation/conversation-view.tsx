@@ -44,7 +44,7 @@ import {
 } from "./conversation-startup-recovery";
 import { useConversationRestore } from "./conversation-restore";
 import { replacedUnsentFile, useConversationSelection } from "./use-conversation-selection";
-import { useSwitchDraft } from "./use-switch-draft";
+import { switchBlocked, useSwitchDraft } from "./use-switch-draft";
 import { isDeletionDraftPaused } from "../sessions/recovery/deletion-draft";
 import { useNewSession } from "../sessions/navigation/new-session";
 import { SessionTree } from "../sessions/navigation/tree/session-tree";
@@ -295,7 +295,7 @@ export function ConversationView({
         }
       }
       setError(message);
-      if (!ownerReports && !flushing) toastForeground(message, "error");
+      if (!ownerReports) toastForeground(flushing ? switchBlocked : message, "error");
       return false;
     } finally {
       setSwitchPaused(false);

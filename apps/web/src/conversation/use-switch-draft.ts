@@ -1,6 +1,8 @@
 import { useCallback, useRef } from "react";
 import { sessionPathKey } from "../sessions/session-path";
 
+export const switchBlocked = "Cannot switch conversations. Save the draft and try again.";
+
 export function useSwitchDraft() {
   const switchDraft = useRef<{
     paused: boolean;

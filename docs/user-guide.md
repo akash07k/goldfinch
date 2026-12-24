@@ -71,8 +71,8 @@ A rebuild may overwrite files in `web`, `pi`, `sounds`, and `photon`, as well
 as the backend executable, `LICENSE`, and `CREDITS.md`; these are reserved
 generated paths.
 Do not keep your own files there. Rebuilds preserve `data`, `config.toml`,
-and unrelated files outside those paths. Older generated assets that are no
-longer referenced may remain. Stop the backend before rebuilding in its
+and unrelated files outside those paths. Unreferenced generated assets may
+remain after a rebuild. Stop the backend before rebuilding in its
 package directory.
 
 The standalone package is separate from the desktop and portable builds.
@@ -80,8 +80,8 @@ It contains the backend executable, browser files, sounds, and Pi resources.
 Copy the whole package folder to a compatible machine; it does not need a
 separate Bun or Pi installation. Pi tools and extensions may still require
 system tools. If that folder has already been used, copying it also copies
-its `config.toml` and any backend data, including uploads and any old draft
-files. Each running backend must use its own data directory.
+its `config.toml` and backend data, including uploads and other stored files.
+Each running backend must use its own data directory.
 
 Run the packaged backend directly. For example:
 
@@ -161,8 +161,7 @@ standalone backend. An origin allowlist is not authentication.
 Selection and draft text belong to the frontend, not the backend. Goldfinch
 saves them in the frontend's local storage separately for each backend and
 conversation. Separate browser tabs or windows have separate drafts. The
-backend does not synchronize drafts between devices or recover old
-backend-stored drafts; old data files are not automatically deleted.
+backend does not synchronize drafts between devices.
 
 When the local desktop reopens, it restores its saved selection when available.
 If there is no current or saved selection, it tries the most recently visited
@@ -652,7 +651,8 @@ of them.
 
 When `ariaNotify` is unavailable, Goldfinch uses a live region for foreground
 announcements and repeats. Local desktop conversation feedback can still use
-native speech.
+native speech. Native speech also asks the screen reader for braille output when
+the reader supports it.
 
 If desktop feedback disconnects, use the **Reconnect desktop feedback** button
 at the bottom of the main window. Reconnecting does not repeat feedback that
@@ -830,9 +830,11 @@ before the instructions to preselect those choices. The two writer flags
 cannot be combined.
 
 Either writer sends conversation content to its model provider. A fresh writer
-uses at most the last 24,000 Unicode characters of current-context user and
-assistant text. It omits images, tool results, private reasoning and
-non-message summaries; older compacted content may therefore be missing.
+uses at most 24,000 Unicode characters of current context: user and assistant
+text, plus the summaries Pi keeps after compacting older messages or leaving a
+branch. It keeps room for those summaries and then takes the most recent text.
+It omits images, tool results and private reasoning, and reports when it had to
+shorten the content.
 The current agent can use tools, and its writing turn and tool activity stay
 in the source, including on failure or cancellation. Handoff waits for active
 and queued source work. During live writing you can draft, but sending and
@@ -1120,7 +1122,7 @@ complete changelog. Opening the dialog does not repeat the check. The desktop
 channel can follow the installed version, select stable only, or include
 prereleases. Following the installed version includes prereleases until a
 stable version is installed. Prerelease eligibility also includes stable
-releases; it does not install an older version. Desktop and standalone backend
+releases. Only newer eligible releases are installed. Desktop and standalone backend
 channel choices are independent.
 
 Checks and downloads use GitHub Releases from the public Goldfinch repository

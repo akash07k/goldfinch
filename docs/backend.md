@@ -16,31 +16,27 @@ origin.
 
 The prompt guard tracks Pi preflight until settlement and
 reapplies cancellation at `agent_start` and `compaction_start`. It depends on
-Pi's event ordering and provider abort handling; recheck both on upgrades.
+Pi's event ordering and provider abort handling.
 An extension can delay Stop or Quit indefinitely or perform independent work
 that the guard cannot cancel. Prompt acknowledgment uses Pi's internal
-`preflightResult` callback; its behavior must also be rechecked on upgrades.
+`preflightResult` callback.
 If Pi defers a prompt during an extension's `agent_settled` handler, it can
 resolve the original prompt early. Stop or Quit may miss that prompt, which
 can later reach a provider or be dropped.
 
-Transcript identities depend on Pi's message persistence ordering. Recheck
-this behavior on Pi upgrades.
+Transcript identities depend on Pi's message persistence ordering.
 Extension editor updates are queued per retained session until the composer
 claims, saves, and acknowledges them. An uncertain claim requires draft review
 instead of automatic replay. Graceful Quit and session deletion require
 pending updates to be resolved; editor writes during shutdown are rejected.
-Response outcomes rely on Pi's assistant-message and `agent_settled` ordering;
-recheck failure, retry and cancellation behavior on Pi upgrades.
+Response outcomes rely on Pi's assistant-message and `agent_settled` ordering.
 For shell-only and usage-only file-backed sessions, Goldfinch writes Pi's
 entries and sets Pi's internal `flushed` field when needed. This reuses
-the guarded shell-persistence approach used by pi-web; recheck the field,
-persistence behavior and deferred shell-message ordering on Pi upgrades.
+the guarded shell-persistence approach used by pi-web.
 
 Branch-only HTML export first uses Pi's public JSONL export, then its internal
 `exportFromFile` renderer. The compiled backend bundles the renderer and stages
-Pi's HTML templates. Recheck the internal API, branch isolation and packaged
-resources on Pi upgrades.
+Pi's HTML templates.
 
 Pi reload resets its process-wide legacy compatibility API provider
 registry. Extensions using it in other retained sessions may lose their
@@ -52,7 +48,7 @@ Pi reports invalid `models.json` as a startup warning. Goldfinch instead
 rejects invalid model configuration rather than silently ignoring it.
 
 The llama.cpp manager bundles Pi's private llama and Hugging Face
-helpers. Recheck their signatures and packaged behavior when upgrading Pi.
+helpers.
 The package manager uses Pi's public package manager. Pi can reject an update
 while other update tasks are still running, so Goldfinch blocks further package
 mutations after that uncertain outcome until backend restart. Check package
@@ -63,8 +59,8 @@ verbatim text and is accessible to connected frontends; it is not a private
 per-client log. MCP configuration revision checks are not atomic with the
 subsequent replacement, so a concurrent external write can still be lost.
 
-History filtering and searchable text mirror Pi's tree selector, which
-is terminal-specific. Recheck that behavior when upgrading Pi.
+History filtering and searchable text mirror Pi's terminal-specific tree
+selector.
 
 ## Pi integration
 

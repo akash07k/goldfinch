@@ -302,6 +302,10 @@ it("keeps the current draft and does not switch if saving fails", async () => {
   await vi.waitFor(() => expect(container?.textContent).toContain("Disk unavailable"));
   expect(openConversation).not.toHaveBeenCalled();
   expect(editor.value).toBe("keep this edit");
+  expect(toastForeground).toHaveBeenCalledWith(
+    "Cannot switch conversations. Save the draft and try again.",
+    "error",
+  );
 });
 
 it("clears the originating draft when admission succeeds after switching", async () => {

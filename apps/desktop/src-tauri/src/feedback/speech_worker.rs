@@ -234,7 +234,13 @@ fn speak<'a>(
     let Some((_, backend)) = active.as_ref() else {
         return Ok(SpeechDelivery::NoReader);
     };
-    if let Err(error) = backend.speak(text, false) {
+    // `output` also reaches a braille display, where the reader supports it.
+    let result = if backend.supports(Features::OUTPUT) {
+        backend.output(text, false)
+    } else {
+        backend.speak(text, false)
+    };
+    if let Err(error) = result {
         let message = format!("Cannot request speech from {}: {error}", backend.name());
         // A restarted reader leaves this connection unusable, so the next request reconnects.
         *active = None;

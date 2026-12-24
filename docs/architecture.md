@@ -39,7 +39,7 @@ can access shared notification history.
 ## Integration limits
 
 The bundled Pi version is pinned, and selected provider, persistence, and
-export integrations use Pi internals. Reassess them when updating Pi. Stop
+export integrations use Pi internals. Stop
 and Quit depend on work visible to Pi and cooperative extensions; independent
 extension work or deferred prompts may escape observation. Review the
 [user guide](user-guide.md) and [backend notes](backend.md)

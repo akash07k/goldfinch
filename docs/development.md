@@ -23,7 +23,7 @@ environment initialized.
 The portable builder requires Bun 1.5.0 exactly.
 
 The Velopack SDK and CLI are kept together at the latest stable release,
-1.2.161; newer 1.3 builds are prereleases. WebView2 uses `windows` and
+1.2.161. WebView2 uses `windows` and
 `windows-core` 0.62, which are also retained for the apartment-bound shell
 recycle callback. The other Windows bindings use 0.101. The GTK build
 dependency `cfg-expr` pins `target-lexicon` to 0.13.5.

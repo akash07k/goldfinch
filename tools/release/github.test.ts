@@ -11,7 +11,8 @@ it("selects the branch push repository with gh and rejects multiple push destina
     const executable = join(root, process.platform === "win32" ? "gh.exe" : "gh");
     await writeFile(
       source,
-      `if (Bun.argv.slice(2).join(" ") !== "repo view https://github.com/example/project.git --json nameWithOwner,url") process.exit(1);
+      `if (Bun.argv.slice(2).join(" ") === "api repo") { console.log(process.env.GH_REPO); process.exit(0); }
+if (Bun.argv.slice(2).join(" ") !== "repo view https://github.com/example/project.git --json nameWithOwner,url") process.exit(1);
 console.log(JSON.stringify({nameWithOwner:"example/project",url:"https://github.com/example/project"}));`,
     );
     const compile = Bun.spawnSync(
@@ -38,9 +39,10 @@ console.log(JSON.stringify({nameWithOwner:"example/project",url:"https://github.
       expect(result.exitCode).toBe(0);
     }
     const runner = `
-import { selectReleaseRepository } from ${JSON.stringify(join(import.meta.dir, "github.ts"))};
+import { gh, selectReleaseRepository } from ${JSON.stringify(join(import.meta.dir, "github.ts"))};
 if (Bun.which("gh") !== ${JSON.stringify(executable)}) throw new Error("Fixture gh is not isolated");
 console.log(await selectReleaseRepository(process.cwd(), "upstream"));
+console.log((await gh("api", "repo")).trim());
 `;
     const run = () =>
       Bun.spawnSync([process.execPath, "-e", runner], {
@@ -55,7 +57,10 @@ console.log(await selectReleaseRepository(process.cwd(), "upstream"));
     const selected = run();
     expect(new TextDecoder().decode(selected.stderr)).toBe("");
     expect(selected.exitCode).toBe(0);
-    expect(new TextDecoder().decode(selected.stdout).trim()).toBe("github.com/example/project");
+    expect(new TextDecoder().decode(selected.stdout).trim().split(/\r?\n/)).toEqual([
+      "github.com/example/project",
+      "github.com/example/project",
+    ]);
     const addPush = Bun.spawnSync(
       [
         "git",

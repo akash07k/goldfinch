@@ -42,3 +42,18 @@ it("keeps the most recent text and reports truncation", async () => {
   expect(Array.from(result.text)).toHaveLength(24_000);
   expect(result.text.endsWith("user:\nLatest")).toBe(true);
 });
+
+it("keeps a compaction summary when recent messages exceed the limit", async () => {
+  const { manager } = await fixture();
+  manager.appendMessage({ role: "user", content: "Old", timestamp: 1 });
+  const kept = manager.appendMessage({ role: "user", content: "a".repeat(24_000), timestamp: 2 });
+  manager.appendCompaction("Decisions so far", kept, 1000);
+  manager.appendMessage({ role: "user", content: "Latest", timestamp: 3 });
+  const result = handoffTranscript(manager);
+  expect(result.truncated).toBe(true);
+  expect(Array.from(result.text)).toHaveLength(24_000);
+  expect(result.text.startsWith("summary of earlier conversation:\nDecisions so far\n\n")).toBe(
+    true,
+  );
+  expect(result.text.endsWith("user:\nLatest")).toBe(true);
+});
