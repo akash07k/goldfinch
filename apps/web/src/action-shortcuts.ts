@@ -20,6 +20,16 @@ export function pressOnEnter(event: ReactKeyboardEvent, button: HTMLButtonElemen
   button.click();
 }
 
+export function actionButtons(scope: Element, shortcut: string) {
+  return [...scope.querySelectorAll<HTMLButtonElement>("button[aria-keyshortcuts]")].filter(
+    (button) =>
+      button.getAttribute("aria-keyshortcuts")?.split(" ").includes(shortcut) &&
+      !button.disabled &&
+      button.getAttribute("aria-disabled") !== "true" &&
+      !button.closest('[hidden], [inert], [aria-hidden="true"], [data-closed]'),
+  );
+}
+
 export function handleActionShortcut(event: KeyboardEvent, scope: Element) {
   if (
     event.defaultPrevented ||
@@ -34,16 +44,7 @@ export function handleActionShortcut(event: KeyboardEvent, scope: Element) {
     event.target.closest('[role="menu"]')
   )
     return false;
-  const shortcut = `Alt+${event.key.toUpperCase()}`;
-  const buttons = [
-    ...scope.querySelectorAll<HTMLButtonElement>("button[aria-keyshortcuts]"),
-  ].filter(
-    (button) =>
-      button.getAttribute("aria-keyshortcuts")?.split(" ").includes(shortcut) &&
-      !button.disabled &&
-      button.getAttribute("aria-disabled") !== "true" &&
-      !button.closest('[hidden], [inert], [aria-hidden="true"], [data-closed]'),
-  );
+  const buttons = actionButtons(scope, `Alt+${event.key.toUpperCase()}`);
   if (buttons.length !== 1) return false;
   event.preventDefault();
   if (!event.repeat) {

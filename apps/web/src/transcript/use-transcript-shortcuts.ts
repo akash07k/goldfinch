@@ -11,7 +11,7 @@ import { resolveReadingSettings, type ReadingSettings } from "contracts";
 import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
 import { timeDescription } from "../message-time";
-import { modalOpen, sessionShortcutFor } from "../sessions/session-shortcuts";
+import { inTextField, modalOpen, sessionShortcutFor } from "../sessions/session-shortcuts";
 import { writeClipboardText } from "../platform/clipboard";
 import { handleActionShortcut } from "../action-shortcuts";
 import type { TranscriptMessage } from "./data/transcript-messages";
@@ -121,7 +121,7 @@ export function useTranscriptShortcuts({
       if (
         target instanceof HTMLElement &&
         target.id !== "conversation-draft" &&
-        (target.matches("input, textarea, select") || target.isContentEditable)
+        inTextField(target)
       )
         return;
       if (event.shiftKey) {

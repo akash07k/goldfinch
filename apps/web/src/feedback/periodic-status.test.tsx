@@ -10,6 +10,7 @@ import {
   nextProgressMessage,
   type ProgressBags,
 } from "../sessions/presentation/progress-messages";
+import { space } from "../sessions/presentation/progress-themes-world";
 import { plain } from "../sessions/presentation/progress-themes-mood";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -349,6 +350,43 @@ it("keeps elapsed lines in the chosen style", () => {
   expect(elapsedMessage(4, "space")).toBe(
     elapsedMessage(1, "space").replace("1 minute", "4 minutes"),
   );
+});
+
+it("announces working messages in the chosen style", async () => {
+  vi.useFakeTimers();
+  const notify = vi.fn();
+  const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  Object.defineProperty(document, "ariaNotify", { configurable: true, value: notify });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <SessionStatus
+          session={{
+            sessionId: "one",
+            cwd: "C:\\project",
+            status: "ready",
+            idle: false,
+            activity: "streaming",
+            inputs: [],
+            diagnostics: [],
+            entries: [],
+          }}
+          connected
+          feedback={{ periodicIntervalSeconds: 1, workingMessageStyle: "space" }}
+        />,
+      ),
+    );
+    await act(async () => vi.advanceTimersByTime(1000));
+    expect(space.messages).toContain(notify.mock.lastCall?.[0]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    Reflect.deleteProperty(document, "ariaNotify");
+    focus.mockRestore();
+    vi.useRealTimers();
+  }
 });
 
 it("reports each elapsed minute once, only for work seen starting", async () => {

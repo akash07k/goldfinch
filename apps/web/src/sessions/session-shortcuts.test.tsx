@@ -145,8 +145,13 @@ it("says why a message or session shortcut cannot run", async () => {
     const blocked = "Settings is open. Close it to use this shortcut.";
     await expectSpoken(checkbox!, message, blocked);
     await expectSpoken(checkbox!, { key: "1", code: "Digit1", ctrlKey: true }, blocked);
-    await expectSpoken(checkbox!, cancel);
+    await expectSpoken(checkbox!, cancel, blocked);
     await expectSpoken(field!, message);
+    overlay.firstElementChild!.insertAdjacentHTML(
+      "beforeend",
+      `<button type="button" aria-keyshortcuts="Alt+C">Cancel</button>`,
+    );
+    await expectSpoken(checkbox!, cancel);
     overlay.innerHTML += `<div role="menu"></div>`;
     await expectSpoken(
       document.body,

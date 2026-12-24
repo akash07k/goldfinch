@@ -136,7 +136,7 @@ export const detective: ProgressTheme = {
     "Peering through the blinds.",
     "Burning the midnight oil.",
     "Under a flickering lamp.",
-    "Gathering the evidence.",
+    "Tipping my hat.",
     "No stone unturned.",
     "Reconstructing the scene.",
     "A footprint in the mud.",

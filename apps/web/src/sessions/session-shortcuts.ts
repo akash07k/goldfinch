@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { OpenConversation, SessionDiscovery, SessionVisit } from "contracts";
+import { actionButtons } from "../action-shortcuts";
 import { announceForeground } from "../feedback/foreground-announcement";
 import { hasDesktop } from "../platform/desktop-detection";
 import { sessionPathKey } from "./session-path";
@@ -26,6 +27,14 @@ function openModals() {
 
 export function modalOpen() {
   return openModals().length > 0;
+}
+
+export function inTextField(target: HTMLElement) {
+  return (
+    target.matches(
+      'textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"])',
+    ) || target.isContentEditable
+  );
 }
 
 function dialogName(dialog: Element) {
@@ -71,24 +80,18 @@ export function useGlobalShortcuts(hasConversation: boolean) {
         (event.shiftKey ? key === "c" : /^Digit[0-9]$/.test(event.code) || /^[0-9aucr]$/.test(key));
       if (!session && !message) return;
       const target = event.target instanceof HTMLElement ? event.target : undefined;
-      if (
-        message &&
-        target &&
-        target.id !== "conversation-draft" &&
-        (target.matches(
-          'textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"])',
-        ) ||
-          target.isContentEditable)
-      )
-        return;
+      if (message && target && target.id !== "conversation-draft" && inTextField(target)) return;
       // In dialogs and action sections, Alt+C means Cancel.
       const cancel = message && key === "c" && !event.shiftKey;
       const modals = openModals();
       if (modals.some((element) => element.getAttribute("role") === "menu")) {
         announceForeground("A menu is open. Press Escape to use this shortcut.");
       } else if (modals.length) {
-        if (cancel) return;
-        const name = dialogName(modals.at(-1)!) || "A dialog";
+        const dialog = modals.at(-1)!;
+        const section = target?.closest("[data-action-shortcuts]");
+        const scope = section && dialog.contains(section) ? section : dialog;
+        if (cancel && actionButtons(scope, "Alt+C").length === 1) return;
+        const name = dialogName(dialog) || "A dialog";
         announceForeground(`${name} is open. Close it to use this shortcut.`);
       } else if (message && !hasConversation) {
         if (cancel && target?.closest("[data-action-shortcuts]")) return;

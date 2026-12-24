@@ -187,6 +187,40 @@ it("changes event feedback independently and exposes an unavailable saved theme"
   }
 });
 
+it("keeps the chosen working message style through saving and reloading", async () => {
+  let saved: ReturnType<typeof parseFeedbackDraft>["value"];
+  function Example({ stored }: { stored?: typeof saved }) {
+    const [value, setValue] = useState(feedbackDraft(stored));
+    saved = parseFeedbackDraft(value).value;
+    return (
+      <FeedbackFields
+        value={value}
+        onChange={setValue}
+        errors={{}}
+        themes={["finch"]}
+        disabled={false}
+        active
+      />
+    );
+  }
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const style = () => container.querySelector<HTMLSelectElement>("#working-message-style")!;
+  try {
+    await act(async () => root.render(<Example />));
+    await act(async () => {
+      style().value = "space";
+      style().dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(saved?.workingMessageStyle).toBe("space");
+    await act(async () => root.render(<Example key="reloaded" stored={saved} />));
+    expect(style().value).toBe("space");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 it("makes delayed sound themes available without retaining stale option state", async () => {
   const value = feedbackDraft();
   const container = document.createElement("div");
