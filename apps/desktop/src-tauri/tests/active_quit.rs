@@ -284,7 +284,12 @@ fn draft_loss_warning_is_cancelable_from_external_and_visible_quit() {
                 }
             };
             dialog::request_external_quit(window.hwnd().unwrap().0.cast());
-            dialog::choose("2 locally saved draft", IDCANCEL, Some(IDCANCEL), deadline);
+            dialog::choose(
+                "manual recovery after restart: 2",
+                IDCANCEL,
+                Some(IDCANCEL),
+                deadline,
+            );
             while !window
                 .url()
                 .is_ok_and(|url| url.fragment() == Some("released-1"))
@@ -309,7 +314,12 @@ fn draft_loss_warning_is_cancelable_from_external_and_visible_quit() {
             window.eval("window.testDraftError = false").unwrap();
             check_preserved();
             bootstrap::request_quit(handle.clone(), handle.state()).unwrap();
-            dialog::choose("2 locally saved draft", IDCANCEL, Some(IDCANCEL), deadline);
+            dialog::choose(
+                "manual recovery after restart: 2",
+                IDCANCEL,
+                Some(IDCANCEL),
+                deadline,
+            );
             while !window
                 .url()
                 .is_ok_and(|url| url.fragment() == Some("released-3"))
@@ -319,7 +329,12 @@ fn draft_loss_warning_is_cancelable_from_external_and_visible_quit() {
             }
             check_preserved();
             bootstrap::request_quit(handle.clone(), handle.state()).unwrap();
-            dialog::choose("2 locally saved draft", IDOK, Some(IDCANCEL), deadline);
+            dialog::choose(
+                "manual recovery after restart: 2",
+                IDOK,
+                Some(IDCANCEL),
+                deadline,
+            );
             fs::write(root.join("confirmed"), b"yes").unwrap();
         });
         return;

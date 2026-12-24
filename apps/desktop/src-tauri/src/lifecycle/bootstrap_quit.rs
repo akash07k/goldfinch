@@ -53,7 +53,9 @@ pub(super) fn request_quit_with_action(
         }
         // Bring the pending confirmation forward so a repeated Quit is not silent.
         if let Err(error) = crate::desktop_startup::show_main(app) {
-            crate::desktop_startup::report_failure(&error.to_string());
+            crate::desktop_startup::report_failure(&format!(
+                "Cannot show the Quit confirmation: {error}"
+            ));
         }
         return Ok(());
     };

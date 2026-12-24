@@ -169,7 +169,7 @@ pub mod window_owner;
 pub fn run() {
     #[cfg(windows)]
     if let Err(error) = desktop_startup::run() {
-        desktop_startup::report_failure(&error.to_string());
+        desktop_startup::report_failure(&format!("Cannot start Goldfinch: {error}"));
         std::process::exit(1);
     }
 }

@@ -87,7 +87,7 @@ fn missing_embedded_frontend_reports_error_and_can_quit() {
                             fs::write(root.join("finished"), b"yes").unwrap();
                             bootstrap::request_quit(handle.clone(), handle.state()).unwrap();
                             dialog::choose(
-                                "The frontend is unavailable",
+                                "The Goldfinch window is not responding",
                                 IDOK,
                                 Some(IDCANCEL),
                                 deadline,

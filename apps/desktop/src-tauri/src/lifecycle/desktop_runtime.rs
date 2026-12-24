@@ -122,7 +122,7 @@ fn show_runtime_failure(app: &AppHandle, kind: FailureKind) {
     if (matches!(kind, FailureKind::Shutdown) || !remote_selected)
         && let Err(error) = desktop_startup::show_bootstrap(app)
     {
-        desktop_startup::report_failure(&error.to_string());
+        desktop_startup::report_failure(&format!("Cannot show backend recovery: {error}"));
     }
     if matches!(kind, FailureKind::Shutdown) {
         desktop_startup::show_shutdown_failure(app);
@@ -212,7 +212,9 @@ impl DesktopRuntime {
                 };
                 if let Err(error) = result {
                     if let Err(cancel) = runtime.cancel_pending_switch() {
-                        desktop_startup::report_failure(&cancel.to_string());
+                        desktop_startup::report_failure(&format!(
+                            "Cannot cancel the executable switch: {cancel}"
+                        ));
                     }
                     if let Ok(mut state) = runtime.state.lock() {
                         let phase = state.snapshot().phase;
@@ -230,7 +232,9 @@ impl DesktopRuntime {
                     }
                 } else if let Err(error) = runtime.finish_attempt(&app) {
                     if let Err(cancel) = runtime.cancel_pending_switch() {
-                        desktop_startup::report_failure(&cancel.to_string());
+                        desktop_startup::report_failure(&format!(
+                            "Cannot cancel the executable switch: {cancel}"
+                        ));
                     }
                     desktop_startup::show_shutdown_failure(&app);
                     desktop_startup::report_failure(&error.to_string());
@@ -586,7 +590,9 @@ impl DesktopRuntime {
             SHUTDOWN_TIMEOUT,
             |stopping| {
                 if stopping && let Err(error) = self.cancel_pending_switch() {
-                    desktop_startup::report_failure(&error.to_string());
+                    desktop_startup::report_failure(&format!(
+                        "Cannot cancel the executable switch: {error}"
+                    ));
                 }
                 show_runtime_failure(
                     app,

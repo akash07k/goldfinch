@@ -215,7 +215,7 @@ impl Bootstrap {
         {
             self.start(app).map_err(|error| error.to_string())?;
         } else if !matches!(state.phase, StartupPhase::Starting | StartupPhase::Ready) {
-            return Err("The local backend has not finished shutting down.".into());
+            return Err("The Local backend has not finished shutting down.".into());
         }
         Ok(Arc::clone(&self.runtime))
     }
@@ -230,7 +230,7 @@ impl Bootstrap {
                 let state = self.runtime.snapshot().map_err(|error| error.to_string())?;
                 if !self.local_started.load(Ordering::SeqCst) || state.phase != StartupPhase::Ready
                 {
-                    return Err("The local backend is not ready.".into());
+                    return Err("The Local backend is not ready.".into());
                 }
                 None
             }

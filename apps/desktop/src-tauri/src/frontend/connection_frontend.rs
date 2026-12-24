@@ -32,14 +32,14 @@ pub(super) async fn prepare_local_backend(
                 StartupPhase::Error | StartupPhase::ShutdownError | StartupPhase::Stopped => {
                     return Err(state
                         .message
-                        .unwrap_or_else(|| "The local backend could not start.".into()));
+                        .unwrap_or_else(|| "The Local backend could not start.".into()));
                 }
                 StartupPhase::Stopping => {
-                    return Err("The local backend is shutting down.".into());
+                    return Err("The Local backend is shutting down.".into());
                 }
                 StartupPhase::Starting if Instant::now() >= deadline => {
                     return Err(
-                        "The local backend is still starting. Try again when it is ready.".into(),
+                        "The Local backend is still starting. Try again when it is ready.".into(),
                     );
                 }
                 StartupPhase::Starting => thread::sleep(Duration::from_millis(50)),
@@ -47,7 +47,7 @@ pub(super) async fn prepare_local_backend(
         }
     })
     .await
-    .map_err(|error| format!("Cannot wait for the local backend: {error}"))??;
+    .map_err(|error| format!("Cannot wait for the Local backend: {error}"))??;
     reauthorize_frontend(&bootstrap.snapshot()?, &window, scope.allows(), &snapshot)
 }
 

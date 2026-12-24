@@ -86,7 +86,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             if let Err(error) = create_owner_window(app, &main_window, WINDOW_MARKER)
                 .and_then(|()| create_tray(app))
             {
-                report_failure(&error.to_string());
+                report_failure(&format!("Cannot start Goldfinch: {error}"));
                 app.handle().exit(1);
             } else {
                 register_show_shortcut(app);
@@ -230,7 +230,7 @@ pub fn create_tray(app: &tauri::App) -> Result<(), Box<dyn Error>> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "show" => {
                 if let Err(error) = show_main(app) {
-                    report_failure(&error.to_string());
+                    report_failure(&format!("Cannot show Goldfinch: {error}"));
                 }
             }
             "quit" => request_quit(app),
@@ -393,7 +393,7 @@ pub fn create_owner_window(
         marker,
         move || {
             if let Err(error) = show_main(&show_handle) {
-                report_failure(&error.to_string());
+                report_failure(&format!("Cannot show Goldfinch: {error}"));
             }
         },
         move || request_quit(&quit_handle),

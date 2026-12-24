@@ -237,9 +237,9 @@ function connectionError(error) {
   setText(heading, "Cannot use the saved desktop connection");
   setText(
     details,
-    `The saved connection could not be used: ${String(error)}. Choose Use local backend instead to clear it.`,
+    `The saved connection could not be used: ${String(error)}. Choose Use Local backend instead to clear it.`,
   );
-  retry.textContent = "Use local backend instead";
+  retry.textContent = "Use Local backend instead";
   retry.hidden = false;
   retry.disabled = false;
   retryQuit.hidden = true;

@@ -113,7 +113,7 @@ const pending = setInterval(() => {
                 dialog::request_external_quit(window.hwnd().unwrap().0.cast());
             }
             report_stage("waiting for draft confirmation");
-            dialog::choose("1 locally saved draft", IDOK, Some(IDCANCEL), deadline);
+            confirm_drafts(deadline);
             report_stage("waiting for preflight confirmation");
             let dialog =
                 dialog::wait_for_text("Conversations have work or pending messages", deadline);
@@ -131,7 +131,7 @@ const pending = setInterval(() => {
             fs::write(root.join("canceled"), "yes").unwrap();
             report_stage("completing quit");
             bootstrap::request_quit(handle.clone(), handle.state()).unwrap();
-            dialog::choose("1 locally saved draft", IDOK, Some(IDCANCEL), deadline);
+            confirm_drafts(deadline);
             dialog::choose(
                 "Conversations have work or pending messages",
                 IDOK,
@@ -143,6 +143,15 @@ const pending = setInterval(() => {
     }
 
     run_preflight_cases();
+}
+
+fn confirm_drafts(deadline: Instant) {
+    dialog::choose(
+        "manual recovery after restart: 1",
+        IDOK,
+        Some(IDCANCEL),
+        deadline,
+    );
 }
 
 fn preflight_script(root: &Path) -> String {

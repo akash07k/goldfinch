@@ -38,7 +38,7 @@ pub fn active_quit_message(
         .join("\n\n");
     let summary = omitted.map_or_else(String::new, |omitted| {
         format!(
-            "\n\nShowing {} of {} sessions. {} session(s) have queued or recalled messages, including {} omitted session(s).",
+            "\n\nShowing {} of {} sessions. Sessions with queued or recalled messages: {}, including {} not shown.",
             sessions.len(),
             u64::try_from(sessions.len()).expect("Windows session counts fit in u64")
                 + u64::from(omitted.sessions),
@@ -74,7 +74,7 @@ pub fn confirm_active_quit(
 pub fn confirm_pending_deletion_quit(app: &AppHandle) -> io::Result<bool> {
     confirm_quit_warning(
         app,
-        "A session deletion is still waiting for extension cleanup. Goldfinch will not delete the session as part of a dismissed or interrupted operation. Continuing attempts normal shutdown; force quitting could interrupt cleanup and other backend work, including credential writes.\n\nContinue quitting?",
+        "A session deletion is waiting for extension cleanup. If that operation was dismissed or interrupted, Goldfinch will not delete the session. Continuing attempts normal shutdown; force quitting could interrupt cleanup and other backend work, including credential writes.\n\nContinue quitting?",
     )
 }
 
@@ -87,7 +87,7 @@ pub fn confirm_connected_frontends_quit(app: &AppHandle, count: u32) -> io::Resu
     confirm_quit_warning(
         app,
         &format!(
-            "{count} other frontend(s) are connected to the Local backend. Quitting will disconnect them and stop its conversations. Saved drafts remain on each frontend's device; unsaved drafts and attachments may be lost.\n\nContinue quitting?"
+            "Other windows or devices connected to the Local backend: {count}. Quitting will disconnect them and stop its conversations. Saved drafts remain on each device; unsaved drafts and attachments may be lost.\n\nContinue quitting?"
         ),
     )
 }
@@ -100,7 +100,7 @@ pub fn confirm_connected_frontends_quit(app: &AppHandle, count: u32) -> io::Resu
 pub fn confirm_unchecked_local_drafts_quit(app: &AppHandle) -> io::Result<bool> {
     confirm_quit_warning(
         app,
-        "The frontend is unavailable, so unsaved drafts and attachments cannot be checked or saved. Saved drafts remain on this device.\n\nContinue quitting?",
+        "The Goldfinch window is not responding, so unsaved drafts and attachments cannot be checked or saved. Saved drafts remain on this device.\n\nContinue quitting?",
     )
 }
 
@@ -113,7 +113,7 @@ pub fn confirm_local_draft_quit(app: &AppHandle, count: u32) -> io::Result<bool>
     confirm_quit_warning(
         app,
         &format!(
-            "{count} locally saved draft(s) may need manual recovery after restart. Their text remains on this device, but attachments are not saved.\n\nQuit Goldfinch anyway?"
+            "Locally saved drafts that may need manual recovery after restart: {count}. Their text remains on this device, but attachments are not saved.\n\nQuit Goldfinch anyway?"
         ),
     )
 }
@@ -204,7 +204,7 @@ pub fn confirm_unresponsive_settlement(app: &AppHandle) -> io::Result<bool> {
 pub fn confirm_stalled_shutdown_force(app: &AppHandle) -> io::Result<bool> {
     confirm_force_quit(
         app,
-        "The backend has not finished shutting down. Force quitting may lose unsaved data and active work, and may interrupt extension cleanup, other backend work and pending credential writes. This is not a clean shutdown.\n\nForce quit Goldfinch? Choose No to keep waiting.",
+        "The backend has not exited. Force quitting may lose unsaved data and active work, and may interrupt extension cleanup, other backend work and pending credential writes. This is not a clean shutdown.\n\nForce quit Goldfinch? Choose No to keep it open.",
     )
 }
 

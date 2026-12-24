@@ -87,9 +87,9 @@ fn shortened_quit_warning_identifies_total_and_omitted_queued_risks() {
         }),
     );
     assert!(message.contains("Showing 0 of 180 sessions."));
-    assert!(message.contains(
-        "90 session(s) have queued or recalled messages, including 90 omitted session(s)."
-    ));
+    assert!(
+        message.contains("Sessions with queued or recalled messages: 90, including 90 not shown.")
+    );
 }
 
 #[test]
