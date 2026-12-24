@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import * as Pi from "@earendil-works/pi-coding-agent";
 import { branchSession } from "../conversation/branch/branch-session";
-import { configuredSessionDirectory, createSessionManager, resolveSwitch } from "./manager";
+import { configuredSessionDirectory, createSessionManager } from "./manager";
 import { cleanupFixtures, fixture } from "../test-fixture";
 
 afterEach(cleanupFixtures);
@@ -68,18 +68,14 @@ it("keeps an existing session in place while new branches use its configured dir
   expect(await readFile(source, "utf8")).toBe(before);
 });
 
-it("uses the configured directory when recovering a remembered unsent draft", async () => {
+it("explains a missing project folder or session file without a system error", async () => {
   const { root, cwd } = await fixture(false);
-  const configured = join(root, "new-sessions");
-  const missing = join(root, "missing.jsonl");
-  await writeFile(join(cwd, ".pi", "settings.json"), JSON.stringify({ sessionDir: configured }));
-  const result = await resolveSwitch(Pi, { cwd, sessionFile: missing }, undefined, async () => ({
-    cwd,
-    sessionFile: missing,
-    draft: "Keep this draft",
-  }));
-  expect(result.draftSource?.draft).toBe("Keep this draft");
-  expect(dirname(result.manager.getSessionFile()!)).toBe(configured);
+  expect(() => createSessionManager(Pi, join(root, "gone"))).toThrow(
+    "The project folder does not exist.",
+  );
+  expect(() => createSessionManager(Pi, cwd, join(root, "gone.jsonl"))).toThrow(
+    "This session has no saved history.",
+  );
 });
 
 it("reports unreadable settings rather than silently selecting a different directory", async () => {

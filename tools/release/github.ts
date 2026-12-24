@@ -32,7 +32,7 @@ export async function selectReleaseRepository(root: string, remote: string) {
   if (status !== 0) throw new Error(`Cannot determine the push destination: ${error.trim()}`);
   const destinations = output.trim().split(/\r?\n/);
   if (destinations.length !== 1 || !destinations[0]) {
-    throw new Error("Local releases require exactly one GitHub push destination.");
+    throw new Error("Releases require exactly one GitHub push destination.");
   }
   let destination = destinations[0];
   if (/^https?:\/\//i.test(destination)) {

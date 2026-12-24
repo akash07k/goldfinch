@@ -15,6 +15,11 @@ export const questionPresentationSchema = Type.Union([
   Type.Literal("inline"),
 ]);
 export type QuestionPresentation = Static<typeof questionPresentationSchema>;
+export const composerEditLatestKeySchema = Type.Union([
+  Type.Literal("alt-up"),
+  Type.Literal("ctrl-up"),
+]);
+export type ComposerEditLatestKey = Static<typeof composerEditLatestKeySchema>;
 
 export const readingSettingsSchema = Type.Partial(
   Type.Object({
@@ -210,6 +215,7 @@ export const settingsSchema = Type.Object(
           sendKey: composerSendKeySchema,
           busySend: Type.Optional(composerBusySendSchema),
           questionPresentation: Type.Optional(questionPresentationSchema),
+          editLatestKey: Type.Optional(composerEditLatestKeySchema),
         },
         { additionalProperties: false },
       ),

@@ -10,6 +10,7 @@ export function prepareSessionImport(
   assertAvailable: (id: string, cwd: string, sessionFile: string) => void,
 ) {
   const source = resolve(current.getCwd(), path);
+  if (!statSync(source, { throwIfNoEntry: false })) throw new Error(`File not found: ${source}`);
   const imported = inspectSessionFile({ parseSessionEntries }, source);
   try {
     if (!statSync(imported.cwd).isDirectory()) throw new Error("Not a directory");

@@ -4,6 +4,7 @@ import type { LlamaRecoveryState } from "contracts";
 import { loadBundledHuggingFace, loadBundledLlamaClient } from "./builtin/llama";
 import { createLlamaRecovery, LlamaRecoveryError } from "./llama-recovery";
 import { waitForAbort } from "../wait-for-abort";
+import { piOffline } from "../offline";
 
 type Interaction = Parameters<ModelRuntime["login"]>[2];
 type PiPrompt = Parameters<Interaction["prompt"]>[0];
@@ -46,6 +47,8 @@ function failureMessage(provider: string, error: unknown) {
       return "The llama.cpp router returned an invalid model catalog.";
   }
   if (typeof error === "object" && error !== null && "code" in error) {
+    if (error.code === "ERR_INVALID_URL")
+      return "The server address is not a valid URL. Include http:// or https://.";
     if (error.code === "EACCES" || error.code === "EPERM")
       return "Access denied. Check system permissions and try again.";
     if (error.code === "ENOSPC") return "Not enough disk space. Free space and try again.";
@@ -78,7 +81,7 @@ export function createProviderSetup(
   let editing: Promise<void> | undefined;
 
   async function llamaConnection() {
-    if (process.env.PI_OFFLINE !== undefined)
+    if (piOffline())
       throw new LlamaRecoveryError(
         "Pi is offline. Disable PI_OFFLINE before contacting the router.",
       );
@@ -113,7 +116,7 @@ export function createProviderSetup(
     const timeout = AbortSignal.timeout(15_000);
     const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
     combined.throwIfAborted();
-    if (process.env.PI_OFFLINE !== undefined || !runtime.getRegisteredNativeProvider("llama.cpp"))
+    if (piOffline() || !runtime.getRegisteredNativeProvider("llama.cpp"))
       throw new Error("The llama.cpp provider is unavailable or Pi is offline.");
     const auth = await waitForAbort(runtime.getAuth("llama.cpp"), combined);
     combined.throwIfAborted();
@@ -143,7 +146,7 @@ export function createProviderSetup(
   const llamaRecovery = createLlamaRecovery({
     connect: llamaConnection,
     async connectHuggingFace() {
-      if (process.env.PI_OFFLINE !== undefined)
+      if (piOffline())
         throw new LlamaRecoveryError(
           "Pi is offline. Disable PI_OFFLINE before searching Hugging Face.",
         );

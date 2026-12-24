@@ -3,6 +3,7 @@ import { Value } from "./schema-value.js";
 import { firstSchemaError } from "./schema-error.js";
 import {
   composerBusySendSchema,
+  composerEditLatestKeySchema,
   composerSendKeySchema,
   questionPresentationSchema,
   settingsSchema,
@@ -30,6 +31,7 @@ export const composerSendKeyActionSchema = Type.Object(
     sendKey: composerSendKeySchema,
     busySend: Type.Optional(composerBusySendSchema),
     questionPresentation: Type.Optional(questionPresentationSchema),
+    editLatestKey: Type.Optional(composerEditLatestKeySchema),
   },
   { additionalProperties: false },
 );

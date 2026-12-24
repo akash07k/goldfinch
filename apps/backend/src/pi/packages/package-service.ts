@@ -5,6 +5,7 @@ import type {
   PackageManagerRequest,
   PackageOperation,
 } from "contracts";
+import { piOffline } from "../offline";
 import { isProjectTrusted } from "../project-trust";
 import { createPackageContext } from "./package-context";
 
@@ -15,10 +16,6 @@ type Context = Awaited<ReturnType<typeof createPackageContext>>;
 class UpdateUncertainError extends Error {}
 
 const offlineUpdateMessage = "Pi is offline. No packages were updated.";
-
-function offline() {
-  return /^(1|true|yes)$/i.test(process.env.PI_OFFLINE ?? "");
-}
 
 function localSource(source: string) {
   return !["npm:", "git:", "github:", "http:", "https:", "ssh:", "builtin:"].some((prefix) =>
@@ -44,7 +41,7 @@ function inspection(target: Target, cwd: string | undefined, context: Context): 
     target,
     projectTrusted: context.projectTrusted,
     revision: revision(context, cwd),
-    offline: offline(),
+    offline: piOffline(),
     packages: context.manager.listConfiguredPackages(),
   };
 }
@@ -147,7 +144,7 @@ export function createPackageService(
       ].slice(-50);
     });
     if (request.action === "update") {
-      if (offline()) return offlineUpdateMessage;
+      if (piOffline()) return offlineUpdateMessage;
       try {
         await manager.update();
       } catch (error) {
@@ -159,7 +156,7 @@ export function createPackageService(
     }
     const source = request.source.trim();
     if (!source) throw new Error("Enter a package source.");
-    if (request.action === "install" && offline() && !localSource(source))
+    if (request.action === "install" && piOffline() && !localSource(source))
       throw new Error("Pi is offline. Use a local path or disable offline mode.");
     const options = { local: request.target.scope === "project" };
     if (request.action === "remove") {

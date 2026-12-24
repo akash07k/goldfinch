@@ -143,7 +143,10 @@ fn timed_out_shutdown_can_be_retried_or_canceled_without_restarting() {
     assert!(!state.shutdown_timed_out(Duration::ZERO));
     state.finish();
     assert!(state.snapshot().retry_allowed);
-    assert!(state.snapshot().message.unwrap().contains("Quit canceled"));
+    assert_eq!(
+        state.snapshot().message.as_deref(),
+        Some("The backend has stopped and can be restarted.")
+    );
 }
 
 #[test]

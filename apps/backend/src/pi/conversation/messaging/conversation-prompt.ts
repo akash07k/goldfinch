@@ -62,7 +62,13 @@ export function createConversationPrompt(
       );
     }
     const queuedKind = mode === "steer" ? "steering-queued" : "follow-up-queued";
+    const refuseWhileHeld = () => {
+      // Held messages stop delivery, so anything queued behind them would never be sent.
+      if (record.compactionFlushFailed)
+        throw new Error("Queued messages are held. Press Alt+Q to recall them, then send again.");
+    };
     if (record.compacting && !isExtensionCommand(record, text) && !attachments.length) {
+      refuseWhileHeld();
       record.compactionMessages.push({ text, mode });
       logger?.debug("Session queue changed");
       onAccepted?.();
@@ -98,6 +104,7 @@ export function createConversationPrompt(
           text += separator + paths.join("\n\n");
         }
         if (record.compacting && !isExtensionCommand(record, text)) {
+          refuseWhileHeld();
           record.compactionMessages.push({
             text,
             mode,

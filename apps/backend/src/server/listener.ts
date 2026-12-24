@@ -8,6 +8,7 @@ import type {
   LocalNetworkSettings,
   NavigationPreferences,
   QuestionPresentation,
+  ComposerEditLatestKey,
   Settings,
 } from "contracts";
 import { defaultLocalNetworkSettings } from "contracts";
@@ -72,6 +73,7 @@ export async function startFoundationListener(
     sendKey: ComposerSendKey,
     busySend?: ComposerBusySend,
     questionPresentation?: QuestionPresentation,
+    editLatestKey?: ComposerEditLatestKey,
   ) => Promise<Settings>,
   updateRoots: (roots: string[]) => Promise<Settings>,
   updateNavigation: (navigation: NavigationPreferences) => Promise<Settings>,

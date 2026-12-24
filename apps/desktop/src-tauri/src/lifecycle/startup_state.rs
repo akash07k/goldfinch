@@ -5,6 +5,9 @@ use std::{
 
 use serde::Serialize;
 
+const QUIT_CANCELED: &str =
+    "Quit canceled. Waiting for the backend to exit before restart is available.";
+
 /// Phase exposed to the desktop frontend for a backend attempt.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[expect(
@@ -264,9 +267,7 @@ impl StartupState {
         }
         self.action_after_shutdown = false;
         self.lifecycle = Lifecycle::FailedWhileActive;
-        self.message = Some(
-            "Quit canceled. Waiting for the backend to exit before restart is available.".into(),
-        );
+        self.message = Some(QUIT_CANCELED.into());
         Ok(())
     }
 
@@ -333,6 +334,10 @@ impl StartupState {
         ) {
             self.message = Some("The backend exited unexpectedly.".into());
             self.endpoint = None;
+        }
+        // The exit this message was waiting for has happened.
+        if self.message.as_deref() == Some(QUIT_CANCELED) {
+            self.message = Some("The backend has stopped and can be restarted.".into());
         }
         self.lifecycle = Lifecycle::Failed;
     }

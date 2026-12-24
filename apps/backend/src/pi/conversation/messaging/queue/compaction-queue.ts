@@ -69,9 +69,12 @@ export function flushCompactionQueue(
     record.compactionFlushFailed = record.compactionMessages.length > 0;
     if (message)
       recalls.preserveUncertain(record.manager.getSessionId(), message.text, message.mode);
+    const held = record.compactionFlushFailed
+      ? " Other queued messages are held; press Alt+Q to recall them."
+      : "";
     record.diagnostics.push({
       type: "error",
-      message: `Cannot deliver a queued compaction message: ${failure.message}. Check the conversation before retrying.`,
+      message: `Cannot deliver a queued compaction message: ${failure.message}. Check the conversation before retrying.${held}`,
     });
     reportError(failure);
     publish();
@@ -159,7 +162,10 @@ export function flushCompactionQueue(
 
   const pending = Promise.resolve().then(async () => {
     await waitForStop();
-    if (!willRetry && session.isStreaming) await session.waitForIdle();
+    // Compaction between turns leaves the agent loop running, so messages can join that run.
+    // Compaction after the loop ends must settle before a new prompt starts.
+    if (!willRetry && session.isStreaming && !session.agent.state.isStreaming)
+      await session.waitForIdle();
     while (
       !closed() &&
       !record.compacting &&

@@ -16,6 +16,7 @@ import {
   type FoundationStateEvent,
   type NavigationPreferences,
   type QuestionPresentation,
+  type ComposerEditLatestKey,
   type Settings,
 } from "contracts";
 import { Hono } from "hono";
@@ -78,6 +79,7 @@ export function createFoundationHandler(
     sendKey: ComposerSendKey,
     busySend?: ComposerBusySend,
     questionPresentation?: QuestionPresentation,
+    editLatestKey?: ComposerEditLatestKey,
   ) => Promise<Settings>,
   updateRoots: (roots: string[]) => Promise<Settings>,
   updateNavigation: (navigation: NavigationPreferences) => Promise<Settings>,

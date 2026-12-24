@@ -167,6 +167,20 @@ it("surfaces failed delivery without replay and preserves uncertain text for rev
     ]);
     expect(failure).toHaveBeenCalledTimes(1);
     expect(f.provider.state.callCount).toBe(0);
+
+    let releaseAgain!: () => void;
+    f.control.gate = new Promise<void>((resolve) => (releaseAgain = resolve));
+    const startedAgain = new Promise<void>((resolve) => (f.control.markStarted = resolve));
+    f.manager.appendMessage({ role: "user", content: "more ".repeat(100), timestamp: 10 });
+    const compactAgain = f.runtime.compact();
+    void compactAgain.catch(() => {});
+    await startedAgain;
+    expect(() => f.conversation.prompt(f.manager.getSessionId(), "behind held")).toThrow(
+      "Queued messages are held",
+    );
+    expect(f.conversation.snapshot().session?.queues?.followUp).toEqual(["not yet sent"]);
+    releaseAgain();
+    await compactAgain.catch(() => {});
   } finally {
     failure.mockRestore();
     await f.close();
@@ -256,6 +270,42 @@ it("delivers compaction messages into Pi's overflow retry", async () => {
     expect(messages).toContain("retry steering");
     expect(messages).toContain("retry follow-up");
     expect(f.conversation.snapshot().session?.queues).toEqual({ steering: [], followUp: [] });
+    expect(f.errors).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});
+
+it("delivers compaction messages into a run that compacts between turns", async () => {
+  const f = await setup(true);
+  try {
+    const { fauxAssistantMessage, fauxToolCall } = await loadFaux();
+    f.provider.setResponses([
+      fauxAssistantMessage([fauxToolCall("read", { path: "missing" })], { stopReason: "toolUse" }),
+      async () => {
+        // Held until the message reaches Pi, which cannot happen if delivery waits for this run.
+        await waitFor(() => f.runtime.getSteeringMessages().includes("mid-run steering"));
+        return fauxAssistantMessage("answered first");
+      },
+      fauxAssistantMessage("answered steering"),
+    ]);
+    spyOn(
+      f.runtime as unknown as { _exceedsCompactionThreshold: () => boolean },
+      "_exceedsCompactionThreshold",
+    ).mockReturnValueOnce(true);
+    const running = f.conversation.prompt(f.manager.getSessionId(), "initial");
+    void running.catch(() => {});
+    await f.started;
+    await f.conversation.prompt(f.manager.getSessionId(), "mid-run steering");
+    f.release();
+    await running;
+    const messages = f.manager.getEntries().flatMap((entry) => {
+      if (entry.type !== "message") return [];
+      return [JSON.stringify(entry.message)];
+    });
+    const position = (text: string) => messages.findIndex((message) => message.includes(text));
+    expect(position("mid-run steering")).toBeGreaterThan(position("answered first"));
+    expect(position("answered steering")).toBeGreaterThan(position("mid-run steering"));
     expect(f.errors).toEqual([]);
   } finally {
     await f.close();

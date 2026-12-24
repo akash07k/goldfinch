@@ -2,6 +2,7 @@ import {
   validateComposerSendKeyAction,
   validateSettings,
   type ComposerBusySend,
+  type ComposerEditLatestKey,
   type ComposerSendKey,
   type QuestionPresentation,
   type Settings,
@@ -13,6 +14,7 @@ export function composerSettingsRoute(
     sendKey: ComposerSendKey,
     busySend?: ComposerBusySend,
     questionPresentation?: QuestionPresentation,
+    editLatestKey?: ComposerEditLatestKey,
   ) => Promise<Settings>,
   publishState: () => void,
   reportError: (error: Error) => void,
@@ -22,8 +24,9 @@ export function composerSettingsRoute(
     let sendKey: ComposerSendKey;
     let busySend: ComposerBusySend | undefined;
     let questionPresentation: QuestionPresentation | undefined;
+    let editLatestKey: ComposerEditLatestKey | undefined;
     try {
-      ({ sendKey, busySend, questionPresentation } = validateComposerSendKeyAction(
+      ({ sendKey, busySend, questionPresentation, editLatestKey } = validateComposerSendKeyAction(
         await context.req.json(),
       ));
     } catch {
@@ -34,7 +37,9 @@ export function composerSettingsRoute(
     }
     let saved: Settings;
     try {
-      saved = validateSettings(await updateComposer(sendKey, busySend, questionPresentation));
+      saved = validateSettings(
+        await updateComposer(sendKey, busySend, questionPresentation, editLatestKey),
+      );
     } catch (error) {
       const message = error instanceof Error ? error.message : "Cannot save settings";
       return context.json({ error: { code: "settings-save-failed", message } }, 500);

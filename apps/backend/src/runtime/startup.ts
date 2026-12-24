@@ -193,7 +193,7 @@ export async function startBackendRuntime(
           }
         },
         start.dataRoot,
-        (sendKey, busySend, questionPresentation) =>
+        (sendKey, busySend, questionPresentation, editLatestKey) =>
           saveSettings("composer", {
             ...settings.settings,
             composer: {
@@ -201,6 +201,7 @@ export async function startBackendRuntime(
               sendKey,
               ...(busySend && { busySend }),
               ...(questionPresentation && { questionPresentation }),
+              ...(editLatestKey && { editLatestKey }),
             },
           }),
         (roots) => saveSettings("session-roots", { ...settings.settings, sessionRoots: roots }),

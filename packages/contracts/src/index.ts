@@ -177,6 +177,7 @@ export {
 export type {
   AccessibilityAction,
   ComposerBusySend,
+  ComposerEditLatestKey,
   ComposerSendKey,
   FeedbackSettings,
   LocalNetworkSettings,

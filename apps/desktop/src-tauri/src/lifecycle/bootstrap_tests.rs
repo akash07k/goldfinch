@@ -83,4 +83,9 @@ fn remote_selection_keeps_local_shutdown_recovery_visible() {
         Bootstrap::remote_snapshot(remote(), local.snapshot(), true.into()).warnings[0]
             .contains("Local backend: Quit canceled")
     );
+    local.finish();
+    assert_eq!(
+        local.snapshot().message.as_deref(),
+        Some("The backend has stopped and can be restarted.")
+    );
 }

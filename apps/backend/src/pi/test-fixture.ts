@@ -92,6 +92,7 @@ export async function loadFaux(): Promise<{
     content: string | Assistant["content"],
     options?: { stopReason?: Assistant["stopReason"]; errorMessage?: string },
   ) => Assistant;
+  fauxToolCall: (name: string, args: Record<string, unknown>) => Assistant["content"][number];
 }> {
   return import(
     import.meta.resolve(

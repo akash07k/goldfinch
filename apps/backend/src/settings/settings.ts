@@ -102,6 +102,7 @@ export async function loadSettings(dataRoot: string) {
         settings = structuredClone(next);
         return structuredClone(settings);
       } catch (error) {
+        if (error instanceof SettingsChangedError) throw error;
         throw new Error(`Cannot save settings at ${path}: ${String(error)}`, { cause: error });
       } finally {
         saving = false;

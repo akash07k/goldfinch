@@ -152,43 +152,18 @@ export function createSessionManager(
   sessionFile?: string,
   sessionDir?: string,
 ) {
-  if (!statSync(cwd).isDirectory()) throw new Error(`Not a working directory: ${cwd}`);
+  const folder = statSync(cwd, { throwIfNoEntry: false });
+  if (!folder) throw new Error("The project folder does not exist.");
+  if (!folder.isDirectory()) throw new Error(`Not a working directory: ${cwd}`);
+  if (sessionFile && !statSync(sessionFile, { throwIfNoEntry: false })) {
+    throw new Error(
+      "This session has no saved history. It was never sent, or its file was moved or deleted.",
+    );
+  }
   if (sessionFile && !samePath(inspectSessionFile(sdk, sessionFile).cwd, cwd)) {
     throw new Error(`Session working directory does not match: ${sessionFile}`);
   }
   return sessionFile
     ? sdk.SessionManager.open(sessionFile, sessionDir, cwd)
     : sdk.SessionManager.create(cwd, sessionDir);
-}
-
-export async function resolveSwitch(
-  sdk: Pick<typeof Pi, "SessionManager" | "parseSessionEntries">,
-  { cwd, sessionFile }: { cwd: string; sessionFile?: string },
-  retained: Pi.SessionManager | undefined,
-  loadUnsent: () => Promise<{ cwd: string; sessionFile: string; draft: string } | null>,
-) {
-  if (retained) return { manager: retained, restored: false };
-  if (sessionFile) {
-    try {
-      statSync(sessionFile);
-    } catch (error) {
-      if (!isErrorCode(error, "ENOENT")) throw error;
-      const draftSource = await loadUnsent();
-      if (
-        draftSource &&
-        samePath(draftSource.cwd, cwd) &&
-        samePath(draftSource.sessionFile, sessionFile)
-      ) {
-        return {
-          manager: createSessionManager(sdk, cwd, undefined, configuredSessionDirectory(cwd)),
-          restored: false,
-          draftSource,
-        };
-      }
-    }
-  }
-  return {
-    manager: createSessionManager(sdk, cwd, sessionFile, configuredSessionDirectory(cwd)),
-    restored: Boolean(sessionFile),
-  };
 }
