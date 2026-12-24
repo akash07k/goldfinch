@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { AnnouncementDetails } from "../../feedback/announcement-details";
+import { announceForeground } from "../../feedback/foreground-announcement";
 import { loadPiChangelog, loadSessionStats } from "../../conversation/conversation";
 import type { ForegroundDetails } from "../../feedback/foreground-history";
 import { modalOpen } from "../session-shortcuts";
@@ -59,6 +60,7 @@ export function SessionInformation({
           setNotes(entries);
           return;
         }
+        announceForeground("Loading session information.");
         const stats = await loadSessionStats(id);
         if (!canPresent() || modalOpen()) throw new Error("The conversation or draft changed.");
         const promptTokens = stats.tokens.input + stats.tokens.cacheRead + stats.tokens.cacheWrite;

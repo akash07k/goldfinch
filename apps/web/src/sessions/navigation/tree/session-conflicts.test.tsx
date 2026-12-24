@@ -63,6 +63,32 @@ it("reports a retained session conflict once near the session tree", async () =>
   }
 });
 
+it("does not claim there are no sessions when storage cannot be read", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const render = (errors: Extract<SessionDiscovery, { type: "session-discovery" }>["errors"]) =>
+    act(async () =>
+      root.render(
+        <SessionTree
+          discovery={{ type: "session-discovery", directories: [], errors }}
+          canOpen
+          canManage
+          onOpen={vi.fn()}
+        />,
+      ),
+    );
+  try {
+    await render([{ kind: "storage-root", path: "C:\\sessions", message: "Cannot read." }]);
+    expect(container.textContent).not.toContain("No saved sessions found.");
+    await render([]);
+    expect(container.textContent).toContain("No saved sessions found.");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 it("reports new discovery problems and invalid data again after recovery", async () => {
   const container = document.createElement("div");
   document.body.append(container);

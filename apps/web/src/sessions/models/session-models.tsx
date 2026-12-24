@@ -9,7 +9,6 @@ import {
   type Ref,
 } from "react";
 import type { ConversationState, ThinkingSelection } from "contracts";
-import { fuzzyFilter } from "@earendil-works/pi-tui/dist/fuzzy.js";
 import { Button } from "@/components/ui/button";
 import {
   Combobox,
@@ -33,6 +32,7 @@ import { toastForeground } from "../../feedback/foreground-toast";
 import { cancelIgnoredEscape } from "../../escape-key";
 import { modalOpen } from "../session-shortcuts";
 import { useSessionReferences } from "../session-references";
+import { searchModels } from "./model-search";
 
 type Session = ConversationState["session"];
 type Catalog = Awaited<ReturnType<typeof loadModels>>;
@@ -137,17 +137,7 @@ export function SessionModels({
     }
     const query = modelSearch === selectedModelLabel ? "" : (modelSearch ?? "");
     return [...providers]
-      .map(([value, models]) => {
-        const sorted = models.toSorted((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
-        const items = fuzzyFilter(
-          sorted,
-          query,
-          (model) =>
-            `${model.provider} ${model.provider}/${model.id} ${model.name} ${model.label ?? ""}`,
-          (model) => (model.rank ?? 0) * 5,
-        );
-        return { value, items };
-      })
+      .map(([value, models]) => ({ value, items: searchModels(models, query) }))
       .filter(({ items }) => items.length > 0);
   }, [catalog, scope, modelSearch, selectedModelLabel]);
 

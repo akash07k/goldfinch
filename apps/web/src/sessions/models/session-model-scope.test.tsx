@@ -52,6 +52,7 @@ it("edits a session scope, persists explicitly, and reports uncertain failures",
     vi.mocked(loadModels).mockReturnValueOnce(new Promise((resolve) => (deliver = resolve)));
     let current = true;
     const loading = control.current!.show("session", undefined, () => current);
+    expect(announceForeground).toHaveBeenCalledWith("Loading models.");
     current = false;
     deliver({ all: [first, second], scoped: [first] });
     await expect(loading).rejects.toThrow("conversation or draft changed");
@@ -173,6 +174,9 @@ it("filters models without losing the order or selection", async () => {
     await vi.waitFor(() => expect(announceForeground).toHaveBeenLastCalledWith("1 model found."));
     expect(document.body.textContent).not.toContain("No matching models.");
     expect(document.querySelector("#scope-model-0")).toBeNull();
+    // The same fuzzy matching as /model: letters need not be adjacent.
+    await type("fxtwo");
+    expect(document.querySelectorAll('[id^="scope-model-"]')).toHaveLength(1);
     const second = document.querySelector<HTMLInputElement>("#scope-model-1");
     if (!second) throw new Error("Missing filtered model");
     await act(async () => second.click());

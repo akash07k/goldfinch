@@ -12,6 +12,7 @@ function directoryLabel(cwd: string) {
 
 export function DirectoryTreeItem({
   cwd,
+  pinned,
   canManage,
   pinSaving,
   onPin,
@@ -20,6 +21,7 @@ export function DirectoryTreeItem({
   children,
 }: {
   cwd: string;
+  pinned: boolean;
   canManage: boolean;
   pinSaving: boolean;
   onPin?: () => void;
@@ -57,6 +59,7 @@ export function DirectoryTreeItem({
       }}
     >
       {directoryLabel(cwd)}
+      {pinned && " - pinned"}
       {children}
     </TreeView.Item>
   );

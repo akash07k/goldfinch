@@ -5,7 +5,12 @@ import { expect, it, vi } from "vite-plus/test";
 import { loadPiChangelog, loadSessionStats } from "../../conversation/conversation";
 import { SessionInformation, type SessionInformationControl } from "./session-information";
 import { sessionStatisticsExtras } from "../../test/session-statistics-fixture";
+import { announceForeground } from "../../feedback/foreground-announcement";
 
+vi.mock(import("../../feedback/foreground-announcement"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  announceForeground: vi.fn(),
+}));
 vi.mock("../../conversation/conversation", () => ({
   loadSessionStats: vi.fn(),
   loadPiChangelog: vi.fn(),
@@ -47,6 +52,7 @@ it("presents cache and model statistics without claiming unknown prices are zero
     await act(async () => {
       await control.current?.show("session", "session", undefined, () => true);
     });
+    expect(announceForeground).toHaveBeenCalledWith("Loading session information.");
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
     expect(dialog?.querySelector("h2")?.textContent).toBe("Session statistics");
     const fields = Object.fromEntries(

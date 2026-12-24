@@ -127,6 +127,10 @@ it("defaults to recycling, blocks duplicate submissions and reports the native r
     const recycle = dialog().querySelector<HTMLInputElement>("#session-recycle");
     expect(recycle?.checked).toBe(true);
     expect(document.activeElement).toBe(dialog().querySelector("[data-slot=dialog-title]"));
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    await act(async () => recycle?.dispatchEvent(enter));
+    // Preventing the default is what stops the browser's implicit form submission.
+    expect(enter.defaultPrevented).toBe(true);
     await submit();
     await submit();
     expect(

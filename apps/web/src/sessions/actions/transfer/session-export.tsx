@@ -33,6 +33,7 @@ export type SessionExportControl = {
 };
 
 async function writeExport(request: ExportSessionRequest) {
+  announceForeground("Exporting session.");
   try {
     return await exportConversation(request);
   } catch (failure) {

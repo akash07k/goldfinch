@@ -14,6 +14,7 @@ export function SessionTreeItem({
   children,
   current,
   waiting,
+  starting,
   canOpen,
   canManage,
   pinSaving,
@@ -37,6 +38,7 @@ export function SessionTreeItem({
   children?: ReactNode;
   current: boolean;
   waiting: boolean;
+  starting: boolean;
   canOpen: boolean;
   canManage: boolean;
   pinSaving: boolean;
@@ -98,6 +100,10 @@ export function SessionTreeItem({
       }}
       onSelect={() => {
         if (canOpen) onOpen();
+        else
+          announceForeground(
+            starting ? "This session is still starting." : "Sessions cannot be opened right now.",
+          );
       }}
     >
       {label}

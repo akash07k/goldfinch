@@ -103,6 +103,7 @@ export function SessionImport({
           }
           if (!canPresent()) throw new Error("The conversation or draft changed.");
           let target: Awaited<ReturnType<typeof prepareConversationImport>>;
+          announceForeground("Importing session.");
           try {
             target = await prepareConversationImport(id, path);
           } catch (failure) {

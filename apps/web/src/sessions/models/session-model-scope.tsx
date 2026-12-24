@@ -16,6 +16,7 @@ import { toastForeground } from "../../feedback/foreground-toast";
 import { isQuitDraftPaused, registerQuitDraft } from "../../platform/quit-draft";
 import { modalOpen } from "../session-shortcuts";
 import { useSessionReferences } from "../session-references";
+import { searchModels } from "./model-search";
 
 type Catalog = Awaited<ReturnType<typeof loadModels>>;
 type Scope = { sessionId: string; catalog: Catalog; selected: string[] };
@@ -29,12 +30,6 @@ export type SessionModelScopeControl = {
 
 function modelKey(model: Catalog["all"][number]) {
   return `${model.provider}\0${model.id}`;
-}
-
-function matchesSearch(model: Catalog["all"][number], search: string) {
-  return `${model.name} ${model.provider}/${model.id} ${model.label ?? ""}`
-    .toLowerCase()
-    .includes(search.toLowerCase().trim());
 }
 
 export function SessionModelScope({
@@ -56,7 +51,9 @@ export function SessionModelScope({
   const title = useRef<HTMLHeadingElement>(null);
   const searched = useRef(false);
   const open = scope !== null && scope.sessionId === sessionId;
-  const matchCount = scope?.catalog.all.filter((model) => matchesSearch(model, search)).length ?? 0;
+  const all = scope?.catalog.all ?? [];
+  const matches = search.trim() ? searchModels(all, search) : all;
+  const matchCount = matches.length;
 
   useLayoutEffect(() => {
     currentSession.current = sessionId;
@@ -100,6 +97,7 @@ export function SessionModelScope({
       returnFocus.current =
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
       return (async () => {
+        announceForeground("Loading models.");
         const catalog = await loadModels(id);
         if (currentSession.current !== id || !canPresent() || modalOpen())
           throw new Error("The conversation or draft changed.");
@@ -204,8 +202,8 @@ export function SessionModelScope({
             <FieldSet disabled={busy || Boolean(error)}>
               <FieldLegend>Available models</FieldLegend>
               <FieldGroup data-slot="checkbox-group" className="max-h-80 overflow-y-auto">
-                {scope.catalog.all.map((model, index) => {
-                  if (!matchesSearch(model, search)) return null;
+                {matches.map((model) => {
+                  const index = scope.catalog.all.indexOf(model);
                   const key = modelKey(model);
                   return (
                     <Field key={key} orientation="horizontal">

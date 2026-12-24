@@ -184,6 +184,7 @@ it("opens shortcut help at the top and restores the invoking focus", async () =>
     expect(dialog?.textContent).toContain("Alt+Shift+N: open or close notifications.");
     expect(dialog?.textContent).toContain("Alt+Shift+O: open Connections.");
     expect(dialog?.textContent).toContain("Ctrl+K: open session search");
+    expect(dialog?.textContent).toContain("Shift+F10 or Applications: open actions");
     expect(dialog?.textContent).toContain("Alt+B: browse for files or folders");
     expect(dialog?.textContent).toContain("Alt+S: start the applicable action");
     expect(dialog?.textContent).toContain("Alt+C: cancel the applicable action");

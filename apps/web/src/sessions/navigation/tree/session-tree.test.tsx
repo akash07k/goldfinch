@@ -470,6 +470,7 @@ it("filters discovered sessions and opens a matching session on Enter", async ()
       item.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
     );
     expect(open).not.toHaveBeenCalled();
+    expect(announceForeground).toHaveBeenLastCalledWith("Sessions cannot be opened right now.");
   } finally {
     await act(async () => root.unmount());
     container.remove();

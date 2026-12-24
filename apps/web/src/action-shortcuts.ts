@@ -46,6 +46,10 @@ export function handleActionShortcut(event: KeyboardEvent, scope: Element) {
   );
   if (buttons.length !== 1) return false;
   event.preventDefault();
-  if (!event.repeat) buttons[0]?.click();
+  if (!event.repeat) {
+    // As for Enter: fields disabled by the action must not take focus with them.
+    buttons[0]?.focus();
+    buttons[0]?.click();
+  }
   return true;
 }

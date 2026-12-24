@@ -77,6 +77,7 @@ it("confirms the import and keeps cancellation from switching sessions", async (
     await act(async () => button("Import session").click());
     await expect(result).resolves.toBeUndefined();
     expect(prepareConversationImport).toHaveBeenCalledWith("one", "C:\\imports\\one.jsonl");
+    expect(announceForeground).toHaveBeenCalledWith("Importing session.");
     expect(switchSession).toHaveBeenCalledWith(target);
 
     vi.mocked(prepareConversationImport).mockResolvedValueOnce(target);

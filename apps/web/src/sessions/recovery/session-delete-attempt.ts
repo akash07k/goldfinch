@@ -4,6 +4,19 @@ import { toastForeground } from "../../feedback/foreground-toast";
 import type { pauseDeletionDraft } from "./deletion-draft";
 import type { DeletionTarget } from "./session-delete";
 
+export type Phase =
+  | "acquiring"
+  | "confirm"
+  | "settling"
+  | "preparing"
+  | "checking"
+  | "shutdown"
+  | "deleting"
+  | "checking-cleanup"
+  | "cleaning"
+  | "canceling"
+  | "error";
+
 export type Attempt = {
   target: DeletionTarget;
   decision: Promise<string>;

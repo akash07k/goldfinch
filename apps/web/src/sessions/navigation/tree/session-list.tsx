@@ -138,12 +138,14 @@ export const SessionList = memo(function SessionList({
       (entry) => entry.sessionFile && pathKey(entry.sessionFile) === pathKey(session.path),
     );
     const pinIndex = pinIndexOf(session.path);
+    const starting = retained?.status === "starting";
     return {
       target,
       pinIndex,
       waiting: Boolean(retained?.waiting),
-      canOpen: canOpen && retained?.status !== "starting",
-      canManage: canManage && retained?.status !== "starting",
+      starting,
+      canOpen: canOpen && !starting,
+      canManage: canManage && !starting,
       pin: hasNavigation
         ? () => {
             if (pinIndex < 0 && session.messageCount === 0) {
@@ -268,6 +270,7 @@ export const SessionList = memo(function SessionList({
               <DirectoryTreeItem
                 key={directory.cwd}
                 cwd={directory.cwd}
+                pinned={directoryRow.pinned}
                 canManage={directoryRow.canManage}
                 pinSaving={pinSaving}
                 onPin={directoryRow.pin}
@@ -334,6 +337,7 @@ export const SessionList = memo(function SessionList({
                                   showPath={showPaths}
                                   current={pathKey(session.path) === pathKey(currentFile ?? "")}
                                   waiting={row.waiting}
+                                  starting={row.starting}
                                   canOpen={row.canOpen}
                                   canManage={row.canManage}
                                   pinSaving={pinSaving}

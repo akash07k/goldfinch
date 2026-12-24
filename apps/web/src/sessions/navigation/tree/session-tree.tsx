@@ -439,7 +439,13 @@ export function SessionTree({
         </Field>
         {deferredTerm && <p id="session-search-status">{searchStatus}</p>}
       </div>
-      {!directories.length && !deferredTerm && !unlisted.length && <p>No saved sessions found.</p>}
+      {!directories.length &&
+        !deferredTerm &&
+        !unlisted.length &&
+        // Unreadable storage is listed above; it does not mean there are no sessions.
+        !snapshot?.errors.some((error) => error.kind === "storage-root") && (
+          <p>No saved sessions found.</p>
+        )}
       {/* Kept mounted so a search without matches does not reset the tree. */}
       <div hidden={!directories.length}>
         <SessionList

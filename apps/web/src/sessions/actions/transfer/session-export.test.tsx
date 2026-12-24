@@ -103,6 +103,7 @@ it("chooses a format, reports cancellation and confirms an overwrite", async () 
     }
     await act(async () => button("Cancel").click());
     await expect(result).resolves.toBe("canceled");
+    expect(announceForeground).toHaveBeenCalledWith("Exporting session.");
     expect(announceForeground).toHaveBeenCalledWith(
       "Export canceled; the existing file was not changed.",
     );

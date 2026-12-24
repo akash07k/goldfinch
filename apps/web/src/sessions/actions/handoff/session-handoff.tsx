@@ -26,6 +26,8 @@ import {
 import { announceForeground } from "../../../feedback/foreground-announcement";
 import { toastForeground } from "../../../feedback/foreground-toast";
 import { HttpError } from "../../../platform/http";
+import { registerQuitDraft } from "../../../platform/quit-draft";
+import { useBrowserLeaveWarning } from "../../../platform/use-browser-leave-warning";
 import { handoffThinkingLevels, parseHandoffCommand } from "./handoff-command";
 import { HandoffReviewDialog, HandoffSetupDialog, type HandoffOptions } from "./handoff-dialogs";
 import { modalOpen } from "../../session-shortcuts";
@@ -79,6 +81,8 @@ export function SessionHandoff({
   const setupToken = useRef(0);
   const mounted = useRef(true);
   const currentSession = useRef(session?.sessionId);
+  // Instructions of a failed or canceled generation, by source session, for the next setup.
+  const keptInstructions = useRef(new Map<string, string>());
   const references = useSessionReferences();
   const { store, error: storageError } = useFrontendDrafts();
   const keepCancelFocus = useRetryFocus(() => document.getElementById("conversation-draft"));
@@ -93,6 +97,15 @@ export function SessionHandoff({
   useLayoutEffect(() => {
     currentSession.current = session?.sessionId;
   }, [session?.sessionId]);
+  // The generated prompt exists only here until its draft is saved.
+  useLayoutEffect(() => {
+    async function check() {
+      if (currentJob.current)
+        throw new Error("Finish, cancel or discard the handoff before quitting.");
+    }
+    return registerQuitDraft({ prepare: check, settle: check });
+  }, []);
+  useBrowserLeaveWarning(job !== null);
 
   function updateJob(next: Job | null) {
     currentJob.current = next;
@@ -177,6 +190,7 @@ export function SessionHandoff({
         generation: generation.current,
         canPresent,
         ...options,
+        instructions: options.instructions || (keptInstructions.current.get(id) ?? ""),
         initialInstructions: options.instructions,
         writerIndex: -1,
         continuationIndex: -1,
@@ -280,6 +294,7 @@ export function SessionHandoff({
     const pending: Job = { setup: owner, phase: "generating" };
     updateJob(pending);
     closeSetup();
+    keptInstructions.current.delete(owner.sessionId);
     announceForeground("Waiting for the conversation and queued messages before handoff.");
     void generateHandoff({
       sessionId: owner.sessionId,
@@ -306,10 +321,14 @@ export function SessionHandoff({
       (failure: unknown) => {
         updateJob(null);
         const detail = failure instanceof Error ? failure.message : "Cannot generate handoff.";
-        const message =
+        let message =
           failure instanceof HttpError && (failure.status === 400 || failure.status === 409)
             ? detail
             : `${detail} Handoff outcome is uncertain; generation may have continued without returning its prompt. Check the conversation before trying again.`;
+        if (owner.instructions.trim()) {
+          keptInstructions.current.set(owner.sessionId, owner.instructions);
+          message += " Your instructions are kept for the next /handoff.";
+        }
         if (sameOwner(owner)) toastForeground(message, "error");
         else toastForeground(`Handoff in session ${owner.sessionLabel()}: ${message}`, "error");
       },
@@ -374,7 +393,10 @@ export function SessionHandoff({
       <HandoffSetupDialog
         value={visibleSetup}
         initialInstructions={visibleSetup?.initialInstructions ?? ""}
-        onClose={closeSetup}
+        onClose={() => {
+          if (visibleSetup) keptInstructions.current.delete(visibleSetup.sessionId);
+          closeSetup();
+        }}
         onRetry={() => {
           if (visibleSetup) loadSetup(visibleSetup);
         }}

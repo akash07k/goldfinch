@@ -19,6 +19,7 @@ import {
   dismissReservation,
   releaseDecision,
   type Attempt,
+  type Phase,
 } from "./session-delete-attempt";
 import { announceForeground } from "../../feedback/foreground-announcement";
 import { toastForeground } from "../../feedback/foreground-toast";
@@ -34,18 +35,6 @@ import {
 
 export type DeletionTarget = SessionDeletionTarget & { label: string };
 const pendingShutdown = "Session shutdown is pending. You can dismiss without deleting.";
-type Phase =
-  | "acquiring"
-  | "confirm"
-  | "settling"
-  | "preparing"
-  | "checking"
-  | "shutdown"
-  | "deleting"
-  | "checking-cleanup"
-  | "cleaning"
-  | "canceling"
-  | "error";
 type Props = {
   target: DeletionTarget | null;
   canManage: boolean;
@@ -494,7 +483,13 @@ function SessionDeleteDialog({
           }}
         >
           <FieldGroup>
-            <FieldSet disabled={phase !== "confirm"}>
+            <FieldSet
+              disabled={phase !== "confirm"}
+              // Enter on a radio would otherwise submit the form and delete the session.
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.preventDefault();
+              }}
+            >
               <FieldLegend>Deletion method</FieldLegend>
               <Field orientation="horizontal">
                 <input

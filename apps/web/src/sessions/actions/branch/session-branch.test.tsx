@@ -398,8 +398,33 @@ it("offers only eligible fork messages and warns that attachments must be reatta
     (button) => button.textContent === "user: Text",
   );
   if (!item) throw new Error("Missing eligible fork target");
+  const input = document.querySelector<HTMLInputElement>("#fork-search")!;
+  const type = (value: string) =>
+    act(async () => {
+      Reflect.set(HTMLInputElement.prototype, "value", value, input);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  expect(document.querySelector('label[for="fork-search"]')?.textContent).toBe("Search messages");
+  vi.useFakeTimers();
+  try {
+    await type("ltr");
+    expect(
+      [...document.body.querySelectorAll("li button")].map((button) => button.textContent),
+    ).toEqual(["user: Later"]);
+    await act(async () => vi.advanceTimersByTimeAsync(500));
+    expect(announceForeground).toHaveBeenLastCalledWith("1 message found.");
+    await type("zzz");
+    await act(async () => vi.advanceTimersByTimeAsync(500));
+    expect(announceForeground).toHaveBeenLastCalledWith("No matching messages.");
+    await type("");
+  } finally {
+    vi.useRealTimers();
+  }
+  const restored = [...document.body.querySelectorAll("button")].find(
+    (button) => button.textContent === "user: Text",
+  )!;
   await act(async () => {
-    item.click();
+    restored.click();
     await Promise.resolve();
   });
   expect(createSessionBranch).toHaveBeenCalledWith({

@@ -245,6 +245,7 @@ it("pins directories by context menu without assigning session slots", async () 
     expect(directory.hasAttribute("aria-haspopup")).toBe(false);
     expect(announceForeground).toHaveBeenLastCalledWith(`${cwd} pinned.`);
     expect(actions).toEqual([{ kind: "directory", cwd, pinned: true }]);
+    expect(directory.textContent).toContain(`${cwd}) - pinned`);
     const pinned = document.getElementById(`pinned-${encodeURIComponent(cwd)}`);
     expect(pinned?.querySelectorAll('[role="treeitem"]')).toHaveLength(3);
     expect(pinned?.textContent).not.toContain("pinned 1");

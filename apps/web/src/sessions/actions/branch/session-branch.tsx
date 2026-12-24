@@ -1,7 +1,9 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
+import { fuzzyFilter } from "@earendil-works/pi-tui/dist/fuzzy.js";
 import type { OpenConversation, SessionBranch, SessionHistory } from "contracts";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
@@ -59,6 +61,8 @@ export function SessionBranch({
   const [picker, setPicker] = useState<Picker | null>(null);
   const [unsaved, setUnsaved] = useState<{ sessionFile: string; text: string }[]>([]);
   const [review, setReview] = useState<number>();
+  const [search, setSearch] = useState("");
+  const searched = useRef(false);
   const reviewTitle = useRef<HTMLHeadingElement>(null);
   const discarded = useRef(false);
   const pickerTitle = useRef<HTMLHeadingElement>(null);
@@ -189,6 +193,8 @@ export function SessionBranch({
     }
     const label = references.capture(id);
     const token = ++pickerToken.current;
+    setSearch("");
+    searched.current = false;
     setPicker({ sessionId: id, generation: startedAt, canPresent });
     announceForeground("Loading fork history.");
     void loadSessionHistory(id).then(
@@ -245,8 +251,30 @@ export function SessionBranch({
     picker && picker.sessionId === sessionId && picker.generation === generation.current
       ? picker
       : null;
+  const entryText = (entry: SessionHistory["entries"][number]) =>
+    entry.bookmark ? `[${entry.bookmark}] ${entry.label}` : entry.label;
   // Newest first.
-  const entries = currentPicker?.history?.entries.filter((entry) => entry.forkable).reverse() ?? [];
+  const forkable =
+    currentPicker?.history?.entries.filter((entry) => entry.forkable).reverse() ?? [];
+  const entries = search.trim() ? fuzzyFilter(forkable, search, entryText) : forkable;
+  const matchCount = entries.length;
+  const pickerOpen = currentPicker !== null;
+
+  useEffect(() => {
+    if (!pickerOpen || !searched.current) return;
+    const timer = window.setTimeout(() => {
+      const messages = `${matchCount} ${matchCount === 1 ? "message" : "messages"}`;
+      announceForeground(
+        !search.trim()
+          ? `Search cleared. ${messages}.`
+          : matchCount
+            ? `${messages} found.`
+            : "No matching messages.",
+      );
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [pickerOpen, search, matchCount]);
+
   return (
     <>
       {unsaved.map((item, index) => (
@@ -322,34 +350,46 @@ export function SessionBranch({
           {currentPicker && !currentPicker.history && !currentPicker.error && (
             <p>Loading history...</p>
           )}
-          {currentPicker?.history && !entries.length && <p>No user messages with text to fork.</p>}
+          {currentPicker?.history && !forkable.length && <p>No user messages with text to fork.</p>}
+          {forkable.length > 0 && (
+            <Field>
+              <FieldLabel htmlFor="fork-search">Search messages</FieldLabel>
+              <Input
+                id="fork-search"
+                type="search"
+                value={search}
+                onChange={(event) => {
+                  searched.current = true;
+                  setSearch(event.currentTarget.value);
+                }}
+              />
+            </Field>
+          )}
+          {forkable.length > 0 && !entries.length && <p>No matching messages.</p>}
           {currentPicker?.history && entries.length > 0 && (
             <ul className="max-h-[50vh] overflow-auto">
-              {entries.map((entry) => {
-                const text = entry.bookmark ? `[${entry.bookmark}] ${entry.label}` : entry.label;
-                return (
-                  <li key={entry.id}>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => {
-                        if (!currentPicker.history) return;
-                        const request: SessionBranch = {
-                          sessionId: currentPicker.sessionId,
-                          kind: "fork",
-                          targetId: entry.id,
-                          expectedLeafId: currentPicker.history.leafId,
-                        };
-                        const { generation: startedAt, canPresent } = currentPicker;
-                        closePicker();
-                        run(request, startedAt, canPresent);
-                      }}
-                    >
-                      {text}
-                    </Button>
-                  </li>
-                );
-              })}
+              {entries.map((entry) => (
+                <li key={entry.id}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      if (!currentPicker.history) return;
+                      const request: SessionBranch = {
+                        sessionId: currentPicker.sessionId,
+                        kind: "fork",
+                        targetId: entry.id,
+                        expectedLeafId: currentPicker.history.leafId,
+                      };
+                      const { generation: startedAt, canPresent } = currentPicker;
+                      closePicker();
+                      run(request, startedAt, canPresent);
+                    }}
+                  >
+                    {entryText(entry)}
+                  </Button>
+                </li>
+              ))}
             </ul>
           )}
           <DialogFooter>

@@ -160,6 +160,10 @@ export function KeyboardShortcuts({
             <li>Ctrl+P: pin or unpin the focused directory or session.</li>
             <li>F2 or Ctrl+Shift+U: rename the focused session.</li>
             <li>Delete: delete the focused session.</li>
+            <li>
+              Shift+F10 or Applications: open actions for the focused session or directory. In a
+              pinned session&apos;s menu, U moves the pin up and N moves it down.
+            </li>
             <li>Shift+Escape: stop active work.</li>
             <li>Ctrl+L: choose the session model.</li>
             <li>Alt+T: cycle the session thinking level.</li>
