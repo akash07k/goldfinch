@@ -37,7 +37,7 @@ export function UpdateSettings({
   function receiveCheck(result: Awaited<ReturnType<typeof checkUpdates>>, automatic: boolean) {
     if (result.status === "unsupported") {
       setUnsupported(true);
-      return "Self-updating requires a Velopack package.";
+      return "Self-updating requires the Velopack portable package.";
     }
     if (result.status !== "available") return "Goldfinch is up to date.";
     setUpdate({ version: result.version, notes: result.notes, downloaded: false });

@@ -2,6 +2,7 @@ import { validateConversationSelection, type ConversationSelection } from "contr
 import { randomId } from "../../platform/random-id";
 import { pauseDeletionDraft } from "../../sessions/recovery/deletion-draft";
 import type { createLocalDrafts } from "./local-drafts";
+import { errorText as messageText } from "../../error-text";
 
 type Store = ReturnType<typeof createLocalDrafts>;
 type Capture = ReturnType<Store["captureOwn"]>;
@@ -29,10 +30,6 @@ const pauseTimeout = 30_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function messageText(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
 }
 
 export function createDraftCoordinator(store: Store, owner: string, channel: BroadcastChannel) {

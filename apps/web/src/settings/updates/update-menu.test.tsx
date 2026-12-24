@@ -221,7 +221,7 @@ it("shows only desktop updates for the local backend without checking it separat
       "Settings",
     );
     expect(document.body.textContent).toContain(
-      "The local backend updates with the desktop application.",
+      "The Local backend updates with the desktop application.",
     );
     expect(fetchMock).not.toHaveBeenCalled();
   } finally {

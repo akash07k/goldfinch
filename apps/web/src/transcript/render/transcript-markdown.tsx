@@ -9,6 +9,7 @@ import {
   type UrlTransform,
 } from "streamdown";
 import { CopyableCodeBlock } from "@/components/ui/code-block";
+import { hasDesktop } from "../../platform/desktop-detection";
 
 type MarkdownNode = {
   type: string;
@@ -94,7 +95,9 @@ const components: Components = {
     href ? (
       <a href={href} target="_blank" rel="noopener noreferrer">
         {children}
-        <span className="sr-only"> (opens in a new tab)</span>
+        <span className="sr-only">
+          {hasDesktop() ? " (opens in the default application)" : " (opens in a new tab)"}
+        </span>
       </a>
     ) : (
       <span>{children}</span>

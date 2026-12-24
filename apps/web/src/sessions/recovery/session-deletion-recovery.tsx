@@ -19,9 +19,9 @@ import {
 import type { DeletionTarget } from "./session-delete";
 import {
   recoveryEndpoint,
-  recoveryError,
   type useSessionDeletionRecovery,
 } from "./session-deletion-recovery-store";
+import { errorText as recoveryError } from "../../error-text";
 
 export function SessionDeletionRecovery({
   recovery,

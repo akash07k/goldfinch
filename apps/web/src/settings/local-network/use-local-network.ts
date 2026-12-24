@@ -4,10 +4,7 @@ import { toastForeground } from "../../feedback/foreground-toast";
 import { announceForeground } from "../../feedback/foreground-announcement";
 import { captureRequestOwner } from "../../platform/http";
 import { loadLocalNetwork, saveLocalNetwork } from "./local-network-api";
-
-function detail(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
-}
+import { errorText as detail } from "../../error-text";
 
 export function useLocalNetwork(available: boolean) {
   const [result, setResult] = useState<{

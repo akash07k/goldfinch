@@ -8,10 +8,7 @@ import { createRemoteSoundPlayer, type RemoteSoundPlayer } from "./remote-sounds
 import { useDeferredErrorToast } from "./use-deferred-error-toast";
 import { sessionMessage } from "../sessions/session-names";
 import type { SessionReferences } from "../sessions/session-references";
-
-function detail(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
-}
+import { errorText as detail } from "../error-text";
 
 export function deliverRemoteFeedback(
   event: ClassifiedConversationFeedback,

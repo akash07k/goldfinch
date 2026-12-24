@@ -214,7 +214,7 @@ it("preserves picker, duplicate, removal, and focus behavior in Settings", async
     vi.mocked(announceForeground).mockClear();
     await act(async () => button("Add session storage folder").click());
     expect(announceForeground).toHaveBeenCalledExactlyOnceWith(
-      "Session storage folder added to the draft. Save settings to keep it.",
+      "Session storage folder added to the draft. Save session storage to keep it.",
     );
     expect(document.querySelector<HTMLTextAreaElement>("#session-roots")?.value).toBe(
       "C:\\sessions\nD:\\archive",
@@ -234,7 +234,7 @@ it("preserves picker, duplicate, removal, and focus behavior in Settings", async
     });
     expect(document.activeElement).toBe(button("Remove D:\\archive"));
     expect(announceForeground).toHaveBeenCalledWith(
-      "Session storage folder removed from the draft. Save settings to keep the change.",
+      "Session storage folder removed from the draft. Save session storage to keep the change.",
     );
     expect(document.querySelector<HTMLTextAreaElement>("#session-roots")?.value).toBe(
       "D:\\archive",

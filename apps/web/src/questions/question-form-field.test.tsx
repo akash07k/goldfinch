@@ -98,8 +98,9 @@ it("edits choices, numeric and boolean values, and explicit empty selections", a
       errors: { count: "Enter a number or choose another answer." },
     });
     const number = count.querySelector<HTMLInputElement>('input[type="number"]')!;
-    expect(number.getAttribute("aria-describedby")).toContain(count.querySelector("p")?.id);
-    // The error is read through the description, not also as a live alert.
+    expect(count.getAttribute("aria-describedby")).toBe(count.querySelector("p")?.id);
+    expect(number.getAttribute("aria-describedby")).toBeNull();
+    // No live alert: errors reach the user through aria-describedby.
     expect(count.querySelector('[role="alert"]')).toBeNull();
     await act(async () => change(number, "0"));
     const empty = [...fieldset("Tags").querySelectorAll("button")].find(
@@ -200,11 +201,12 @@ it("preserves choice labels, custom drafts, multiple selections, and comments", 
     expect(container.querySelector(`label[for="${radios[2]?.id}"]`)?.textContent).toBe(
       "Other (custom answer 3)",
     );
-    const described = radios[1]?.getAttribute("aria-describedby")?.split(" ") ?? [];
-    expect(described.map((id) => document.getElementById(id)?.textContent)).toEqual([
-      "Choose a theme",
-      "Bright",
-    ]);
+    const described = (element: Element | undefined) =>
+      (element?.getAttribute("aria-describedby")?.split(" ") ?? []).map(
+        (id) => document.getElementById(id)?.textContent,
+      );
+    expect(described(theme)).toEqual(["Choose a theme"]);
+    expect(described(radios[1])).toEqual(["Bright"]);
     await act(async () => radios[2]!.click());
     const custom = theme.querySelector<HTMLTextAreaElement>("textarea");
     if (!custom) throw new Error("Missing custom answer");

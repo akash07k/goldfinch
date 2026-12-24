@@ -115,7 +115,7 @@ it.each([false, true])(
       expect(input.value).toBe("copy this text");
       expect(document.activeElement).toBe(input);
       expect([input.selectionStart, input.selectionEnd]).toEqual([0, input.value.length]);
-      expect(document.body.textContent).toContain("could not copy automatically");
+      expect(document.body.textContent).toContain("Could not copy automatically");
       const close = [...document.querySelectorAll("button")].find(
         (button) => button.textContent === "Close",
       )!;

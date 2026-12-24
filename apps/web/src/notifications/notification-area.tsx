@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { isUnhandledEscape } from "../escape-key";
 import { announceForeground } from "../feedback/foreground-announcement";
 import type { Connection } from "../platform/foundation";
 import { sessionMessage, sessionNames, sessionReference } from "../sessions/session-names";
@@ -115,16 +116,7 @@ export function NotificationArea({
           id="notification-panel"
           aria-labelledby="notification-heading"
           onKeyDown={(event) => {
-            if (
-              event.key === "Escape" &&
-              !event.defaultPrevented &&
-              !event.altKey &&
-              !event.ctrlKey &&
-              !event.metaKey &&
-              !event.shiftKey &&
-              !event.nativeEvent.isComposing &&
-              event.nativeEvent.keyCode !== 229
-            ) {
+            if (!event.defaultPrevented && isUnhandledEscape(event.nativeEvent)) {
               event.preventDefault();
               event.stopPropagation();
               close();

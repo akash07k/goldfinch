@@ -15,12 +15,12 @@ import { SessionDeletionRecovery } from "./session-deletion-recovery";
 import { useSessionDeletionRecovery } from "./session-deletion-recovery-store";
 import {
   clearRecovery,
-  detail,
   dismissReservation,
   releaseDecision,
   type Attempt,
   type Phase,
 } from "./session-delete-attempt";
+import { errorText as detail } from "../../error-text";
 import { announceForeground } from "../../feedback/foreground-announcement";
 import { toastForeground } from "../../feedback/foreground-toast";
 import { isRemoteMode } from "../../platform/http";

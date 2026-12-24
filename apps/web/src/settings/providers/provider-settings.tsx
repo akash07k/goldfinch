@@ -79,7 +79,7 @@ export function ProviderSettings({
     <>
       <Field>
         <FieldLabel htmlFor="automatic-catalog-refresh">
-          Automatically refresh model catalogs
+          Automatically refresh provider catalogs
         </FieldLabel>
         <input
           id="automatic-catalog-refresh"

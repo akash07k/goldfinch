@@ -24,7 +24,7 @@ function button(name: string) {
   return found;
 }
 
-it("edits personal servers without a session and preserves a draft on close", async () => {
+it("edits global servers without a session and preserves a draft on close", async () => {
   vi.mocked(loadMcpConfig).mockResolvedValue({
     target: { scope: "global" },
     personalPath: "personal",

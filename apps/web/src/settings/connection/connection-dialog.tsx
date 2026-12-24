@@ -80,6 +80,7 @@ export function ConnectionDialog() {
   const [busy, setBusy] = useState(false);
   const [warning, setWarning] = useState<SwitchWarning>();
   const [discard, setDiscard] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [resetPending, setResetPending] = useState(false);
   const transition = useRef<Transition>(undefined);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -114,7 +115,7 @@ export function ConnectionDialog() {
     if (busy) announceForeground("Switching backend. Please wait.");
   }, [busy]);
   useLayoutEffect(() => {
-    if (warning || discard) {
+    if (warning || discard || removing) {
       cancel.current?.focus();
     } else if (editing) {
       nameInput.current?.focus();
@@ -122,8 +123,8 @@ export function ConnectionDialog() {
       selection.current?.focus();
     }
     wasEditing.current = Boolean(editing);
-    wasWarning.current = Boolean(warning || discard);
-  }, [warning, discard, editing]);
+    wasWarning.current = Boolean(warning || discard || removing);
+  }, [warning, discard, removing, editing]);
   useLayoutEffect(
     () => () => {
       transition.current?.cancel();
@@ -182,6 +183,7 @@ export function ConnectionDialog() {
     if (warning) return cancelSwitch();
     if (quitPaused) return;
     if (discard) return setDiscard(false);
+    if (removing) return setRemoving(false);
     if (dirty) return setDiscard(true);
     setEditing(undefined);
     setOpen(false);
@@ -236,6 +238,7 @@ export function ConnectionDialog() {
   }
 
   function remove() {
+    setRemoving(false);
     if (!settings) return;
     try {
       const saved = saveConnectionSettings(client, {
@@ -326,39 +329,47 @@ export function ConnectionDialog() {
             >
               {discard
                 ? "Discard connection changes?"
-                : warning
-                  ? "Switch backend?"
-                  : "Connections"}
+                : removing
+                  ? "Remove connection?"
+                  : warning
+                    ? "Switch backend?"
+                    : "Connections"}
             </DialogTitle>
             <DialogDescription id={descriptionId}>
               {discard
                 ? "Your unsaved connection changes will be lost."
-                : warning
-                  ? "Review what will be left behind before switching."
-                  : "Manage saved backends and select the one to use."}
+                : removing
+                  ? `${entry?.name} will be removed from your saved backends.`
+                  : warning
+                    ? "Review what will be left behind before switching."
+                    : "Manage saved backends and select the one to use."}
             </DialogDescription>
           </DialogHeader>
-          {discard ? (
+          {discard || removing ? (
             <DialogFooter>
               <Button
                 ref={cancel}
                 type="button"
                 aria-keyshortcuts="Alt+C"
                 aria-describedby={`${titleId} ${descriptionId}`}
-                onClick={() => setDiscard(false)}
+                onClick={() => {
+                  setDiscard(false);
+                  setRemoving(false);
+                }}
               >
-                Keep editing
+                {discard ? "Keep editing" : "Keep connection"}
               </Button>
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => {
+                  if (removing) return remove();
                   setDiscard(false);
                   setEditing(undefined);
                   setOpen(false);
                 }}
               >
-                Discard changes
+                {discard ? "Discard changes" : "Remove connection"}
               </Button>
             </DialogFooter>
           ) : warning ? (
@@ -369,7 +380,8 @@ export function ConnectionDialog() {
                 ))}
                 {warning.attachments.map((item) => (
                   <p key={`${item.cwd}:${item.sessionFile}`}>
-                    {item.count} unsent attachment(s) in {item.sessionFile}.
+                    {item.count} unsent {item.count === 1 ? "attachment" : "attachments"} in{" "}
+                    {item.sessionFile}.
                   </p>
                 ))}
               </div>
@@ -546,7 +558,7 @@ export function ConnectionDialog() {
                         type="button"
                         variant="outline"
                         disabled={busy || quitPaused || !entry}
-                        onClick={remove}
+                        onClick={() => setRemoving(true)}
                       >
                         Remove connection
                       </Button>

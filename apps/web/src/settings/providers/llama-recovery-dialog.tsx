@@ -65,7 +65,7 @@ function RecoveryContents() {
           }
         } catch {
           if (!stopped && request === generation.current) {
-            const message = "Cannot read llama.cpp recovery status. Retrying.";
+            const message = "Cannot read llama.cpp model status. Retrying.";
             setError(message);
             if (!reported) announceForeground(message);
             reported = true;
@@ -86,9 +86,9 @@ function RecoveryContents() {
     state?.status === "listing"
       ? "Checking router models."
       : state?.status === "loading"
-        ? "Loading model. Closing this dialog does not stop the server operation."
+        ? "Loading model. Closing this dialog does not stop the router operation."
         : state?.status === "unloading"
-          ? "Unloading model. Closing this dialog does not stop the server operation."
+          ? "Unloading model. Closing this dialog does not stop the router operation."
           : state?.status === "refreshing"
             ? (state.message ?? "Refreshing Pi's model catalog.")
             : state?.status === "searching"
@@ -96,7 +96,7 @@ function RecoveryContents() {
               : state?.status === "inspecting"
                 ? "Loading Hugging Face model details."
                 : state?.status === "downloading"
-                  ? "Downloading model. Closing this dialog does not stop the server operation."
+                  ? "Downloading model. Closing this dialog does not stop the router operation."
                   : state?.status === "restoring"
                     ? "Restoring previously loaded models."
                     : state?.message === "Hugging Face search complete." && state.searchResults
@@ -134,7 +134,7 @@ function RecoveryContents() {
         const message =
           failure instanceof HttpError && failure.code === "shutting-down"
             ? "Goldfinch is preparing to quit."
-            : "Cannot start recovery. Wait for any provider operation or check the router list.";
+            : "Cannot start the operation. Wait for any provider operation or check the router list.";
         setActionError(message);
         announceForeground(message);
       }
@@ -450,7 +450,7 @@ function RecoveryContents() {
       ) : null}
       <h3>Find models on Hugging Face</h3>
       <p>
-        Search uses credentials on the backend. For gated models, the llama.cpp server also needs
+        Search uses credentials on the backend. For gated models, the llama.cpp router also needs
         access and any required model approval.
       </p>
       <form

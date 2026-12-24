@@ -223,6 +223,18 @@ it.each(["enter", "ctrl-enter"] as const)(
   },
 );
 
+it("announces an empty send from the Follow-up button", async () => {
+  await render({ ...ready, idle: false });
+  await act(async () => {
+    Reflect.set(HTMLTextAreaElement.prototype, "value", "", editor());
+    editor().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(unavailable(button("Follow-up"))).toBe(false);
+  await act(async () => button("Follow-up").click());
+  expect(announceForeground).toHaveBeenLastCalledWith("Nothing to send.");
+  expect(sendConversation).not.toHaveBeenCalled();
+});
+
 it.each([true, false])("sends follow-up with the button (idle: %s)", async (idle) => {
   vi.mocked(sendConversation).mockResolvedValue();
   await render({ ...ready, idle });

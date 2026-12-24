@@ -116,9 +116,7 @@ export function SessionImport({
             throw new Error(`The conversation or draft changed. Check ${target.sessionFile}.`);
           if (!(await switchSession(target)))
             throw new Error(`Cannot open the import. Check ${target.sessionFile} before retrying.`);
-          announceForeground(
-            `Import selected from ${path}. Session startup may still be in progress.`,
-          );
+          announceForeground(`Imported ${path}. The session may still be starting.`);
         } finally {
           pending.current = false;
         }

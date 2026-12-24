@@ -238,6 +238,11 @@ function App() {
             );
           } else if (event.sessionId === feed.sessionId())
             toastForeground(event.message, event.level);
+          else if (event.level === "warning")
+            toastForeground(
+              `${event.message} Session: ${sessionReferences.capture(event.sessionId)()}`,
+              "warning",
+            );
         }
         announcements.receive(event);
         if (!valid && event.type !== "conversation-state") return;

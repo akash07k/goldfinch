@@ -7,7 +7,6 @@ export function ComposerActions({
   available,
   sending,
   attachmentsBusy,
-  hasContent,
   session,
   connected,
   stopping,
@@ -19,7 +18,6 @@ export function ComposerActions({
   available: boolean;
   sending: boolean;
   attachmentsBusy: boolean;
-  hasContent: boolean;
   session: ConversationState["session"];
   connected: boolean;
   stopping: boolean;
@@ -28,7 +26,7 @@ export function ComposerActions({
   busySend: ComposerBusySend;
   send: (mode?: "steer" | "followUp") => Promise<void>;
 }) {
-  const disabled = !available || sending || stopping || attachmentsBusy || !hasContent;
+  const disabled = !available || sending || stopping || attachmentsBusy;
   const sendShortcut =
     available && !sending && !attachmentsBusy && !stopping
       ? sendKey === "enter"

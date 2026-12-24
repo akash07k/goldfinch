@@ -12,6 +12,7 @@ import { chooseWorkingDirectory } from "../../platform/platform";
 import { isQuitDraftPaused, registerQuitDraft } from "../../platform/quit-draft";
 import { loadPiSetting, savePiSetting } from "./pi-settings-api";
 import { formatPiSetting, parsePiSetting } from "./pi-settings-draft";
+import { sameTarget } from "../same-target";
 import { useLatestRead } from "../use-latest-read";
 
 type Target = PiSettingsRequest["target"];
@@ -21,16 +22,6 @@ type Confirmation = "close" | "reload" | "clear";
 function draftFor(state: PiSettingsState) {
   const saved = state.target.scope === "global" ? state.global : state.project;
   return formatPiSetting(saved?.present ? saved.value : state.effective?.value);
-}
-
-function sameTarget(left: Target, right: Target) {
-  if (left.scope !== right.scope || left.project?.kind !== right.project?.kind) return false;
-  if (!left.project || !right.project) return !left.project && !right.project;
-  return left.project.kind === "selected" && right.project.kind === "selected"
-    ? left.project.sessionId === right.project.sessionId
-    : left.project.kind === "folder" &&
-        right.project.kind === "folder" &&
-        left.project.cwd === right.project.cwd;
 }
 
 export function usePiSettings(sessionId: string | undefined, available: boolean) {

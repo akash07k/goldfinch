@@ -1,5 +1,6 @@
 import { isForeground } from "./foreground-announcement";
 import { toastForeground } from "./foreground-toast";
+import { errorText as detail } from "../error-text";
 
 type Offer = {
   connection: string;
@@ -48,9 +49,6 @@ export function connectFeedback(
   let closed = false;
   let orphanDisconnect = false;
   let checkTimer: ReturnType<typeof setTimeout> | undefined;
-  function detail(error: unknown) {
-    return error instanceof Error ? error.message : String(error);
-  }
   function checkConnection(connection: string) {
     checkTimer = setTimeout(() => {
       checkTimer = undefined;

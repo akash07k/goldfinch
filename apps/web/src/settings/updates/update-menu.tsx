@@ -121,7 +121,7 @@ export function UpdateMenu({
             </DialogTitle>
             <DialogDescription>
               Check and install updates to the desktop application.
-              {localBackend && " The local backend updates with the desktop application."}
+              {localBackend && " The Local backend updates with the desktop application."}
             </DialogDescription>
           </DialogHeader>
           {content}

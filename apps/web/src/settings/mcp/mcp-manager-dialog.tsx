@@ -146,7 +146,7 @@ export function McpManagerDialog({
               servers may appear in Pi's status but are not editable as file entries here.
             </p>
             <p>
-              The personal file and any relevant trusted-project file are checked for changes before
+              The global file and any relevant trusted-project file are checked for changes before
               replacement. An external change between that check and replacement can still be
               overwritten.
             </p>
@@ -181,7 +181,7 @@ export function McpManagerDialog({
                       editor.selectMode(value);
                   }}
                 >
-                  <option value="global">Personal</option>
+                  <option value="global">Global</option>
                   <option value="selected" disabled={!sessionId}>
                     Selected conversation project
                   </option>
@@ -220,7 +220,7 @@ export function McpManagerDialog({
             </FieldGroup>
             {state && (
               <>
-                <p>Personal file: {state.personalPath}</p>
+                <p>Global file: {state.personalPath}</p>
                 {state.projectPath && <p>Project file: {state.projectPath}</p>}
                 {state.projectPath && (
                   <p>
@@ -230,8 +230,7 @@ export function McpManagerDialog({
                 )}
                 {projectBlocked && <p>Trust this project before editing its MCP configuration.</p>}
                 <h3>
-                  Servers in {editor.target.scope === "global" ? "personal" : "project"}{" "}
-                  configuration
+                  Servers in {editor.target.scope === "global" ? "global" : "project"} configuration
                 </h3>
                 {editor.serverNames.length ? (
                   <ul>
@@ -279,7 +278,7 @@ export function McpManagerDialog({
                         openEditor(event.currentTarget, () => editor.add("override"))
                       }
                     >
-                      Add personal server override
+                      Add global server override
                     </Button>
                   )}
                 </div>

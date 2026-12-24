@@ -64,7 +64,7 @@ export function LocalNetworkSettings({
       <h2 id="local-network-heading" ref={heading} tabIndex={-1}>
         Local network access
       </h2>
-      <p>
+      <p id="local-network-warning">
         Anyone who can reach this backend can access its data and execute tools. Access is
         unauthenticated, and plain HTTP does not protect its traffic.
       </p>
@@ -94,7 +94,11 @@ export function LocalNetworkSettings({
       {status?.active && status.urls.length === 0 && <p>No network address is available.</p>}
       {status?.urls.map((url, index) => (
         <Field key={url}>
-          <FieldLabel htmlFor={`local-network-url-${index}`}>Connection URL</FieldLabel>
+          <FieldLabel htmlFor={`local-network-url-${index}`}>
+            {status.urls.length > 1
+              ? `Connection URL ${index + 1} of ${status.urls.length}`
+              : "Connection URL"}
+          </FieldLabel>
           <Input id={`local-network-url-${index}`} value={url} readOnly />
         </Field>
       ))}
@@ -136,6 +140,7 @@ export function LocalNetworkSettings({
         <Button
           key="enable"
           type="button"
+          aria-describedby="local-network-warning"
           disabled={unavailable || !valid}
           onClick={(event) => change({ enabled: true, port: number }, event.currentTarget)}
         >

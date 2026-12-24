@@ -158,7 +158,7 @@ export function BackendUpdateControls({
         onAvailable?.(result.status === "available");
         setMessage(
           result.status === "none"
-            ? "No newer matching backend package was found in the most recent 100 GitHub releases."
+            ? "No newer matching backend package was found."
             : `Backend version ${result.version} is available.`,
         );
         if (automatic && result.status === "available")

@@ -30,6 +30,18 @@ it.each([true, false])("renders Markdown safely with streaming=%s", (streaming) 
   expect(link?.getAttribute("target")).toBe("_blank");
 });
 
+it("names the desktop link destination", () => {
+  window.__TAURI__ = { core: { invoke: vi.fn() } };
+  try {
+    const html = renderToStaticMarkup(
+      <TranscriptMarkdown text="[good](https://example.com)" streaming={false} />,
+    );
+    expect(html).toContain("(opens in the default application)");
+  } finally {
+    delete window.__TAURI__;
+  }
+});
+
 it.each([
   ["nested", ["H3", "H4", "H5", "H6", "H6", "H6"]],
   ["authored", ["H1", "H2", "H3", "H4", "H5", "H6"]],

@@ -80,14 +80,14 @@ export function PackageManagerDialog({
               {confirm.action === "update" ? (
                 <>
                   <p id={warningId}>
-                    Pi updates all eligible personal and trusted-project packages below, not only
-                    the selected scope. Local sources and pinned npm versions are skipped.
+                    Pi updates all eligible global and trusted-project packages below, not only the
+                    selected scope. Local sources and pinned npm versions are skipped.
                   </p>
                   {inspection?.packages.length ? (
                     <ul>
                       {inspection.packages.map((item, index) => (
                         <li key={`${item.scope}-${item.source}-${index}`}>
-                          {item.scope === "user" ? "Personal" : "Project"}: {item.source}
+                          {item.scope === "user" ? "Global" : "Project"}: {item.source}
                         </li>
                       ))}
                     </ul>
@@ -162,7 +162,7 @@ export function PackageManagerDialog({
                       manager.selectMode(value);
                   }}
                 >
-                  <option value="global">Personal</option>
+                  <option value="global">Global</option>
                   <option value="selected" disabled={!sessionId}>
                     Selected conversation project
                   </option>
@@ -242,7 +242,7 @@ export function PackageManagerDialog({
                     {inspection.packages.map((item, index) => (
                       <li key={`${item.scope}-${item.source}-${index}`}>
                         <p>
-                          {item.scope === "user" ? "Personal" : "Project"}: {item.source}
+                          {item.scope === "user" ? "Global" : "Project"}: {item.source}
                         </p>
                         <p>
                           {item.installedPath

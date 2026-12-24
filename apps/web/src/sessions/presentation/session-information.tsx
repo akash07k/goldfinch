@@ -54,6 +54,7 @@ export function SessionInformation({
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
       return (async () => {
         if (control === "changelog") {
+          announceForeground("Loading release notes.");
           const entries = releases(await loadPiChangelog(id));
           if (!canPresent() || modalOpen()) throw new Error("The conversation or draft changed.");
           setVersion(0);

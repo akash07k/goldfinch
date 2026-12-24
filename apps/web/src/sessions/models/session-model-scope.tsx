@@ -192,6 +192,7 @@ export function SessionModelScope({
               <FieldLabel htmlFor="scope-search">Search models</FieldLabel>
               <Input
                 id="scope-search"
+                type="search"
                 value={search}
                 onChange={(event) => {
                   searched.current = true;

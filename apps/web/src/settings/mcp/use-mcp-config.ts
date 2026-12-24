@@ -5,6 +5,7 @@ import { toastForeground } from "../../feedback/foreground-toast";
 import { captureRequestOwner, HttpError } from "../../platform/http";
 import { chooseWorkingDirectory } from "../../platform/platform";
 import { isQuitDraftPaused, registerQuitDraft } from "../../platform/quit-draft";
+import { sameTarget } from "../same-target";
 import { useLatestRead } from "../use-latest-read";
 import { loadMcpConfig, saveMcpConfig } from "./mcp-api";
 import { newMcpServerDraft, parseMcpServerDraft } from "./mcp-server-draft";
@@ -18,16 +19,6 @@ function servers(state: McpConfigState): Record<string, unknown> {
   const config = state.target.scope === "global" ? state.personal : state.project;
   const value = config?.mcpServers;
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
-}
-
-function sameTarget(left: Target, right: Target) {
-  if (left.scope !== right.scope || left.project?.kind !== right.project?.kind) return false;
-  if (!left.project || !right.project) return !left.project && !right.project;
-  return left.project.kind === "selected" && right.project.kind === "selected"
-    ? left.project.sessionId === right.project.sessionId
-    : left.project.kind === "folder" &&
-        right.project.kind === "folder" &&
-        left.project.cwd === right.project.cwd;
 }
 
 export function useMcpConfig(sessionId: string | undefined, available: boolean) {
@@ -85,8 +76,14 @@ export function useMcpConfig(sessionId: string | undefined, available: boolean) 
     toastForeground(message, "error");
   }
 
+  function quitting() {
+    if (!isQuitDraftPaused()) return false;
+    announceForeground("Quit is in progress.");
+    return true;
+  }
+
   async function load(next: Target, message?: string) {
-    if (pending.current || !available || isQuitDraftPaused()) return;
+    if (pending.current || !available || quitting()) return;
     const operation = start();
     const ownerIsCurrent = captureRequestOwner();
     const active = () =>
@@ -157,7 +154,7 @@ export function useMcpConfig(sessionId: string | undefined, available: boolean) 
 
   async function chooseFolder(backendFolder?: string) {
     if (dirty || needsReload || pending.current || isReading() || sessionBusy || !available) return;
-    if (isQuitDraftPaused()) return;
+    if (quitting()) return;
     pending.current = true;
     setBusy(true);
     const ownerIsCurrent = captureRequestOwner();
@@ -193,7 +190,7 @@ export function useMcpConfig(sessionId: string | undefined, available: boolean) 
       !stateOwner()
     )
       return;
-    if (isQuitDraftPaused()) return;
+    if (quitting()) return;
     let request: McpConfigRequest;
     const invalidName = !draft.name.trim()
       ? "Enter a server name."

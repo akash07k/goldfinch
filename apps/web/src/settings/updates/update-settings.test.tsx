@@ -158,11 +158,13 @@ it("explains unsupported updates without showing an automatic error", async () =
   try {
     await act(async () => root.render(<UpdateSettings available autoCheck />));
     await vi.waitFor(() =>
-      expect(container.textContent).toContain("Self-updating requires a Velopack package."),
+      expect(container.textContent).toContain(
+        "Self-updating requires the Velopack portable package.",
+      ),
     );
     expect(button(container, "Check for updates").getAttribute("aria-disabled")).toBe("true");
     expect(description(button(container, "Install and restart"))).toBe(
-      "Self-updating requires a Velopack package.",
+      "Self-updating requires the Velopack portable package.",
     );
     await act(async () => button(container, "Check for updates").click());
     expect(checkUpdates).toHaveBeenCalledOnce();

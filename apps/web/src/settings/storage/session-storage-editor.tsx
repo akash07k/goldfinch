@@ -51,7 +51,9 @@ export function SessionStorageEditor({
         return;
       }
       onChange([...folders, selected].join("\n"));
-      announceForeground("Session storage folder added to the draft. Save settings to keep it.");
+      announceForeground(
+        "Session storage folder added to the draft. Save session storage to keep it.",
+      );
     } catch (error) {
       const message =
         error instanceof Error
@@ -114,7 +116,7 @@ export function SessionStorageEditor({
                   onChange(folders.filter((_, position) => position !== index).join("\n"));
                   setPickerError("");
                   announceForeground(
-                    "Session storage folder removed from the draft. Save settings to keep the change.",
+                    "Session storage folder removed from the draft. Save session storage to keep the change.",
                   );
                 }}
               >

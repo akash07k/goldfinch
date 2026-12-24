@@ -11,12 +11,14 @@ export function RemoteDraftDelete({
   owner,
   selection,
   index,
+  folder,
   onSelect,
 }: {
   coordinator: Coordinator;
   owner: string;
   selection: ConversationSelection;
   index: number;
+  folder: string;
   onSelect: (target: RemoteDraft, button: HTMLButtonElement) => void;
 }) {
   const [attempt, setAttempt] = useState(0);
@@ -52,7 +54,7 @@ export function RemoteDraftDelete({
         ref={deleteButton}
         type="button"
         variant="outline"
-        aria-label={`Delete saved draft ${index + 1} for ${selection.sessionFile}`}
+        aria-label={`Delete saved draft ${index + 1} in ${folder}`}
         disabled={!current || !("target" in current)}
         onClick={select}
       >

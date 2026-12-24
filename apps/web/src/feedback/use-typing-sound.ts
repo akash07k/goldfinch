@@ -1,3 +1,4 @@
+import { errorText } from "../error-text";
 import { useEffect, useLayoutEffect, useRef } from "react";
 const maximum = 18_446_744_073_709_551_615n;
 let sequence = 0n;
@@ -6,10 +7,6 @@ function nextSequence() {
   if (sequence === maximum) throw new Error("Generation sound sequence exhausted.");
   sequence += 1n;
   return sequence.toString();
-}
-
-function errorText(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
 }
 
 export function useTypingSound(

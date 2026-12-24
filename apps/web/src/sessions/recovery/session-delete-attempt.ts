@@ -3,6 +3,7 @@ import { dismissSessionDeletion } from "../navigation/session-discovery";
 import { toastForeground } from "../../feedback/foreground-toast";
 import type { pauseDeletionDraft } from "./deletion-draft";
 import type { DeletionTarget } from "./session-delete";
+import { errorText } from "../../error-text";
 
 export type Phase =
   | "acquiring"
@@ -35,10 +36,6 @@ export type Attempt = {
   recoverySaved?: boolean;
 };
 
-export function detail(failure: unknown) {
-  return failure instanceof Error ? failure.message : String(failure);
-}
-
 export function releaseDecision(attempt: Attempt) {
   return (attempt.release ??= attempt.decision.then((id) => endDeletionDecision(id)));
 }
@@ -57,6 +54,6 @@ export function clearRecovery(attempt: Attempt, clear: (token: string) => void) 
     clear(attempt.token);
     attempt.recoverySaved = false;
   } catch (failure) {
-    toastForeground(`Cannot remove the deletion recovery record: ${detail(failure)}`, "error");
+    toastForeground(`Cannot remove the deletion recovery record: ${errorText(failure)}`, "error");
   }
 }

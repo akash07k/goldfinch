@@ -557,7 +557,6 @@ export function ConversationDraft({
         available={Boolean(available)}
         sending={sending}
         attachmentsBusy={attachments.busy}
-        hasContent={Boolean(text.trim() || attachments.items.length)}
         session={session}
         connected={connected}
         stopping={stopping}

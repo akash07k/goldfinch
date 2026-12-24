@@ -256,15 +256,16 @@ it("revalidates changes made while skip confirmation is open", async () => {
       .split(" ")
       .map((id) => document.getElementById(id)?.textContent);
     expect(descriptions).toContain("Remove the comment or provide an answer.");
-    expect(descriptions).toContain("Choose");
+    // The question is read once on the group rather than repeated on each control.
+    expect(descriptions).not.toContain("Choose");
     const answer = [...container.querySelectorAll("textarea")].find(
       (field) => field.labels?.[0]?.textContent === "Answer",
     );
     if (!answer) throw new Error("Missing answer");
-    const answerContext = (answer.getAttribute("aria-describedby") ?? "")
+    const groupContext = (answer.closest("fieldset")?.getAttribute("aria-describedby") ?? "")
       .split(" ")
       .map((id) => document.getElementById(id)?.textContent);
-    expect(answerContext).toContain("Choose");
+    expect(groupContext).toContain("Choose");
     await act(async () => {
       Reflect.set(HTMLTextAreaElement.prototype, "value", "An answer", answer);
       answer.dispatchEvent(new Event("input", { bubbles: true }));

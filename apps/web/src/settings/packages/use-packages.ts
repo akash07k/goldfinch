@@ -6,20 +6,13 @@ import { useDeferredErrorToast } from "../../feedback/use-deferred-error-toast";
 import { captureRequestOwner, HttpError } from "../../platform/http";
 import { chooseWorkingDirectory } from "../../platform/platform";
 import { isQuitDraftPaused } from "../../platform/quit-draft";
+import { sameTarget } from "../same-target";
 import { useLatestRead } from "../use-latest-read";
 import { inspectPackages, readPackageOperation, startPackageOperation } from "./package-api";
 
 type Target = PackageManagerRequest["target"];
 type Mode = "global" | "selected" | "folder";
 type Confirmation = { action: "update" } | { action: "remove"; source: string };
-
-function sameTarget(a: Target, b: Target) {
-  if (a.scope !== b.scope || a.project?.kind !== b.project?.kind) return false;
-  if (!a.project || !b.project) return !a.project && !b.project;
-  return a.project.kind === "selected" && b.project.kind === "selected"
-    ? a.project.sessionId === b.project.sessionId
-    : a.project.kind === "folder" && b.project.kind === "folder" && a.project.cwd === b.project.cwd;
-}
 
 export function usePackages(sessionId: string | undefined, available: boolean) {
   const [open, setOpen] = useState(false);
@@ -127,8 +120,14 @@ export function usePackages(sessionId: string | undefined, available: boolean) {
     toastForeground(message, "error");
   }
 
+  function quitting() {
+    if (!isQuitDraftPaused()) return false;
+    announceForeground("Quit is in progress.");
+    return true;
+  }
+
   async function load(next: Target, clearUncertainty = false) {
-    if (pending.current || !available || isQuitDraftPaused()) return;
+    if (pending.current || !available || quitting()) return;
     const read = start();
     const ownerIsCurrent = captureRequestOwner();
     const active = () =>
@@ -177,7 +176,7 @@ export function usePackages(sessionId: string | undefined, available: boolean) {
   }
 
   async function chooseFolder(backendFolder?: string) {
-    if (locked || pending.current || isQuitDraftPaused()) return;
+    if (locked || pending.current || quitting()) return;
     pending.current = true;
     setBusy(true);
     const ownerIsCurrent = captureRequestOwner();
@@ -201,7 +200,7 @@ export function usePackages(sessionId: string | undefined, available: boolean) {
   }
 
   async function mutate(action: "install" | "remove" | "update", input?: string) {
-    if (!inspection || locked || pending.current || isQuitDraftPaused()) return;
+    if (!inspection || locked || pending.current || quitting()) return;
     const request =
       action === "update"
         ? { action, target: inspection.target, revision: inspection.revision }

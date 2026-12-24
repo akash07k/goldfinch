@@ -101,16 +101,12 @@ export function ProviderEditorProvider({
         } catch {
           throw new Error("Headers must be a JSON object with string values.");
         }
-        if (
-          !value ||
-          typeof value !== "object" ||
-          Array.isArray(value) ||
-          Object.values(value).some((item) => typeof item !== "string")
-        )
+        if (!value || typeof value !== "object" || Array.isArray(value))
           throw new Error("Headers must be a JSON object with string values.");
         const entries: [string, string][] = [];
         for (const [key, item] of Object.entries(value)) {
-          if (typeof item !== "string") throw new Error("Headers must contain string values.");
+          if (typeof item !== "string")
+            throw new Error("Headers must be a JSON object with string values.");
           entries.push([key, item]);
         }
         fields.headers = Object.fromEntries(entries);

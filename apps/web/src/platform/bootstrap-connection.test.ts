@@ -28,7 +28,7 @@ it.each(["{", "null"])(
     // @ts-expect-error The native bootstrap is an independent script.
     await import("../../../desktop/src-tauri/bootstrap/startup.js");
     const retry = document.getElementById("retry") as HTMLButtonElement;
-    expect(retry.textContent).toBe("Use local backend instead");
+    expect(retry.textContent).toBe("Use Local backend instead");
     expect(invoke).not.toHaveBeenCalledWith("bootstrap_initialize", expect.anything());
     expect(notify).toHaveBeenCalled();
     retry.click();

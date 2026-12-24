@@ -79,7 +79,7 @@ it("confirms the selected model, supports Cancel and Escape, and announces unloa
       modelId: "fixture",
     });
     expect(announceForeground).toHaveBeenCalledWith(
-      "Unloading model. Closing this dialog does not stop the server operation.",
+      "Unloading model. Closing this dialog does not stop the router operation.",
     );
     expect(document.activeElement).toBe(opener);
     expect(document.body.textContent).toContain("check the router before retrying");

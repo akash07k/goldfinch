@@ -197,6 +197,18 @@ it("retains a background provider warning and presents its error when focus retu
     );
     await act(async () => document.dispatchEvent(new Event("visibilitychange")));
     expect(toastForeground).toHaveBeenCalledTimes(2);
+    await act(async () =>
+      receive({
+        type: "conversation-notice",
+        sessionId: "other",
+        level: "warning",
+        message: "Automatic provider catalog refresh failed.",
+      }),
+    );
+    expect(toastForeground).toHaveBeenLastCalledWith(
+      "Automatic provider catalog refresh failed. Session: Renamed",
+      "warning",
+    );
   } finally {
     await act(async () => root.unmount());
     container.remove();

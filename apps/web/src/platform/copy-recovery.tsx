@@ -52,8 +52,8 @@ export function CopyRecovery() {
         <DialogHeader>
           <DialogTitle>Copy text manually</DialogTitle>
           <DialogDescription>
-            This browser could not copy automatically. The text is selected; press Ctrl+C (Command+C
-            on macOS) to copy it.
+            Could not copy automatically. The text is selected; press Ctrl+C (Command+C on macOS) to
+            copy it.
           </DialogDescription>
         </DialogHeader>
         <Field>

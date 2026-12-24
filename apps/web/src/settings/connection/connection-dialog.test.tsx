@@ -188,7 +188,7 @@ it("warns about unsaved drafts and attachments and permits canceling the switch"
     await change("connection-selection", "https://home.example");
     await click("Switch");
     expect(document.body.textContent).toContain("Draft not saved: Disk unavailable");
-    expect(document.body.textContent).toContain("1 unsent attachment(s)");
+    expect(document.body.textContent).toContain("1 unsent attachment in session.");
     expect(document.activeElement).toBe(button("Cancel"));
     const described = button("Cancel")
       .getAttribute("aria-describedby")
@@ -197,7 +197,7 @@ it("warns about unsaved drafts and attachments and permits canceling the switch"
       .join(" ");
     expect(described).toContain("Switch backend?");
     expect(described).toContain("Draft not saved: Disk unavailable");
-    expect(described).toContain("1 unsent attachment(s)");
+    expect(described).toContain("1 unsent attachment in session.");
     await escape();
     expect(document.body.textContent).not.toContain("Switch backend?");
     expect(document.activeElement).toBe(document.querySelector("#connection-selection"));
@@ -276,6 +276,8 @@ it("edits and removes a saved connection without changing the active backend", a
     await change("connection-name", "Home server");
     await click("Save connection");
     expect(localStorage.getItem("goldfinch.desktop.connection")).toContain("Home server");
+    await click("Remove connection");
+    expect(document.body.textContent).toContain("Home server will be removed");
     await click("Remove connection");
     expect(JSON.parse(localStorage.getItem("goldfinch.desktop.connection")!)).toEqual({
       mode: "local",

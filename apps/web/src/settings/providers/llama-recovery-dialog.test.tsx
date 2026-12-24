@@ -99,7 +99,7 @@ it("offers recovery from startup, preserves the active load across dismissal, an
     await act(async () => button("Load selected model").click());
     expect(sendLlamaRecovery).toHaveBeenLastCalledWith({ type: "load", modelId: "fixture" });
     expect(announceForeground).toHaveBeenCalledWith(
-      "Loading model. Closing this dialog does not stop the server operation.",
+      "Loading model. Closing this dialog does not stop the router operation.",
     );
     const dialog = document.querySelector('[role="dialog"]');
     if (!dialog) throw new Error("Missing recovery dialog");
@@ -251,7 +251,7 @@ it("keeps a failed action's message after later status checks", async () => {
     await act(async () => button("Manage llama.cpp models").click());
     await act(async () => button("Check router models").click());
     await act(async () => vi.advanceTimersByTimeAsync(1100));
-    expect(document.body.textContent).toContain("Cannot start recovery.");
+    expect(document.body.textContent).toContain("Cannot start the operation.");
   } finally {
     await act(async () => root.unmount());
     container.remove();

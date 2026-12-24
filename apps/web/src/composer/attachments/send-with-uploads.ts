@@ -2,6 +2,7 @@ import type { Attachment, PromptConversation } from "contracts";
 import { sendConversation } from "../../conversation/conversation";
 import { captureRequestOwner, HttpError, postJson, requestJson } from "../../platform/http";
 import { randomId } from "../../platform/random-id";
+import { errorText as message } from "../../error-text";
 
 export type ComposerAttachment = Attachment | { type: "upload"; file: File };
 type Upload = { id: string; name: string };
@@ -16,10 +17,6 @@ export function sendWasRejected(failure: unknown) {
       ((failure.status === 409 && failure.code === "prompt-rejected") ||
         (failure.status === 400 && failure.code === "invalid-request")))
   );
-}
-
-function message(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function keptUploads(uploads: Upload[]) {

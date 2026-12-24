@@ -44,7 +44,8 @@ export function QuestionFormFieldControl({
   const strict = field.validation?.strict === true;
   const descriptionId = field.description ? `${id}-description` : undefined;
   const errorId = error ? `${id}-error` : undefined;
-  const describedBy = [contextId, descriptionId, errorId].filter(Boolean).join(" ") || undefined;
+  // The question and field description are read once, on the group, not on every control.
+  const groupDescribedBy = [contextId, descriptionId].filter(Boolean).join(" ") || undefined;
   const customText = draft.customText ?? (answer?.kind === "custom" ? answer.text : "");
   const setAnswer = (next: QuestionFormAnswer) =>
     onChange({
@@ -62,7 +63,7 @@ export function QuestionFormFieldControl({
         id={`${id}-custom`}
         value={customText}
         disabled={disabled}
-        aria-describedby={describedBy}
+        aria-describedby={errorId}
         aria-invalid={Boolean(error)}
         onChange={(event) => {
           const text = event.currentTarget.value;
@@ -84,7 +85,7 @@ export function QuestionFormFieldControl({
         name={id}
         checked={customSelected}
         disabled={disabled}
-        aria-describedby={describedBy}
+        aria-describedby={errorId}
         aria-invalid={Boolean(error)}
         onChange={selectCustom}
       />
@@ -93,7 +94,7 @@ export function QuestionFormFieldControl({
   );
 
   return (
-    <FieldSet aria-describedby={describedBy}>
+    <FieldSet aria-describedby={groupDescribedBy}>
       <FieldLegend>
         {title}
         {field.validation?.required ? " (Required)" : ""}
@@ -111,7 +112,7 @@ export function QuestionFormFieldControl({
                 answer?.kind === "value" && typeof answer.value === "string" ? answer.value : ""
               }
               disabled={disabled}
-              aria-describedby={describedBy}
+              aria-describedby={errorId}
               aria-invalid={Boolean(error)}
               onChange={(event) => setAnswer({ kind: "value", value: event.currentTarget.value })}
             />
@@ -119,7 +120,6 @@ export function QuestionFormFieldControl({
               type="button"
               variant="outline"
               disabled={disabled}
-              aria-describedby={describedBy}
               onClick={() => {
                 setAnswer({ kind: "value", value: "" });
                 announceForeground("Empty value selected.");
@@ -142,7 +142,7 @@ export function QuestionFormFieldControl({
                     checked={answer?.kind === "selected" && answer.value === option.value}
                     disabled={disabled}
                     aria-describedby={
-                      [describedBy, option.description ? `${optionId}-description` : undefined]
+                      [errorId, option.description ? `${optionId}-description` : undefined]
                         .filter(Boolean)
                         .join(" ") || undefined
                     }
@@ -177,7 +177,7 @@ export function QuestionFormFieldControl({
                   name={id}
                   checked={answer?.kind === "value" && answer.value === value}
                   disabled={disabled}
-                  aria-describedby={describedBy}
+                  aria-describedby={errorId}
                   aria-invalid={Boolean(error)}
                   onChange={() => setAnswer({ kind: "value", value })}
                 />
@@ -200,7 +200,7 @@ export function QuestionFormFieldControl({
                   (answer?.kind === "value" && typeof answer.value === "number")
                 }
                 disabled={disabled}
-                aria-describedby={describedBy}
+                aria-describedby={errorId}
                 aria-invalid={Boolean(error)}
                 onChange={() =>
                   onChange({
@@ -232,7 +232,7 @@ export function QuestionFormFieldControl({
                     : "")
                 }
                 disabled={disabled}
-                aria-describedby={describedBy}
+                aria-describedby={errorId}
                 aria-invalid={Boolean(error)}
                 onChange={(event) => {
                   const text = event.currentTarget.value;
@@ -269,7 +269,7 @@ export function QuestionFormFieldControl({
                     disabled={disabled}
                     aria-describedby={
                       [
-                        describedBy,
+                        errorId,
                         "description" in option && option.description
                           ? `${optionId}-description`
                           : undefined,
@@ -308,7 +308,6 @@ export function QuestionFormFieldControl({
               type="button"
               variant="outline"
               disabled={disabled}
-              aria-describedby={describedBy}
               onClick={() => {
                 setAnswer({
                   kind: "multi",
@@ -329,7 +328,7 @@ export function QuestionFormFieldControl({
                   id={`${id}-multi-custom`}
                   value={answer?.kind === "multi" ? (answer.custom ?? "") : ""}
                   disabled={disabled}
-                  aria-describedby={describedBy}
+                  aria-describedby={errorId}
                   aria-invalid={Boolean(error)}
                   onChange={(event) =>
                     setAnswer({
@@ -350,7 +349,7 @@ export function QuestionFormFieldControl({
               id={`${id}-comment`}
               value={draft.comment ?? ""}
               disabled={disabled}
-              aria-describedby={describedBy}
+              aria-describedby={errorId}
               aria-invalid={Boolean(error)}
               onChange={(event) => onChange({ ...draft, comment: event.currentTarget.value })}
             />
@@ -361,7 +360,6 @@ export function QuestionFormFieldControl({
             type="button"
             variant="outline"
             disabled={disabled}
-            aria-describedby={describedBy}
             onClick={() => {
               setAnswer({ kind: "skipped" });
               announceForeground("Field skipped.");

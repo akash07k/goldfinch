@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { apiUrl } from "../../platform/http";
 import type { DeletionTarget } from "./session-delete";
+import { errorText } from "../../error-text";
 
 const storageKey = "goldfinch.session-deletion-cleanup";
 type Recovery = { endpoint: string; token: string; target: DeletionTarget; unsaved: boolean };
@@ -49,16 +50,12 @@ function readRecovery(): Recovery | undefined {
   };
 }
 
-export function recoveryError(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
-}
-
 export function useSessionDeletionRecovery() {
   const [state, setState] = useState<{ record?: Recovery; error?: string }>(() => {
     try {
       return { record: readRecovery() };
     } catch (error) {
-      return { error: recoveryError(error) };
+      return { error: errorText(error) };
     }
   });
 

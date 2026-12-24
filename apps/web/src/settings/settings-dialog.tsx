@@ -482,6 +482,7 @@ export function SettingsDialog({
                   <input
                     id="settings-debug"
                     type="checkbox"
+                    aria-describedby="settings-debug-note"
                     checked={draft.logging}
                     disabled={disabled}
                     onChange={(event) => draft.setLogging(event.currentTarget.checked)}
@@ -489,7 +490,7 @@ export function SettingsDialog({
                   <FieldLabel htmlFor="settings-debug">Enable debug logging</FieldLabel>
                 </Field>
               </FieldGroup>
-              <p>Debug logging is off by default.</p>
+              <p id="settings-debug-note">Debug logging is off by default.</p>
               {saveButton("logging")}
               <Button
                 type="button"

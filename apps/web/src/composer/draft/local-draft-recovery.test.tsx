@@ -553,8 +553,13 @@ it("offers saved local text without replacing the current frontend's draft", asy
       (item) => item.textContent === "Refresh saved drafts",
     );
     if (!refresh) throw new Error("Missing refresh control");
+    const notify = vi.fn();
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    Object.defineProperty(document, "ariaNotify", { configurable: true, value: notify });
     await act(async () => refresh.click());
     expect(container.querySelector("textarea")?.value).toBe("updated old text");
+    expect(notify).toHaveBeenLastCalledWith("Saved local drafts loaded: 2.");
+    Reflect.deleteProperty(document, "ariaNotify");
     expect(current.load(selection.sessionFile)?.draft).toBe("current text");
     vi.spyOn(current, "list").mockImplementationOnce(() => {
       throw new Error("Storage blocked");

@@ -43,6 +43,7 @@ import {
 import { sessionPathKey as pathKey } from "../../session-path";
 import { BackgroundSessionList } from "../background-session-list";
 import { modalOpen } from "../../session-shortcuts";
+import { isUnhandledEscape } from "../../../escape-key";
 import "@primer/primitives/dist/css/functional/themes/light.css";
 import "@primer/primitives/dist/css/functional/themes/dark.css";
 
@@ -417,17 +418,7 @@ export function SessionTree({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
-              if (
-                event.key !== "Escape" ||
-                event.altKey ||
-                event.ctrlKey ||
-                event.metaKey ||
-                event.shiftKey ||
-                event.nativeEvent.isComposing ||
-                event.nativeEvent.keyCode === 229 ||
-                event.defaultPrevented
-              )
-                return;
+              if (event.defaultPrevented || !isUnhandledEscape(event.nativeEvent)) return;
               event.preventDefault();
               if (query) setQuery("");
               else {

@@ -50,7 +50,7 @@ export function parseFeedbackDraft(
       generationSoundPauseMs < 0 ||
       generationSoundPauseMs > maxGenerationSoundPauseMs)
   )
-    errors.generationSoundPauseMs = "Enter a whole number from 0 to 20000 milliseconds.";
+    errors.generationSoundPauseMs = `Enter a whole number from 0 to ${maxGenerationSoundPauseMs} milliseconds.`;
   if (
     warningParts.some((part) => !/^\d+$/.test(part)) ||
     inputWarningSeconds.some((value) => !Number.isSafeInteger(value) || value <= 0) ||

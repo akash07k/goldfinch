@@ -30,6 +30,10 @@ type DeleteOperation = {
   committing?: boolean;
 };
 
+function folderName(cwd: string) {
+  return cwd.split(/[\\/]/u).filter(Boolean).at(-1) ?? cwd;
+}
+
 function createDraftReview(
   store: ReturnType<typeof createLocalDrafts> | undefined,
   focusAfterRemoval: () => void,
@@ -121,7 +125,7 @@ export function LocalDraftRecovery() {
     review.snapshot,
   );
 
-  function retry(button: HTMLElement) {
+  function reload(button: HTMLElement) {
     keepFocus(button);
     const previous = review.snapshot().error;
     review.refresh();
@@ -204,7 +208,7 @@ export function LocalDraftRecovery() {
     <div id={id}>
       {error && <p role="alert">Cannot refresh local drafts: {error}</p>}
       {!drafts.length && error && (
-        <Button type="button" onClick={(event) => retry(event.currentTarget)}>
+        <Button type="button" onClick={(event) => reload(event.currentTarget)}>
           Retry local draft storage
         </Button>
       )}
@@ -224,8 +228,8 @@ export function LocalDraftRecovery() {
             </p>
             <Button
               type="button"
-              onClick={() => {
-                review.refresh();
+              onClick={(event) => {
+                reload(event.currentTarget);
                 setRefreshGeneration((value) => value + 1);
               }}
             >
@@ -236,10 +240,11 @@ export function LocalDraftRecovery() {
                 <li key={JSON.stringify([frontendId, selection.sessionFile])}>
                   <Field>
                     <FieldLabel htmlFor={`${id}-${index}`}>
-                      Draft {index + 1} for {selection.sessionFile}
+                      Draft {index + 1} in {folderName(selection.cwd)}
                     </FieldLabel>
                     <Textarea id={`${id}-${index}`} value={selection.draft} readOnly />
                   </Field>
+                  <p>Session file: {selection.sessionFile}</p>
                   {store && !store.owns(frontendId) && coordinator ? (
                     <RemoteDraftDelete
                       key={refreshGeneration}
@@ -247,6 +252,7 @@ export function LocalDraftRecovery() {
                       owner={frontendId}
                       selection={selection}
                       index={index}
+                      folder={folderName(selection.cwd)}
                       onSelect={(capture, button) => {
                         deleteTrigger.current = button;
                         setTarget({ kind: "remote", capture });
@@ -257,7 +263,7 @@ export function LocalDraftRecovery() {
                     <Button
                       type="button"
                       variant="outline"
-                      aria-label={`Delete saved draft ${index + 1} for ${selection.sessionFile}`}
+                      aria-label={`Delete saved draft ${index + 1} in ${folderName(selection.cwd)}`}
                       onClick={(event) => {
                         try {
                           if (!store) throw new Error("Local draft storage is unavailable.");
