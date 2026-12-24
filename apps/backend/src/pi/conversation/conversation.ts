@@ -5,6 +5,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { randomUUID } from "node:crypto";
 import type { ConversationEvent, InputResponse } from "contracts";
+import { commandActions } from "../extensions/command-actions";
 import { createExtensionUI } from "../extensions/extension-ui";
 import { createInputRequests } from "../extensions/input";
 import type { createQuestionRequests } from "../extensions/question-requests";
@@ -278,9 +279,18 @@ export function createConversation(
     logger?.debug("Session startup started");
     send(snapshot());
 
-    const unsupportedMethods = new Set<string>();
+    const unsupportedFeatures = new Set<string>();
     const notify = (message: string, level: "info" | "warning" | "error" = "info") =>
       send({ type: "conversation-notice", sessionId, message, level });
+    const unsupported = (feature: string) => {
+      if (unsupportedFeatures.has(feature)) return;
+      unsupportedFeatures.add(feature);
+      record.diagnostics.push({
+        type: "warning",
+        message: `Extension ${feature} is not supported in Goldfinch.`,
+      });
+      send(snapshot());
+    };
     const pending = (async () => {
       try {
         await options?.prepareDestination?.();
@@ -384,6 +394,7 @@ export function createConversation(
             send(snapshot());
             return {
               mode: "rpc",
+              ...commandActions(session, unsupported),
               uiContext: createExtensionUI(
                 inputs,
                 (message, level) => {
@@ -395,15 +406,7 @@ export function createConversation(
                     notify(message, level);
                   }
                 },
-                (method) => {
-                  if (unsupportedMethods.has(method)) return;
-                  unsupportedMethods.add(method);
-                  record.diagnostics.push({
-                    type: "warning",
-                    message: `Extension UI ${method} is not supported in Goldfinch.`,
-                  });
-                  send(snapshot());
-                },
+                (method) => unsupported(`UI ${method}`),
                 () => session.extensionRunner.getUIContext().theme,
                 (method, text) => {
                   try {

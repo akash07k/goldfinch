@@ -61,4 +61,19 @@ it("records backend inputs, outcomes, diagnostics, and notices once without clie
   expect(JSON.stringify(entries)).not.toContain("Sensitive prompt-derived name");
   expect(JSON.stringify(entries)).not.toContain("https://example.test/secret");
   expect(entries.at(-1)?.message).toContain("MCP sign-in is ready");
+
+  // A warning sent as a notice and kept as a diagnostic is one history entry.
+  entries.length = 0;
+  const failed = "Automatic provider catalog refresh failed.";
+  recorder.receive({
+    type: "conversation-notice",
+    sessionId: "session",
+    level: "warning",
+    message: failed,
+  });
+  recorder.receive({
+    type: "conversation-state",
+    session: { ...settled.session!, diagnostics: [{ type: "warning", message: failed }] },
+  });
+  expect(entries.map((entry) => entry.message)).toEqual([failed]);
 });

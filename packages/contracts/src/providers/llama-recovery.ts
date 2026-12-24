@@ -46,6 +46,7 @@ const llamaRecoveryStateSchema = Type.Object(
             status: Type.Union([
               Type.Literal("restored"),
               Type.Literal("already-loaded"),
+              Type.Literal("failed"),
               Type.Literal("uncertain"),
               Type.Literal("not-attempted"),
             ]),

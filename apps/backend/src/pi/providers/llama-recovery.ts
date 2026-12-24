@@ -27,6 +27,11 @@ function safeFailure(error: unknown) {
 
 export class LlamaRecoveryError extends Error {}
 
+// Pi's loadAndWait throws these only when the router itself reports that loading failed.
+const routerLoadFailure = (error: unknown) =>
+  error instanceof Error &&
+  /^Model (?:failed to load|exited with code -?\d+)$/u.exec(error.message)?.[0];
+
 function modelsForDisplay(models: LlamaRouterModel[]): LlamaRecoveryState["models"] {
   return models.map((model) => {
     if (!model.id)
@@ -215,7 +220,10 @@ export function createLlamaRecovery({
                   current.map((item) => (item.id === id ? restored : item)),
                 );
               } catch (error) {
-                state.restoreResults.push({ id, status: "uncertain" });
+                state.restoreResults.push({
+                  id,
+                  status: routerLoadFailure(error) ? "failed" : "uncertain",
+                });
                 state.restoreResults.push(
                   ...candidates.slice(index + 1).map((next) => ({
                     id: next,
@@ -433,6 +441,9 @@ export function createLlamaRecovery({
           state.message = state.restoreModels?.length
             ? "Canceled before another router operation was requested. Previously unloaded models may need restoration."
             : "Canceled before a router model operation was requested.";
+        } else if (requested === "load" && routerLoadFailure(error)) {
+          state.status = "failed";
+          state.message = `${routerLoadFailure(error)}. Check the router's log, then update the model list before trying again.`;
         } else if (requested) {
           state.status = "uncertain";
           const operation = requested;

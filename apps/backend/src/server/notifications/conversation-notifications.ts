@@ -23,6 +23,8 @@ export function pendingNotifications(state: ConversationState) {
 
 export function createConversationNotifications(record: (entry: NotificationDraft) => void) {
   const diagnostics = new Map<string, NonNullable<ConversationState["session"]>["diagnostics"]>();
+  // Warnings already recorded as notices, so their diagnostic copy is not recorded again.
+  const noticed = new Set<string>();
   const classifier = createConversationAnnouncements(() => {}, {
     sessionLabel: (sessionId) => sessionId,
     onFeedback(event) {
@@ -39,6 +41,8 @@ export function createConversationNotifications(record: (entry: NotificationDraf
     receive(event: ConversationEvent) {
       classifier.receive(event);
       if (event.type === "conversation-notice" && event.message.trim()) {
+        if (event.level === "warning")
+          noticed.add(JSON.stringify([event.sessionId, event.message]));
         record({
           source: "backend",
           kind: event.level,
@@ -56,7 +60,11 @@ export function createConversationNotifications(record: (entry: NotificationDraf
       ]) {
         const previous = diagnostics.get(session.sessionId) ?? [];
         for (const item of addedDiagnostics(previous, session.diagnostics)) {
-          if (item.type === "warning" && item.message.trim()) {
+          if (
+            item.type === "warning" &&
+            item.message.trim() &&
+            !noticed.delete(JSON.stringify([session.sessionId, item.message]))
+          ) {
             record({
               source: "backend",
               kind: "warning",

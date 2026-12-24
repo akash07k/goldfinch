@@ -145,6 +145,30 @@ it("distinguishes a loaded model from a failed catalog refresh", async () => {
   expect(JSON.stringify(recovery.snapshot())).not.toContain("fixture-secret");
 });
 
+it("reports a router load failure as a definite failure", async () => {
+  const client: LlamaClient = {
+    list: async () => [{ id: "fixture", status: { value: "unloaded" } }],
+    load: async () => {},
+    unload: async () => {},
+    unloadAndWait: async () => {},
+    loadAndWait: async () => {
+      throw new Error("Model exited with code 1");
+    },
+  };
+  const { recovery, settled } = harness(client);
+  recovery.start({ type: "list" });
+  await settled();
+  recovery.start({ type: "load", modelId: "fixture" });
+  await settled();
+  expect(recovery.snapshot()).toMatchObject({
+    status: "failed",
+    message: expect.stringContaining("Model exited with code 1."),
+  });
+  recovery.start({ type: "list" });
+  await settled();
+  expect(recovery.snapshot().status).toBe("ready");
+});
+
 it("does not expose raw client or router errors", async () => {
   const client: LlamaClient = {
     list: async () => {

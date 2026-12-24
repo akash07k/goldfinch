@@ -157,6 +157,35 @@ it("removes a partial upload after the client disconnects mid-stream", async () 
   }
 });
 
+it("closes despite an upload that never finishes", async () => {
+  await fixture(false);
+  const root = await mkdtemp(join(testTempRoot(), "goldfinch-stalled-upload-"));
+  fixtures.push(root);
+  const frontend = join(root, "frontend");
+  await mkdir(frontend);
+  await writeFile(join(frontend, "index.html"), "frontend");
+  const listener = await listen(root, frontend, unused, [], () => {});
+  allowFixtureOrigin(listener.endpoint);
+  const claim = await fetch(`${listener.endpoint}/api/controller`, { method: "POST" });
+  const { id } = (await claim.json()) as { id: string };
+  const uploadId = "a0000000-0000-4000-8000-000000000005";
+  const address = new URL(listener.endpoint);
+  const socket = createConnection({ host: "127.0.0.1", port: Number(address.port) });
+  socket.on("error", () => {});
+  try {
+    await once(socket, "connect");
+    socket.write(
+      `POST /api/uploads?id=${uploadId}&name=stalled.txt HTTP/1.1\r\nHost: ${address.host}\r\nx-goldfinch-controller: ${id}\r\nContent-Type: application/octet-stream\r\nContent-Length: 100000\r\n\r\npartial`,
+    );
+    const partial = join(root, "data", "uploads", uploadId, ".partial");
+    await waitFor(() => Bun.file(partial).exists(), "the upload to begin streaming");
+    await listener.close();
+    expect(await Bun.file(partial).exists()).toBe(false);
+  } finally {
+    socket.destroy();
+  }
+});
+
 it("serves the browser bundle only in standalone mode without exposing adjacent files", async () => {
   await fixture(false);
   const root = await mkdtemp(join(testTempRoot(), "goldfinch-remote-listener-"));

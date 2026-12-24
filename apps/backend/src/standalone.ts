@@ -34,9 +34,11 @@ try {
     }
     const state = await runtime.prepareQuit();
     if (state.sessions.length || state.pendingDeletionShutdown) {
-      console.error(
-        `Shutdown requested with ${state.sessions.length} active or queued sessions; work may be interrupted.`,
-      );
+      const count = state.sessions.length;
+      const work = count
+        ? `${count} active or queued session${count === 1 ? "" : "s"}`
+        : "a session deletion still in progress";
+      console.error(`Shutdown requested with ${work}; work may be interrupted.`);
     }
     if (state.drafts.status === "error") {
       console.error(`Cannot inspect drafts before shutdown: ${state.drafts.message}`);

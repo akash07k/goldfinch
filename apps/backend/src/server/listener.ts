@@ -344,10 +344,13 @@ export async function startFoundationListener(
         if (errors.length) throw new AggregateError(errors, "Cannot close the session listener");
       } finally {
         const stopped = server.stop();
-        while (requests.size > 0 || server.pendingRequests > 0) await Bun.sleep(20);
-        // Graceful stop can otherwise wait on a connection that has not sent a request.
+        const deadline = performance.now() + 500;
+        while ((requests.size > 0 || server.pendingRequests > 0) && performance.now() < deadline)
+          await Bun.sleep(20);
+        // Closes unfinished uploads and connections that have not sent a request.
         await server.stop(true);
         await stopped;
+        while (requests.size > 0) await Bun.sleep(20);
       }
     },
   };
