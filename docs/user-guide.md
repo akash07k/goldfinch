@@ -6,14 +6,17 @@ others.
 
 The first conversation uses existing Pi configuration and its shared model
 catalog. To add or change a provider, see
-[Providers and settings](#providers-and-settings).
+[Providers and settings](#providers-and-settings). If you are not setting up a
+remote backend, skip to
+[Conversations and sessions](#conversations-and-sessions).
 
 ## Remote backends
 
-Goldfinch can run a standalone backend on Windows or Linux, or expose the
-Windows desktop app's Local backend, to the desktop app and desktop Chromium
-browsers. Use a backend and frontend from the same release or source revision.
-Do not run two backend processes against the same data directory.
+Goldfinch can run a standalone backend on Windows or Linux. The Windows desktop
+app can also share its Local backend. The desktop app and desktop Chromium
+browsers can connect to either one. Use a backend and frontend from the same
+release or source revision. Do not run two backend processes against the same
+data directory.
 
 Releases include standalone backend packages for Windows x64 and Linux x64.
 See [Updating a standalone backend](#updating-a-standalone-backend) for where
@@ -559,8 +562,8 @@ or unavailable parent leaves its matching children at the top level.
 
 ### Keyboard shortcuts
 
-Open the Keyboard shortcuts dialog using its button or Ctrl+/,
-including while editing text:
+Open the Keyboard shortcuts dialog with its button or Ctrl+/, including while
+editing text. The main shortcuts are:
 
 - Alt+Shift+N opens or closes Notifications; Alt+Shift+O opens Connections.
 - Ctrl+, opens Settings; Ctrl+K opens session search and focuses its field.
@@ -617,7 +620,9 @@ including while editing text:
 
 When a message or numbered session shortcut cannot run, Goldfinch says why: a
 dialog is open, a menu is open, or no conversation is open. Message shortcuts
-stay silent in other text fields.
+stay silent in other text fields. Outside dialogs and menus, F4 and F9 also do
+nothing while a drop-down list, or a text field other than the message editor,
+has focus.
 
 ### Reading and navigation settings
 
@@ -892,6 +897,8 @@ Text widgets appear above or below the composer for their owning session.
 Terminal styling is removed from this text. Terminal-component widgets are
 not supported and are reported as such. An extension title appears alongside
 the selected session name in the window title; it clears on extension reload.
+Extension commands cannot start, fork, switch or navigate sessions, reload
+Pi, or shut it down; Goldfinch shows a warning instead.
 Extensions can replace or paste into the originating frontend's session draft
 when the origin is known. When no origin is identifiable, review and use
 **Claim editor update** before applying it to a frontend's draft. A known
@@ -931,10 +938,12 @@ already-started request keeps its prepared settings; subsequent requests
 normally use the updated settings, subject to Pi routing and extensions.
 Context usage is shown when available. Each assistant response also has a
 Usage disclosure for its available request totals and breakdown. Background
-completion, input and errors are announced while Goldfinch is foregrounded
-without changing the selected session. Finished or stopped responses omit the
-session name when the selected session completes while Goldfinch is
-foregrounded; other-session and background outcomes include it.
+completion, input, warnings and errors are announced while Goldfinch is
+foregrounded without changing the selected session. Warnings and errors that
+arrive while it is in the background are announced when you return to it.
+Finished or stopped responses omit the session name when the selected session
+completes while Goldfinch is foregrounded; other-session and background
+outcomes include it.
 
 Settings saves and copy actions show brief notifications; copy failures stay
 visible beside the affected action. Failed response attempts remain in the
