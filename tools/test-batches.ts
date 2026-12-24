@@ -8,7 +8,7 @@ export const suites = {
   backend: {
     cwd: join(root, "apps", "backend"),
     batches: [
-      ["--parallel=4", "--path-ignore-patterns", "runtime/process.test.ts"],
+      ["--parallel=4", "--path-ignore-patterns", "**/runtime/process.test.ts"],
       ["src/runtime/process.test.ts"],
     ],
   },

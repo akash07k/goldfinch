@@ -92,6 +92,9 @@ jobs:
           key: cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'apps/desktop/src-tauri/Cargo.toml') }}
           restore-keys: |
             cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-
+      - name: Discard the cached Prism build
+        # The native build then uses the current stable release, as a clean checkout does.
+        run: Remove-Item -Recurse -Force -ErrorAction Ignore target\prism
       - name: Fetch locked Cargo dependencies
         run: cargo fetch --locked
       - name: Run Clippy
