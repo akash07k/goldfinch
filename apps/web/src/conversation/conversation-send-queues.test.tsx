@@ -187,6 +187,19 @@ it.each([
   });
 });
 
+it.each(["steer", "followUp"] as const)(
+  "names Enter on the busy-default %s button",
+  async (busySend) => {
+    await render(ready, "enter", busySend);
+    expect(button("Steer").getAttribute("aria-keyshortcuts")).toBe(
+      busySend === "steer" ? "Enter" : null,
+    );
+    expect(button("Follow-up").getAttribute("aria-keyshortcuts")).toBe(
+      busySend === "steer" ? "Control+Q" : "Control+Q Enter",
+    );
+  },
+);
+
 it("sends normally when idle even when the busy default is follow-up", async () => {
   vi.mocked(sendConversation).mockResolvedValue();
   await render({ ...ready, idle: true }, "enter", "followUp");

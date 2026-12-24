@@ -277,11 +277,12 @@ it("keeps Local native feedback separate and enables remote desktop playback", a
 it("keeps keyboard focus meaningful when sound playback is enabled", async () => {
   const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
   let release!: () => void;
+  let focusSaysIt = false;
   function Example() {
     const [blocked, setBlocked] = useState(true);
-    async function enable(onEnabled: () => void) {
+    async function enable(onEnabled: () => boolean) {
       await new Promise<void>((resolve) => (release = resolve));
-      onEnabled();
+      focusSaysIt = onEnabled();
       setBlocked(false);
     }
     return (
@@ -300,6 +301,7 @@ it("keeps keyboard focus meaningful when sound playback is enabled", async () =>
     await act(async () => enable.click());
     await act(async () => release());
     expect(document.activeElement?.textContent).toBe("Sounds enabled.");
+    expect(focusSaysIt).toBe(true);
   } finally {
     await act(async () => root.unmount());
     container.remove();

@@ -295,7 +295,7 @@ it("offers an explicit retry after desktop feedback disconnects", async () => {
     expect(connectFeedback).toHaveBeenCalledTimes(3);
     expect(container.textContent).not.toContain("Desktop feedback failed: unavailable");
     expect(document.activeElement?.textContent).toBe("Desktop feedback connected.");
-    expect(toastForeground).toHaveBeenCalledWith("Desktop feedback reconnected.", "success");
+    expect(toastForeground).not.toHaveBeenCalledWith("Desktop feedback reconnected.", "success");
   } finally {
     await act(async () => root.unmount());
     container.remove();

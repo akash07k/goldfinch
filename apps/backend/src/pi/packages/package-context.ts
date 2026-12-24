@@ -1,10 +1,14 @@
-import { stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { DefaultPackageManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { statProjectFolder } from "../project-folder";
 import { isProjectTrusted } from "../project-trust";
 
 export async function createPackageContext(agentDir: string, cwd?: string, sessionTrust?: boolean) {
-  if (cwd && (!isAbsolute(cwd) || !(await stat(cwd)).isDirectory()))
+  if (
+    cwd &&
+    (!isAbsolute(cwd) ||
+      !(await statProjectFolder(cwd, (message) => new Error(message))).isDirectory())
+  )
     throw new Error("The project folder must be an absolute directory.");
   const projectTrusted = cwd ? isProjectTrusted(cwd, agentDir, sessionTrust) : null;
   const settings = SettingsManager.create(cwd ?? agentDir, agentDir, {

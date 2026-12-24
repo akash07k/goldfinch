@@ -1,4 +1,3 @@
-import { stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import {
   hasTrustRequiringProjectResources,
@@ -18,6 +17,7 @@ import { assessDefaultsScope, includeDefaultInScope } from "./provider-defaults-
 import { resolveProviderDefaults } from "./provider-defaults-values";
 import { createPiSettings } from "../general/pi-settings";
 import { samePath } from "../../../sessions/manager";
+import { statProjectFolder } from "../../../project-folder";
 import { projectTrustPath } from "../../../project-trust";
 import { ProjectTrustStore } from "../../../project-trust-store";
 import type { DefaultsModelContext } from "../../../conversation/models/conversation-models";
@@ -45,7 +45,13 @@ export function createProviderDefaults(runtime: ModelRuntime, agentDir: string) 
   }
 
   async function read(cwd: string | undefined) {
-    if (cwd && (!isAbsolute(cwd) || !(await stat(cwd)).isDirectory()))
+    if (
+      cwd &&
+      (!isAbsolute(cwd) ||
+        !(
+          await statProjectFolder(cwd, (message) => new ProviderDefaultsFileError(message))
+        ).isDirectory())
+    )
       throw new ProviderDefaultsFileError("The project folder is not an absolute directory.");
     const projectPath = cwd ? join(cwd, ".pi", "settings.json") : undefined;
     const global = await files.load(globalPath);

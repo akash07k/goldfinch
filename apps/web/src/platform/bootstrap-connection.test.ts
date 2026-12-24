@@ -80,4 +80,14 @@ it("keeps local startup failures in the normal recovery flow", async () => {
     expect(document.getElementById("heading")?.textContent).toBe("Goldfinch needs attention"),
   );
   expect(document.getElementById("retry")?.textContent).toBe("Retry or restart backend");
+
+  invoke.mockImplementation(async (command: string) => {
+    if (command === "bootstrap_retry") throw new Error("Wait for session deletion");
+    return { phase: "error", message: "Cannot start backend", retryAllowed: true };
+  });
+  document.getElementById("retry")!.click();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(document.getElementById("toast-message")?.textContent).toContain(
+    "Wait for session deletion",
+  );
 });

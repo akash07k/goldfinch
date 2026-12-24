@@ -464,7 +464,10 @@ export function SettingsDialog({
               {saveButton("storage")}
             </section>
             {desktopAvailable && isRemoteMode() && (
-              <p>Switch to Local to change its network access.</p>
+              <section aria-labelledby="remote-network-heading">
+                <h2 id="remote-network-heading">Local network access</h2>
+                <p>Switch to Local to change its network access.</p>
+              </section>
             )}
             {localNetwork && (
               <LocalNetworkSettings {...localNetwork} disabled={!available || quitPaused} />

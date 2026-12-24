@@ -175,7 +175,8 @@ export function createPiSettings(
             if (value !== "all" && value !== "one-at-a-time")
               throw new ProviderDefaultsFileError("The effective queue mode is invalid.");
             applied = context.applyQueueMode?.(request.field, value) ?? false;
-            message = `Saved. The selected conversation now uses ${value} batching.`;
+            const queue = request.field === "steeringMode" ? "steering" : "follow-up";
+            message = `Saved. The selected conversation now uses ${value} ${queue} batching.`;
           }
           if (applied)
             return {
@@ -197,7 +198,9 @@ export function createPiSettings(
           status: "saved",
           application: "reopen",
           message:
-            "Saved. Reopen this conversation to use the setting; project settings require trust.",
+            request.target.scope === "project"
+              ? "Saved. Reopen this conversation to use the setting; project settings require trust."
+              : "Saved. Reopen this conversation to use the setting.",
         };
       return {
         status: "saved",

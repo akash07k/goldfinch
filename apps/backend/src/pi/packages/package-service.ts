@@ -137,6 +137,8 @@ export function createPackageService(
       throw new Error("Trust this project before changing its packages.");
     const manager = context.manager;
     manager.setProgressCallback((event) => {
+      // A bare completion event only repeats the start line.
+      if (event.type === "complete" && !event.message) return;
       current.progress = [
         ...current.progress,
         event.message || `${event.action}: ${event.source}`,
@@ -151,7 +153,7 @@ export function createPackageService(
           cause: error,
         });
       }
-      return "Update finished. Pi skips local sources and pinned npm versions; changed packages are listed below.";
+      return "Update finished. Pi skips local sources and pinned npm versions.";
     }
     const source = request.source.trim();
     if (!source) throw new Error("Enter a package source.");

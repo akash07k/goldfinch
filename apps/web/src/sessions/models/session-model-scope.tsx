@@ -1,5 +1,6 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { Button } from "@/components/ui/button";
+import { sessionPrefix } from "contracts";
 import {
   Dialog,
   DialogContent,
@@ -149,7 +150,7 @@ export function SessionModelScope({
         setScope(null);
         announceForeground(message);
       } else {
-        toastForeground(`Session ${label()}: ${message}`, "success");
+        toastForeground(`${sessionPrefix(label())}${message}`, "success");
       }
     } catch (failure) {
       const detail = failure instanceof Error ? failure.message : "Cannot change the model scope.";
@@ -157,7 +158,7 @@ export function SessionModelScope({
       if (mounted.current && currentSession.current === scope.sessionId) {
         setError(message);
         toastForeground(message, "error");
-      } else toastForeground(`Session ${label()}: ${message}`, "error");
+      } else toastForeground(`${sessionPrefix(label())}${message}`, "error");
     } finally {
       pending.current = false;
       if (mounted.current) setBusy(false);

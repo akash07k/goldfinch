@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { EditorAction } from "contracts";
+import { sessionPrefix, type EditorAction } from "contracts";
 import { acknowledgeEditorAction, claimEditorAction } from "./extension-editor-api";
 import { useDeferredErrorToast } from "../feedback/use-deferred-error-toast";
 import { captureRequestOwner } from "../platform/http";
@@ -53,7 +53,7 @@ export function useExtensionEditorActions({
   const { report: reportError, clear: clearPendingToast } = useDeferredErrorToast();
   const reportSessionError = useCallback(
     (id: string, label: () => string, message: string) => {
-      const contextual = () => `Session ${label()}: ${message}`;
+      const contextual = () => `${sessionPrefix(label())}${message}`;
       reportError(current.current.active ? message : contextual(), contextual, `${id}\0${message}`);
     },
     [reportError],
@@ -108,6 +108,7 @@ export function useExtensionEditorActions({
             id: action.id,
             message: uncertainMessage,
           });
+          reportSessionError(sessionId, label, uncertainMessage);
           return;
         }
         if (!state) {
@@ -120,7 +121,7 @@ export function useExtensionEditorActions({
             if (result === "review") {
               const message = "An extension editor update requires your review before applying it.";
               if (current.current.active) announceForeground(message);
-              else toastForeground(`Session ${label()}: ${message}`, "info");
+              else toastForeground(`${sessionPrefix(label())}${message}`, "info");
             }
             if (review && result === "other") {
               const message = "Another frontend is handling this editor update.";
@@ -130,7 +131,7 @@ export function useExtensionEditorActions({
               });
               if (current.current.active && availability.current.sessionId === sessionId)
                 announceForeground(message);
-              else toastForeground(`Session ${label()}: ${message}`, "info");
+              else toastForeground(`${sessionPrefix(label())}${message}`, "info");
             }
             return;
           }
@@ -177,7 +178,7 @@ export function useExtensionEditorActions({
           const message = "Extension editor update applied.";
           if (current.current.active && availability.current.sessionId === sessionId)
             announceForeground(message);
-          else if (state.reviewed) toastForeground(`Session ${label()}: ${message}`, "info");
+          else if (state.reviewed) toastForeground(`${sessionPrefix(label())}${message}`, "info");
         }
         owned.current.delete(action.id);
       } catch (error) {
@@ -252,7 +253,7 @@ export function useExtensionEditorActions({
         const message = "Extension editor update dismissed.";
         if (current.current.active && availability.current.sessionId === sessionId)
           announceForeground(message);
-        else toastForeground(`Session ${label()}: ${message}`, "info");
+        else toastForeground(`${sessionPrefix(label())}${message}`, "info");
       }
     } catch (error) {
       if (mounted.current && availability.current.actionId === action.id) {

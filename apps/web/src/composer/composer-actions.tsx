@@ -1,4 +1,4 @@
-import type { ComposerSendKey, ConversationState } from "contracts";
+import type { ComposerBusySend, ComposerSendKey, ConversationState } from "contracts";
 import { Button } from "@/components/ui/button";
 import { StopControl } from "../conversation/stop-control";
 import { focusMessageBoxWhenRemoved } from "./focus-when-removed";
@@ -13,6 +13,7 @@ export function ComposerActions({
   stopping,
   onStoppingChange,
   sendKey,
+  busySend,
   send,
 }: {
   available: boolean;
@@ -24,9 +25,17 @@ export function ComposerActions({
   stopping: boolean;
   onStoppingChange: (stopping: boolean) => void;
   sendKey: ComposerSendKey;
+  busySend: ComposerBusySend;
   send: (mode?: "steer" | "followUp") => Promise<void>;
 }) {
   const disabled = !available || sending || stopping || attachmentsBusy || !hasContent;
+  const sendShortcut =
+    available && !sending && !attachmentsBusy && !stopping
+      ? sendKey === "enter"
+        ? "Enter"
+        : "Control+Enter"
+      : undefined;
+  const busyShortcut = session?.idle === false ? sendShortcut : undefined;
   return (
     <>
       <StopControl session={session} connected={connected} onStoppingChange={onStoppingChange} />
@@ -39,13 +48,7 @@ export function ComposerActions({
             ref={focusMessageBoxWhenRemoved}
             type="button"
             disabled={!available || sending || attachmentsBusy}
-            aria-keyshortcuts={
-              available && !sending && !attachmentsBusy
-                ? sendKey === "enter"
-                  ? "Enter"
-                  : "Control+Enter"
-                : undefined
-            }
+            aria-keyshortcuts={sendShortcut}
             onClick={() => void send()}
           >
             {sending ? "Sending..." : "Send"}
@@ -57,6 +60,7 @@ export function ComposerActions({
           type="button"
           variant="secondary"
           disabled={disabled}
+          aria-keyshortcuts={busySend === "steer" ? busyShortcut : undefined}
           onClick={() => void send("steer")}
         >
           Steer
@@ -66,7 +70,9 @@ export function ComposerActions({
         type="button"
         variant="secondary"
         disabled={disabled}
-        aria-keyshortcuts="Control+Q"
+        aria-keyshortcuts={
+          busySend === "followUp" && busyShortcut ? `Control+Q ${busyShortcut}` : "Control+Q"
+        }
         onClick={() => void send("followUp")}
       >
         Follow-up

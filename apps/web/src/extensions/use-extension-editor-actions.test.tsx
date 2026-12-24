@@ -9,6 +9,7 @@ import { announceForeground } from "../feedback/foreground-announcement";
 import { useExtensionEditorActions } from "./use-extension-editor-actions";
 import { createSessionReferences } from "../sessions/session-references";
 import { SessionReferencesProvider } from "../sessions/session-references-provider";
+import { setRemoteMode } from "../platform/http";
 
 vi.mock("./extension-editor-api", () => ({
   acknowledgeEditorAction: vi.fn(),
@@ -194,6 +195,25 @@ it("reports an inactive session's claim failure when the window regains focus", 
   expect(toastForeground).toHaveBeenCalledWith(message, "error");
   await act(async () => window.dispatchEvent(new Event("focus")));
   expect(toastForeground).toHaveBeenCalledTimes(2);
+});
+
+it("says why an update needs review after its backend changes", async () => {
+  const action: EditorAction = { id: "a", method: "paste", text: "new", status: "pending" };
+  vi.mocked(claimEditorAction).mockResolvedValue("claimed");
+  flush.mockResolvedValue();
+  vi.mocked(acknowledgeEditorAction).mockRejectedValue(new Error("Disconnected"));
+  await render([action]);
+  setRemoteMode(false);
+  vi.mocked(toastForeground).mockClear();
+  await act(async () =>
+    [...container!.querySelectorAll("button")]
+      .find((item) => item.textContent === "Retry")!
+      .click(),
+  );
+  expect(toastForeground).toHaveBeenCalledExactlyOnceWith(
+    "An extension editor update may already have been applied in another draft. Review it before resolving.",
+    "error",
+  );
 });
 
 it("waits while paused and reports an unavailable caret without changing the draft", async () => {

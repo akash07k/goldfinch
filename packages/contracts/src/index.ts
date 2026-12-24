@@ -191,6 +191,7 @@ export type {
 export {
   addedDiagnostics,
   createConversationAnnouncements,
+  sessionPrefix,
 } from "./conversation/conversation-announcements.js";
 export type {
   ClassifiedFeedback,

@@ -562,6 +562,7 @@ export function ConversationDraft({
         stopping={stopping}
         onStoppingChange={updateStopping}
         sendKey={sendKey}
+        busySend={busySend}
         send={send}
       />
       {sendError && <p>{`${sendError === acceptedMessage ? "" : "Cannot send: "}${sendError}`}</p>}

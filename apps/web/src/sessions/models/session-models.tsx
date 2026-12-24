@@ -8,7 +8,7 @@ import {
   useState,
   type Ref,
 } from "react";
-import type { ConversationState, ThinkingSelection } from "contracts";
+import { sessionPrefix, type ConversationState, type ThinkingSelection } from "contracts";
 import { Button } from "@/components/ui/button";
 import {
   Combobox,
@@ -206,13 +206,13 @@ export function SessionModels({
       try {
         const message = describe(await action());
         if (mounted.current) announceForeground(message);
-        else toastForeground(`Session ${label()}: ${message}`, "info");
+        else toastForeground(`${sessionPrefix(label())}${message}`, "info");
       } catch (failure) {
         const message = failure instanceof Error ? failure.message : "Cannot update the session.";
         if (mounted.current) {
           setError(message);
           toastForeground(message, "error");
-        } else toastForeground(`Session ${label()}: ${message}`, "error");
+        } else toastForeground(`${sessionPrefix(label())}${message}`, "error");
       } finally {
         pending.current = false;
         if (mounted.current) setBusy(false);
@@ -255,7 +255,7 @@ export function SessionModels({
             try {
               const effective = await selectThinking({ sessionId: requestedSession, level });
               if (mounted.current) announceForeground(`Thinking level ${effective}.`);
-              else toastForeground(`Session ${label()}: Thinking level ${effective}.`, "info");
+              else toastForeground(`${sessionPrefix(label())}Thinking level ${effective}.`, "info");
             } catch (failure) {
               const detail = failure instanceof Error ? failure.message : "Cannot change thinking.";
               throw new Error(`${detail} Check the session setting before retrying.`);
@@ -273,7 +273,8 @@ export function SessionModels({
                   id: model.id,
                 });
                 if (mounted.current) announceForeground(`Model ${modelLabel(model)}.`);
-                else toastForeground(`Session ${label()}: Model ${modelLabel(model)}.`, "info");
+                else
+                  toastForeground(`${sessionPrefix(label())}Model ${modelLabel(model)}.`, "info");
               } catch (failure) {
                 const detail =
                   failure instanceof Error ? failure.message : "Cannot change the model.";

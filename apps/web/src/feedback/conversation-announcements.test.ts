@@ -75,7 +75,7 @@ it("uses a readable fallback for a tool failure from an unavailable session", ()
     event,
   });
   expect(notify).toHaveBeenCalledExactlyOnceWith(
-    "Session Unavailable session: Tool read ended with an error or was interrupted.",
+    "Unavailable session: Tool read ended with an error or was interrupted.",
   );
 });
 
@@ -97,7 +97,7 @@ it("resolves current names and forgets the display name of a removed session", (
   expect(notify.mock.calls.map(([message]) => message)).toEqual([
     "Session First: Tool read ended with an error or was interrupted.",
     "Session Renamed: Tool read ended with an error or was interrupted.",
-    "Session Unavailable session: Tool read ended with an error or was interrupted.",
+    "Unavailable session: Tool read ended with an error or was interrupted.",
   ]);
   expect(onFeedback.mock.calls.map(([, label]) => label)).toEqual([
     "First",

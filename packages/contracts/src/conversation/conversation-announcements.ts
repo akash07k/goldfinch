@@ -75,6 +75,10 @@ export type ClassifiedConversationFeedback = Static<typeof classifiedConversatio
 export type ClassifiedFeedback = Static<typeof classifiedFeedbackSchema>;
 export type ConversationFeedbackKind = ClassifiedConversationFeedback["kind"];
 
+export function sessionPrefix(label: string) {
+  return label === "Unavailable session" ? `${label}: ` : `Session ${label}: `;
+}
+
 export function createConversationAnnouncements(
   announce: (message: string, completion?: boolean, foregroundMessage?: string) => void,
   options?: {
@@ -188,7 +192,7 @@ export function createConversationAnnouncements(
               emit(
                 "error",
                 event.sessionId,
-                `Session ${label(event.sessionId, currentSessions.has(event.sessionId) ? item : undefined)}: Tool${name} ended with an error or was interrupted.`,
+                `${sessionPrefix(label(event.sessionId, currentSessions.has(event.sessionId) ? item : undefined))}Tool${name} ended with an error or was interrupted.`,
               );
             } else if (
               event.event.isError === false &&
@@ -198,7 +202,7 @@ export function createConversationAnnouncements(
               emit(
                 "tool-interrupted",
                 event.sessionId,
-                `Session ${label(event.sessionId, currentSessions.has(event.sessionId) ? item : undefined)}: Tool${name} interrupted.`,
+                `${sessionPrefix(label(event.sessionId, currentSessions.has(event.sessionId) ? item : undefined))}Tool${name} interrupted.`,
               );
             } else if (selected && event.event.isError === false) {
               emit("tool-finish", event.sessionId, `Tool${name} finished.`);

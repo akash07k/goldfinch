@@ -88,6 +88,29 @@ it("limits spoken words while keeping incomplete streamed content understandable
   }
 });
 
+it("uses the singular for one remaining preview word", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const item: TranscriptMessage = {
+    id: "singular",
+    role: "assistant",
+    parts: [{ id: "part", type: "text", text: "one two three four", streaming: false }],
+  };
+  try {
+    await act(async () =>
+      root.render(<Transcript messages={[item]} reading={{ previewWordLimit: 3 }} />),
+    );
+    await act(async () => press(container, "1"));
+    expect(announceForeground).toHaveBeenLastCalledWith(
+      "Assistant, 4 words. one two three, 1 word remaining.",
+    );
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 it("keeps shell commands literal in message previews", async () => {
   const container = document.createElement("div");
   document.body.append(container);

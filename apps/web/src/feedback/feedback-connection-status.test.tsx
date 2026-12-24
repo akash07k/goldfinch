@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { FeedbackConnectionStatus } from "./feedback-connection-status";
+import { toastForeground } from "./foreground-toast";
 
 vi.mock("./foreground-toast", () => ({ toastForeground: vi.fn() }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -29,6 +30,7 @@ it("omits routine connected status but keeps reconnect recovery focusable", asyn
       root.render(<FeedbackConnectionStatus connected error="" onRetry={retry} />),
     );
     expect(document.activeElement?.textContent).toBe("Desktop feedback connected.");
+    expect(toastForeground).not.toHaveBeenCalled();
     expect(retry).toHaveBeenCalledOnce();
   } finally {
     await act(async () => root.unmount());

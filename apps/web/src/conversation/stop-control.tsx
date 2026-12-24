@@ -64,9 +64,13 @@ export function StopControl({
       await stopConversation(session.sessionId);
     } catch (failure) {
       if (latestWork.current !== work) return;
-      const detail = failure instanceof Error ? failure.message : "Cannot stop the conversation.";
-      setError(detail);
-      toastForeground(`Cannot stop: ${detail}`, "error");
+      const detail = failure instanceof Error ? failure.message : "";
+      const message =
+        !detail || detail === "Cannot stop the conversation"
+          ? "Cannot stop the conversation. Try again."
+          : `Cannot stop: ${detail}`;
+      setError(message);
+      toastForeground(message, "error");
     } finally {
       requested.current = false;
       setStopping(false);
@@ -116,7 +120,7 @@ export function StopControl({
           {stopping ? "Stopping..." : "Stop"}
         </Button>
       )}
-      {error && <p>Cannot stop: {error}</p>}
+      {error && <p>{error}</p>}
     </>
   );
 }

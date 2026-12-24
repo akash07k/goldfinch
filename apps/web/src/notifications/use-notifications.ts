@@ -31,6 +31,9 @@ export function useNotifications(connection: Connection) {
   const [loadErrors, setLoadErrors] = useState({ history: "", pending: "", status: "" });
   const [clearErrors, setClearErrors] = useState<{ target: string; message: string }[]>([]);
   const [backendError, setBackendError] = useState("");
+  // Announced once per failure; later status reloads only update the text.
+  const [backendAlert, setBackendAlert] = useState<{ message: string }>();
+  const failureKnown = useRef(false);
   const [revision, setRevision] = useState(0);
   const [clearing, setClearing] = useState(false);
   const active = useRef(false);
@@ -54,8 +57,12 @@ export function useNotifications(connection: Connection) {
   const changed = useCallback((event: "change" | "pending-change" | "error") => {
     if (event === "change") setHistoryFresh(false);
     if (event === "pending-change") setPendingFresh(false);
-    if (event === "error")
-      setBackendError("The backend could not save a notification. It may be missing from history.");
+    if (event === "error") {
+      const message = "The backend could not save a notification. It may be missing from history.";
+      failureKnown.current = true;
+      setBackendError(message);
+      setBackendAlert({ message });
+    }
     setRevision((value) => value + 1);
   }, []);
   useEffect(() => subscribeNotificationEvents(changed), [changed]);
@@ -136,11 +143,15 @@ export function useNotifications(connection: Connection) {
     void loadNotificationStatus().then(
       (status) => {
         if (!valid()) return;
-        setBackendError(
-          status
-            ? `${status} backend notification save(s) failed since startup. They may be missing from history.`
-            : "",
-        );
+        const message =
+          status === 0
+            ? ""
+            : status === 1
+              ? "1 backend notification save failed since startup. It may be missing from history."
+              : `${status} backend notification saves failed since startup. They may be missing from history.`;
+        setBackendError(message);
+        if (message && !failureKnown.current) setBackendAlert({ message });
+        failureKnown.current = Boolean(message);
         setLoadError("status", "");
       },
       () => {
@@ -216,6 +227,7 @@ export function useNotifications(connection: Connection) {
       .filter(Boolean)
       .join(" "),
     backendError,
+    backendAlert,
     delivery,
     clearing,
     clear,

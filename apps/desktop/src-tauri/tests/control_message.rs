@@ -70,8 +70,8 @@ fn active_quit_warning_identifies_each_session() {
         ],
         None,
     );
-    assert!(message.contains("First\nFolder: first folder\nSession: one"));
-    assert!(message.contains("New session\nFolder: second folder\nSession: two"));
+    assert!(message.contains("First\nFolder: first folder\nPending queued"));
+    assert!(message.contains("Session 2\nFolder: second folder"));
     assert!(message.contains("Pending queued or recalled messages may be lost."));
 }
 

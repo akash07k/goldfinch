@@ -1,6 +1,11 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
 import { fuzzyFilter } from "@earendil-works/pi-tui/dist/fuzzy.js";
-import type { OpenConversation, SessionBranch, SessionHistory } from "contracts";
+import {
+  sessionPrefix,
+  type OpenConversation,
+  type SessionBranch,
+  type SessionHistory,
+} from "contracts";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -161,7 +166,7 @@ export function SessionBranch({
             const message = `New session opened, but the source could not be released: ${detail}`;
             reportError(
               message,
-              () => `Session ${label()}: ${message}`,
+              () => `${sessionPrefix(label())}${message}`,
               `${request.sessionId}\0release`,
             );
           }
@@ -177,7 +182,7 @@ export function SessionBranch({
         const message = `${detail} Check session controls before retrying; the new session may already exist.`;
         reportError(
           message,
-          () => `Session ${label()}: ${message}`,
+          () => `${sessionPrefix(label())}${message}`,
           `${request.sessionId}\0${message}`,
         );
       }

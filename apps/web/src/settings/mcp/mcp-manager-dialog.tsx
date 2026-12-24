@@ -205,10 +205,15 @@ export function McpManagerDialog({
                     disabled={locked || !desktopAvailable}
                     onClick={() => void editor.chooseFolder()}
                     aria-keyshortcuts="Alt+B"
+                    aria-describedby={desktopAvailable ? undefined : "mcp-folder-unavailable"}
                   >
                     Choose project folder
                   </Button>
-                  {!desktopAvailable && <p>Project folder selection requires the desktop app.</p>}
+                  {!desktopAvailable && (
+                    <p id="mcp-folder-unavailable">
+                      Project folder selection requires the desktop app.
+                    </p>
+                  )}
                   {editor.folder && <p>Chosen folder: {editor.folder}</p>}
                 </Field>
               )}

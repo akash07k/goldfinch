@@ -98,6 +98,9 @@ it("identifies backend-owned settings files while using a remote desktop connect
     expect(document.body.textContent).toContain(
       "Open the backend's logs and settings on the backend machine.",
     );
+    const networkHeading = document.querySelector("#remote-network-heading")!;
+    expect(networkHeading.textContent).toBe("Local network access");
+    expect(networkHeading.parentElement?.textContent).toContain("Switch to Local");
     expect(openFile).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());

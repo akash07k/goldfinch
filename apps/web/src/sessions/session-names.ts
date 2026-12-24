@@ -1,4 +1,4 @@
-import type { ConversationState, SessionDiscovery } from "contracts";
+import { sessionPrefix, type ConversationState, type SessionDiscovery } from "contracts";
 
 export function sessionNames(
   discovery: SessionDiscovery | undefined,
@@ -32,7 +32,7 @@ export function sessionReference(names: ReadonlyMap<string, string>, sessionId: 
 export function sessionMessage(message: string, sessionId: string, label: string) {
   const prefix = `Session ${sessionId}: `;
   const suffix = ` Session: ${sessionId}`;
-  if (message.startsWith(prefix)) return `Session ${label}: ${message.slice(prefix.length)}`;
+  if (message.startsWith(prefix)) return `${sessionPrefix(label)}${message.slice(prefix.length)}`;
   if (message.endsWith(suffix)) return `${message.slice(0, -suffix.length)} Session: ${label}`;
   return message;
 }

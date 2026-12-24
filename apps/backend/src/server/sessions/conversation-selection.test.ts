@@ -370,6 +370,9 @@ it("keeps a canceled startup selected and preserves the previous session", async
       status: "failed",
       diagnostics: [{ type: "error", message: "Session startup was canceled." }],
     });
+    expect(() =>
+      app.instance.conversation.renameRetained(otherCwd, second.getSessionFile()!, "Renamed"),
+    ).toThrow("The session failed to start. Reopen it before renaming.");
     const selection = await app.instance.app.request(
       "http://127.0.0.1:1234/api/conversation/selection",
     );

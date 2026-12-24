@@ -45,6 +45,18 @@ it("clears a Stop failure once the work ends", async () => {
   await act(async () => root.unmount());
 });
 
+it("says a generic Stop failure only once", async () => {
+  vi.mocked(stopConversation).mockRejectedValueOnce(new Error("Cannot stop the conversation"));
+  const { root, stop } = await setup();
+  await stop();
+  expect(toastForeground).toHaveBeenCalledExactlyOnceWith(
+    "Cannot stop the conversation. Try again.",
+    "error",
+  );
+  expect(document.body.textContent).not.toContain("Cannot stop: Cannot stop");
+  await act(async () => root.unmount());
+});
+
 it("ignores a Stop failure that arrives after the work ends", async () => {
   let reject!: (failure: Error) => void;
   vi.mocked(stopConversation).mockReturnValueOnce(

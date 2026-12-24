@@ -174,11 +174,11 @@ retry.addEventListener("click", async () => {
   }
   retry.disabled = true;
   clearToast();
-  lastError = "";
   focusPending = true;
   setText(heading, "Starting Goldfinch");
   focusHeading();
-  await action("bootstrap_retry");
+  // Keeping the previous error on failure stops the next poll replacing the reason.
+  if (await action("bootstrap_retry")) lastError = "";
 });
 retryQuit.addEventListener("click", () => {
   focusHeading();

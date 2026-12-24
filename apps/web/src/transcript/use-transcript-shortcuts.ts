@@ -43,8 +43,9 @@ function descriptor(message: TranscriptMessage, reading?: ReadingSettings) {
   const time =
     message.timestamp === undefined ? "" : `, ${timeDescription(message.timestamp, reading)}`;
   const count = truncated && settings.announceWordCount ? `, ${words.length} words` : "";
+  const left = words.length - settings.previewWordLimit;
   const remainder = truncated
-    ? `${/[.!?]$/u.test(preview) ? " " : ", "}${words.length - settings.previewWordLimit} words remaining`
+    ? `${/[.!?]$/u.test(preview) ? " " : ", "}${left} ${left === 1 ? "word" : "words"} remaining`
     : "";
   const thinking = message.parts.some((part) => part.type === "thinking")
     ? ". Thinking included"

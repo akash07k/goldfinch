@@ -40,8 +40,10 @@ impl SessionNames {
                 feedback.foreground_message = None;
             }
             if let Some(remainder) = feedback.message.strip_prefix(&prefix) {
-                let name = name.unwrap_or("Unavailable session");
-                feedback.message = format!("Session {name}: {remainder}");
+                feedback.message = match name {
+                    Some(name) => format!("Session {name}: {remainder}"),
+                    None => format!("Session unavailable: {remainder}"),
+                };
             }
         }
         if location == ConnectionLocation::Remote {

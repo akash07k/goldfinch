@@ -12,6 +12,7 @@ export function questionAnswerText(field: QuestionFormField, answer: QuestionFor
     case "custom":
       return answer.text || "(Empty custom answer)";
     case "value":
+      if (typeof answer.value === "boolean") return answer.value ? "Yes" : "No";
       return String(answer.value) || "(Empty value)";
     case "multi": {
       const values = answer.values.map((value) => label(value) || "(Empty value)");

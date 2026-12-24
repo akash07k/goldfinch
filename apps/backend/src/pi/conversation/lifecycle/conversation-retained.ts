@@ -84,6 +84,9 @@ export function retainedSessions(
           publish();
           return true;
         }
+        if (record.status === "failed") {
+          throw new Error("The session failed to start. Reopen it before renaming.");
+        }
         if (!record.session || record.status !== "ready" || record.release) {
           throw new Error("Wait for the session to finish starting before renaming it.");
         }

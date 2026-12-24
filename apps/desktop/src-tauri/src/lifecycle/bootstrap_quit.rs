@@ -48,11 +48,14 @@ pub(super) fn request_quit_with_action(
         .begin_quit()
         .map_err(|error| error.to_string())?
     else {
-        return if action.is_some() {
-            Err("Quit is already in progress. Try again after it finishes.".into())
-        } else {
-            Ok(())
-        };
+        if action.is_some() {
+            return Err("Quit is already in progress. Try again after it finishes.".into());
+        }
+        // Bring the pending confirmation forward so a repeated Quit is not silent.
+        if let Err(error) = crate::desktop_startup::show_main(app) {
+            crate::desktop_startup::report_failure(&error.to_string());
+        }
+        return Ok(());
     };
     if bootstrap
         .deletion_active()

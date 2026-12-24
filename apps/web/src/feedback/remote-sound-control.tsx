@@ -5,7 +5,7 @@ export function RemoteSoundControl({
   enable,
 }: {
   blocked: boolean;
-  enable: (onEnabled: () => void) => Promise<void>;
+  enable: (onEnabled: () => boolean) => Promise<void>;
 }) {
   const [enabled, setEnabled] = useState(false);
   const restoreFocus = useRef(false);
@@ -31,6 +31,7 @@ export function RemoteSoundControl({
           void enable(() => {
             restoreFocus.current = document.activeElement === button;
             setEnabled(true);
+            return restoreFocus.current && document.hasFocus();
           });
         }}
       >

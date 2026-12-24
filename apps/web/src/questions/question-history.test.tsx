@@ -91,7 +91,7 @@ it("renders recorded keyed answers as read-only history", async () => {
     expect(history?.textContent).toContain("A (Recommended): About A");
     expect(history?.textContent).toContain("Answer: A");
     expect(history?.textContent).toContain("Comment: Note");
-    expect(history?.textContent).toContain("Answer: false");
+    expect(history?.textContent).toContain("Answer: No");
     expect(history?.textContent).toContain("Answer: 0");
     expect(history?.textContent).toContain("Skipped");
     expect(history?.querySelector("input, textarea, select")).toBeNull();

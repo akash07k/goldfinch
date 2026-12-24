@@ -355,7 +355,7 @@ Pi's catalog defaults to `https://pi.dev` and receives requested provider and
 model types and the Pi user agent. OpenRouter personalization may send its
 configured key to its configured endpoint. Refresh may persist catalog
 metadata and trigger credential maintenance. The switch does not disable
-sign-in, explicit refresh, or the llama.cpp startup lookup described above.
+sign-in, explicit refresh, or the [llama.cpp startup lookup](#llamacpp-models).
 
 If a conversation fails to start because no model is available, open provider
 setup or llama.cpp model recovery from its recovery controls. After configuring
@@ -618,7 +618,7 @@ including while editing text:
   window, with the same checks and warnings as tray Quit.
 - Alt+Shift+G shows the running desktop from another application, including
   when its window is hidden in the tray.
-- Alt+Shift+Delete opens the WebView2 browser task manager.
+- In the desktop app, Alt+Shift+Delete opens the WebView2 browser task manager.
 - F4 announces session activity and queues; Shift+F4 announces model, thinking,
   and context usage. F9 repeats the latest foreground announcement or
   notification. Press the same shortcut twice within one second to read its
@@ -723,8 +723,9 @@ delay Stop indefinitely or perform independent actions Goldfinch cannot cancel.
 
 ### Questions from Pi
 
-When Pi asks a question, use Answer question or Alt+/ to open it. Choose modal
-or inline presentation in Settings; modal is the default. Submit the form
+When Pi asks a question, use Answer question or Alt+/ to open it. Under
+Settings → Composer → **Question presentation**, choose **Dialog** or
+**Inline in conversation**; **Dialog** is the default. Submit the form
 directly or review it first. You can skip optional fields, decline or cancel
 the whole question, or handle it later. Custom answers are available unless a
 field requires a listed or typed value. Multi-select fields can include an
@@ -784,6 +785,12 @@ are selected. `/login <provider>` selects a matching provider by ID or name;
 choose a sign-in method in the dialog. In the desktop app, `/quit` starts the
 normal quit flow, including its warnings.
 `/copy` copies the last assistant response text.
+`/model` opens the session model picker. `/model <provider>/<model-id>` selects
+an exact match in the active scope, or opens a filtered picker when there is no
+exact match. An unambiguous model ID can also select directly.
+`/thinking` opens the thinking control; `/thinking <level>` selects an available
+level, case-insensitively. An invalid level leaves the command in the draft and
+reports available levels.
 `/delete` opens the confirmation to delete only the current session. Remote
 session deletion is unavailable.
 `/session` shows message and usage statistics across the whole session file,

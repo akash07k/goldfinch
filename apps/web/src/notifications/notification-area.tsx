@@ -40,6 +40,7 @@ export function NotificationArea({
     pendingFresh,
     error,
     backendError,
+    backendAlert,
     delivery,
     clearing,
     clear,
@@ -52,8 +53,8 @@ export function NotificationArea({
     if (delivery.message) announceForeground(delivery.message);
   }, [delivery.message]);
   useEffect(() => {
-    if (backendError) announceForeground(backendError);
-  }, [backendError]);
+    if (backendAlert) announceForeground(backendAlert.message);
+  }, [backendAlert]);
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (

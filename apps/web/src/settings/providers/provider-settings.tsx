@@ -101,8 +101,10 @@ export function ProviderSettings({
               .then(() =>
                 announceForeground(`Automatic catalog refresh ${enabled ? "on" : "off"}.`),
               )
-              .catch(() => {
-                const message = "Cannot save automatic catalog refresh setting.";
+              .catch((error: unknown) => {
+                const message = `Cannot save automatic catalog refresh setting${
+                  error instanceof Error && error.message ? `: ${error.message}` : "."
+                }`;
                 setAutomaticError(message);
                 toastForeground(message, "error");
               })

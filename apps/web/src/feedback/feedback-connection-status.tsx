@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { toastForeground } from "./foreground-toast";
+import { rememberForeground } from "./foreground-history";
 
 export function FeedbackConnectionStatus({
   connected,
@@ -28,9 +29,11 @@ export function FeedbackConnectionStatus({
     retrying.current = false;
     const shouldFocus = returnFocus.current;
     returnFocus.current = false;
-    if (shouldFocus && document.hasFocus() && document.activeElement === document.body)
+    if (shouldFocus && document.hasFocus() && document.activeElement === document.body) {
       status.current?.focus();
-    toastForeground("Desktop feedback reconnected.", "success");
+      // Focus reads the status, so only keep the message for repeat.
+      rememberForeground("Desktop feedback reconnected.");
+    } else toastForeground("Desktop feedback reconnected.", "success");
   }, [connected, error]);
   return (
     <div>

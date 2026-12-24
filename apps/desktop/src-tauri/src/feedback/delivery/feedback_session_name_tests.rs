@@ -162,10 +162,7 @@ fn removed_session_is_not_shortened_or_rendered_with_its_old_name() {
         .unwrap();
     release.send(()).unwrap();
     let offer = offer(&received);
-    assert_eq!(
-        offer["message"],
-        "Session Unavailable session: Response finished."
-    );
+    assert_eq!(offer["message"], "Session unavailable: Response finished.");
     assert!(offer["foregroundMessage"].is_null());
 }
 
@@ -185,10 +182,7 @@ fn old_attempt_never_uses_a_new_attempts_same_id_name_or_replaces_newer_history(
     delivery.remember("A newer notice".into(), None).unwrap();
     release.send(()).unwrap();
     let offer = offer(&received);
-    assert_eq!(
-        offer["message"],
-        "Session Unavailable session: Response finished."
-    );
+    assert_eq!(offer["message"], "Session unavailable: Response finished.");
     assert!(offer["foregroundMessage"].is_null());
     assert_eq!(
         delivery.latest().unwrap().unwrap().message,

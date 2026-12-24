@@ -21,17 +21,18 @@ pub fn active_quit_message(
 ) -> String {
     let details = sessions
         .iter()
-        .map(|session| {
-            let name = session.name.as_deref().unwrap_or("New session");
+        .enumerate()
+        .map(|(index, session)| {
+            let name = session
+                .name
+                .clone()
+                .unwrap_or_else(|| format!("Session {}", index + 1));
             let queued = if session.queued {
                 "\nPending queued or recalled messages may be lost."
             } else {
                 ""
             };
-            format!(
-                "{name}\nFolder: {}\nSession: {}{queued}",
-                session.cwd, session.session_id
-            )
+            format!("{name}\nFolder: {}{queued}", session.cwd)
         })
         .collect::<Vec<_>>()
         .join("\n\n");
@@ -120,10 +121,13 @@ pub fn confirm_local_draft_quit(app: &AppHandle, count: u32) -> io::Result<bool>
 fn attachment_quit_message(drafts: &[AttachmentDraft]) -> String {
     let details = drafts
         .iter()
-        .map(|draft| {
+        .enumerate()
+        .map(|(index, draft)| {
             format!(
-                "Folder: {}\nSession: {}\nAttachments: {}",
-                draft.cwd, draft.session_file, draft.count
+                "Session {}\nFolder: {}\nAttachments: {}",
+                index + 1,
+                draft.cwd,
+                draft.count
             )
         })
         .collect::<Vec<_>>()
@@ -243,6 +247,8 @@ mod attachment_quit_tests {
             queued: false,
         }];
         let message = active_quit_message(&sessions, None);
+        assert!(message.contains("Session 1\nFolder: C:\\project"));
+        assert!(!message.contains("Session: "));
         assert!(message.contains("Pending questions and their drafts will not be restored"));
         assert!(message.contains("questions that arrive before shutdown"));
     }
@@ -262,8 +268,9 @@ mod attachment_quit_tests {
             },
         ];
         let message = attachment_quit_message(&drafts);
-        assert!(message.contains("C:\\one.jsonl\nAttachments: 1"));
-        assert!(message.contains("C:\\two.jsonl\nAttachments: 2"));
+        assert!(message.contains("Session 1\nFolder: C:\\one\nAttachments: 1"));
+        assert!(message.contains("Session 2\nFolder: C:\\two\nAttachments: 2"));
+        assert!(!message.contains("jsonl"));
         assert!(message.contains("will be lost"));
     }
 }

@@ -41,13 +41,15 @@ it("saves the automatic catalog setting and reports save failures", async () => 
     await act(async () => checkbox.click());
     expect(save).toHaveBeenLastCalledWith(false);
     expect(checkbox.checked).toBe(true);
-    expect(container.textContent).toContain("Cannot save automatic catalog refresh setting.");
+    expect(container.textContent).toContain(
+      "Cannot save automatic catalog refresh setting: save failed",
+    );
     expect(toastForeground).toHaveBeenCalledExactlyOnceWith(
-      "Cannot save automatic catalog refresh setting.",
+      "Cannot save automatic catalog refresh setting: save failed",
       "error",
     );
     expect(announceForeground).not.toHaveBeenCalledWith(
-      "Cannot save automatic catalog refresh setting.",
+      "Cannot save automatic catalog refresh setting: save failed",
     );
     await act(async () => checkbox.click());
     expect(save).toHaveBeenCalledTimes(2);
@@ -59,7 +61,7 @@ it("saves the automatic catalog setting and reports save failures", async () => 
     await act(async () => finish());
     await act(async () => root.render(render(false)));
     expect(checkbox.checked).toBe(false);
-    expect(container.textContent).not.toContain("Cannot save automatic catalog refresh setting.");
+    expect(container.textContent).not.toContain("Cannot save automatic catalog refresh setting");
   } finally {
     await act(async () => root.unmount());
     container.remove();

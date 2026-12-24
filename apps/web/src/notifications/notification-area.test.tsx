@@ -338,7 +338,7 @@ it("shows live requests and storage failures even if history cannot be read", as
     await act(async () => container.querySelector("button")!.click());
     expect(container.textContent).toContain("Question");
     expect(container.textContent).toContain("Cannot load notification history.");
-    expect(container.textContent).toContain("1 backend notification save(s) failed");
+    expect(container.textContent).toContain("1 backend notification save failed");
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -372,11 +372,46 @@ it("shows pending inputs and storage status while history is still loading", asy
     await act(async () => root.render(<NotificationArea connection="connected" />));
     await act(async () => container.querySelector("button")!.click());
     expect(container.textContent).toContain("Question");
-    expect(container.textContent).toContain("1 backend notification save(s) failed");
+    expect(container.textContent).toContain("1 backend notification save failed");
     expect(container.textContent).toContain("History may be out of date or unavailable.");
   } finally {
     await act(async () => root.unmount());
     container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("announces each notification save failure once while status reloads", async () => {
+  let writeFailures = 1;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string) =>
+      Promise.resolve(Response.json(url.endsWith("/status") ? { writeFailures } : [])),
+    ),
+  );
+  const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const announce = vi.fn();
+  Object.assign(document, { ariaNotify: announce });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<NotificationArea connection="connected" />));
+    expect(announce).toHaveBeenCalledExactlyOnceWith(
+      "1 backend notification save failed since startup. It may be missing from history.",
+    );
+    await act(async () => publishNotificationEvent("change"));
+    writeFailures = 2;
+    await act(async () => publishNotificationEvent("error"));
+    expect(container.textContent).toContain("2 backend notification saves failed since startup.");
+    expect(announce.mock.calls).toEqual([
+      ["1 backend notification save failed since startup. It may be missing from history."],
+      ["The backend could not save a notification. It may be missing from history."],
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    Reflect.deleteProperty(document, "ariaNotify");
+    focused.mockRestore();
     vi.unstubAllGlobals();
   }
 });

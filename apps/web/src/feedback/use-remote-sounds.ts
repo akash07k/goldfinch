@@ -3,6 +3,7 @@ import type { ClassifiedConversationFeedback } from "contracts";
 import { captureRequestOwner, isRemoteMode } from "../platform/http";
 import { hasDesktop } from "../platform/platform";
 import { announceForeground, isForeground } from "./foreground-announcement";
+import { rememberForeground } from "./foreground-history";
 import { createRemoteSoundPlayer, type RemoteSoundPlayer } from "./remote-sounds";
 import { useDeferredErrorToast } from "./use-deferred-error-toast";
 import { sessionMessage } from "../sessions/session-names";
@@ -76,13 +77,15 @@ export function useRemoteSounds(
     [player, references, report, selectedSession],
   );
   const enable = useCallback(
-    async (onEnabled: () => void) => {
+    async (onEnabled: () => boolean) => {
       try {
         await player.enable();
-        onEnabled();
+        const focusSaysIt = onEnabled();
         setBlocked(false);
         setRevision((value) => value + 1);
-        announceForeground("Sounds enabled.");
+        // Moving focus to the status already reads it, so only keep it for repeat.
+        if (focusSaysIt) rememberForeground("Sounds enabled.");
+        else announceForeground("Sounds enabled.");
       } catch (error) {
         report(`Cannot enable sounds: ${detail(error)}`);
       }

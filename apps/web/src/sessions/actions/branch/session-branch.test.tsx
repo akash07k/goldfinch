@@ -286,7 +286,7 @@ it("does not attribute a deferred branch failure to a replacement backend", asyn
   });
   await act(async () => window.dispatchEvent(new Event("focus")));
   expect(toastForeground).toHaveBeenLastCalledWith(
-    "Session Unavailable session: Cannot restore model. Check session controls before retrying; the new session may already exist.",
+    "Unavailable session: Cannot restore model. Check session controls before retrying; the new session may already exist.",
     "error",
   );
 });

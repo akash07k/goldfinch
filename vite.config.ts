@@ -22,7 +22,12 @@ export default defineConfig({
         "bun run --filter backend typecheck",
         "cargo run --quiet -p goldfinch-line-limit",
       ],
-      test: ["vp test run", "bun run --filter backend test", "vp run --no-cache test:tools"],
+      test: [
+        "vp run contracts#build",
+        "vp test run",
+        "bun run --filter backend test",
+        "vp run --no-cache test:tools",
+      ],
       "test:tools": `bun --no-install "${join("tools", "test-batches.ts")}" tools`,
       "check:native": [
         "cargo fmt --all --check",

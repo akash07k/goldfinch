@@ -1,8 +1,8 @@
-import { stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { validateMcpConfigState, type McpConfigRequest } from "contracts";
 import { createMcpConfigFiles, McpConfigChangedError } from "./mcp-config-files";
 import { McpConfigError } from "./mcp-config-validation";
+import { statProjectFolder } from "../project-folder";
 import { isProjectTrusted } from "../project-trust";
 
 type Target = McpConfigRequest["target"];
@@ -14,7 +14,10 @@ export function createMcpConfigManager(agentDir: string) {
 
   async function resolveProject(cwd: string | undefined, sessionTrust: () => boolean | undefined) {
     if (!cwd) return { project: undefined, trusted: null };
-    if (!isAbsolute(cwd) || !(await stat(cwd)).isDirectory())
+    if (
+      !isAbsolute(cwd) ||
+      !(await statProjectFolder(cwd, (message) => new McpConfigError(message))).isDirectory()
+    )
       throw new McpConfigError("The project folder is not an absolute directory.");
     return {
       project: join(cwd, ".pi", "mcp.json"),
