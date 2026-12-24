@@ -17,6 +17,7 @@ import {
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { llamaExtension } from "../providers/builtin/llama";
+import { clearedEntryType } from "./manager";
 import type { createQuestionFormTool } from "../extensions/question-form-tool";
 import type { createQuestionRelayTools } from "../conversation/questions/question-relay-tools";
 import { resolveProjectTrust, type ProjectTrustAnswer } from "./trust";
@@ -103,23 +104,30 @@ export async function startPiSession(options: {
 
   const enabledModels = settingsManager.getEnabledModels();
   const context = options.sessionManager.buildSessionContext();
+  // Pi treats a session without messages as new, but a cleared one keeps its model and thinking.
+  const cleared =
+    !context.messages.length &&
+    options.sessionManager
+      .getBranch()
+      .some((entry) => entry.type === "custom" && entry.customType === clearedEntryType);
+  const resumed = cleared || context.messages.length > 0;
   let scope = enabledModels?.length
     ? await resolveModelScopeWithDiagnostics(enabledModels, services.modelRuntime)
     : { scopedModels: [], diagnostics: [] };
   const configuredLlama =
     !options.initialSelection &&
-    (context.messages.length
+    (resumed
       ? context.model?.provider === "llama.cpp" && context.model.modelId
       : settingsManager.getDefaultProvider() === "llama.cpp" && settingsManager.getDefaultModel());
   const missingEnabledLlama =
     !options.initialSelection &&
-    !context.messages.length &&
+    !resumed &&
     scope.diagnostics.some(
       (entry) => entry.code === "no-match" && entry.pattern.toLowerCase().startsWith("llama.cpp/"),
     );
   const missingConfiguredLlama =
     configuredLlama &&
-    (context.messages.length || !enabledModels?.length || missingEnabledLlama) &&
+    (resumed || !enabledModels?.length || missingEnabledLlama) &&
     !services.modelRuntime.getModel("llama.cpp", configuredLlama);
   const missingRequestedLlama =
     options.initialSelection?.provider === "llama.cpp" &&
@@ -149,7 +157,12 @@ export async function startPiSession(options: {
     throw new Error(
       `Cannot restore model ${requested.provider}/${requested.modelId}. Choose another model.`,
     );
-  const selected = context.messages.length
+  // Pi only restores the saved model when there are messages, so pass it for a cleared session.
+  const clearedModel =
+    cleared && context.model && (await modelRuntime.checkAuth(context.model.provider))
+      ? services.modelRuntime.getModel(context.model.provider, context.model.modelId)
+      : undefined;
+  const selected = resumed
     ? undefined
     : (scope.scopedModels.find(
         ({ model }) =>
@@ -160,8 +173,12 @@ export async function startPiSession(options: {
     services,
     sessionManager: options.sessionManager,
     sessionStartEvent: options.sessionStartEvent,
-    model: requestedModel ?? selected?.model,
-    thinkingLevel: requested?.thinkingLevel ?? selected?.thinkingLevel,
+    model: requestedModel ?? clearedModel ?? selected?.model,
+    thinkingLevel:
+      requested?.thinkingLevel ??
+      (cleared
+        ? (context.thinkingLevel as AgentSession["thinkingLevel"])
+        : selected?.thinkingLevel),
     scopedModels: scope.scopedModels,
     customTools: [
       ...(options.askUserTool ? [options.askUserTool] : []),
@@ -171,7 +188,7 @@ export async function startPiSession(options: {
   try {
     const modelAvailable =
       session.model && services.modelRuntime.getModel(session.model.provider, session.model.id);
-    const expectedLlama = context.messages.length || !selected ? configuredLlama : undefined;
+    const expectedLlama = resumed || !selected ? configuredLlama : undefined;
     if (
       expectedLlama &&
       (session.model?.provider !== "llama.cpp" || session.model.id !== expectedLlama)

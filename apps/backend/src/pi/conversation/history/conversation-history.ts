@@ -9,7 +9,7 @@ import type {
 } from "contracts";
 import type { ConversationRuntime } from "../lifecycle/conversation-runtime";
 import { hasPendingRequests } from "../lifecycle/conversation-runtime";
-import { assertRetainedHistory } from "../../sessions/manager";
+import { assertRetainedHistory, clearedEntryType } from "../../sessions/manager";
 import { historyEntryMetadata } from "./history-entry-metadata";
 import { forkableText } from "../branch/branch-session";
 
@@ -40,8 +40,6 @@ function contentSummary(content: unknown) {
 }
 
 type ToolCall = { name: string; detail: string };
-
-const clearedEntryType = "goldfinch-clear";
 
 function toolDetail(name: string, args: Record<string, unknown>) {
   const value = (key: string) => (typeof args[key] === "string" ? args[key] : "");

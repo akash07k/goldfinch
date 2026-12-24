@@ -1,5 +1,6 @@
 import type { SessionTreeNode } from "@earendil-works/pi-coding-agent";
 import type { SessionHistory } from "contracts";
+import { clearedEntryType } from "../../sessions/manager";
 
 type Metadata = Pick<
   SessionHistory["entries"][number],
@@ -89,14 +90,15 @@ export function historyEntryMetadata(
       assistant.stopReason === "stop" ||
       assistant.stopReason === "toolUse");
   if (entry.type !== "usage" && !hiddenAssistant) {
-    const settings = [
-      "label",
-      "context_edit",
-      "custom",
-      "model_change",
-      "thinking_level_change",
-      "session_info",
-    ].includes(entry.type);
+    const settings =
+      [
+        "label",
+        "context_edit",
+        "custom",
+        "model_change",
+        "thinking_level_change",
+        "session_info",
+      ].includes(entry.type) && !(entry.type === "custom" && entry.customType === clearedEntryType);
     if (!settings) {
       filters.push("default");
       if (!(entry.type === "message" && entry.message.role === "toolResult"))

@@ -3,8 +3,9 @@ import { rejects } from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { clearedEntryType } from "./manager";
 import { startPiSession } from "./session";
-import { cleanupFixtures, fixture } from "../test-fixture";
+import { cleanupFixtures, fixture, loadFaux } from "../test-fixture";
 
 afterEach(cleanupFixtures);
 
@@ -55,6 +56,40 @@ it("preserves an explicit model and thinking level on reopen without changing de
     expect(reopened.session.model?.id).toBe(initialSelection.modelId);
     expect(reopened.session.thinkingLevel).toBe(initialSelection.thinkingLevel);
     expect(await readFile(settingsFile, "utf8")).toBe(settings);
+  } finally {
+    reopened.session.dispose();
+  }
+});
+
+it("keeps the model and thinking level when a cleared session is reopened", async () => {
+  const { root, cwd, agentDir } = await fixture();
+  await writeFile(
+    join(agentDir, "settings.json"),
+    JSON.stringify({
+      defaultProvider: "anthropic",
+      defaultModel: "claude-sonnet-4-6",
+      defaultThinkingLevel: "low",
+    }),
+  );
+  const manager = SessionManager.create(cwd, join(root, "sessions"));
+  const { fauxAssistantMessage } = await loadFaux();
+  manager.appendMessage({ role: "user", content: "Fixture", timestamp: 1 });
+  manager.appendMessage(fauxAssistantMessage("Answer"));
+  // The same entries that /clear writes.
+  manager.resetLeaf();
+  manager.appendModelChange("anthropic", "claude-haiku-4-5");
+  manager.appendThinkingLevelChange("high");
+  manager.appendCustomEntry(clearedEntryType);
+  const reopened = await startPiSession({
+    sessionManager: SessionManager.open(manager.getSessionFile()!, manager.getSessionDir(), cwd),
+    askProjectTrust: async () => true,
+    bindings,
+  });
+  if (!reopened) throw new Error("Session was unexpectedly canceled");
+  try {
+    expect(reopened.session.messages).toEqual([]);
+    expect(reopened.session.model?.id).toBe("claude-haiku-4-5");
+    expect(reopened.session.thinkingLevel).toBe("high");
   } finally {
     reopened.session.dispose();
   }

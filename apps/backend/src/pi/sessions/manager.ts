@@ -5,6 +5,9 @@ import { getAgentDir, SettingsManager } from "@earendil-works/pi-coding-agent";
 import type * as Pi from "@earendil-works/pi-coding-agent";
 import { isErrorCode } from "../../storage/atomic-file";
 
+/** Custom entry that marks where the context was cleared. */
+export const clearedEntryType = "goldfinch-clear";
+
 export function pathKey(path: string): string {
   return process.platform === "win32" ? resolve(path).toLowerCase() : resolve(path);
 }

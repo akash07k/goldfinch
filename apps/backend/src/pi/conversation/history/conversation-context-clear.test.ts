@@ -59,9 +59,9 @@ it("clears the context in the same session, keeps the old messages, and survives
     expect(snapshot?.model).toEqual(model);
     expect(session.thinkingLevel).toBe(thinkingLevel);
     const history = conversation.history(manager.getSessionId());
-    expect(history.entries.find((entry) => entry.id === history.leafId)?.label).toBe(
-      "Context cleared",
-    );
+    const current = history.entries.find((entry) => entry.id === history.leafId);
+    expect(current?.label).toBe("Context cleared");
+    expect(current?.filters).toContain("default");
     expect(history.entries.some((entry) => entry.id === oldLeaf)).toBe(true);
     const reopened = SessionManager.open(manager.getSessionFile()!, undefined, cwd);
     expect(reopened.getLeafId()).toBe(manager.getLeafId());
