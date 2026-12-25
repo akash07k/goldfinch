@@ -3,9 +3,9 @@
 **Drive your AI agent from the keyboard, and hear it work.**
 
 Goldfinch is a full-featured, accessibility-focused desktop interface for AI
-agents and harnesses. It currently supports Pi, with plans to support others.
-Pi is known as a coding agent, but with tools, skills and extensions it can take
-on almost any task on your computer.
+agents and harnesses. It currently supports [Pi](https://pi.dev), with plans to
+support others. Pi is known as a coding agent, but with tools, skills and
+extensions it can take on almost any task on your computer.
 
 Goldfinch is free and open source (AGPL).
 
@@ -31,7 +31,65 @@ Goldfinch starts with Pi, because I use it all the time. It is simple,
 extensible, capable and, in my experience, very cost efficient. More agents and
 harnesses will follow.
 
+## What you can do with it
+
+An agent does more than chat. You describe a task in plain words, and it can
+read and change files and run programs to get it done. Some things you can ask:
+
+- **Code:** Anything from a one-line script to work across a large, complex
+  project. See
+  [Coding](#coding-from-small-scripts-to-the-largest-and-most-complex-projects).
+- **Writing and documents:** "Proofread report.md and list what you changed," or
+  "Summarise the notes in this folder."
+- **Files:** "Rename these photos by the date they were taken," or "Find
+  duplicate files here."
+- **Data:** "Total the expenses in this CSV file by month."
+- **Your computer:** "Find out why this program won't start," or "Write a script
+  that backs up this folder."
+- **Image descriptions:** Paste a screenshot, photo or chart and ask "Describe
+  this image" or "Read me the text in this screenshot." This needs a model that
+  can read images.
+- **Learning:** "Explain this to me like I'm new to it," then keep asking.
+
+To give the agent a file, copy it in File Explorer and press Ctrl+V in the
+message box, or press Ctrl+U to choose files. A screenshot or copied image can be
+pasted straight in. You can attach any type of file, though the agent may need
+extra tools to read some of them. If a file can't be pasted, press Ctrl+U
+instead.
+
+Add [skills](#how-do-i-add-skills), extensions, Pi packages or MCP servers to
+connect the agent to more, such as web search and other services. Results depend
+on the model and on the tools on your computer, so check important work, and keep
+copies of files that matter.
+
+### Coding, from small scripts to the largest and most complex projects
+
+The agent works directly in your project folder, so it can take on quick jobs as
+well as long ones that touch many files:
+
+- **Small tasks:** "Explain what this function does," or "Write a script that
+  renames these log files."
+- **Everyday work:** "Find out why this test fails and fix it," or "Add tests for
+  the parser."
+- **Larger changes:** "Plan how to add a dark theme, then build it step by step,"
+  or "Move this project to the new version of this library and fix what breaks."
+- **Complex projects:** "Explain how this codebase fits together," or "Review my
+  changes before I commit them."
+- **Starting from nothing:** "Build a small web app to track my reading list."
+
+For a big job, ask for a plan first, check it, then work in steps. You can steer
+the agent while it works, run several sessions at once, and compact a long
+conversation. How well it handles complex work depends a lot on the model. Keep
+your code in version control: the agent doesn't ask before running commands, and
+going back in a conversation doesn't undo changes to files.
+
 ## Pi is built in
+
+[Pi](https://pi.dev) is an open source agent harness from
+[Earendil Works](https://github.com/earendil-works): the program that sends
+your request to an AI model and lets the model use tools, such as reading and
+editing files and running commands. You can shape it with extensions, skills and
+packages. Pi does the agent's work, and Goldfinch is how you drive it.
 
 You don't need to install Pi. Goldfinch includes it.
 
@@ -52,7 +110,7 @@ Goldfinch currently targets Windows 11 (x64). No installer, Bun or Node
 installation is required.
 
 Goldfinch is free, but you need a model: an account or API key with a provider,
-which may cost money, or a local llama.cpp model.
+which may cost money, or a model server you run, such as llama.cpp or Ollama.
 
 1. [Download the latest Goldfinch zip](https://github.com/akash07k/goldfinch/releases/latest/download/Goldfinch-win-Portable.zip)
    and extract the complete archive.
@@ -63,13 +121,129 @@ which may cost money, or a local llama.cpp model.
 
 Press Ctrl+/ at any time to see the keyboard shortcuts.
 
-Packages are unsigned, so Windows may show a SmartScreen warning. Download
-Goldfinch only from this repository's
+Packages are unsigned, so Windows may show a SmartScreen warning that says
+"Windows protected your PC". To continue, choose **More info**, then **Run
+anyway**. Download Goldfinch only from this repository's
 [releases page](https://github.com/akash07k/goldfinch/releases), where you can
 also find older versions.
 
 Closing the window hides Goldfinch in the tray. To stop it, choose **Quit
 Goldfinch** from the tray, or press Alt+Ctrl+X while it is in the foreground.
+
+## Common questions
+
+### Does the agent ask before it runs commands?
+
+No. Pi doesn't ask for approval before every tool call, and tools run with your
+own permissions, so the agent can read, change and delete what you can. Work on
+files you can restore. Choosing a working folder doesn't limit what the agent
+can reach, and project trust is not a sandbox. See Pi's
+[security notes](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/security.md).
+
+### Can I use my ChatGPT, Claude or GitHub Copilot subscription?
+
+Yes. With ChatGPT or GitHub Copilot, sign in with your account, and your plan
+decides the limits and models. Claude is different: its built-in sign-in is
+billed per token as extra usage, not taken from your plan limits. See
+[subscriptions](docs/user-guide.md#subscriptions) for the details and another
+option.
+
+You don't need the Codex or Claude Code command-line tools, because Goldfinch
+uses Pi to sign in and talk to the provider directly. The exception is the
+optional, experimental
+[pi-claude-code](https://github.com/earendil-works/pi-claude-code) extension,
+which sends Claude requests through Claude Code.
+
+### Can I use OpenRouter, OpenCode or another provider?
+
+Yes. OpenRouter, OpenCode Zen, OpenCode Go, Google, DeepSeek, Mistral, Groq,
+Together, Amazon Bedrock and many others are built in: choose one, sign in or
+add your credentials, and pick a model. With OpenCode, Goldfinch uses its model
+service, not the OpenCode agent. See
+[OpenRouter, OpenCode and other providers](docs/user-guide.md#openrouter-opencode-and-other-providers).
+
+### Can I use llama.cpp, Ollama, LM Studio or my own server?
+
+Yes, if it offers an API that Pi supports, such as an OpenAI-compatible one.
+Goldfinch doesn't run models itself, so you run the server. With a llama.cpp
+server in router mode, you can also load, unload and download models from
+Goldfinch. See [llama.cpp models](docs/user-guide.md#llamacpp-models) and
+[other model servers](docs/user-guide.md#ollama-lm-studio-and-other-servers).
+
+### Can I use it without the internet?
+
+With a model server on your own computer or network, your messages go to that
+server instead of a cloud provider. Some things still use the internet:
+Goldfinch checks for updates when it starts and refreshes provider lists, and
+downloading models or installing packages from the internet needs a connection.
+You can turn off **Automatically refresh provider catalogs** in Providers
+settings.
+
+### Do I need to install anything else?
+
+Not to run Goldfinch. Depending on what you do, you may want:
+
+- Git for Windows, so the agent can run commands. You can use PowerShell
+  instead; see [Pi is built in](#pi-is-built-in).
+- Git and Node.js with npm, to install some Pi packages.
+- Programs that a task or MCP server relies on, such as Python.
+- A model server such as llama.cpp or Ollama, to run models yourself.
+
+### How do I add skills?
+
+A skill is a folder of instructions, sometimes with scripts, that teaches the
+agent how to do a particular job. Goldfinch already uses the skills in
+`~\.agents\skills` and `~\.pi\agent\skills`. A built-in way to find and install
+skills is coming soon. Until then, you can add them yourself. With a remote
+backend, do this on the computer that runs it.
+
+With [Node.js](https://nodejs.org) 22.20 or later, use the
+[skills tool](https://github.com/vercel-labs/skills) in PowerShell. You don't
+need Pi installed. For example:
+
+```powershell
+npx skills add vercel-labs/agent-skills --skill web-design-guidelines -a pi -g
+```
+
+Here `-g` makes the skill available in all your projects. You can find more at
+[skills.sh](https://skills.sh).
+
+If a Git repository keeps its skills in a `skills` folder, you can also install
+it as a Pi package. Enter its address in Settings > **Manage Pi packages**, or,
+if you have Pi installed, run:
+
+```powershell
+pi install https://github.com/your-name/your-skills
+```
+
+Replace that address with the repository's own. Then start a new conversation or
+run `/reload`, and type `/` to find the skill. A skill can tell the agent to run
+programs, so install only ones you trust.
+
+### Will it support other agents?
+
+More agents and harnesses are planned, with no dates. Today Goldfinch supports
+only Pi, which can already use models from OpenAI, Anthropic, OpenCode and many
+others. See the [roadmap](ROADMAP.md).
+
+### Can I use it on Mac, Linux or a phone?
+
+The desktop app is for Windows only. The backend also runs on Linux, and you can
+connect to a Windows or Linux backend from a desktop Chromium browser. See
+[remote access](#remote-access). There is no phone app yet. An Android app is
+first on the [roadmap](ROADMAP.md).
+
+### How do I remove Goldfinch?
+
+Quit Goldfinch and delete its folder, which also removes its settings and logs.
+Some data stays behind, mainly in these two folders:
+
+- `%LOCALAPPDATA%\dev.goldfinch.desktop` holds the window's browser data.
+- `~\.pi\agent` holds your Pi sign-ins and sessions. It is shared with Pi, so
+  delete it only if you no longer need them in either.
+
+Pi files in your project folders and models downloaded by your model server can
+remain too.
 
 ## Highlights
 
@@ -156,11 +330,12 @@ and the [announcement settings](docs/user-guide.md#announcements).
 ### Providers and models
 
 - Sign in with an account or add an API key for GitHub Copilot, OpenAI and
-  Codex, Anthropic (Claude), Google Gemini, xAI (Grok), DeepSeek, OpenRouter,
-  Cloudflare, Hugging Face, Meta, Azure and the other providers Pi supports.
+  Codex, Anthropic (Claude), Google Gemini, xAI (Grok), DeepSeek, Mistral, Groq,
+  OpenRouter, OpenCode, Together, Fireworks, Cerebras, NVIDIA, Cloudflare,
+  Hugging Face, Meta, Azure, Amazon Bedrock and the other providers Pi supports.
 - Add your own compatible providers and models.
 - Switch model and thinking level per session, and see context and usage.
-- Run local models with llama.cpp: load and unload them, and search and
+- Use a llama.cpp server you run: load and unload models, and search and
   download from Hugging Face.
 
 ### Tools and customization
@@ -198,8 +373,9 @@ anywhere. Your messages, attachments and anything the agent reads go to the
 model provider you choose. Extensions and MCP servers you add can send data
 elsewhere.
 
-Settings and logs are in the `data` folder beside the app. Pi keeps sign-ins
-and sessions in `~\.pi\agent`.
+Settings and logs are in the `data` folder beside the app. The window keeps
+browser data, such as unsent drafts, in `%LOCALAPPDATA%\dev.goldfinch.desktop`.
+Pi keeps sign-ins and sessions in `~\.pi\agent`.
 
 ## Updates and troubleshooting
 

@@ -331,6 +331,72 @@ After a credential change Goldfinch refreshes the provider catalog and retained
 sessions; the provider catalog refresh may use the network. A request already
 in progress continues with its original settings.
 
+### Subscriptions
+
+To use a plan you already pay for, choose **Add provider**, select the
+provider and choose its account sign-in button. Then pick one of its models.
+The provider sets the plan's limits and terms.
+
+For ChatGPT, select **OpenAI** or **OpenAI Codex**. Usage counts against your
+plan's limits.
+
+For GitHub Copilot, select **GitHub Copilot**. Goldfinch shows a code to enter
+on GitHub, and the available models follow what your Copilot plan includes.
+
+For Claude, **Anthropic** offers a Claude Pro/Max account sign-in, but that
+usage is billed per token as extra usage, not taken from your plan limits. The
+Pi team also publishes an experimental extension,
+[pi-claude-code](https://github.com/earendil-works/pi-claude-code), which sends
+requests through the Claude Code command-line tool so that they count against
+your plan. Read its
+[billing warning](https://github.com/earendil-works/pi-claude-code#readme)
+first, because Anthropic may change how this usage is billed.
+
+To set it up:
+
+1. Install Claude Code and sign in with `claude auth login`.
+2. Install Git and Node.js with npm, if you don't have them.
+3. In Settings, choose **Manage Pi packages**. Enter
+   `https://github.com/earendil-works/pi-claude-code` as **Package source** and
+   choose **Install package**. Use the full address.
+4. Start a new conversation and pick a model from **Claude Code Subscription
+   (Experimental)**.
+
+Pi also supports other plans, such as OpenCode Go, Google AI Ultra, SuperGrok,
+Kimi Code and the Z.AI GLM Coding Plan. Some use an account sign-in and others
+an API key. See Pi's
+[subscriptions list](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/subscriptions.md).
+
+### OpenRouter, OpenCode and other providers
+
+These providers are built in, and most need no server address. Choose **Add
+provider**, select the provider, choose a sign-in button and then pick one of
+its models.
+
+- **OpenRouter** gives you models from many companies through one account. Sign
+  in with your account or an API key.
+- **OpenCode Zen** is billed per use, and **OpenCode Go** is a subscription
+  plan. Both take an API key from [opencode.ai](https://opencode.ai). This uses
+  OpenCode's model service, not the OpenCode agent.
+
+Other common providers:
+
+- **Model makers:** OpenAI, Anthropic, Google, xAI, DeepSeek, Mistral, Meta,
+  Moonshot AI and Kimi For Coding, MiniMax, Z.AI and Xiaomi.
+- **Hosting services:** Groq, Cerebras, Together, Fireworks, Baseten, NVIDIA and
+  Hugging Face.
+- **Gateways:** Vercel AI Gateway and Cloudflare AI Gateway.
+- **Cloud platforms:** Amazon Bedrock, Azure and Google Vertex. These use your
+  cloud account's credentials.
+
+Azure also needs your resource address or name. Signing in asks only for the
+key, so set the `AZURE_OPENAI_BASE_URL` or `AZURE_OPENAI_RESOURCE_NAME`
+environment variable before you start Goldfinch. See Pi's
+[Azure notes](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/providers.md#azure-openai).
+
+Your version of Goldfinch may offer more than these. The provider list in **Add
+provider** is the full one.
+
 ### Provider catalogs
 
 By default, each newly opened conversation refreshes its Pi provider catalogs in
@@ -382,6 +448,35 @@ parameters can overwrite request fields such as `model`, `messages`, or
 Extensions may take precedence over provider settings; their effective source
 is not always known. If another application changes `models.json`, Goldfinch
 reports a conflict and retains the unsaved draft.
+
+### Ollama, LM Studio and other servers
+
+To use a model server that you run, choose **Add provider**, then **Add
+independent provider**. Enter a provider ID, the server's base URL, its API
+type and an API key. Some keyless servers accept any placeholder as the key.
+Then add your models, or discover them from the saved server. Model IDs must
+match the ones your server uses.
+
+Ollama usually uses the base URL `http://localhost:11434/v1` with the API type
+**OpenAI completions compatible**. For a server on another computer, replace
+`localhost` with its name or address. Plain `http` is not encrypted, so use it
+only on a network you trust, or use `https`.
+
+As an example, this is a setup for a Strata server on another computer.
+
+Provider:
+
+- Provider ID: `strata`
+- Display name: `Strata`
+- Base URL: `http://your-server:8080/v1`
+- API type: **OpenAI completions compatible**
+- API key: `any-placeholder`
+
+Model:
+
+- Model ID: `your-model-id`
+- Display name: `My local model`
+- Supports reasoning: **Yes**, if your model does
 
 ### Default model
 
@@ -452,6 +547,12 @@ trust change. If the file changes externally or a write fails, Goldfinch
 retains the unsaved draft for review.
 
 ## llama.cpp models
+
+Goldfinch does not run llama.cpp itself. Start a llama.cpp server in router
+mode, for example `llama serve` without a model. Then choose **Add provider**,
+select **llama.cpp** and choose **Sign in with API key (llama.cpp server)**.
+Enter the server URL, which defaults to `http://127.0.0.1:9931`. The API key is
+optional.
 
 If a selected llama.cpp model is missing, startup refreshes its configured
 router's catalog, unless Pi is offline (`PI_OFFLINE` set to `1`, `true`, or
