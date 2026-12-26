@@ -327,6 +327,8 @@ confirmation and does not revoke the credential remotely.
 GitHub Copilot account sign-in uses github.com unless you choose to enter a
 custom GitHub Enterprise URL. When a new device code appears, Goldfinch
 focuses it if the sign-in operation is active and no other prompt needs input.
+If the provider supplies a link with the code already filled in, **Open
+provider page** uses that link; check that the page shows the same code.
 After a credential change Goldfinch refreshes the provider catalog and retained
 sessions; the provider catalog refresh may use the network. A request already
 in progress continues with its original settings.

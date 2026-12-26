@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { loadLlamaProvider } from "./builtin/llama";
+import { validateProviderSetupState } from "contracts";
 import { createProviderSetup } from "./provider-setup";
 import { allowFixtureOrigin, cleanupFixtures, fixture } from "../test-fixture";
 import { waitFor } from "../../test-support/wait";
@@ -486,6 +487,49 @@ it("refreshes retained sessions even if Pi reports synchronization failed after 
   expect(credential).toEqual({ type: "api_key", key: "fixture-secret" });
   expect(refreshed).toEqual(["anthropic"]);
   await auth.close();
+});
+
+it("opens the device-code link that already has the code filled in", async () => {
+  const f = await setup();
+  const provider = f.runtime.getProvider("anthropic");
+  if (!provider?.auth.oauth) throw new Error("Missing test provider");
+  f.runtime.registerNativeProvider({
+    ...provider,
+    auth: {
+      ...provider.auth,
+      oauth: {
+        ...provider.auth.oauth,
+        async login(interaction) {
+          interaction.notify({
+            type: "device_code",
+            userCode: "ABCD",
+            verificationUri: "https://example.test/device",
+            verificationUriComplete: "https://example.test/device?user_code=ABCD",
+          });
+          return {
+            type: "oauth",
+            access: "access",
+            refresh: "refresh",
+            expires: Date.now() + 600000,
+          };
+        },
+        async toAuth() {
+          return { apiKey: "access" };
+        },
+      },
+    },
+  });
+  f.setup.login("anthropic", "oauth");
+  await waitFor(() => (f.setup.snapshot()?.status === "complete" ? true : undefined));
+  const { flow } = validateProviderSetupState({ providers: [], flow: f.setup.snapshot() });
+  expect(flow?.notices).toEqual([
+    {
+      type: "device_code",
+      userCode: "ABCD",
+      verificationUri: "https://example.test/device?user_code=ABCD",
+    },
+  ]);
+  await f.setup.close();
 });
 
 it("handles an expired manual-code prompt and continues the same OAuth login", async () => {

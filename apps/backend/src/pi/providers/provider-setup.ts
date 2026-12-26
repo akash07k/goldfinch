@@ -56,6 +56,13 @@ function failureMessage(provider: string, error: unknown) {
   return "Provider setup failed. Check the provider settings and try again.";
 }
 
+// Some providers send a second link with the device code already filled in. Open that one.
+function preferFilledLink(notice: Notice): Notice {
+  if (notice.type !== "device_code") return notice;
+  const { verificationUriComplete, ...rest } = notice;
+  return { ...rest, verificationUri: verificationUriComplete ?? rest.verificationUri };
+}
+
 export function createProviderSetup(
   runtime: ModelRuntime,
   refreshSessions: (provider?: string, signal?: AbortSignal) => Promise<void>,
@@ -281,7 +288,7 @@ export function createProviderSetup(
               signal: abort.signal,
               prompt: (request) => ask(request, abort.signal),
               notify: (notice) => {
-                current.notices.push(notice);
+                current.notices.push(preferFilledLink(notice));
                 onChange();
               },
             },
