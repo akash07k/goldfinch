@@ -84,8 +84,8 @@ different sessions or observe the same conversation.
 ### Retained conversation
 
 A conversation runtime that remains in backend memory when a frontend selects
-another session or backend. The retained session identity remains durable, but
-the retained resource is the live runtime.
+another session or backend. The session identity remains distinct, but the
+retained resource is the live runtime.
 
 ### Conversation state snapshot
 
@@ -250,9 +250,10 @@ which browser origins may call the backend; it is not client authentication.
 ### Controller lease
 
 A short-lived, renewable connection identifier that associates requests and
-event streams with one frontend-selected view. Any reachable client can acquire
-a lease. A lease coordinates connection expiry, pending work, selection, and
-event delivery; it does not identify or authenticate a person.
+event streams with one frontend-selected view. A client that passes any
+applicable origin policy can acquire a lease. A lease coordinates connection
+expiry, pending work, selection, and event delivery; it does not identify or
+authenticate a person.
 
 ### Platform permission
 
