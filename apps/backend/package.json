@@ -7,8 +7,8 @@
     "typecheck": "bun check --project tsconfig.build.json && bun check --project tsconfig.tests.json"
   },
   "dependencies": {
-    "@earendil-works/pi-coding-agent": "1.11.0",
-    "@earendil-works/pi-mcp": "1.11.0",
+    "@earendil-works/pi-coding-agent": "1.12.0",
+    "@earendil-works/pi-mcp": "1.12.0",
     "@hono/bun": "1.0.3",
     "@logtape/file": "2.4.3",
     "@logtape/logtape": "2.4.3",
