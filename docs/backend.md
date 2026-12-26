@@ -3,6 +3,8 @@
 The Bun backend for Goldfinch.
 
 Goldfinch pins Pi 1.12.0.
+The [domain glossary](../GLOSSARY.md) distinguishes durable sessions, live
+conversations, frontend selection, and workspace trust.
 
 For a standalone backend, repeat `--browser-origin` with each browser
 frontend origin allowed to connect across origins, such as
@@ -25,9 +27,9 @@ resolve the original prompt early. Stop or Quit may miss that prompt, which
 can later reach a provider or be dropped.
 
 Transcript identities depend on Pi's message persistence ordering.
-Extension editor updates are queued per retained session until the composer
-claims, saves, and acknowledges them. An uncertain claim requires draft review
-instead of automatic replay. Graceful Quit and session deletion require
+Extension editor updates are queued per retained conversation until the
+composer claims, saves, and acknowledges them. An uncertain claim requires
+draft review instead of automatic replay. Graceful Quit and session deletion require
 pending updates to be resolved; editor writes during shutdown are rejected.
 Response outcomes rely on Pi's assistant-message and `agent_settled` ordering.
 For shell-only and usage-only file-backed sessions, Goldfinch writes Pi's

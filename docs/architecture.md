@@ -4,6 +4,9 @@ Goldfinch combines a Windows desktop shell, a Bun backend, and a React
 frontend. Shared contracts define the messages exchanged across these
 boundaries.
 
+The [domain glossary](../GLOSSARY.md) distinguishes a durable session from its
+live conversation and from a frontend's local selection.
+
 ## Components
 
 - `apps/desktop/src-tauri` owns the native window, tray, desktop lifecycle,
@@ -17,8 +20,8 @@ boundaries.
   layouts.
 
 The desktop shell starts and supervises its local backend. The backend keeps
-a live Pi runtime for each retained session. Frontends connect to a backend
-and can select different conversations or observe the same conversation.
+a live Pi runtime for each retained conversation. Frontends connect to a
+backend and can select different sessions or observe the same conversation.
 The standalone backend runs independently on Windows or Linux and serves the
 browser frontend.
 

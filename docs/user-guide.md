@@ -117,8 +117,8 @@ The backend cannot inspect drafts stored on frontend devices.
 Use **Connections** in the main toolbar to add, edit, remove, and select
 named backends. Desktop also offers **Local**. Switching reloads the frontend,
 not the desktop application, and does not stop work on the backend being left.
-Multiple frontends can select different conversations or share one
-conversation and its live response. Each frontend has its own selection and
+Multiple frontends can select different sessions or share one conversation
+and its live response. Each frontend has its own selection and
 local drafts; shared conversation actions affect all viewers. Disconnecting
 or switching one frontend does not stop the others. A send with an uncertain
 outcome is not automatically repeated. Frontend and controller identifiers
@@ -144,7 +144,7 @@ standalone backend. An origin allowlist is not authentication.
 
 Selection and draft text belong to the frontend, not the backend. Goldfinch
 saves them in the frontend's local storage separately for each backend and
-conversation. Separate browser tabs or windows have separate drafts. The
+session. Separate browser tabs or windows have separate drafts. The
 backend does not synchronize drafts between devices.
 
 When the local desktop reopens, it restores its saved selection when available.
@@ -251,8 +251,8 @@ can still prevent an upload or send.
 ## MCP servers and Pi packages
 
 In Settings, **Manage MCP servers** edits Pi's global configuration or a
-trusted project's configuration, even without an open conversation. Choose
-the selected conversation's project or a folder on the backend. Server
+workspace-trusted project's configuration, even without an open conversation.
+Choose the selected session's project or a folder on the backend. Server
 enablement, exposure and tool overrides are file changes, not live actions;
 reload each affected conversation with `/reload` to apply them. Project
 configuration cannot use provider authentication. Extension-provided servers
@@ -484,7 +484,7 @@ Model:
 ### Default model
 
 In Settings, **Edit default model** sets or clears Pi's default provider and
-model globally or for the selected conversation's project or a chosen folder.
+model globally or for the selected session's project or a chosen folder.
 Choose IDs from the catalog selectors or enter them manually.
 Global settings are shared with other Pi applications. Project settings apply
 only when Pi trusts the project; saving does not change trust and may cause Pi
@@ -506,7 +506,7 @@ are reported without discarding the draft.
 ### Pi settings
 
 In Settings, **Edit Pi settings** saves or clears individual Pi settings
-globally, for the selected conversation's project, or for a chosen project
+globally, for the selected session's project, or for a chosen project
 folder. It includes compaction and per-model limits, queue batching, transport,
 images, thinking defaults and budgets, retries and timeouts, tools, shell,
 codemode, branch summaries, and extension, skill and prompt paths. Enter
@@ -522,16 +522,17 @@ mode. Provider retries may delay Pi's handling of usage-limit errors.
 The dialog reports separately whether a setting was saved and applied. It can
 apply queue batching and image blocking to the selected idle conversation;
 other changes, or changes made while it is busy, require reopening it. Project
-settings are not applied to an untrusted conversation. Other open conversations
-are not changed and extensions are not automatically reloaded. Clearing a
-setting restores its Pi inheritance or built-in behavior. External changes,
-write failures, and uncertain outcomes leave the draft available for review.
+settings are not applied to a conversation whose workspace is untrusted.
+Other open conversations are not changed and extensions are not automatically
+reloaded. Clearing a setting restores its Pi inheritance or built-in behavior.
+External changes, write failures, and uncertain outcomes leave the draft
+available for review.
 
 ### System prompts
 
 In Settings, **Edit system prompts** edits Pi's shared `SYSTEM.md` (custom
 replacement) and `APPEND_SYSTEM.md` (additional instructions) globally or
-for the selected conversation's project. A trusted project file takes
+for the selected session's project. A workspace-trusted project file takes
 precedence over its corresponding global file, even when empty. An empty
 replacement falls back to Pi's default prompt; an empty append adds nothing.
 Removing a file restores Pi's normal fallback. Saving a symbolic link updates
@@ -603,7 +604,13 @@ An unloaded model may disappear from Pi's catalog until it is loaded again.
 
 ## Conversations and sessions
 
-### New sessions and trust
+This guide uses **session** for durable Pi identity and history, and
+**conversation** for the live runtime associated with an open session. A
+frontend's selected session and its local draft are client-side state; another
+frontend can select another session or observe the same conversation. See the
+[domain glossary](../GLOSSARY.md) for the complete terminology.
+
+### New sessions and workspace trust
 
 New sessions use `PI_CODING_AGENT_SESSION_DIR` when set, then Pi's project or
 global `sessionDir` setting, then Pi's default directory. Relative paths are
@@ -621,8 +628,8 @@ default, `ask`, offers saved directory decisions, session-only decisions, or
 trust for the parent and its descendants. Saved decisions are shared with Pi.
 `always` permits protected resources without asking; `never` denies them.
 A denial skips protected resources. Goldfinch does not apply `project_trust`
-extension handlers. Trust is not a sandbox: tools and extensions can act on
-the working directory.
+extension handlers. Workspace trust is not a sandbox: tools and extensions
+can act on the working directory.
 `/trust` shows the saved and active decisions and can save a decision for
 the current directory. Reopen affected sessions for changes to take effect.
 
@@ -794,10 +801,9 @@ offers Handle later, and Escape does the same; the request stays deferred, even
 after you switch sessions, its unfinished answer stays in memory while the
 request is pending, and Answer pending input reopens it. To cancel the request,
 use the Cancel button; it asks first if you have an unfinished answer.
-Background input is marked in
-the tree and becomes available when its session is selected. Opened session
-runtimes remain in memory until Goldfinch exits or releases them for deletion
-or after `/fresh`, and are reused on revisit.
+Background input is marked in the tree and becomes available when its session
+is selected. Open conversations remain in memory until Goldfinch exits or
+releases them for deletion or after `/fresh`, and are reused on revisit.
 Detected external changes are reported; a restart may be needed before
 reopening a retained session safely.
 

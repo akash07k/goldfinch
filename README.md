@@ -137,7 +137,7 @@ Goldfinch** from the tray, or press Alt+Ctrl+X while it is in the foreground.
 No. Pi doesn't ask for approval before every tool call, and tools run with your
 own permissions, so the agent can read, change and delete what you can. Work on
 files you can restore. Choosing a working folder doesn't limit what the agent
-can reach, and project trust is not a sandbox. See Pi's
+can reach, and workspace trust is not a sandbox. See Pi's
 [security notes](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/security.md).
 
 ### Can I use my ChatGPT, Claude or GitHub Copilot subscription?
@@ -247,11 +247,12 @@ remain too.
 
 ## Highlights
 
-- Run several sessions at once and switch between them while they work.
+- Keep several session conversations open and switch between them while they
+  work.
 - Hear progress, replies and questions without hunting for them.
 - Sign in to providers, pick models and change settings inside the app.
 - Manage MCP servers, Pi packages and local llama.cpp models.
-- Revisit, branch and export any conversation.
+- Revisit, branch and export any session.
 - Connect from another computer through the desktop app or a browser.
 
 ## Accessibility
@@ -409,6 +410,7 @@ agree on the approach. Report security problems privately, as described in the
 - [Development and builds](docs/development.md)
 - [Architecture](docs/architecture.md)
 - [Backend integration notes](docs/backend.md)
+- [Domain glossary](GLOSSARY.md)
 - [Changes](CHANGELOG.md)
 
 ## License
