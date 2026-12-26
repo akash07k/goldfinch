@@ -51,11 +51,18 @@ A provider-specific execution target selected for a conversation.
 
 ## Sessions and conversations
 
-### Session
+### Session identity
 
-A durable Pi history associated with a working directory and, when persisted,
-a session file. A session can be discovered, renamed, branched, cloned, forked,
-imported, deleted, or opened as a live conversation.
+The logical Pi identity associated with a working directory and, when a file
+exists, a session file. A session identity can be open before history has been
+persisted, so its persistence can be `persisted`, `unpersisted`, or `uncertain`.
+A persisted identity can be discovered; an identity can be renamed, branched,
+cloned, forked, imported, deleted, or opened as a live conversation.
+
+### Persisted session history
+
+The durable Pi history available through a session file. Persistence is separate
+from whether a conversation runtime is currently open.
 
 ### Conversation runtime
 
@@ -82,9 +89,10 @@ the retained resource is the live runtime.
 
 ### Conversation state snapshot
 
-A validated representation of one selected conversation and optional retained
-background conversations. It includes runtime status, activity, model state,
-queues, pending requests, transcript entries, and diagnostics.
+A validated representation of an optional selected conversation and any
+retained background conversations. It includes runtime status, derived
+activity, admission state, model state, queues, pending requests, transcript
+entries, and diagnostics.
 
 ### Conversation event
 
@@ -92,11 +100,12 @@ A transient backend event such as a message update, tool event, feedback event,
 or notice. Events update a conversation view and are not themselves persisted
 session entries unless Pi records a corresponding history item.
 
-### Session history
+### Session history tree
 
 A tree of persisted entries for one session. A leaf identifies the active
 history position. Navigation, clone, fresh, and fork operations select or
-create another history position or session.
+create another history position or session. A session identity without a usable
+file has no persisted session history to navigate.
 
 ### Transcript
 
@@ -119,7 +128,17 @@ can also contain non-message records, so `message` is narrower than `entry`.
 
 ### Prompt
 
-A user submission sent to a conversation, with text and optional attachments.
+A user submission offered to a conversation, with text and optional
+attachments. Submission is admitted through preflight and can start, be queued,
+or fail before reaching the provider.
+
+### Prompt admission
+
+The backend decision that allows a prompt to start or enter a queue. Admission
+is represented to frontends as `canSend`, but it is evaluated separately from
+runtime status and displayed activity. It considers readiness, preflight,
+stopping, navigation, compaction, held queue state, and pending input or
+questions.
 
 ### Steering
 
@@ -163,13 +182,17 @@ answer.
 
 Structured conversation work with one request ID, form, session identity, and
 tool-call identity. A question is separate from a generic input request and can
-be answered, declined, cancelled, or interrupted.
+be pending, settling, accepted, or interrupted before its request completes.
 
 ### Question submission
 
 An idempotent attempt to settle one question request. A submission binds a
 `submissionId` to one request, response, and provenance. Its outcome is
-`accepted`, `settled`, `interrupted`, or `unknown`.
+`accepted`, `settled`, `interrupted`, or `unknown`. `accepted` means the backend
+accepted one submission for that question, not that an interrupted conversation
+will necessarily continue processing it. `settled` means another submission
+already won. `unknown` requires retrying the same submission identity to learn
+whether it was accepted.
 
 ### Editor action
 
@@ -186,15 +209,38 @@ accessible to connected frontends.
 
 ### Workspace trust
 
-Pi's decision about loading or using protected project resources for a working
-directory. Workspace trust is not backend authentication and is not a sandbox
-for tools.
+The effective policy for loading or using protected project resources in one
+working directory. Workspace trust is not backend authentication and is not a
+sandbox for tools.
+
+### Saved workspace-trust decision
+
+A trusted or denied decision saved for a directory and inherited by applicable
+descendants. A more specific saved decision overrides an inherited one.
+
+### Session trust override
+
+A trust or denial decision that applies only to one open session. It can
+override an automatic policy without creating a saved directory decision.
+
+### Active workspace trust
+
+The trust state applied to an open conversation runtime. It is resolved from a
+saved decision, a session override, or Pi's default trust policy. Active trust
+is fixed in the runtime until it is re-evaluated by reopening or reloading the
+conversation.
+
+### Automatic trust policy
+
+Pi's `defaultProjectTrust` behavior when no saved or session decision applies.
+`ask` can produce an input request for a project with trust-requiring resources;
+`always` and `never` resolve without that prompt.
 
 ### Backend access
 
-Reachability to a Goldfinch backend. Local bind configuration, network policy,
-and HTTPS can constrain access, but Goldfinch does not provide backend user
-authentication.
+Reachability to a Goldfinch backend. Local bind configuration and network policy
+constrain access, while HTTPS can protect transport, but Goldfinch does not
+provide backend user authentication.
 
 ### Browser origin policy
 
@@ -245,10 +291,12 @@ connected client.
 
 - A session identity, live conversation runtime, frontend selection, and
   frontend draft are distinct.
-- A conversation runtime status (`starting`, `ready`, `closed`, or `failed`) is
-  distinct from its activity (`waiting`, `working`, `streaming`, `compacting`,
-  `stopping`, or `idle`) and from a response outcome (`finished`, `failed`, or
-  `stopped`).
+- A conversation runtime status (`starting`, `ready`, `closed`, or `failed`)
+  is lifecycle state. Activity (`starting`, `closed`, `failed`, `waiting`,
+  `working`, `streaming`, `compacting`, `stopping`, or `idle`) is a presentation
+  projection and can mirror status. Neither state establishes prompt admission.
+- Prompt admission is separate from activity. A runtime can appear idle while
+  preflight or another operation makes `canSend` false.
 - Multiple frontends can observe one conversation, but each frontend owns its
   selection and drafts.
 - Backend and Pi persistence are owned by the backend machine; frontend local
@@ -269,12 +317,13 @@ connected client.
 The documentation sometimes uses `session` for both a durable session and its
 live conversation. Proposed usage:
 
-- Use **session** for durable Pi identity, files, discovery, and history.
+- Use **session identity** for logical Pi identity and **persisted session
+  history** for durable file-backed history.
 - Use **conversation runtime** for backend-owned live state and **conversation
   view** for frontend presentation.
 - Use **frontend selection** when only a client's current choice is meant.
 - Use **workspace trust** instead of generic `trust` for project-resource
-  permission.
+  permission, and name saved, session, active, or automatic scope when it matters.
 
 These terminology proposals are not code rename requirements and do not change
 public contracts.
