@@ -248,6 +248,7 @@ export function ProviderNotices({
               >
                 Enter this code on the provider page: {notice.userCode}
               </p>
+              <p>Sign-in URL: {notice.verificationUri}</p>
               <Button
                 type="button"
                 variant="outline"
@@ -255,6 +256,14 @@ export function ProviderNotices({
               >
                 Open provider page
               </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void copy(notice.verificationUri, "Sign-in URL")}
+              >
+                Copy sign-in URL
+              </Button>
+              {copyResult?.value === notice.verificationUri && <p>{copyResult.message}</p>}
               {notice.copyCodeOnConfirm !== false && (
                 <Button
                   type="button"

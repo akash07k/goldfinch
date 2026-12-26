@@ -408,6 +408,38 @@ it("copies a device code only on request and reports clipboard failures", async 
   }
 });
 
+it("displays and copies the device sign-in URL for use on another device", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const verificationUri = "https://example.test/device?user_code=ABCD";
+  try {
+    await act(async () =>
+      root.render(
+        <ProviderNotices
+          notices={[{ type: "device_code", verificationUri, userCode: "ABCD" }]}
+          openUrl={() => {}}
+        />,
+      ),
+    );
+    expect(container.textContent).toContain(`Sign-in URL: ${verificationUri}`);
+    const copy = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Copy sign-in URL",
+    );
+    if (!copy) throw new Error("Missing copy action");
+    await act(async () => copy.click());
+    expect(writeText).toHaveBeenCalledWith(verificationUri);
+    expect(toastForeground).toHaveBeenCalledWith("Sign-in URL copied.", "success");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  }
+});
+
 it("displays and copies the sign-in URL without announcing the URL", async () => {
   const container = document.createElement("div");
   document.body.append(container);
