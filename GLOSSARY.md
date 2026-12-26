@@ -30,9 +30,18 @@ frontend. Its network listener is not authenticated by Goldfinch.
 
 ### Frontend
 
-The React interface running in the desktop WebView or a browser. A frontend
-owns its local backend/session selection, draft storage, and presentation
-state.
+An interface running in the desktop WebView, a browser, or the native Android
+application. A frontend owns its local backend/session selection, draft
+storage, and presentation state.
+
+### Android frontend
+
+The native Kotlin and Jetpack Compose client under `apps/android`. It connects
+to an existing backend over HTTP or HTTPS, discovers sessions, opens a
+conversation, subscribes to backend events, and renders a local conversation
+view. It does not run Pi or create a backend of its own. The current manifest
+permits cleartext HTTP; encryption still depends on the backend endpoint and
+network path.
 
 ### Pi runtime
 
@@ -81,6 +90,12 @@ separate persisted session.
 A client-local choice of backend and session. Different frontends can select
 different sessions or observe the same conversation.
 
+### Conversation owner
+
+The frontend identity for one selected live conversation. The Android client
+models it with the backend endpoint and session ID; the endpoint and session ID
+must still match an active connection before an action is sent.
+
 ### Retained conversation
 
 A conversation runtime that remains in backend memory when a frontend selects
@@ -117,7 +132,9 @@ assistant messages, tool activity, extension output, and lifecycle events.
 Unsent text and attachment selection stored by a frontend for a selected
 backend and session identity. Drafts are not synchronized by the backend or
 between frontend devices. A frontend can retain a draft before Pi has produced
-a persisted session file.
+a persisted session file. Android stores each draft in application
+`SharedPreferences` keyed by endpoint and session ID, together with uncertain
+send state and applied recall receipt IDs.
 
 ### Message
 
@@ -194,6 +211,20 @@ will necessarily continue processing it. `settled` means another submission
 already won. `unknown` requires retrying the same submission identity to learn
 whether it was accepted.
 
+### Request view
+
+Frontend-local state for a pending request or a retained submission result.
+Android can keep an attempt after the live request disappears, allowing the
+client to review or retry an uncertain outcome without treating the attempt as
+the backend's current pending request.
+
+### Android request capability
+
+The Android frontend can answer text/editor input and structured question
+requests. It displays other request kinds, including MCP sign-in, select,
+confirmation, and workspace trust, as web-frontend work rather than answering
+them locally.
+
 ### Editor action
 
 A queued replace or paste operation that must be claimed by a frontend composer
@@ -259,7 +290,9 @@ authenticate a person.
 
 An operating-system decision that permits an application to reach a resource
 such as a local network. Platform permission is separate from backend access,
-controller leases, and workspace trust.
+controller leases, and workspace trust. Android requests
+`ACCESS_LOCAL_NETWORK` before connecting to a local backend; that permission
+does not authenticate the backend or client.
 
 ### Provider authorization
 
@@ -280,13 +313,15 @@ session persistence on the backend machine.
 ### Frontend local storage
 
 Client-local selection, drafts, draft recovery records, and frontend
-preferences. A connected backend cannot inspect or count it.
+preferences. On Android, selection uses endpoint, working directory, session
+file, and session ID; drafts use endpoint and session ID. A connected backend
+cannot inspect or count frontend storage.
 
 ### Connected client
 
-A desktop or browser frontend using a backend over the network or a local
-endpoint. Origin allowlists and frontend identifiers do not authenticate a
-connected client.
+A desktop, browser, or native Android frontend using a backend over the network
+or a local endpoint. Origin allowlists, frontend identifiers, and Android
+platform permissions do not authenticate a connected client.
 
 ## Invariants
 
@@ -302,6 +337,11 @@ connected client.
   selection and drafts.
 - Backend and Pi persistence are owned by the backend machine; frontend local
   storage is owned by the frontend device.
+- The Android frontend consumes the existing backend conversation contracts;
+  it does not define a separate session, transcript, or request persistence
+  format.
+- Android platform permission permits network reachability only; it grants no
+  backend identity, workspace trust, or provider/MCP authorization.
 - Workspace trust is independent from backend network authentication.
 - Browser origin policy and controller leases do not authenticate a user.
 - Provider or MCP authorization does not grant access to the Goldfinch backend,
