@@ -25,8 +25,8 @@ the desktop-owned application lifecycle.
 
 ### Standalone backend
 
-A backend that runs independently on Windows or Linux and serves a browser
-frontend. Its network listener is not authenticated by Goldfinch.
+A backend that runs independently on Windows or Linux and serves browser or
+native frontends. Its network listener is not authenticated by Goldfinch.
 
 ### Frontend
 
@@ -90,11 +90,19 @@ separate persisted session.
 A client-local choice of backend and session. Different frontends can select
 different sessions or observe the same conversation.
 
-### Conversation owner
+### Conversation target
 
-The frontend identity for one selected live conversation. The Android client
-models it with the backend endpoint and session ID; the endpoint and session ID
-must still match an active connection before an action is sent.
+An Android client request to open a backend working directory and optional
+session file or session ID. It identifies what to open, not a user or an
+authenticated principal.
+
+### Conversation guard
+
+The Android client's local endpoint and session ID check for action ownership.
+The guard rejects an action if the active connection or selected session has
+changed. It prevents stale local work from acting on another endpoint or
+session; it is not backend authentication and is distinct from the controller
+lease.
 
 ### Retained conversation
 
@@ -134,7 +142,15 @@ backend and session identity. Drafts are not synchronized by the backend or
 between frontend devices. A frontend can retain a draft before Pi has produced
 a persisted session file. Android stores each draft in application
 `SharedPreferences` keyed by endpoint and session ID, together with uncertain
-send state and applied recall receipt IDs.
+send state and applied recall receipt IDs. The current Android draft persists
+text and recovery metadata, not attachments.
+
+### Uncertain send
+
+An Android frontend-local recovery state meaning a prompt request may have
+reached the backend before the connection or response failed. The client blocks
+another send until the conversation is reviewed and the draft state is
+acknowledged.
 
 ### Message
 
@@ -277,6 +293,8 @@ provide backend user authentication.
 
 Cross-origin request rules for a browser frontend. An origin allowlist controls
 which browser origins may call the backend; it is not client authentication.
+Native clients such as Android do not have browser-origin identity and are not
+protected by this browser policy.
 
 ### Controller lease
 
@@ -320,8 +338,9 @@ cannot inspect or count frontend storage.
 ### Connected client
 
 A desktop, browser, or native Android frontend using a backend over the network
-or a local endpoint. Origin allowlists, frontend identifiers, and Android
-platform permissions do not authenticate a connected client.
+or a local endpoint. Browser-origin policy applies to browser requests.
+Origin allowlists, frontend identifiers, controller leases, and Android platform
+permissions do not authenticate a connected client.
 
 ## Invariants
 
