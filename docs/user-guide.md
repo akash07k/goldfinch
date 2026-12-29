@@ -545,6 +545,12 @@ system prompt** to copy the displayed text to the clipboard. It is not inserted
 into the prompt-file editor. Later runtime or provider changes can alter the
 prompt actually sent.
 
+Pi extensions that prune conversation history should use the `context` hook.
+Extensions using `context_with_system` must keep a leading system message or
+fold the removed prefix with Pi's `getCurrentSystemMessage()` helper. Goldfinch
+rejects a request if extension processing leaves it without a leading system
+message rather than guessing which instructions and tool declarations to restore.
+
 Saving does not change project trust or automatically reload conversations.
 Reload an open conversation to apply prompt changes, and reopen it after a
 trust change. If the file changes externally or a write fails, Goldfinch

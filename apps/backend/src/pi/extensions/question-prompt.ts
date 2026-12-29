@@ -15,6 +15,7 @@ export function createQuestionPromptIntegration() {
   let options: NormalizedBuildSystemPromptOptions | undefined;
   let forcedPrompt: string | undefined;
   let activeTools: (() => string[]) | undefined;
+  let missingLeadingSystem = false;
   const extension: ExtensionFactory = (pi) => {
     activeTools = () => pi.getActiveTools();
     pi.on("before_agent_start", (event) => {
@@ -24,27 +25,34 @@ export function createQuestionPromptIntegration() {
         return { systemPrompt: `${forcedPrompt}\n\n${questionGuidance}` };
     });
 
-    pi.on("context_with_system", (event, ctx) => {
-      if (event.messages[0]?.role === "system") return;
-      const restored = ctx.sessionManager
-        .buildSessionProjection()
-        .messages.filter((message) => message.role === "system");
-      if (restored.length === 0) throw new Error("Cannot restore the session system prompt.");
-      const missing = event.messages.some((message) => message.role === "system")
-        ? restored.slice(0, 1)
-        : restored;
-      return { messages: [...missing, ...event.messages] };
+    // Pi's later forced-prompt projection can otherwise hide a missing head.
+    pi.on("context_with_system", (event) => {
+      missingLeadingSystem = event.messages[0]?.role !== "system";
     });
   };
 
   function installProjection(session: AgentSession) {
     const previous = session.agent.transformContext;
     session.agent.transformContext = async (messages, signal) => {
-      const transformed = previous ? await previous(messages, signal) : messages;
+      missingLeadingSystem = false;
+      // Older sessions can start with conversation messages before Pi's first system message.
+      const firstSystem = messages.findIndex((message) => message.role === "system");
+      const input =
+        firstSystem > 0
+          ? [
+              messages[firstSystem]!,
+              ...messages.slice(0, firstSystem),
+              ...messages.slice(firstSystem + 1),
+            ]
+          : messages;
+      const transformed = previous ? await previous(input, signal) : input;
       if (!options || !activeTools)
         throw new Error("Cannot locate the current question prompt state.");
       const head = transformed[0];
-      if (head?.role !== "system") throw new Error("Cannot locate the session system prompt.");
+      if (missingLeadingSystem || head?.role !== "system")
+        throw new Error(
+          "Cannot send a request without a leading system message. Extensions must preserve it or fold a removed prefix with getCurrentSystemMessage().",
+        );
       const visible = new Set<string>();
       const sections = new Map<string, string>();
       const content: string[] = [];

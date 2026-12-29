@@ -16,8 +16,6 @@ it.each([
   "custom",
   "forced",
   "context",
-  "removed",
-  "partial",
   "loadout",
   "selected",
   "no-reader",
@@ -91,30 +89,6 @@ it.each([
         }));`,
     );
   }
-  if (mode === "removed") {
-    await writeFile(
-      join(cwd, ".pi", "extensions", "fixture.js"),
-      `export default (pi) => pi.on("context_with_system", (event) => ({
-          messages: event.messages.filter((message) => message.role !== "system")
-        }));`,
-    );
-  }
-  if (mode === "partial") {
-    await writeFile(
-      join(cwd, ".pi", "extensions", "fixture.js"),
-      `export default (pi) => {
-        pi.on("before_agent_start", (event) => {
-          event.systemPromptOptions.sections.fixture = "PARTIAL PROMPT";
-        });
-        pi.on("context_with_system", (event) => ({
-          messages: [...event.messages.slice(1), {
-            role: "system", content: "", sections: { fixture: "PARTIAL PROMPT" },
-            timestamp: Date.now()
-          }]
-        }));
-      };`,
-    );
-  }
   const requests = createQuestionRequests(createQuestionJournal(root), (error) => {
     throw error;
   });
@@ -177,18 +151,10 @@ it.each([
             message.toolsAdded?.some(({ name }) => name === "ask_user"),
         ),
       ).toBe(true);
-      if (mode === "partial") {
-        expect(messages[0]?.role).toBe("system");
-        expect(messages[0]?.toolsAdded?.some(({ name }) => name === "ask_user")).toBe(true);
-        expect(sent).toContain("You are a coding assistant running inside pi");
-      }
-      if (mode !== "default" && mode !== "removed")
-        expect(sent).toContain(`${mode.toUpperCase()} PROMPT`);
+      if (mode !== "default") expect(sent).toContain(`${mode.toUpperCase()} PROMPT`);
       if (run === 0) await session.reload();
     }
-    if (mode === "removed" || mode === "partial")
-      expect(errors.join("\n")).toContain("removed the leading system");
-    else expect(errors).toEqual([]);
+    expect(errors).toEqual([]);
   } finally {
     session.dispose();
   }
@@ -299,8 +265,143 @@ it("keeps decision guidance when the question tool is unavailable", async () => 
   }
 });
 
+it.each([false, true])(
+  "handles legacy sessions with an initial user message, invalid extension=%s",
+  async (invalidExtension) => {
+    const { cwd, agentDir, manager } = await fixture();
+    manager.appendMessage({ role: "user", content: "Legacy message", timestamp: 1 });
+    if (invalidExtension) {
+      new ProjectTrustStore(agentDir).set(cwd, true);
+      await writeFile(
+        join(cwd, ".pi", "extensions", "fixture.js"),
+        `export default (pi) => pi.on("context_with_system", (event) => ({
+          messages: event.messages.filter((message) => message.role !== "system")
+        }));`,
+      );
+    }
+    const errors: string[] = [];
+    const result = await startPiSession({
+      sessionManager: manager,
+      askProjectTrust: async () => true,
+      bindings: { onError: ({ error }) => errors.push(error) },
+    });
+    if (!result) throw new Error("Session was unexpectedly canceled");
+    const { session } = result;
+    try {
+      const { fauxProvider, fauxAssistantMessage } = await loadFaux();
+      const provider = fauxProvider();
+      let sent = "";
+      session.agent.streamFunction = (model, context, options) => {
+        sent = JSON.stringify(context.messages);
+        return provider.provider.streamSimple(model, context, options);
+      };
+      provider.setResponses([fauxAssistantMessage("Ready.")]);
+      await session.prompt("Continue the legacy session.");
+      if (invalidExtension) {
+        expect(sent).toBe("");
+        expect(errors.join("\n")).toContain("removed the leading system");
+        const failure = session.agent.state.messages.at(-1);
+        expect(failure?.role).toBe("assistant");
+        if (failure?.role !== "assistant") throw new Error("Missing failed assistant message");
+        expect(failure.errorMessage).toContain("Cannot send a request without a leading system");
+      } else {
+        expect(sent).toContain(JSON.stringify(questionGuidance).slice(1, -1));
+        const messages = JSON.parse(sent) as Array<{ role: string }>;
+        expect(messages[0]?.role).toBe("system");
+        expect(sent.match(/Legacy message/g)).toHaveLength(1);
+        expect(errors).toEqual([]);
+      }
+    } finally {
+      session.dispose();
+    }
+  },
+);
+
+it.each([false, true])(
+  "rejects a removed system prefix before the provider, forced=%s",
+  async (forced) => {
+    const { cwd, agentDir, manager } = await fixture();
+    new ProjectTrustStore(agentDir).set(cwd, true);
+    await writeFile(
+      join(cwd, ".pi", "extensions", "fixture.js"),
+      `export default (pi) => {
+      ${forced ? 'pi.on("before_agent_start", () => ({ systemPrompt: "FORCED PROMPT" }));' : ""}
+      pi.registerTool({
+        name: "late_fixture_tool", label: "Fixture", description: "Fixture tool",
+        parameters: { type: "object", properties: {}, additionalProperties: false },
+        async execute() { return { content: [], details: {} }; }
+      });
+      let rejectOnce = true;
+      pi.on("context_with_system", (event) => {
+        const index = event.messages.findIndex((message) =>
+          message.role === "system" && message.content === "REMOVED PATCH");
+        if (index >= 0 && rejectOnce) {
+          rejectOnce = false;
+          return { messages: event.messages.slice(index + 1) };
+        }
+      });
+    };`,
+    );
+    const errors: string[] = [];
+    const result = await startPiSession({
+      sessionManager: manager,
+      askProjectTrust: async () => true,
+      bindings: { onError: ({ error }) => errors.push(error) },
+    });
+    if (!result) throw new Error("Session was unexpectedly canceled");
+    const { session } = result;
+    try {
+      session.setActiveToolsByName(
+        session.getActiveToolNames().filter((name) => name !== "late_fixture_tool"),
+      );
+      const { fauxProvider, fauxAssistantMessage } = await loadFaux();
+      const provider = fauxProvider();
+      const contexts: string[] = [];
+      session.agent.streamFunction = (model, context, options) => {
+        contexts.push(JSON.stringify(context.messages));
+        return provider.provider.streamSimple(model, context, options);
+      };
+      provider.setResponses([fauxAssistantMessage("Ready.")]);
+      await session.prompt("Initialize the session.");
+      session.setActiveToolsByName([...session.getActiveToolNames(), "late_fixture_tool"]);
+      provider.setResponses([fauxAssistantMessage("Tool active.")]);
+      await session.prompt("Activate the fixture tool.");
+      expect(contexts.at(-1)).toContain('"name":"late_fixture_tool"');
+      manager.appendMessage({
+        role: "system",
+        content: "REMOVED PATCH",
+        timestamp: 100,
+      });
+      manager.appendMessage({
+        role: "user",
+        content: [{ type: "text", text: "Retain this message." }],
+        timestamp: 101,
+      });
+      manager.appendMessage({ role: "system", content: "RETAINED PATCH", timestamp: 102 });
+      expect(session.getActiveToolNames()).toContain("late_fixture_tool");
+      provider.setResponses([fauxAssistantMessage("Ready again.")]);
+      await session.prompt("Continue.");
+      expect(contexts).toHaveLength(2);
+      expect(errors.join("\n")).toContain("removed the leading system");
+      const failure = session.agent.state.messages.at(-1);
+      expect(failure?.role).toBe("assistant");
+      if (failure?.role !== "assistant") throw new Error("Missing failed assistant message");
+      expect(failure.stopReason).toBe("error");
+      expect(failure.errorMessage).toContain(
+        "Cannot send a request without a leading system message",
+      );
+
+      await session.prompt("Retry.");
+      expect(contexts).toHaveLength(3);
+      expect(contexts.at(-1)).toContain(JSON.stringify(questionGuidance).slice(1, -1));
+    } finally {
+      session.dispose();
+    }
+  },
+);
+
 it.each(["partial", "all"] as const)(
-  "restores system messages without duplication after %s removal",
+  "rejects %s system-message removal before the provider",
   async (removal) => {
     const { cwd, agentDir, manager } = await fixture();
     new ProjectTrustStore(agentDir).set(cwd, true);
@@ -342,16 +443,108 @@ it.each(["partial", "all"] as const)(
       });
       provider.setResponses([fauxAssistantMessage("Ready again.")]);
       await session.prompt("Continue.");
-      const sent = contexts.at(-1);
-      expect(sent?.match(/RETAINED INSTRUCTION/g)).toHaveLength(1);
-      expect(sent).toContain("You are a coding assistant running inside pi");
-      expect(sent).toContain(JSON.stringify(questionGuidance).slice(1, -1));
+      expect(contexts).toHaveLength(1);
       expect(errors.join("\n")).toContain("removed the leading system");
+      const failure = session.agent.state.messages.at(-1);
+      expect(failure?.role).toBe("assistant");
+      if (failure?.role !== "assistant") throw new Error("Missing failed assistant message");
+      expect(failure.errorMessage).toContain(
+        "Cannot send a request without a leading system message",
+      );
     } finally {
       session.dispose();
     }
   },
 );
+
+it("preserves prompt and tools when an extension prunes conversation context", async () => {
+  const { cwd, agentDir, manager } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  await writeFile(
+    join(cwd, ".pi", "extensions", "fixture.js"),
+    `export default (pi) => pi.on("context", (event) => ({
+      messages: event.messages.slice(-1)
+    }));`,
+  );
+  const errors: string[] = [];
+  const result = await startPiSession({
+    sessionManager: manager,
+    askProjectTrust: async () => true,
+    bindings: { onError: ({ error }) => errors.push(error) },
+  });
+  if (!result) throw new Error("Session was unexpectedly canceled");
+  const { session } = result;
+  try {
+    const { fauxProvider, fauxAssistantMessage } = await loadFaux();
+    const provider = fauxProvider();
+    const contexts: string[] = [];
+    session.agent.streamFunction = (model, context, options) => {
+      contexts.push(JSON.stringify(context.messages));
+      return provider.provider.streamSimple(model, context, options);
+    };
+    provider.setResponses([fauxAssistantMessage("Ready.")]);
+    await session.prompt("Initialize the session.");
+    manager.appendMessage({
+      role: "system",
+      content: "RETAINED INSTRUCTION",
+      timestamp: Date.now(),
+    });
+    provider.setResponses([fauxAssistantMessage("Ready again.")]);
+    await session.prompt("Continue.");
+    expect(contexts).toHaveLength(2);
+    expect(contexts[1]).toContain("RETAINED INSTRUCTION");
+    expect(contexts[1]).toContain(JSON.stringify(questionGuidance).slice(1, -1));
+    expect(contexts[1]).toContain('"name":"read"');
+    expect(errors).toEqual([]);
+  } finally {
+    session.dispose();
+  }
+});
+
+it("preserves intentional edits to later system messages", async () => {
+  const { cwd, agentDir, manager } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  await writeFile(
+    join(cwd, ".pi", "extensions", "fixture.js"),
+    `export default (pi) => pi.on("context_with_system", (event) => ({
+      messages: event.messages
+        .filter((message) => message.role !== "system" || message.content !== "OMITTED PATCH")
+        .map((message) => message.role === "system" && message.content === "ORIGINAL PATCH"
+          ? { ...message, content: "EDITED PATCH" }
+          : message)
+    }));`,
+  );
+  const errors: string[] = [];
+  const result = await startPiSession({
+    sessionManager: manager,
+    askProjectTrust: async () => true,
+    bindings: { onError: ({ error }) => errors.push(error) },
+  });
+  if (!result) throw new Error("Session was unexpectedly canceled");
+  const { session } = result;
+  try {
+    const { fauxProvider, fauxAssistantMessage } = await loadFaux();
+    const provider = fauxProvider();
+    let sent = "";
+    session.agent.streamFunction = (model, context, options) => {
+      sent = JSON.stringify(context.messages);
+      return provider.provider.streamSimple(model, context, options);
+    };
+    provider.setResponses([fauxAssistantMessage("Ready.")]);
+    await session.prompt("Initialize the session.");
+    manager.appendMessage({ role: "system", content: "OMITTED PATCH", timestamp: 100 });
+    manager.appendMessage({ role: "system", content: "ORIGINAL PATCH", timestamp: 101 });
+    provider.setResponses([fauxAssistantMessage("Ready again.")]);
+    await session.prompt("Continue.");
+    expect(sent).toContain("EDITED PATCH");
+    expect(sent).not.toContain("ORIGINAL PATCH");
+    expect(sent).not.toContain("OMITTED PATCH");
+    expect(sent).toContain(JSON.stringify(questionGuidance).slice(1, -1));
+    expect(errors).toEqual([]);
+  } finally {
+    session.dispose();
+  }
+});
 
 it("keeps the skill location when a replacement prompt only mentions its name", async () => {
   const { cwd, agentDir, manager } = await fixture();
