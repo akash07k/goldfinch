@@ -135,7 +135,14 @@ it.each(["model", "thinking"] as const)(
     const editor = await submit(`/${control}`);
     const input = document.getElementById(`session-${control}`);
     expect(editor.value).toBe("");
-    expect(document.activeElement).toBe(input);
+    if (control === "model") expect(document.activeElement).toBe(input);
+    else {
+      expect(input).toBeInstanceOf(HTMLButtonElement);
+      expect(
+        document.activeElement === input ||
+          document.activeElement?.getAttribute("role") === "option",
+      ).toBe(true);
+    }
     expect(input?.getAttribute("aria-expanded")).toBe("true");
     expect(sendConversation).not.toHaveBeenCalled();
     if (control === "model") expect(loadModels).toHaveBeenCalledWith("session");
@@ -228,13 +235,14 @@ it("selects a thinking level from the control opened by the command", async () =
   vi.mocked(selectThinking).mockResolvedValue("high");
   await render();
   await submit("/thinking");
-  const input = document.getElementById("session-thinking");
-  if (!(input instanceof HTMLInputElement)) throw new Error("Missing thinking control");
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "high");
-    input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-  });
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+    (item) => item.textContent === "high",
+  );
+  if (!option) throw new Error("Missing high thinking option");
+  await act(async () => option.focus());
+  await act(async () =>
+    option.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+  );
   expect(selectThinking).toHaveBeenCalledWith({ sessionId: "session", level: "high" });
 });
 

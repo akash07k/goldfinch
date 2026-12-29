@@ -8,7 +8,9 @@ import {
   useState,
   type Ref,
 } from "react";
-import { sessionPrefix, type ConversationState, type ThinkingSelection } from "contracts";
+import { sessionPrefix, type ConversationState } from "contracts";
+import { Select } from "@base-ui/react/select";
+import { ChevronDownIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Combobox,
@@ -111,7 +113,7 @@ export function SessionModels({
   const mounted = useRef(true);
   const pending = useRef(false);
   const modelInput = useRef<HTMLInputElement>(null);
-  const thinkingInput = useRef<HTMLInputElement>(null);
+  const thinkingTrigger = useRef<HTMLButtonElement>(null);
   const scopeChosen = useRef(false);
   const prefetched = useRef<Catalog>(undefined);
   const available = Boolean(session && session.status === "ready" && connected);
@@ -232,7 +234,7 @@ export function SessionModels({
           changeOpen(true);
         } else {
           if (!session?.thinkingLevels?.length) return false;
-          thinkingInput.current?.focus();
+          thinkingTrigger.current?.focus();
           setThinkingOpen(true);
         }
         return true;
@@ -420,11 +422,11 @@ export function SessionModels({
           {scope === "scoped" ? "Show all configured models" : "Show scoped models"}
         </Button>
       )}
-      <Combobox
-        items={session.thinkingLevels ?? []}
+      <Select.Root<string>
         value={session.thinkingLevel ?? null}
-        autoHighlight
         readOnly={busy}
+        disabled={!available || !session.thinkingLevels?.length}
+        modal={false}
         open={thinkingOpen && available}
         onOpenChange={(next, details) => {
           if (!next && details.reason === "escape-key" && cancelIgnoredEscape(details)) return;
@@ -440,27 +442,42 @@ export function SessionModels({
         }}
       >
         <label htmlFor="session-thinking">Thinking</label>
-        <ComboboxInput
-          ref={thinkingInput}
+        <Select.Trigger
+          ref={thinkingTrigger}
           id="session-thinking"
-          disabled={!available || !session.thinkingLevels?.length}
-          showTrigger={false}
           aria-keyshortcuts="Alt+T"
-          placeholder={session.thinkingLevels?.length ? "Select thinking level" : "Unavailable"}
-        />
-        <ComboboxContent>
-          <ComboboxEmpty role="none" aria-live="off">
-            <EmptyNotice message="No thinking levels found." open={thinkingOpen && available} />
-          </ComboboxEmpty>
-          <ComboboxList>
-            {(level: ThinkingSelection["level"]) => (
-              <ComboboxItem key={level} value={level}>
-                {level}
-              </ComboboxItem>
-            )}
-          </ComboboxList>
-        </ComboboxContent>
-      </Combobox>
+          className="flex min-h-8 items-center justify-between gap-2 rounded-lg border border-input bg-transparent px-2.5 text-sm focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50"
+        >
+          <Select.Value
+            placeholder={session.thinkingLevels?.length ? "Select thinking level" : "Unavailable"}
+          />
+          <Select.Icon>
+            <ChevronDownIcon className="size-4" />
+          </Select.Icon>
+        </Select.Trigger>
+        <Select.Portal>
+          <Select.Positioner
+            sideOffset={6}
+            align="start"
+            alignItemWithTrigger={false}
+            className="z-50"
+          >
+            <Select.Popup className="max-h-(--available-height) min-w-(--anchor-width) overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10">
+              <Select.List>
+                {session.thinkingLevels?.map((level) => (
+                  <Select.Item
+                    key={level}
+                    value={level}
+                    className="cursor-default rounded-md px-2 py-1 text-sm outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
+                  >
+                    <Select.ItemText>{level}</Select.ItemText>
+                  </Select.Item>
+                ))}
+              </Select.List>
+            </Select.Popup>
+          </Select.Positioner>
+        </Select.Portal>
+      </Select.Root>
       {error && <p>{error}</p>}
     </div>
   );

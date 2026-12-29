@@ -106,10 +106,26 @@ function input(id: string) {
   return found;
 }
 
+function thinkingControl() {
+  const found = document.getElementById("session-thinking");
+  if (!(found instanceof HTMLButtonElement)) throw new Error("Missing thinking select.");
+  return found;
+}
+
 async function press(target: HTMLElement, options: KeyboardEventInit) {
   const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...options });
   await act(async () => target.dispatchEvent(event));
   return event;
+}
+
+async function selectHighThinking() {
+  await press(thinkingControl(), { key: "ArrowDown" });
+  if (!(document.activeElement instanceof HTMLElement)) throw new Error("Missing focused option.");
+  await press(document.activeElement, { key: "End" });
+  const option = document.activeElement;
+  expect(option?.textContent).toBe("high");
+  if (!(option instanceof HTMLElement)) throw new Error("Missing high thinking option.");
+  await press(option, { key: "Enter" });
 }
 
 it("opens scoped search, switches scope, and selects only on explicit confirmation", async () => {
@@ -218,29 +234,20 @@ it("suppresses the model picker's third-party empty-state live region", async ()
   }
 });
 
-it("announces an empty thinking search without a live region", async () => {
+it("offers a select-only thinking control with the available choices", async () => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   try {
     await act(async () => root.render(<SessionModels session={session} connected />));
-    const search = input("session-thinking");
-    await act(async () =>
-      search.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })),
-    );
-    vi.mocked(announceForeground).mockClear();
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
-        search,
-        "unmatched",
-      );
-      search.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
-    });
-    const empty = document.querySelector('[data-slot="combobox-empty"]');
-    expect(empty?.textContent).toBe("No thinking levels found.");
-    expect(empty?.getAttribute("role")).toBe("none");
-    expect(empty?.getAttribute("aria-live")).toBe("off");
-    expect(announceForeground).toHaveBeenCalledExactlyOnceWith("No thinking levels found.");
+    const control = thinkingControl();
+    expect(control.getAttribute("role")).toBe("combobox");
+    expect(control.textContent).toContain("low");
+    expect(control.getAttribute("aria-keyshortcuts")).toBe("Alt+T");
+    await press(control, { key: "ArrowDown" });
+    expect(
+      [...document.querySelectorAll('[role="option"]')].map((item) => item.textContent),
+    ).toEqual(["off", "low", "high"]);
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -260,7 +267,7 @@ it("keeps inputs focused during pending changes without stealing later focus", a
   try {
     await act(async () => root.render(<SessionModels session={session} connected />));
     const model = input("session-model");
-    const thinking = input("session-thinking");
+    const thinking = thinkingControl();
     await act(async () => model.focus());
     await press(model, { key: "l", ctrlKey: true });
     await press(model, { key: "ArrowDown" });
@@ -275,13 +282,10 @@ it("keeps inputs focused during pending changes without stealing later focus", a
     await act(async () => finishModel());
     expect(document.activeElement).toBe(editor);
     await act(async () => thinking.focus());
-    await press(thinking, { key: "ArrowDown" });
-    await press(thinking, { key: "ArrowDown" });
-    await press(thinking, { key: "ArrowDown" });
-    await press(thinking, { key: "Enter" });
+    await selectHighThinking();
     expect(selectThinking).toHaveBeenCalledOnce();
     expect(unavailable(thinking)).toBe(false);
-    expect(thinking.readOnly).toBe(true);
+    expect(thinking.getAttribute("aria-readonly")).toBe("true");
     expect(document.activeElement).toBe(thinking);
     await act(async () => finishThinking("high"));
     expect(document.activeElement).toBe(thinking);
@@ -320,19 +324,19 @@ it("reports a failed thinking change without a live region", async () => {
   const root = createRoot(container);
   try {
     await act(async () => root.render(<SessionModels session={session} connected />));
-    await press(input("session-thinking"), { key: "t", altKey: true });
+    await press(thinkingControl(), { key: "t", altKey: true });
     expect(container.textContent).toContain("Cannot change thinking");
     expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(toastForeground).toHaveBeenCalledExactlyOnceWith("Cannot change thinking", "error");
     expect(announceForeground).not.toHaveBeenCalledWith("Cannot change thinking");
-    expect(input("session-thinking").value).toBe("low");
+    expect(thinkingControl().textContent).toContain("low");
   } finally {
     await act(async () => root.unmount());
     container.remove();
   }
 });
 
-it("opens both trigger-free controls when their inputs are clicked", async () => {
+it("opens the model input and select-only thinking control", async () => {
   vi.mocked(loadModels).mockResolvedValue({ scoped: [], all: [firstModel] });
   const container = document.createElement("div");
   document.body.append(container);
@@ -340,7 +344,7 @@ it("opens both trigger-free controls when their inputs are clicked", async () =>
   try {
     await act(async () => root.render(<SessionModels session={session} connected />));
     const model = input("session-model");
-    const thinking = input("session-thinking");
+    const thinking = thinkingControl();
     await act(async () =>
       model.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })),
     );
@@ -357,9 +361,7 @@ it("opens both trigger-free controls when their inputs are clicked", async () =>
       expect(model.getAttribute("aria-expanded")).toBe("true");
     }
     await press(model, { key: "Escape" });
-    await act(async () =>
-      thinking.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })),
-    );
+    await act(async () => thinking.click());
     expect(thinking.getAttribute("aria-expanded")).toBe("true");
     expect((await press(thinking, { key: "Escape", ctrlKey: true })).defaultPrevented).toBe(false);
     expect(thinking.getAttribute("aria-expanded")).toBe("true");
@@ -424,20 +426,12 @@ it("cycles thinking without intercepting unrelated editing, dialogs, or composit
     document.body.append(dialog);
     expect((await press(dialog, { key: "l", ctrlKey: true })).defaultPrevented).toBe(false);
     dialog.remove();
-    const thinking = input("session-thinking");
+    const thinking = thinkingControl();
     vi.mocked(cycleThinking).mockResolvedValueOnce("low");
     expect((await press(thinking, { key: "t", altKey: true })).defaultPrevented).toBe(true);
-    await act(async () => thinking.focus());
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
-        thinking,
-        "high",
-      );
-      thinking.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
-    });
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(selectThinking).not.toHaveBeenCalled();
-    await press(thinking, { key: "Enter" });
+    await selectHighThinking();
     expect(selectThinking).toHaveBeenCalledWith({ sessionId: "one", level: "high" });
   } finally {
     await act(async () => root.unmount());
