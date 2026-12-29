@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { validateConversationEvent } from "../../packages/contracts/src";
 import { compileBackend } from "../portable/compile";
+import { packageResources } from "../portable/resources";
 import { inspectArtifact, inspectionBuildPaths } from "../release/inspect";
 import { inTestDirectory, isolateTestTemp, removeTestDirectory, testTempRoot } from "../test-temp";
 
@@ -48,8 +50,24 @@ it("compiles the standalone backend entry point", async () => {
   const guard = join(output, "guard.js");
   const marker = join(output, "guard-active");
   const imageResult = join(output, "image-result.json");
+  const project = join(output, "project");
+  const agent = join(output, "agent");
   await mkdir(frontend);
   await mkdir(join(output, "photon"));
+  await mkdir(project);
+  await mkdir(agent);
+  await writeFile(
+    join(agent, "auth.json"),
+    JSON.stringify({ anthropic: { type: "api_key", key: "fixture-key" } }),
+  );
+  const skillResource = packageResources(
+    resolve(import.meta.dir, "..", ".."),
+    result,
+    "sounds",
+  ).find(({ name }) => name === join("pi", "goldfinch-skills"));
+  if (!skillResource) throw new Error("Missing packaged skill resource");
+  await cp(skillResource.path, join(output, skillResource.name), { recursive: true });
+  await copyFile(result.llama, join(output, "pi", "llama-provider.js"));
   await copyFile(result.photon, join(output, "photon", "photon_rs_bg.wasm"));
   await writeFile(join(frontend, "index.html"), "compiled standalone frontend");
   await writeFile(
@@ -117,6 +135,61 @@ process.stdin.on("data", () => process.emit("SIGTERM"));`,
     const claim = await fetch(`${endpoint}/api/controller`, { method: "POST" });
     const { id } = (await claim.json()) as { id: string };
     const headers = { "content-type": "application/json", "x-goldfinch-controller": id };
+    const sessionTimeout = AbortSignal.timeout(20_000);
+    const events = await fetch(`${endpoint}/api/events?controller=${id}`, {
+      signal: sessionTimeout,
+    });
+    const reader = events.body!.getReader();
+    try {
+      const open = await fetch(`${endpoint}/api/conversation/open`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ cwd: project }),
+        signal: sessionTimeout,
+      });
+      expect(open.status).toBe(202);
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let sessionId = "";
+      while (!sessionId) {
+        const chunk = await reader.read();
+        if (chunk.done) throw new Error("Standalone event stream ended");
+        buffer += decoder.decode(chunk.value, { stream: true });
+        let boundary = buffer.indexOf("\n\n");
+        while (boundary >= 0) {
+          const frame = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          boundary = buffer.indexOf("\n\n");
+          const line = frame.split("\n").find((value) => value.startsWith("data: "));
+          if (!line) continue;
+          const raw: unknown = JSON.parse(line.slice(6));
+          if (
+            !raw ||
+            typeof raw !== "object" ||
+            !("type" in raw) ||
+            raw.type !== "conversation-state"
+          )
+            continue;
+          const event = validateConversationEvent(raw);
+          if (event.type !== "conversation-state" || !event.session) continue;
+          if (event.session.status === "failed")
+            throw new Error(JSON.stringify(event.session.diagnostics));
+          if (event.session.status === "ready") sessionId = event.session.sessionId;
+        }
+      }
+      const prompt = await fetch(`${endpoint}/api/settings/effective-system-prompt`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ sessionId }),
+        signal: sessionTimeout,
+      });
+      expect(prompt.status).toBe(200);
+      const text = await prompt.text();
+      expect(text).toContain("goldfinch-decision-gate");
+      expect(text).toContain("For unresolved material decisions");
+    } finally {
+      await reader.cancel();
+    }
     const status = await fetch(`${endpoint}/api/backend-updates`, { headers });
     const updates = (await status.json()) as { target: string; includePrerelease: boolean };
     expect(updates.target).toBe("standalone");

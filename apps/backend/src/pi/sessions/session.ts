@@ -1,5 +1,5 @@
 import { stat } from "node:fs/promises";
-import { isAbsolute } from "node:path";
+import { isAbsolute, join } from "node:path";
 import {
   type AgentSession,
   type AgentSessionRuntimeDiagnostic,
@@ -22,6 +22,7 @@ import type { createQuestionFormTool } from "../extensions/question-form-tool";
 import type { createQuestionRelayTools } from "../conversation/questions/question-relay-tools";
 import { resolveProjectTrust, type ProjectTrustAnswer } from "./trust";
 import { loaderDiagnostics } from "./resource-diagnostic";
+import { createQuestionPromptIntegration, questionGuidance } from "../extensions/question-prompt";
 
 type Bindings = Parameters<AgentSession["bindExtensions"]>[0];
 type RequiredBindings = Bindings & { onError: NonNullable<Bindings["onError"]> };
@@ -56,16 +57,26 @@ export async function startPiSession(options: {
     throw new Error(`Pi working directory is not an absolute directory: ${cwd}`);
   }
   const agentDir = getAgentDir();
+  const questionPrompt = createQuestionPromptIntegration();
   const trusted = await resolveProjectTrust(cwd, agentDir, options.askProjectTrust);
   if (trusted === undefined) return undefined;
 
   const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: trusted });
   initTheme(settingsManager.getTheme());
+  const resources = process.env.GOLDFINCH_PI_RESOURCES;
+  const skills = Bun.isStandaloneExecutable
+    ? resources && isAbsolute(resources)
+      ? join(resources, "goldfinch-skills")
+      : undefined
+    : join(import.meta.dir, "..", "..", "..", "skills");
+  if (!skills) throw new Error("Cannot locate Goldfinch's bundled skills.");
   const services = await createAgentSessionServices({
     cwd,
     agentDir,
     settingsManager,
     resourceLoaderOptions: {
+      additionalSkillPaths: [skills],
+      appendSystemPromptOverride: (base) => [...base, questionGuidance],
       extensionFactories: [
         { name: "codemode", factory: createCodemodeExtension(), replaceable: true, builtin: true },
         {
@@ -76,6 +87,7 @@ export async function startPiSession(options: {
         },
         { name: "mcp", factory: createMcpExtension(), replaceable: true, builtin: true },
         llamaExtension,
+        questionPrompt.extension,
       ],
     },
   });
@@ -185,6 +197,7 @@ export async function startPiSession(options: {
       ...(options.questionRelayTools ?? []),
     ],
   });
+  questionPrompt.installProjection(session);
   try {
     const modelAvailable =
       session.model && services.modelRuntime.getModel(session.model.provider, session.model.id);

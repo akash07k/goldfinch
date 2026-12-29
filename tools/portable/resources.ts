@@ -12,6 +12,7 @@ export function packageResources(
   return [
     { name: soundsName, path: join(root, "apps", "desktop", "src-tauri", "sounds") },
     { name: join("pi", "llama-provider.js"), path: compiled.llama },
+    { name: join("pi", "goldfinch-skills"), path: join(root, "apps", "backend", "skills") },
     { name: join("photon", "photon_rs_bg.wasm"), path: compiled.photon },
     ...["package.json", "README.md", "CHANGELOG.md", "docs", "examples", "schemas"].map((name) => ({
       name: join("pi", name),

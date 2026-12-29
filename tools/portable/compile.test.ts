@@ -11,6 +11,7 @@ import { assertIsolatedProject } from "../../apps/backend/src/pi/test-fixture";
 import { inspectArtifact, inspectionBuildPaths } from "../release/inspect";
 import { inTestDirectory, isolateTestTemp, removeTestDirectory, testTempRoot } from "../test-temp";
 import { compileBackend } from "./compile";
+import { packageResources } from "./resources";
 
 const fixtures: string[] = [];
 let restoreTemp: () => void;
@@ -237,6 +238,13 @@ async function exerciseCompiledSession(
     await mkdir(path, { recursive: true });
   }
   await copyFile(join(compiled.piDirectory, "package.json"), join(pi, "package.json"));
+  const skillResource = packageResources(
+    resolve(import.meta.dir, "..", ".."),
+    compiled,
+    "sounds",
+  ).find(({ name }) => name === join("pi", "goldfinch-skills"));
+  if (!skillResource) throw new Error("Missing packaged skill resource");
+  await cp(skillResource.path, join(output, skillResource.name), { recursive: true });
   await copyFile(join(compiled.piDirectory, "CHANGELOG.md"), join(pi, "CHANGELOG.md"));
   await cp(join(compiled.piDirectory, "dist", "core", "export-html"), join(pi, "export-html"), {
     recursive: true,
@@ -264,18 +272,19 @@ async function exerciseCompiledSession(
        pi.on("session_start", () => writeFileSync(${JSON.stringify(marker)}, "started"));
      };`,
   );
-  let requests = 0;
+  const requests: string[] = [];
   const provider = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
+      const body = await request.text();
       if (
         new URL(request.url).pathname !== "/v1/chat/completions" ||
-        !(await request.text()).includes("Synthetic user prompt")
+        !body.includes("Synthetic user prompt")
       ) {
         return new Response("Unexpected fixture request", { status: 400 });
       }
-      requests++;
+      requests.push(body);
       const chunk = { id: "fixture", object: "chat.completion.chunk", created: 1, model: "local" };
       const events = [
         {
@@ -526,7 +535,9 @@ require("node:fs").writeFileSync(${JSON.stringify(guardMarker)}, "active");`,
       expect(JSON.stringify(event.session.entries)).toContain("Synthetic answer");
       break;
     }
-    expect(requests).toBe(1);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toContain("goldfinch-decision-gate");
+    expect(requests[0]).toContain("For unresolved material decisions");
     const exportPath = join(root, "compiled-export.html");
     await post("export", { sessionId, path: exportPath, format: "html", overwrite: false }, 200);
     const html = await readFile(exportPath, "utf8");
