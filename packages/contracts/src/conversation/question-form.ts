@@ -4,6 +4,7 @@ import { Value } from "../schema-value.js";
 const fieldMetadata = {
   title: Type.Optional(Type.String()),
   description: Type.Optional(Type.String()),
+  context: Type.Optional(Type.String()),
   allowComment: Type.Optional(Type.Boolean()),
   validation: Type.Optional(
     Type.Object(
@@ -100,6 +101,7 @@ export const questionFormFieldSchema = Type.Union([
 export const questionFormSchema = Type.Object(
   {
     message: Type.String(),
+    context: Type.Optional(Type.String()),
     requestedSchema: Type.Object(
       {
         fieldOrder: Type.Array(Type.String()),

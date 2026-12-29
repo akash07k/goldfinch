@@ -11,6 +11,66 @@ vi.mock("../conversation/question-form", () => ({ submitQuestionForm: vi.fn() })
 vi.mock("../feedback/foreground-toast", () => ({ toastForeground: vi.fn(() => true) }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
+it.each(["modal", "inline"] as const)(
+  "passes the saved context default to %s questions",
+  async (presentation) => {
+    const question: QuestionFormRequest = {
+      method: "question-form",
+      id: "request",
+      sessionId: "session",
+      toolCallId: "tool",
+      form: {
+        message: "Choose",
+        context: "Background",
+        requestedSchema: {
+          fieldOrder: ["enabled"],
+          properties: { enabled: { type: "boolean" } },
+        },
+      },
+    };
+    const session: ConversationState["session"] = {
+      sessionId: "session",
+      cwd: "C:\\project",
+      status: "ready",
+      idle: false,
+      inputs: [],
+      questions: [question],
+      diagnostics: [],
+      entries: [],
+    };
+    const container = document.body.appendChild(document.createElement("div"));
+    const target = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <InputRequests
+            session={session}
+            connected
+            questionPresentation={presentation}
+            questionContextExpanded={false}
+            inlineQuestionsTarget={target}
+          />,
+        ),
+      );
+      if (presentation === "modal") {
+        const answer = [...document.querySelectorAll("button")].find(
+          (item) => item.textContent === "Answer question",
+        );
+        if (!answer) throw new Error("Missing answer button.");
+        await act(async () => answer.click());
+      }
+      const details = document.querySelector<HTMLDetailsElement>("details");
+      expect(details?.querySelector("summary")?.textContent).toBe("Question context");
+      expect(details?.open).toBe(false);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      target.remove();
+    }
+  },
+);
+
 it("retains a removed question while an uncertain answer can be retried", async () => {
   const question: QuestionFormRequest = {
     method: "question-form",

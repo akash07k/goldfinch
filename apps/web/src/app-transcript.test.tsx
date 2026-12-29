@@ -352,7 +352,7 @@ it("keeps a newer settings snapshot when a preference save response arrives late
     select.dispatchEvent(new Event("change", { bubbles: true }));
   });
   await act(async () => save.click());
-  expect(saveComposerSendKey).toHaveBeenCalledWith("ctrl-enter");
+  expect(vi.mocked(saveComposerSendKey).mock.calls.at(-1)?.[0]).toBe("ctrl-enter");
   await act(async () =>
     stateEvent({
       type: "foundation-state",
@@ -420,7 +420,7 @@ it.each(["before-shortcut", "before-debug", "no-snapshot"] as const)(
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await act(async () => saveAll.click());
-    expect(saveComposerSendKey).toHaveBeenCalledWith("ctrl-enter");
+    expect(vi.mocked(saveComposerSendKey).mock.calls.at(-1)?.[0]).toBe("ctrl-enter");
     expect(unavailable(debug)).toBe(true);
     const debugResult: DebugActionResult = {
       settings: { ...defaultSettings, logging: { debug: true } },

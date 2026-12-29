@@ -610,6 +610,11 @@ frontend's selected session and its local draft are client-side state; another
 frontend can select another session or observe the same conversation. See the
 [domain glossary](../GLOSSARY.md) for the complete terminology.
 
+The **Sessions** region contains the session actions and visible tree. The
+separate **Conversation** region contains the selected session's transcript
+and message editor. Other sessions can continue working in the background.
+The main actions toolbar remains available with Alt+;.
+
 ### New sessions and workspace trust
 
 New sessions use `PI_CODING_AGENT_SESSION_DIR` when set, then Pi's project or
@@ -872,6 +877,13 @@ field requires a listed or typed value. Multi-select fields can include an
 additional custom answer. Some fields allow comments or show recommendations.
 Defaults are submitted only when you submit the form.
 
+Questions and individual fields may include extra Markdown context. Use the
+**Question context** or **Context for ...** disclosure to expand or collapse
+it with the keyboard. Context starts expanded; in Settings under Composer,
+change **Question context default** to **Collapsed** if preferred. The saved
+default is shared by clients connected to the same backend. Changing one
+disclosure does not change that default.
+
 Either frontend viewing the session can answer a pending question; only the
 first accepted answer takes effect. Pending questions and unfinished question
 drafts are not restored after quitting or a crash. Goldfinch warns before
@@ -879,14 +891,17 @@ quitting with pending questions. Waiting announcements pause while you use the
 matching question, unless another input is also waiting, and resume when you
 leave it unanswered.
 
-Accepted answers are saved in the backend data directory before Goldfinch
-confirms them. Goldfinch checks for saved answers on connection and when new
-answers are saved. Use **Review saved answers** in the conversation to review,
-copy, or dismiss them, including answers for sessions that are unavailable.
+Accepted forms and answers, including their context, are saved as unencrypted
+JSON in the backend data directory before Goldfinch confirms them. Context
+may also appear in session history. Avoid including unnecessary sensitive
+details or secrets in questions or answers. Goldfinch checks for saved answers
+on connection and when new answers are saved. Use **Review saved answers** in
+the conversation to review, copy, or dismiss them, including answers for
+sessions that are unavailable.
 An answer may already have reached its session; saving
 it does not resume an interrupted Pi call. Dismissing an answer may remove
 the only saved copy if it has not been recorded in session history. Protect
-the backend data directory: saved answers are not encrypted by Goldfinch.
+the backend data directory and session history.
 If loading fails or an answer cannot be read, use **Check saved answers** to
 retry. Previously loaded answers remain available if a refresh fails.
 
@@ -903,6 +918,7 @@ Speech and sound, turn the countdown off or change the warning times; the
 default warnings are 60 and 10 seconds, and an empty list disables warnings.
 Warnings already passed before a dialog is shown are not announced. Warnings
 continue while a request in the current session is deferred.
+Goldfinch's native question form does not have an automatic timeout.
 
 Goldfinch registers its native `ask_user` tool through Pi's SDK, which gives it
 precedence over an extension tool with the same name. Uninstall a conflicting
@@ -910,6 +926,12 @@ extension to avoid the collision. Goldfinch requests preferred strict schema
 sampling; Pi can use its non-strict path when strict sampling is unsupported.
 For supported Google models, Pi's validated tool-calling mode can apply to all
 tools in the request. Provider and model support can vary.
+
+Goldfinch also supplies Pi with decision-gating guidance and a bundled skill
+for material decisions and missing authorization. This is guidance, not
+runtime enforcement; an extension that rewrites the raw provider request can
+replace it. Declining or cancelling a question does not by itself stop the
+turn or authorize an action.
 
 ### Slash commands
 
@@ -1069,9 +1091,11 @@ output and effects before retrying.
 The model picker and adjacent thinking control apply to the selected session,
 without changing Pi's global defaults. The picker starts with Pi's configured
 model scope, if present, and can show all configured models grouped by provider.
-Click a control or press Down Arrow in its input to open its options. An
-already-started request keeps its prepared settings; subsequent requests
-normally use the updated settings, subject to Pi routing and extensions.
+Model is an editable search field; Thinking is a select-only control. Click
+either control or press Down Arrow while it is focused to open its options.
+Alt+T cycles the available thinking levels. An already-started request keeps its
+prepared settings; subsequent requests normally use the updated settings,
+subject to Pi routing and extensions.
 Context usage is shown when available. Each assistant response also has a
 Usage disclosure for its available request totals and breakdown. Background
 completion, input, warnings and errors are announced while Goldfinch is

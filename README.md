@@ -299,8 +299,8 @@ afterthought. It is built for NVDA, JAWS and Narrator.
 ### Made to suit you
 
 Choose how times are read, how long message previews are, how Markdown headings
-are levelled, which key sends a message, and whether questions appear in a
-dialog or in the conversation.
+are levelled, which key sends a message, whether questions appear in a dialog
+or in the conversation, and whether their extra context starts expanded.
 
 See the [user guide](docs/user-guide.md#keyboard-shortcuts) for every shortcut
 and the [announcement settings](docs/user-guide.md#announcements).

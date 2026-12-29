@@ -10,6 +10,91 @@ import { QuestionFormRequestView } from "./question-form-request";
 vi.mock("../conversation/question-form", () => ({ submitQuestionForm: vi.fn() }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
+it.each([
+  ["modal", true],
+  ["modal", false],
+  ["inline", true],
+  ["inline", false],
+] as const)(
+  "shows safe, independently expandable context in %s (expanded: %s)",
+  async (presentation, expanded) => {
+    const request = validateQuestionFormRequest({
+      method: "question-form",
+      id: "context-request",
+      sessionId: "session",
+      toolCallId: "tool",
+      form: {
+        message: "Choose an option",
+        context: "**Background** [unsafe](javascript:alert(1))",
+        requestedSchema: {
+          fieldOrder: ["choice"],
+          properties: {
+            choice: {
+              type: "string",
+              title: "Choice",
+              description: "Changing this has consequences.",
+              context: "Field **details**",
+            },
+          },
+        },
+      },
+    });
+    const container = document.body.appendChild(document.createElement("div"));
+    const target = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <QuestionFormRequestView
+            request={request}
+            foreground
+            connected
+            presentation={presentation}
+            contextExpanded={expanded}
+            inlineTarget={target}
+            open
+            returnFocus={createRef<HTMLElement>()}
+            onHeading={() => {}}
+            onClose={() => {}}
+            onAnswerStart={() => {}}
+            onAnswerOutcome={() => {}}
+            onAnswerFailure={() => {}}
+            onDismiss={() => {}}
+            keepFocus={() => {}}
+          />,
+        ),
+      );
+      const panel = presentation === "inline" ? target : document.querySelector('[role="dialog"]');
+      if (!panel) throw new Error("Missing question panel.");
+      const details = [...panel.querySelectorAll("details")];
+      expect(details).toHaveLength(2);
+      expect(details.map((item) => item.querySelector("summary")?.textContent)).toEqual([
+        "Question context",
+        "Context for Choice",
+      ]);
+      expect(details.map((item) => item.open)).toEqual([expanded, expanded]);
+      expect(panel.textContent).toContain("Choose an option");
+      expect(panel.textContent).toContain("Changing this has consequences.");
+      expect(panel.querySelector('a[href^="javascript:"]')).toBeNull();
+      expect(details[0]?.querySelector("strong")?.textContent).toBe("Background");
+      const answer = panel.querySelector<HTMLTextAreaElement>("textarea");
+      if (!answer || !details[0]) throw new Error("Missing question controls.");
+      await act(async () => {
+        Reflect.set(HTMLTextAreaElement.prototype, "value", "Draft", answer);
+        answer.dispatchEvent(new Event("input", { bubbles: true }));
+        details[0]!.open = !expanded;
+        details[0]!.dispatchEvent(new Event("toggle"));
+      });
+      expect(details.map((item) => item.open)).toEqual([!expanded, expanded]);
+      expect(answer.value).toBe("Draft");
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      target.remove();
+    }
+  },
+);
+
 it("retries an uncertain submission with the exact same identity and answer", async () => {
   const request = validateQuestionFormRequest({
     method: "question-form",

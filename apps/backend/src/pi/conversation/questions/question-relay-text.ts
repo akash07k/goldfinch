@@ -55,6 +55,7 @@ function fieldText(
 ) {
   const lines = [`${number}. ${indented(field.title || key)}`];
   if (field.description) lines.push(labelled("Description", field.description));
+  if (field.context !== undefined) lines.push(labelled("Field context", field.context));
   lines.push(`Answer type: ${answerType(field)}`);
   if (field.validation?.required) lines.push("Required");
   if (field.validation?.strict) lines.push("Only the listed choices are allowed");
@@ -102,6 +103,7 @@ export function describeRelay(
     session("Source session", details.source),
     session("Destination session", details.destination),
     labelled("Question", form.message),
+    ...(form.context !== undefined ? [labelled("Question context", form.context)] : []),
     ...fields,
     ...(response && response.outcome !== "answered"
       ? [`Answer: ${response.outcome === "declined" ? "Declined to answer" : "Cancelled"}`]

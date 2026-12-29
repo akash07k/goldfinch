@@ -305,20 +305,22 @@ function App() {
       busySend?: ComposerBusySend,
       questionPresentation?: QuestionPresentation,
       editLatestKey?: ComposerEditLatestKey,
+      questionContextExpanded?: boolean,
     ) => {
       const previous = state?.settings.composer;
-      const saved = editLatestKey
-        ? await saveComposerSendKey(sendKey, busySend, questionPresentation, editLatestKey)
-        : questionPresentation
-          ? await saveComposerSendKey(sendKey, busySend, questionPresentation)
-          : busySend
-            ? await saveComposerSendKey(sendKey, busySend)
-            : await saveComposerSendKey(sendKey);
+      const saved = await saveComposerSendKey(
+        sendKey,
+        busySend,
+        questionPresentation,
+        editLatestKey,
+        questionContextExpanded,
+      );
       setState((current) =>
         current &&
         current.settings.composer?.sendKey === previous?.sendKey &&
         current.settings.composer?.busySend === previous?.busySend &&
         current.settings.composer?.questionPresentation === previous?.questionPresentation &&
+        current.settings.composer?.questionContextExpanded === previous?.questionContextExpanded &&
         current.settings.composer?.editLatestKey === previous?.editLatestKey
           ? { ...current, settings: { ...current.settings, composer: saved.composer } }
           : current,
@@ -528,6 +530,7 @@ function App() {
           busySend={state?.settings.composer?.busySend ?? "steer"}
           editLatestKey={state?.settings.composer?.editLatestKey}
           questionPresentation={state?.settings.composer?.questionPresentation ?? "modal"}
+          questionContextExpanded={state?.settings.composer?.questionContextExpanded ?? true}
           onQuestionDialogChange={setOpenQuestion}
           feedback={state?.settings.feedback}
           discovery={sessionList}

@@ -412,6 +412,27 @@ export function SettingsDialog({
                   </FieldDescription>
                 </Field>
                 <Field>
+                  <FieldLabel htmlFor="settings-question-context">
+                    Question context default
+                  </FieldLabel>
+                  <NativeSelect
+                    id="settings-question-context"
+                    className="w-full rounded-md border border-input bg-transparent px-3 py-2 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                    value={draft.questionContextExpanded ? "expanded" : "collapsed"}
+                    disabled={disabled}
+                    aria-describedby="settings-question-context-description"
+                    onChange={(event) =>
+                      draft.setQuestionContextExpanded(event.currentTarget.value === "expanded")
+                    }
+                  >
+                    <option value="expanded">Expanded</option>
+                    <option value="collapsed">Collapsed</option>
+                  </NativeSelect>
+                  <FieldDescription id="settings-question-context-description">
+                    Choose how extra question context starts. Default: Expanded.
+                  </FieldDescription>
+                </Field>
+                <Field>
                   <FieldLabel htmlFor="settings-send-key">Send shortcut</FieldLabel>
                   <NativeSelect
                     id="settings-send-key"

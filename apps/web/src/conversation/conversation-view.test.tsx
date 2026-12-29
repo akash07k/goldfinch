@@ -65,6 +65,11 @@ it("restores the selected conversation and keeps its draft editable", async () =
   vi.mocked(loadConversationSelection).mockResolvedValue(selection);
   vi.mocked(openConversation).mockResolvedValue({ sessionId: "session" });
   await render();
+  const sessions = container?.querySelector('section[aria-labelledby="sessions-title"]');
+  const conversation = container?.querySelector('section[aria-labelledby="conversation-title"]');
+  expect(sessions?.parentElement).toBe(conversation?.parentElement);
+  expect(sessions?.contains(conversation ?? null)).toBe(false);
+  expect(sessions?.querySelector('[role="toolbar"][aria-label="Session actions"]')).not.toBeNull();
   await vi.waitFor(() =>
     expect(openConversation).toHaveBeenCalledWith({
       cwd: selection.cwd,

@@ -74,6 +74,7 @@ export async function startFoundationListener(
     busySend?: ComposerBusySend,
     questionPresentation?: QuestionPresentation,
     editLatestKey?: ComposerEditLatestKey,
+    questionContextExpanded?: boolean,
   ) => Promise<Settings>,
   updateRoots: (roots: string[]) => Promise<Settings>,
   updateNavigation: (navigation: NavigationPreferences) => Promise<Settings>,

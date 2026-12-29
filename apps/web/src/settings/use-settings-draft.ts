@@ -32,6 +32,7 @@ export type SettingsActions = {
     busySend?: ComposerBusySend,
     questionPresentation?: QuestionPresentation,
     editLatestKey?: ComposerEditLatestKey,
+    questionContextExpanded?: boolean,
   ) => Promise<void>;
   storage: (roots: string[]) => Promise<void>;
   logging: (debug: boolean) => Promise<DebugActionResult["nativeLogLevel"]>;
@@ -73,6 +74,7 @@ export function useSettingsDraft(
     null,
   );
   const [editLatestKey, setEditLatestKey] = useState<ComposerEditLatestKey | null>(null);
+  const [questionContextExpanded, setQuestionContextExpanded] = useState<boolean | null>(null);
   const [storage, setStorage] = useState<string | null>(null);
   const [logging, setLogging] = useState<boolean | null>(null);
   const [storageError, setStorageError] = useState("");
@@ -91,6 +93,8 @@ export function useSettingsDraft(
   const questionPresentationValue =
     questionPresentation ?? settings?.composer?.questionPresentation ?? "modal";
   const editLatestKeyValue = editLatestKey ?? settings?.composer?.editLatestKey ?? "alt-up";
+  const questionContextExpandedValue =
+    questionContextExpanded ?? settings?.composer?.questionContextExpanded ?? true;
   const storageValue = storage ?? settings?.sessionRoots?.join("\n") ?? "";
   const loggingValue = logging ?? settings?.logging.debug ?? false;
   const dirty: SettingsSection[] = [];
@@ -103,6 +107,8 @@ export function useSettingsDraft(
     (busySend !== null && busySend !== (settings?.composer?.busySend ?? "steer")) ||
     (questionPresentation !== null &&
       questionPresentation !== (settings?.composer?.questionPresentation ?? "modal")) ||
+    (questionContextExpanded !== null &&
+      questionContextExpanded !== (settings?.composer?.questionContextExpanded ?? true)) ||
     (editLatestKey !== null && editLatestKey !== (settings?.composer?.editLatestKey ?? "alt-up"))
   )
     dirty.push("composer");
@@ -117,6 +123,7 @@ export function useSettingsDraft(
     setBusySend(null);
     setQuestionPresentation(null);
     setEditLatestKey(null);
+    setQuestionContextExpanded(null);
     setStorage(null);
     setLogging(null);
     setStorageError("");
@@ -171,7 +178,15 @@ export function useSettingsDraft(
             setFeedback(null);
             break;
           case "composer":
-            if (editLatestKey !== null)
+            if (questionContextExpanded !== null)
+              await actions.composer(
+                composerValue,
+                busySend !== null ? busySendValue : undefined,
+                questionPresentation !== null ? questionPresentationValue : undefined,
+                editLatestKey !== null ? editLatestKeyValue : undefined,
+                questionContextExpandedValue,
+              );
+            else if (editLatestKey !== null)
               await actions.composer(
                 composerValue,
                 busySend !== null ? busySendValue : undefined,
@@ -190,6 +205,7 @@ export function useSettingsDraft(
             setBusySend(null);
             setQuestionPresentation(null);
             setEditLatestKey(null);
+            setQuestionContextExpanded(null);
             break;
           case "storage":
             setStorageError("");
@@ -250,6 +266,8 @@ export function useSettingsDraft(
     setBusySend,
     questionPresentation: questionPresentationValue,
     setQuestionPresentation,
+    questionContextExpanded: questionContextExpandedValue,
+    setQuestionContextExpanded,
     editLatestKey: editLatestKeyValue,
     setEditLatestKey,
     storage: storageValue,

@@ -195,6 +195,7 @@ export function InputRequests({
   connected,
   feedback,
   questionPresentation = "modal",
+  questionContextExpanded = true,
   inlineQuestionsTarget = null,
   onQuestionDialogChange,
 }: {
@@ -203,6 +204,7 @@ export function InputRequests({
   connected: boolean;
   feedback?: FeedbackSettings;
   questionPresentation?: QuestionPresentation;
+  questionContextExpanded?: boolean;
   inlineQuestionsTarget?: HTMLElement | null;
   onQuestionDialogChange?: (question: { sessionId: string; id: string } | null) => void;
 }) {
@@ -530,6 +532,7 @@ export function InputRequests({
           foreground={session?.sessionId === request.sessionId}
           connected={connected}
           presentation={questionPresentation}
+          contextExpanded={questionContextExpanded}
           inlineTarget={inlineQuestionsTarget}
           open={questionOpen && openQuestion === request.id}
           returnFocus={returnFocus}

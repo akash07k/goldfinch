@@ -13,9 +13,10 @@ import { createQuestionRelay } from "./question-relay";
 const roots: string[] = [];
 const form = validateQuestionForm({
   message: "Choose",
+  context: "Form context\nSecond line",
   requestedSchema: {
     fieldOrder: ["choice"],
-    properties: { choice: { type: "string", enum: ["a"] } },
+    properties: { choice: { type: "string", enum: ["a"], context: "Field context" } },
   },
 });
 const response = {
@@ -77,6 +78,8 @@ it("requires approval before exposing the original question", async () => {
     expect(prompt.message).toContain(f.source.id);
     expect(prompt.message).toContain(f.destination.id);
     expect(prompt.message).toContain("Question: Choose");
+    expect(prompt.message).toContain("Question context: Form context\n    Second line");
+    expect(prompt.message).toContain("Field context: Field context");
     expect(prompt.message).toContain("Choices:\n- a");
     expect(prompt.message).not.toContain("{");
   }
@@ -107,6 +110,8 @@ it("separately authorizes the exact answer and permits an identical retry", asyn
   const refused = f.relay.answer(f.destination.id, opened.relayId, submission);
   const prompt = f.decide(false);
   if (prompt.method !== "confirm") throw new Error("Expected an answer confirmation.");
+  expect(prompt.message).toContain("Question context: Form context\n    Second line");
+  expect(prompt.message).toContain("Field context: Field context");
   expect(prompt.message).toContain("Answer: a");
   expect(await refused).toEqual({ status: "declined" });
   expect(f.questions.pending(f.source.id)).toHaveLength(1);

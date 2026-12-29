@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { announceForeground } from "../feedback/foreground-announcement";
 import type { QuestionFormDraft } from "./question-form-draft";
+import { QuestionContext } from "./question-context";
 
 type DraftField = QuestionFormDraft[string];
 
@@ -24,6 +25,7 @@ export function QuestionFormFieldControl({
   error,
   disabled,
   contextId,
+  contextExpanded = true,
 }: {
   name: string;
   field: QuestionFormField;
@@ -32,6 +34,7 @@ export function QuestionFormFieldControl({
   error?: string;
   disabled: boolean;
   contextId?: string;
+  contextExpanded?: boolean;
 }) {
   const id = useId();
   const title = field.title || name || "Question";
@@ -107,6 +110,13 @@ export function QuestionFormFieldControl({
       </FieldLegend>
       {field.description && (
         <FieldDescription id={descriptionId}>{field.description}</FieldDescription>
+      )}
+      {field.context !== undefined && (
+        <QuestionContext
+          text={field.context}
+          label={`Context for ${title}`}
+          defaultExpanded={contextExpanded}
+        />
       )}
       <FieldGroup>
         {field.type === "string" && !options && (

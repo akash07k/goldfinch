@@ -12,6 +12,7 @@ import { announceForeground } from "../feedback/foreground-announcement";
 import { prepareQuestionFormResponse, type QuestionFormDraft } from "./question-form-draft";
 import { QuestionFormFieldControl } from "./question-form-field";
 import { questionAnswerText } from "./question-answer-text";
+import { QuestionContext } from "./question-context";
 
 export function QuestionFormPanel({
   request,
@@ -22,6 +23,7 @@ export function QuestionFormPanel({
   submitting = false,
   headingRef,
   dialogTitle = false,
+  contextExpanded = true,
   children,
 }: {
   request: QuestionFormRequest;
@@ -32,6 +34,7 @@ export function QuestionFormPanel({
   submitting?: boolean;
   headingRef?: Ref<HTMLHeadingElement>;
   dialogTitle?: boolean;
+  contextExpanded?: boolean;
   children?: ReactNode;
 }) {
   const id = useId();
@@ -134,6 +137,13 @@ export function QuestionFormPanel({
           {request.form.message}
         </h2>
       )}
+      {request.form.context !== undefined && (
+        <QuestionContext
+          text={request.form.context}
+          label="Question context"
+          defaultExpanded={contextExpanded}
+        />
+      )}
       {review && (
         <p ref={reviewIntro} tabIndex={-1}>
           Review your answers before submitting.
@@ -155,6 +165,7 @@ export function QuestionFormPanel({
             disabled={submitting}
             error={Object.hasOwn(errors, name) ? errors[name] : undefined}
             contextId={`${id}-title`}
+            contextExpanded={contextExpanded}
             onChange={(next) => {
               onChange({ ...draft, [name]: next });
               setErrors((current) => {

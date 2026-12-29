@@ -15,6 +15,7 @@ export function composerSettingsRoute(
     busySend?: ComposerBusySend,
     questionPresentation?: QuestionPresentation,
     editLatestKey?: ComposerEditLatestKey,
+    questionContextExpanded?: boolean,
   ) => Promise<Settings>,
   publishState: () => void,
   reportError: (error: Error) => void,
@@ -25,10 +26,10 @@ export function composerSettingsRoute(
     let busySend: ComposerBusySend | undefined;
     let questionPresentation: QuestionPresentation | undefined;
     let editLatestKey: ComposerEditLatestKey | undefined;
+    let questionContextExpanded: boolean | undefined;
     try {
-      ({ sendKey, busySend, questionPresentation, editLatestKey } = validateComposerSendKeyAction(
-        await context.req.json(),
-      ));
+      ({ sendKey, busySend, questionPresentation, editLatestKey, questionContextExpanded } =
+        validateComposerSendKeyAction(await context.req.json()));
     } catch {
       return context.json(
         { error: { code: "invalid-request", message: "Invalid composer preference" } },
@@ -38,7 +39,13 @@ export function composerSettingsRoute(
     let saved: Settings;
     try {
       saved = validateSettings(
-        await updateComposer(sendKey, busySend, questionPresentation, editLatestKey),
+        await updateComposer(
+          sendKey,
+          busySend,
+          questionPresentation,
+          editLatestKey,
+          questionContextExpanded,
+        ),
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : "Cannot save settings";

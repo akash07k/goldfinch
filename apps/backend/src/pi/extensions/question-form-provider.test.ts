@@ -29,7 +29,7 @@ it("translates the registered tool for strict and unsupported providers", async 
   } = await import(strictPath);
   expect(makeStrictJsonSchema(tool.parameters)).toMatchObject({
     type: "object",
-    required: ["message", "fields"],
+    required: ["message", "context", "fields"],
     additionalProperties: false,
   });
   expect(resolveJsonSchemaStrictSampling(tool, true)).toBe(true);
@@ -55,8 +55,26 @@ it("translates the registered tool for strict and unsupported providers", async 
     .parametersJsonSchema;
   const strictJson = JSON.stringify(strict);
   const fallbackJson = JSON.stringify(fallback);
+  expect(strict).toMatchObject({
+    required: ["message", "context", "fields"],
+    properties: {
+      context: { anyOf: [{ type: "string" }, { type: "null" }] },
+      fields: {
+        items: {
+          properties: { context: { anyOf: [{ type: "string" }, { type: "null" }] } },
+        },
+      },
+    },
+  });
+  expect(fallback).toMatchObject({
+    required: ["message", "fields"],
+    properties: {
+      context: { type: "string" },
+      fields: { items: { properties: { context: { type: "string" } } } },
+    },
+  });
   expect(strictJson).not.toContain('"patternProperties"');
-  expect(strictJson).toContain('"required":["key","kind","title"');
+  expect(strictJson).toContain('"required":["key","kind","title","description","context"');
   expect(fallbackJson).toContain('"required":["key","kind"]');
   const ordinaryTool = { ...tool, name: "other", constrainedSampling: false as const };
   expect(resolveGoogleFunctionCallingMode([ordinaryTool], undefined, true)).toBeUndefined();

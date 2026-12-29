@@ -9,6 +9,31 @@ import { useSettingsDraft, type SettingsActions } from "./use-settings-draft";
 vi.mock("../feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
+it("saves the question context default without changing other composer preferences", async () => {
+  const actions: SettingsActions = {
+    accessibility: vi.fn(),
+    composer: vi.fn().mockResolvedValue(undefined),
+    storage: vi.fn(),
+    logging: vi.fn(),
+  };
+  let draft!: ReturnType<typeof useSettingsDraft>;
+  function Example() {
+    draft = useSettingsDraft(defaultSettings, true, actions);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(<Example />));
+    expect(draft.questionContextExpanded).toBe(true);
+    await act(async () => draft.setQuestionContextExpanded(false));
+    expect(draft.dirty).toContain("composer");
+    await act(async () => draft.save(["composer"]));
+    expect(actions.composer).toHaveBeenCalledWith("enter", undefined, undefined, undefined, false);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("preserves failed and unattempted sections after a partial Save all", async () => {
   const actions: SettingsActions = {
     accessibility: vi

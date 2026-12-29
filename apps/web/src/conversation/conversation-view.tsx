@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { Toolbar } from "@base-ui/react/toolbar";
 import type {
   ComposerSendKey,
@@ -79,6 +79,7 @@ export function ConversationView({
   reading,
   feedback,
   questionPresentation = "modal",
+  questionContextExpanded = true,
   onQuestionDialogChange,
 }: {
   session: Session;
@@ -96,6 +97,7 @@ export function ConversationView({
   reading?: ReadingSettings;
   feedback?: FeedbackSettings;
   questionPresentation?: QuestionPresentation;
+  questionContextExpanded?: boolean;
   onQuestionDialogChange?: (question: { sessionId: string; id: string } | null) => void;
   onSessionControl?: SessionControlHandler;
   onProviderSetup?: () => void;
@@ -310,9 +312,8 @@ export function ConversationView({
     create: newSession.show,
   });
 
-  return (
-    <section aria-labelledby="conversation-title" tabIndex={-1}>
-      <p id="conversation-title">Conversation</p>
+  const sessionNavigation = (
+    <Fragment key="sessions">
       <SessionTree
         controlRef={treeControls}
         discovery={discovery}
@@ -394,6 +395,12 @@ export function ConversationView({
           </Button>
         </div>
       )}
+    </Fragment>
+  );
+  return [
+    sessionNavigation,
+    <section key="conversation" aria-labelledby="conversation-title" tabIndex={-1}>
+      <p id="conversation-title">Conversation</p>
       {loading && (
         <p id={connected ? "session-connection-recovery" : undefined} tabIndex={-1}>
           Loading conversation...
@@ -514,6 +521,7 @@ export function ConversationView({
         connected={connected}
         feedback={feedback}
         questionPresentation={questionPresentation}
+        questionContextExpanded={questionContextExpanded}
         inlineQuestionsTarget={inlineQuestionsTarget}
         onQuestionDialogChange={onQuestionDialogChange}
       />
@@ -585,6 +593,6 @@ export function ConversationView({
           />
         );
       })}
-    </section>
-  );
+    </section>,
+  ];
 }

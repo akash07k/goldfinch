@@ -31,6 +31,7 @@ export const composerSendKeyActionSchema = Type.Object(
     sendKey: composerSendKeySchema,
     busySend: Type.Optional(composerBusySendSchema),
     questionPresentation: Type.Optional(questionPresentationSchema),
+    questionContextExpanded: Type.Optional(Type.Boolean()),
     editLatestKey: Type.Optional(composerEditLatestKeySchema),
   },
   { additionalProperties: false },

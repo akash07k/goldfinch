@@ -54,6 +54,27 @@ it("recovers accepted answers across journal instances and dismisses exact recor
   expect(await reopened.list()).toEqual({ records: [], errors: [] });
 });
 
+it("recovers form and field context with an accepted answer", async () => {
+  const root = await fixture();
+  const original = record();
+  const accepted = {
+    ...original,
+    form: {
+      ...original.form,
+      context: "Form context",
+      requestedSchema: {
+        ...original.form.requestedSchema,
+        properties: {
+          ...original.form.requestedSchema.properties,
+          choice: { ...original.form.requestedSchema.properties.choice!, context: "Field context" },
+        },
+      },
+    },
+  };
+  await createQuestionJournal(root).persist(accepted);
+  expect(await createQuestionJournal(root).list()).toEqual({ records: [accepted], errors: [] });
+});
+
 it("does not replace a competing answer and permits an identical retry", async () => {
   const journal = createQuestionJournal(await fixture());
   const accepted = record();

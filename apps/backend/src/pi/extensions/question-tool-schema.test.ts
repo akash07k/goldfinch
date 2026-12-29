@@ -27,7 +27,15 @@ it("uses Pi's strict converter and accepts its nullable argument shape", async (
   expect(makeStrictJsonSchema(tool.parameters)).toMatchObject({
     type: "object",
     additionalProperties: false,
-    required: ["message", "fields"],
+    required: ["message", "context", "fields"],
+    properties: {
+      context: { anyOf: [{ type: "string" }, { type: "null" }] },
+      fields: {
+        items: {
+          properties: { context: { anyOf: [{ type: "string" }, { type: "null" }] } },
+        },
+      },
+    },
   });
   expect(resolveJsonSchemaStrictSampling(tool, true)).toBe(true);
   expect(resolveJsonSchemaStrictSampling(tool, false)).toBeUndefined();
@@ -40,12 +48,14 @@ it("uses Pi's strict converter and accepts its nullable argument shape", async (
   } = await import(validationPath);
   const raw = {
     message: "Choose",
+    context: null,
     fields: [
       {
         key: "flag",
         kind: "boolean",
         title: null,
         description: null,
+        context: null,
         options: null,
         defaultValue: false,
         defaultValues: null,
@@ -61,6 +71,16 @@ it("uses Pi's strict converter and accepts its nullable argument shape", async (
     type: "boolean",
     default: false,
   });
+  const withContext = prepareQuestionToolArguments({
+    ...raw,
+    context: "Form context",
+    fields: [{ ...raw.fields[0], context: "Field context" }],
+  });
+  const contextualForm = questionFormFromToolArguments(
+    validateToolArguments(tool, { name: "ask_user", arguments: withContext }),
+  );
+  expect(contextualForm.context).toBe("Form context");
+  expect(contextualForm.requestedSchema.properties.flag?.context).toBe("Field context");
   expect(() =>
     prepareQuestionToolArguments({
       message: "Choose",

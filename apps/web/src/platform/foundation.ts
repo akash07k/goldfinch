@@ -203,6 +203,7 @@ export async function saveComposerSendKey(
   busySend?: ComposerBusySend,
   questionPresentation?: QuestionPresentation,
   editLatestKey?: ComposerEditLatestKey,
+  questionContextExpanded?: boolean,
 ) {
   return validateSettings(
     await requestJson(
@@ -213,6 +214,7 @@ export async function saveComposerSendKey(
         ...(busySend && { busySend }),
         ...(questionPresentation && { questionPresentation }),
         ...(editLatestKey && { editLatestKey }),
+        ...(questionContextExpanded !== undefined && { questionContextExpanded }),
       }),
     ),
   );

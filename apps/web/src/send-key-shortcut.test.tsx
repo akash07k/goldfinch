@@ -62,11 +62,23 @@ it("saves the toggled mode, reports failures, and leaves the prior mode active",
     await act(async () => expect(shortcut(container, "Enter", true).defaultPrevented).toBe(true));
     expect(row).not.toHaveBeenCalled();
     container.removeEventListener("keydown", row);
-    expect(saveComposerSendKey).toHaveBeenLastCalledWith("ctrl-enter");
+    expect(saveComposerSendKey).toHaveBeenLastCalledWith(
+      "ctrl-enter",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    );
     expect(announceForeground).toHaveBeenLastCalledWith("Send shortcut saved. Ctrl+Enter sends.");
     vi.mocked(saveComposerSendKey).mockRejectedValueOnce(new Error("Disk full"));
     await act(async () => shortcut(container, "Enter", true));
-    expect(saveComposerSendKey).toHaveBeenLastCalledWith("enter");
+    expect(saveComposerSendKey).toHaveBeenLastCalledWith(
+      "enter",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    );
     expect(toastForeground).toHaveBeenLastCalledWith(
       "Cannot save the send shortcut: Disk full",
       "error",

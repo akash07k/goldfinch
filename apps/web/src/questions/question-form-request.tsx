@@ -18,6 +18,7 @@ export function QuestionFormRequestView({
   foreground,
   connected,
   presentation,
+  contextExpanded = true,
   inlineTarget,
   open,
   returnFocus,
@@ -33,6 +34,7 @@ export function QuestionFormRequestView({
   foreground: boolean;
   connected: boolean;
   presentation: QuestionPresentation;
+  contextExpanded?: boolean;
   inlineTarget: HTMLElement | null;
   open: boolean;
   returnFocus: RefObject<HTMLElement | null>;
@@ -122,6 +124,7 @@ export function QuestionFormRequestView({
         onSubmit={answer}
         disabled={answering || !connected || Boolean(attempt)}
         submitting={answering || Boolean(attempt)}
+        contextExpanded={contextExpanded}
         dialogTitle={presentation === "modal"}
         headingRef={(element) => {
           heading.current = element;

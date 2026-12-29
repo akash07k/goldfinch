@@ -63,11 +63,13 @@ it("preserves ordered keys, labels, metadata, and typed defaults", () => {
 it("treats null optional values as absent without losing empty values", () => {
   const input = {
     message: "Choose",
+    context: null,
     fields: [
       {
         key: "a",
         kind: "single",
         title: null,
+        context: null,
         defaultValue: "",
         options: [{ value: "", label: "", description: null, recommended: null }],
         defaultValues: null,
@@ -94,6 +96,26 @@ it("treats null optional values as absent without losing empty values", () => {
     default: "",
     allowComment: false,
   });
+});
+
+it("preserves form and field context through the validated question form", () => {
+  const form = questionFormFromToolArguments({
+    message: "Choose",
+    context: "Background **details**",
+    fields: [{ key: "choice", kind: "text", context: "Field details" }],
+  });
+  expect(validateQuestionForm(form)).toEqual(form);
+  expect(form.context).toBe("Background **details**");
+  expect(form.requestedSchema.properties.choice?.context).toBe("Field details");
+  expect(() =>
+    questionFormFromToolArguments({ message: "Choose", context: false, fields: [] }),
+  ).toThrow();
+  expect(() =>
+    questionFormFromToolArguments({
+      message: "Choose",
+      fields: [{ key: "choice", kind: "text", context: 1 }],
+    }),
+  ).toThrow();
 });
 
 it("rejects malformed, duplicate, inconsistent, and coercible arguments", () => {

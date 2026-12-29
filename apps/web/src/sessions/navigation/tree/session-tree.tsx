@@ -98,7 +98,7 @@ export function SessionTree({
   const [pinError, setPinError] = useState("");
   const pinPending = useRef(false);
   const hadSearch = useRef(false);
-  const tree = useRef<HTMLElement>(null);
+  const tree = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const searchToggle = useRef<HTMLButtonElement>(null);
   const focusSearch = useRef(false);
@@ -360,7 +360,7 @@ export function SessionTree({
     return () => window.clearTimeout(timer);
   }, [searchAvailable, query]);
 
-  return [
+  const contents = [
     <Toolbar.Root key="toolbar" aria-label="Session actions" className="flex flex-wrap gap-1">
       {toolbarActions}
       <Toolbar.Button
@@ -383,16 +383,14 @@ export function SessionTree({
         Show session paths
       </Toolbar.Button>
     </Toolbar.Root>,
-    <section
+    <div
       key="tree"
       ref={tree}
-      aria-labelledby="sessions-title"
       hidden={!snapshot && !otherOpen.length}
       data-color-mode="auto"
       data-light-theme="light"
       data-dark-theme="dark"
     >
-      <h2 id="sessions-title">Sessions</h2>
       {pinError && <p>Cannot update pins: {pinError}</p>}
       {snapshot?.errors.some((error) => error.kind === "external-change") && (
         <div>
@@ -505,7 +503,7 @@ export function SessionTree({
           </form>
         </DialogContent>
       </Dialog>
-    </section>,
+    </div>,
     <SessionDelete
       key="deletion"
       target={deleteTarget}
@@ -518,4 +516,10 @@ export function SessionTree({
       finalFocus={() => deletionFinalFocus(deletionFocus.current)}
     />,
   ];
+  return (
+    <section aria-labelledby="sessions-title">
+      <h2 id="sessions-title">Sessions</h2>
+      {contents}
+    </section>
+  );
 }

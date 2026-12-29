@@ -26,6 +26,7 @@ const fieldSchema = Type.Object(
     ]),
     title: Type.Optional(Type.String()),
     description: Type.Optional(Type.String()),
+    context: Type.Optional(Type.String()),
     options: Type.Optional(Type.Array(optionSchema)),
     defaultValue: Type.Optional(Type.Union([Type.String(), Type.Boolean(), Type.Number()])),
     defaultValues: Type.Optional(Type.Array(Type.String())),
@@ -37,7 +38,11 @@ const fieldSchema = Type.Object(
 );
 
 export const questionToolSchema = Type.Object(
-  { message: Type.String(), fields: Type.Array(fieldSchema) },
+  {
+    message: Type.String(),
+    context: Type.Optional(Type.String()),
+    fields: Type.Array(fieldSchema),
+  },
   { additionalProperties: false },
 );
 
@@ -47,6 +52,7 @@ type Field = QuestionToolArguments["fields"][number];
 const optionalFieldKeys = new Set([
   "title",
   "description",
+  "context",
   "options",
   "defaultValue",
   "defaultValues",
@@ -68,11 +74,12 @@ function omitOptionalNulls(value: unknown, optionalKeys: Set<string>): unknown {
 }
 
 export function prepareQuestionToolArguments(value: unknown): QuestionToolArguments {
+  const form = omitOptionalNulls(value, new Set(["context"]));
   const prepared =
-    isObject(value) && Array.isArray(value.fields)
+    isObject(form) && Array.isArray(form.fields)
       ? {
-          ...value,
-          fields: value.fields.map((raw) => {
+          ...form,
+          fields: form.fields.map((raw) => {
             const field = omitOptionalNulls(raw, optionalFieldKeys);
             return isObject(field) && Array.isArray(field.options)
               ? {
@@ -84,7 +91,7 @@ export function prepareQuestionToolArguments(value: unknown): QuestionToolArgume
               : field;
           }),
         }
-      : value;
+      : form;
   if (!Value.Check(questionToolSchema, prepared)) {
     const error = firstSchemaError(questionToolSchema, prepared);
     throw new Error(
@@ -119,6 +126,7 @@ function fieldFromDescriptor(field: Field): QuestionFormField {
   const metadata = {
     ...(field.title !== undefined && { title: field.title }),
     ...(field.description !== undefined && { description: field.description }),
+    ...(field.context !== undefined && { context: field.context }),
     ...(field.allowComment !== undefined && { allowComment: field.allowComment }),
     ...(field.required !== undefined || field.strict !== undefined
       ? {
@@ -190,6 +198,7 @@ export function questionFormFromToolArguments(value: unknown) {
   );
   return validateQuestionForm({
     message: args.message,
+    ...(args.context !== undefined && { context: args.context }),
     requestedSchema: { fieldOrder, properties },
   });
 }
