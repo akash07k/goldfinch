@@ -11,13 +11,15 @@ export const questionGuidance = [
   "A declined, cancelled, skipped, or interrupted question is not an answer or authorization. Do not assume a default or immediately repeat the question. Avoid requesting unnecessary sensitive information or secrets.",
 ].join("\n\n");
 
-export function createQuestionPromptIntegration() {
+export function createQuestionPromptIntegration(defaultChatPrompt?: string) {
   let options: NormalizedBuildSystemPromptOptions | undefined;
   let forcedPrompt: string | undefined;
   let activeTools: (() => string[]) | undefined;
+  let toolGuidelines: (() => Array<{ name: string; promptGuidelines?: string[] }>) | undefined;
   let missingLeadingSystem = false;
   const extension: ExtensionFactory = (pi) => {
     activeTools = () => pi.getActiveTools();
+    toolGuidelines = () => pi.getAllTools();
     pi.on("before_agent_start", (event) => {
       options = event.systemPromptOptions;
       forcedPrompt = options.forceSystemPrompt;
@@ -46,7 +48,7 @@ export function createQuestionPromptIntegration() {
             ]
           : messages;
       const transformed = previous ? await previous(input, signal) : input;
-      if (!options || !activeTools)
+      if (!options || !activeTools || !toolGuidelines)
         throw new Error("Cannot locate the current question prompt state.");
       const head = transformed[0];
       if (missingLeadingSystem || head?.role !== "system")
@@ -94,14 +96,40 @@ export function createQuestionPromptIntegration() {
       const guidance =
         (existing.includes(questionGuidance) ? "" : questionGuidance) +
         (skillListed ? "" : skillPrompt);
-      if ((sections.get("goldfinch_questions") ?? "") === guidance) return transformed;
+      const rules =
+        defaultChatPrompt && options.customPrompt === defaultChatPrompt
+          ? [
+              ...new Set(
+                [
+                  ...toolGuidelines()
+                    .filter(({ name }) => visible.has(name))
+                    .flatMap(({ promptGuidelines }) => promptGuidelines ?? []),
+                  ...options.promptGuidelines,
+                ]
+                  .map((rule) => rule.trim())
+                  .filter(Boolean),
+              ),
+            ]
+          : [];
+      const chatTools = rules.length
+        ? `<tool_guidance>\n${rules.map((rule) => `- ${rule}`).join("\n")}\n</tool_guidance>`
+        : "";
+      if (
+        (sections.get("goldfinch_questions") ?? "") === guidance &&
+        (sections.get("goldfinch_chat_tools") ?? "") === chatTools
+      )
+        return transformed;
       const index = transformed.findLastIndex((message) => message.role === "system");
       const system = transformed[index];
       if (system?.role !== "system") throw new Error("Cannot locate the session system prompt.");
       const updated = transformed.slice();
       updated[index] = {
         ...system,
-        sections: { ...system.sections, goldfinch_questions: guidance || null },
+        sections: {
+          ...system.sections,
+          goldfinch_questions: guidance || null,
+          goldfinch_chat_tools: chatTools || null,
+        },
       };
       return updated;
     };

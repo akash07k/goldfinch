@@ -1,9 +1,11 @@
 import { afterEach, expect, it } from "bun:test";
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { getAgentDir, SessionManager } from "@earendil-works/pi-coding-agent";
 import { cleanupFixtures, fixture } from "../test-fixture";
+import { createChatWorkspaces } from "./chat-workspace";
 import { activatePiProfile, validateProfileChoice } from "./pi-profile";
+import { startPiSession } from "./session";
 
 afterEach(cleanupFixtures);
 
@@ -43,6 +45,38 @@ it("resolves a relative environment profile without changing the environment ove
     expect(profile.activeDirectory).toBe(process.cwd());
     expect(profile.overridden).toBe(true);
     expect(process.env.PI_CODING_AGENT_DIR).toBe(directory);
+  } finally {
+    profile.release();
+  }
+});
+
+it("uses the selected profile for chat resources without copying credentials", async () => {
+  const { root } = await fixture();
+  delete process.env.PI_CODING_AGENT_DIR;
+  const profile = await activatePiProfile(root, { kind: "managed" });
+  try {
+    const auth = join(profile.activeDirectory, "auth.json");
+    expect(await Bun.file(auth).exists()).toBe(false);
+    await writeFile(auth, JSON.stringify({ anthropic: { type: "api_key", key: "fixture-key" } }));
+    await writeFile(join(profile.activeDirectory, "SYSTEM.md"), "Managed profile instructions.");
+    const cwd = await createChatWorkspaces(root).create();
+    const result = await startPiSession({
+      sessionManager: SessionManager.inMemory(cwd),
+      chat: true,
+      askProjectTrust: async () => true,
+      bindings: {
+        onError: ({ error }) => {
+          throw error;
+        },
+      },
+    });
+    if (!result) throw new Error("Chat startup was canceled");
+    try {
+      expect(result.session.systemPrompt).toContain("Managed profile instructions.");
+      expect(result.session.systemPrompt).not.toContain("general-purpose assistant");
+    } finally {
+      result.session.dispose();
+    }
   } finally {
     profile.release();
   }

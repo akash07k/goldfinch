@@ -27,8 +27,12 @@ import { createQuestionPromptIntegration, questionGuidance } from "../extensions
 type Bindings = Parameters<AgentSession["bindExtensions"]>[0];
 type RequiredBindings = Bindings & { onError: NonNullable<Bindings["onError"]> };
 
+const generalChatPrompt =
+  "You are a general-purpose assistant. Help with the user's requests accurately and clearly. Use available tools when useful, including file and command tools when appropriate. Commands and file changes affect the backend machine; ask before consequential actions. The working directory is scratch workspace storage, not a security sandbox.";
+
 export async function startPiSession(options: {
   sessionManager: SessionManager;
+  chat?: boolean;
   sessionStartEvent?: SessionStartEvent;
   initialSelection?: {
     provider: string;
@@ -57,7 +61,9 @@ export async function startPiSession(options: {
     throw new Error(`Pi working directory is not an absolute directory: ${cwd}`);
   }
   const agentDir = getAgentDir();
-  const questionPrompt = createQuestionPromptIntegration();
+  const questionPrompt = createQuestionPromptIntegration(
+    options.chat ? generalChatPrompt : undefined,
+  );
   const trusted = await resolveProjectTrust(cwd, agentDir, options.askProjectTrust);
   if (trusted === undefined) return undefined;
 
@@ -76,6 +82,9 @@ export async function startPiSession(options: {
     settingsManager,
     resourceLoaderOptions: {
       additionalSkillPaths: [skills],
+      ...(options.chat && {
+        systemPromptOverride: (base: string | undefined) => base ?? generalChatPrompt,
+      }),
       appendSystemPromptOverride: (base) => [...base, questionGuidance],
       extensionFactories: [
         { name: "codemode", factory: createCodemodeExtension(), replaceable: true, builtin: true },
