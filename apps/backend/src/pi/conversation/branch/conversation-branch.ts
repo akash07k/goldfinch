@@ -9,6 +9,7 @@ import { trackRuntimeOperation, type ConversationRuntime } from "../lifecycle/co
 import { settleConversation } from "../lifecycle/conversation-settle";
 import { sessionBusy, sessionQueued } from "../lifecycle/quit-session";
 import type { startPiSession } from "../../sessions/session";
+import type { createChatWorkspaces } from "../../sessions/chat-workspace";
 
 type Open = (
   manager: SessionManager,
@@ -26,6 +27,7 @@ export function conversationBranch(
   publish: () => void,
   hasPendingRecall: (sessionId: string) => boolean,
   open: Open,
+  chats?: ReturnType<typeof createChatWorkspaces>,
 ) {
   function createBranch(
     request:
@@ -138,7 +140,9 @@ export function conversationBranch(
             request.kind === "fresh"
               ? {
                   manager: SessionManager.create(
-                    record.manager.getCwd(),
+                    chats?.isChat(record.manager.getCwd())
+                      ? await chats.create()
+                      : record.manager.getCwd(),
                     record.manager.getCustomSessionDir(),
                   ),
                   selectedText: undefined,

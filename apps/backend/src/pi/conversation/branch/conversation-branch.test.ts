@@ -6,11 +6,56 @@ import * as Pi from "@earendil-works/pi-coding-agent";
 import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
 import { createConversation } from "../conversation";
 import { configuredSessionDirectory, createSessionManager } from "../../sessions/manager";
+import { createChatWorkspaces } from "../../sessions/chat-workspace";
 import * as piSession from "../../sessions/session";
 import { cleanupFixtures, fixture, loadFaux } from "../../test-fixture";
 
 afterEach(cleanupFixtures);
 const prepare = async () => {};
+
+it("gives fresh chats a new workspace and keeps clone and fork files shared", async () => {
+  const { root } = await fixture();
+  const chats = createChatWorkspaces(root);
+  const cwd = await chats.create();
+  await writeFile(join(cwd, "shared.txt"), "keep");
+  const source = SessionManager.create(cwd, join(root, "sessions"));
+  source.appendMessage({ role: "user", content: "First", timestamp: 1 });
+  const target = source.appendMessage({ role: "user", content: "Second", timestamp: 2 });
+  const conversation = createConversation(
+    () => {},
+    () => {},
+    undefined,
+    undefined,
+    undefined,
+    chats,
+  );
+  try {
+    expect(await conversation.open(source)).toBe(true);
+    for (const kind of ["clone", "fork", "fresh"] as const) {
+      const request =
+        kind === "fork"
+          ? {
+              sessionId: source.getSessionId(),
+              kind,
+              targetId: target,
+              expectedLeafId: source.getLeafId(),
+            }
+          : { sessionId: source.getSessionId(), kind };
+      const result = await conversation.startBranch(request, prepare);
+      if (result.status !== "created") throw new Error(`${kind} was unexpectedly canceled`);
+      if (kind === "fresh") {
+        expect(result.cwd).not.toBe(cwd);
+        expect(chats.isChat(result.cwd)).toBe(true);
+        expect(await Bun.file(join(result.cwd, "shared.txt")).exists()).toBe(false);
+      } else {
+        expect(result.cwd).toBe(cwd);
+        expect(await Bun.file(join(result.cwd, "shared.txt")).text()).toBe("keep");
+      }
+    }
+  } finally {
+    await conversation.close();
+  }
+});
 
 it("names a fresh session without changing the source", async () => {
   const { root, cwd, agentDir } = await fixture();

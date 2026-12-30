@@ -61,14 +61,17 @@ export const inputResponseSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export const openConversationSchema = Type.Object(
-  {
-    cwd: Type.String({ minLength: 1 }),
-    sessionFile: Type.Optional(Type.String({ minLength: 1 })),
-    name: Type.Optional(Type.String({ minLength: 1 })),
-  },
-  { additionalProperties: false },
-);
+export const openConversationSchema = Type.Union([
+  Type.Object(
+    {
+      cwd: Type.String({ minLength: 1 }),
+      sessionFile: Type.Optional(Type.String({ minLength: 1 })),
+      name: Type.Optional(Type.String({ minLength: 1 })),
+    },
+    { additionalProperties: false },
+  ),
+  Type.Object({ chat: Type.Literal(true) }, { additionalProperties: false }),
+]);
 
 export const stopConversationSchema = Type.Object(
   { sessionId: Type.String({ minLength: 1 }) },
@@ -313,6 +316,7 @@ const backgroundSession = Type.Object(
   {
     sessionId: Type.String({ minLength: 1 }),
     cwd: Type.String({ minLength: 1 }),
+    kind: Type.Optional(Type.Literal("chat")),
     sessionFile: Type.Optional(Type.String({ minLength: 1 })),
     name: Type.Optional(Type.String()),
     status: Type.Union([
@@ -351,6 +355,7 @@ const conversationState = Type.Object(
         {
           sessionId: Type.String({ minLength: 1 }),
           cwd: Type.String({ minLength: 1 }),
+          kind: Type.Optional(Type.Literal("chat")),
           sessionFile: Type.Optional(Type.String({ minLength: 1 })),
           name: Type.Optional(Type.String()),
           status: Type.Union([

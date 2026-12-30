@@ -10,6 +10,7 @@ export function createSessionDiscovery(
   retainedConflicts: () => { path: string; kind: "external-change"; message: string }[],
   reportError: (error: Error) => void,
   broadcast: (data: string) => void,
+  isChat?: (cwd: string) => boolean,
 ) {
   let latest: string | undefined;
   let watcher: ReturnType<typeof watchSessionDiscovery> | undefined;
@@ -39,6 +40,7 @@ export function createSessionDiscovery(
             type: "session-discovery",
             directories: snapshot.directories.map((group) => ({
               cwd: group.cwd,
+              ...(isChat?.(group.cwd) ? { kind: "chat" as const } : {}),
               sessions: group.sessions.map((session) => ({
                 id: session.id,
                 path: session.path,

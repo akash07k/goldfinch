@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from "bun:test";
 import { rejects } from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rmdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
 import { defaultSettings, validateSelectionResponse } from "contracts";
@@ -67,6 +67,60 @@ it("opens a named new session without changing the retained source", async () =>
     expect((await app.open(cwd, destination.sessionFile, "Not a new session")).status).toBe(400);
   } finally {
     await app.instance.close();
+  }
+});
+
+it("creates separate folder-free chats and keeps workspace sessions unchanged", async () => {
+  const { root, cwd, agentDir } = await fixture();
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  const app = handler(root);
+  const newChat = () =>
+    app.instance.app.request("http://127.0.0.1:1234/api/conversation/open", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ chat: true }),
+    });
+  try {
+    expect((await newChat()).status).toBe(202);
+    const first = await waitReady(app.instance);
+    expect(first.kind).toBe("chat");
+    expect((await stat(first.cwd)).isDirectory()).toBe(true);
+    expect((await newChat()).status).toBe(202);
+    const second = await waitReady(app.instance);
+    expect(second.kind).toBe("chat");
+    expect(second.cwd).not.toBe(first.cwd);
+    expect((await app.open(cwd)).status).toBe(202);
+    expect((await waitReady(app.instance)).kind).toBeUndefined();
+    expect((await newChat()).status).toBe(202);
+  } finally {
+    await app.instance.close();
+  }
+});
+
+it("reopens a saved chat and reports a missing workspace without recreating it", async () => {
+  const { root } = await fixture();
+  const app = handler(root);
+  const chatCwd = join(root, "chats", "5317a5a9-384b-4e16-851a-7b39d3edfc80");
+  await mkdir(chatCwd, { recursive: true });
+  const saved = SessionManager.create(chatCwd);
+  saved.appendMessage({ role: "user", content: "Remember this", timestamp: Date.now() });
+  const sessionFile = saved.getSessionFile()!;
+  try {
+    expect((await app.open(chatCwd, sessionFile)).status).toBe(202);
+    expect((await waitReady(app.instance)).kind).toBe("chat");
+  } finally {
+    await app.instance.close();
+  }
+  await rmdir(chatCwd);
+  const reopened = handler(root);
+  try {
+    const response = await reopened.open(chatCwd, sessionFile);
+    expect(response.status).toBe(422);
+    expect(await response.text()).toContain("chat workspace is missing");
+    expect(await Bun.file(sessionFile).exists()).toBe(true);
+    await expect(stat(chatCwd)).rejects.toThrow();
+  } finally {
+    await reopened.instance.close();
   }
 });
 

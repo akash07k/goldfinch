@@ -46,6 +46,7 @@ import { projectTrustPrompt } from "./lifecycle/conversation-project-trust";
 import { publishContextUsage, recordResponseOutcome } from "./lifecycle/conversation-status";
 import type { startPiSession } from "../sessions/session";
 import type { BackendLogger } from "../../diagnostics/logging";
+import type { createChatWorkspaces } from "../sessions/chat-workspace";
 
 export function createConversation(
   publish: (event: ConversationEvent) => void,
@@ -53,9 +54,11 @@ export function createConversation(
   logger?: BackendLogger,
   autoRefresh: () => boolean = () => true,
   questions?: ReturnType<typeof createQuestionRequests>,
+  chats?: ReturnType<typeof createChatWorkspaces>,
 ) {
   let current: Current | undefined;
   const retained = new Map<string, Current>();
+  const isChat = chats ? (cwd: string) => chats.isChat(cwd) : undefined;
   const relay = questions && createRelay(questions, retained, () => !closed && !finalizingQuit);
   const retainedSession = retainedSessions(
     retained,
@@ -179,11 +182,11 @@ export function createConversation(
 
   function snapshot(sessionId?: string) {
     if (sessionId === undefined)
-      return conversationSnapshot(current, retained, recalls, editorActions);
+      return conversationSnapshot(current, retained, recalls, editorActions, isChat);
     const record =
       current?.manager.getSessionId() === sessionId ? current : retained.get(sessionId);
     if (!record) throw new Error("The conversation is no longer open.");
-    return conversationSnapshot(record, retained, recalls, editorActions);
+    return conversationSnapshot(record, retained, recalls, editorActions, isChat);
   }
 
   function send(event: ConversationEvent) {
@@ -299,6 +302,7 @@ export function createConversation(
         const { startPiSession } = await import("../sessions/session");
         const result = await startPiSession({
           sessionManager: manager,
+          chat: chats?.isChat(manager.getCwd()),
           sessionStartEvent,
           initialSelection: options?.initialSelection,
           askUserTool: questionTool,
@@ -549,6 +553,7 @@ export function createConversation(
       () => send(snapshot()),
       recalls.hasPending,
       open,
+      chats,
     ),
     ...commandServices,
     refreshProviderModels: (provider?: string, signal?: AbortSignal) =>

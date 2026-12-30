@@ -1,4 +1,5 @@
 import { isAbsolute } from "node:path";
+import { stat } from "node:fs/promises";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import {
   createConversationAnnouncements,
@@ -25,6 +26,8 @@ import { createConversation } from "../pi/conversation/conversation";
 import { createQuestionJournal } from "../pi/extensions/question-journal";
 import { createQuestionRequests } from "../pi/extensions/question-requests";
 import { configuredSessionDirectory, createSessionManager, samePath } from "../pi/sessions/manager";
+import { createChatWorkspaces } from "../pi/sessions/chat-workspace";
+import { isErrorCode } from "../storage/atomic-file";
 import { createSessionVisits } from "../pi/sessions/discovery/session-visits";
 import { createSessionDiscovery } from "./sessions/discovery/session-discovery";
 import { conversationRoutes } from "./conversation/conversation-routes";
@@ -122,6 +125,7 @@ export function createFoundationHandler(
   let preparing: Promise<void> | undefined;
   let preparingController: string | undefined;
   const visits = createSessionVisits(dataRoot);
+  const chats = createChatWorkspaces(dataRoot);
   const discovery = createSessionDiscovery(
     () => getState().settings,
     async () => conversation.retainedCwds(),
@@ -132,6 +136,7 @@ export function createFoundationHandler(
         if (subscriber.discovery) subscriber.enqueue({ name: "session-discovery", data });
       }
     },
+    (cwd) => chats.isChat(cwd),
   );
   const conversation = createConversation(
     publishConversation,
@@ -146,6 +151,7 @@ export function createFoundationHandler(
           subscriber.enqueue({ name: "question-recovery-change", data: "{}" });
       },
     ),
+    chats,
   );
   const views = createConversationViews(conversation, subscribers, canDeliverRemoteEvents);
   const providerSetup = createProviderSetupService(dataRoot, conversation.refreshProviderModels, {
@@ -469,13 +475,16 @@ export function createFoundationHandler(
         400,
       );
     }
-    const { cwd, sessionFile: requestedFile, name } = selection;
+    const chat = "chat" in selection;
+    const cwd = "cwd" in selection ? selection.cwd : undefined;
+    const requestedFile = "cwd" in selection ? selection.sessionFile : undefined;
+    const name = "cwd" in selection ? selection.name : undefined;
     if (name && requestedFile)
       return context.json(
         { error: { code: "invalid-request", message: "Cannot name a saved session" } },
         400,
       );
-    if (!isAbsolute(cwd) || (requestedFile && !isAbsolute(requestedFile))) {
+    if ((!chat && (!cwd || !isAbsolute(cwd))) || (requestedFile && !isAbsolute(requestedFile))) {
       return context.json(
         { error: { code: "invalid-request", message: "Conversation paths must be absolute" } },
         400,
@@ -526,9 +535,29 @@ export function createFoundationHandler(
         const message = error instanceof Error ? error.message : "Cannot open the conversation";
         return context.json({ error: { code: "conversation-admission-closed", message } }, 409);
       }
-      const retained = requestedFile ? conversation.retainedManager(cwd, requestedFile) : undefined;
+      const workingDirectory =
+        chat || (!requestedFile && cwd && chats.isChat(cwd)) ? await chats.create() : cwd!;
+      if (requestedFile && chats.isChat(workingDirectory)) {
+        try {
+          if (!(await stat(workingDirectory)).isDirectory())
+            throw new Error("The chat workspace is not a directory.");
+        } catch (error) {
+          if (isErrorCode(error, "ENOENT"))
+            throw new Error("The chat workspace is missing; its files have not been restored.");
+          throw error;
+        }
+      }
+      const retained = requestedFile
+        ? conversation.retainedManager(workingDirectory, requestedFile)
+        : undefined;
       const manager =
-        retained ?? createSessionManager(sdk, cwd, requestedFile, configuredSessionDirectory(cwd));
+        retained ??
+        createSessionManager(
+          sdk,
+          workingDirectory,
+          requestedFile,
+          configuredSessionDirectory(workingDirectory),
+        );
       conversation.assertCanOpen(manager);
       if (name) manager.appendSessionInfo(name);
       withEditorOrigin(controller ?? null, (finishOrigin) => {

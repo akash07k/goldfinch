@@ -18,6 +18,7 @@ const sessionSchema = Type.Object(
 const directorySchema = Type.Object(
   {
     cwd: Type.String({ minLength: 1 }),
+    kind: Type.Optional(Type.Literal("chat")),
     sessions: Type.Array(sessionSchema),
     today: Type.Array(Type.String()),
     yesterday: Type.Array(Type.String()),

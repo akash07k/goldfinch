@@ -208,7 +208,8 @@ export function ConversationView({
     ownerReports = false,
     copyDraftFrom?: string,
   ) {
-    if (target.sessionFile && isDeletionDraftPaused(target.sessionFile)) {
+    const targetFile = "sessionFile" in target ? target.sessionFile : undefined;
+    if (targetFile && isDeletionDraftPaused(targetFile)) {
       if (!ownerReports) announceForeground("This session is being prepared for deletion.");
       return false;
     }
@@ -230,10 +231,10 @@ export function ConversationView({
     let flushing = true;
     try {
       await flushDraft();
-      await flushTargetDraft(target.sessionFile);
+      await flushTargetDraft(targetFile);
       flushing = false;
       if (!mounted.current) return false;
-      if (target.sessionFile && isDeletionDraftPaused(target.sessionFile))
+      if (targetFile && isDeletionDraftPaused(targetFile))
         throw new Error("This session is being prepared for deletion.");
       if (isQuitDraftPaused()) throw new Error("Quit was requested before the session switched.");
       setUsable(false);
@@ -245,8 +246,8 @@ export function ConversationView({
       focusAfterSwitch.current = true;
       if (
         announce &&
-        target.sessionFile &&
-        sessionPathKey(target.sessionFile) === sessionPathKey(saved.sessionFile)
+        targetFile &&
+        sessionPathKey(targetFile) === sessionPathKey(saved.sessionFile)
       )
         switchAnnouncement.current = openedSessionMessage(discovery, saved.sessionFile);
       const preparedFile = await prepareReplacement(saved, copyDraftFrom, Boolean(copyDraftFrom));
@@ -255,10 +256,7 @@ export function ConversationView({
       setUnsent(null);
       setUsable(true);
       if (openHistory) {
-        if (
-          !target.sessionFile ||
-          sessionPathKey(target.sessionFile) !== sessionPathKey(saved.sessionFile)
-        )
+        if (!targetFile || sessionPathKey(targetFile) !== sessionPathKey(saved.sessionFile))
           throw new Error("The requested session was not selected; history was not opened.");
         setHistoryRequest({ sessionId: opened.sessionId, key: ++historyRequestId.current });
       }

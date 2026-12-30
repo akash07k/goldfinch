@@ -11,6 +11,7 @@ export function conversationSnapshot(
   retained: Map<string, ConversationRuntime>,
   recalls: ReturnType<typeof createQueueRecalls>,
   editorActions: ReturnType<typeof createEditorActions>,
+  isChat?: (cwd: string) => boolean,
 ): ConversationState {
   const editorState = (id: string) => {
     const actions = editorActions.snapshot(id);
@@ -21,6 +22,7 @@ export function conversationSnapshot(
     .map((record) => ({
       sessionId: record.manager.getSessionId(),
       cwd: record.manager.getCwd(),
+      ...(isChat?.(record.manager.getCwd()) ? { kind: "chat" as const } : {}),
       sessionFile: record.manager.getSessionFile(),
       name: quitSessionName(record.manager),
       status: record.status,
@@ -48,6 +50,7 @@ export function conversationSnapshot(
     session: {
       sessionId: manager.getSessionId(),
       cwd: manager.getCwd(),
+      ...(isChat?.(manager.getCwd()) ? { kind: "chat" as const } : {}),
       sessionFile: manager.getSessionFile(),
       name: quitSessionName(manager),
       status,

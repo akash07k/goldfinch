@@ -8,6 +8,7 @@ import { waitFor, within } from "../../../test-support/wait";
 import { createFoundationHandler } from "../../foundation";
 import { startFoundationListener } from "../../listener";
 import { createSessionDiscovery } from "./session-discovery";
+import { createChatWorkspaces } from "../../../pi/sessions/chat-workspace";
 
 afterEach(cleanupFixtures);
 
@@ -45,6 +46,41 @@ function events(reader: Pick<ReadableStreamDefaultReader<Uint8Array>, "read">) {
 function beforeTimeout<T>(promise: Promise<T>): Promise<T> {
   return within(promise, "discovery");
 }
+
+it("labels saved chat workspaces in discovery", async () => {
+  const { root } = await fixture(false);
+  const chats = createChatWorkspaces(root);
+  const cwd = await chats.create();
+  const session = SessionManager.create(cwd);
+  session.appendMessage({ role: "user", content: "Chat history", timestamp: Date.now() });
+  let latest: ReturnType<typeof validateSessionDiscovery> | undefined;
+  const errors: Error[] = [];
+  const discovery = createSessionDiscovery(
+    () => defaultSettings,
+    async () => [],
+    () => [],
+    (error) => errors.push(error),
+    (data) => {
+      latest = validateSessionDiscovery(JSON.parse(data));
+    },
+    (path) => chats.isChat(path),
+  );
+  try {
+    discovery.start();
+    const snapshot = await waitFor(
+      () => (latest?.type === "session-discovery" ? latest : undefined),
+      "the chat discovery snapshot",
+    );
+    if (snapshot.type !== "session-discovery") throw new Error("Missing session discovery");
+    expect(snapshot.directories.find((directory) => directory.cwd === cwd)).toMatchObject({
+      kind: "chat",
+      sessions: [expect.objectContaining({ path: session.getSessionFile() })],
+    });
+    expect(errors).toEqual([]);
+  } finally {
+    await discovery.close();
+  }
+});
 
 it("streams configured sessions, external changes, added roots, and reconnect state", async () => {
   const { root, cwd } = await fixture(false);
