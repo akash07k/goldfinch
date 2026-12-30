@@ -73,7 +73,8 @@ it("restores the selected conversation and keeps its draft editable", async () =
   await render();
   const sessions = container?.querySelector('section[aria-labelledby="sessions-title"]');
   const conversation = container?.querySelector('section[aria-labelledby="conversation-title"]');
-  expect(sessions?.parentElement).toBe(conversation?.parentElement);
+  expect(container?.contains(sessions ?? null)).toBe(true);
+  expect(container?.contains(conversation ?? null)).toBe(true);
   expect(sessions?.contains(conversation ?? null)).toBe(false);
   expect(sessions?.querySelector('[role="toolbar"][aria-label="Session actions"]')).not.toBeNull();
   await vi.waitFor(() =>

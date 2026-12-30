@@ -121,6 +121,9 @@ async function setup(withTree = false, chat = false) {
     ),
   );
   await vi.waitFor(() => expect(container?.querySelector("textarea")).not.toBeNull());
+  await act(async () =>
+    container?.querySelector<HTMLButtonElement>("#sessions-disclosure")?.click(),
+  );
 }
 
 function button(name: string) {
@@ -162,6 +165,7 @@ it("starts a chat without opening a folder picker", async () => {
   expect(openConversation).toHaveBeenCalledWith({ chat: true });
   expect(chooseWorkingDirectory).not.toHaveBeenCalled();
   expect(root?.store.load(selection.sessionFile)?.draft).toBe("Keep this draft");
+  expect(container?.querySelectorAll('[role="tab"]')).toHaveLength(2);
 });
 
 it("allows browsing without creating until Start and preserves the existing text", async () => {
@@ -181,6 +185,10 @@ it("allows browsing without creating until Start and preserves the existing text
   vi.mocked(loadConversationSelection).mockResolvedValue(next);
   await click("Start");
   expect(openConversation).toHaveBeenCalledWith({ cwd: next.cwd });
+  expect([...container!.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual([
+    "first.jsonl",
+    "new.jsonl",
+  ]);
   vi.mocked(loadConversationSelection).mockResolvedValue(selection);
   await click("Open unsent draft");
   expect(container?.querySelector("textarea")?.value).toBe(selection.draft);

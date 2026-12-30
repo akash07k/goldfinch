@@ -79,6 +79,10 @@ async function render(current = session(0)) {
 }
 
 async function openMenu(index: number) {
+  const disclosure = container?.querySelector<HTMLButtonElement>("#sessions-disclosure");
+  if (disclosure?.getAttribute("aria-expanded") === "false") {
+    await act(async () => disclosure.click());
+  }
   const item = document.getElementById(`session-${encodeURIComponent(sessions[index]!.path)}`);
   if (!item) throw new Error("Missing session tree item");
   await act(async () => {

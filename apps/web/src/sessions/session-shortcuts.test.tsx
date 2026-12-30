@@ -8,11 +8,13 @@ import {
   loadConversationSelection,
   loadSessionVisits,
   openConversation,
+  stopConversation,
 } from "../conversation/conversation";
 import { ConversationView } from "../conversation/conversation-view";
 import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
 import { chooseWorkingDirectory } from "../platform/platform";
+import { setRemoteController, setRemoteMode } from "../platform/http";
 import type { TranscriptMessage } from "../transcript/data/transcript-messages";
 import { sessionShortcutFor, useGlobalShortcuts } from "./session-shortcuts";
 
@@ -113,6 +115,184 @@ async function press(target: HTMLElement, options: KeyboardEventInit) {
   return event;
 }
 
+it("expands sessions for search and retains the search when collapsed", async () => {
+  const { editor } = await setup();
+  const disclosure = container!.querySelector<HTMLButtonElement>("#sessions-disclosure")!;
+  const tree = container!.querySelector<HTMLElement>('[role="tree"][aria-label="Sessions"]')!;
+  expect(disclosure.getAttribute("aria-expanded")).toBe("false");
+  expect(tree.closest("[hidden]")).not.toBeNull();
+
+  editor.focus();
+  await press(editor, { key: "k", ctrlKey: true });
+  const search = document.activeElement as HTMLInputElement;
+  expect(search.tagName).toBe("INPUT");
+  expect(disclosure.getAttribute("aria-expanded")).toBe("true");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+      search,
+      "Session 2",
+    );
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => disclosure.click());
+  expect(tree.closest("[hidden]")).not.toBeNull();
+  await act(async () => disclosure.click());
+  expect(search.value).toBe("Session 2");
+});
+
+it("returns from the expanded tree to the previously focused conversation control", async () => {
+  const { editor } = await setup();
+  const conversation = editor.closest("section")!;
+  const button = document.createElement("button");
+  conversation.append(button);
+  try {
+    button.focus();
+    await press(button, { key: "'", code: "Quote", altKey: true });
+    const tree = container!.querySelector<HTMLElement>('[role="tree"][aria-label="Sessions"]')!;
+    expect(tree.contains(document.activeElement)).toBe(true);
+    await press(document.activeElement as HTMLElement, { key: "'", code: "Quote", altKey: true });
+    expect(document.activeElement).toBe(button);
+  } finally {
+    button.remove();
+  }
+});
+
+it("opens a second tab explicitly and activates tabs manually", async () => {
+  const { onNavigation } = await setup();
+  await act(async () =>
+    container!.querySelector<HTMLButtonElement>("#sessions-disclosure")!.click(),
+  );
+  const item = document.getElementById(`session-${encodeURIComponent(sessions[1]!.path)}`)!;
+  await act(async () =>
+    item.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  const action = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (candidate) => candidate.textContent?.startsWith("Open in new tab"),
+  );
+  expect(action).toBeDefined();
+  vi.mocked(loadConversationSelection).mockResolvedValue({
+    ...selection,
+    sessionFile: sessions[1]!.path,
+  });
+  await act(async () => action!.click());
+  await act(async () =>
+    root?.render(
+      <ConversationView
+        session={{ ...session, sessionId: "2", sessionFile: sessions[1]!.path }}
+        connected
+        navigation={navigation}
+        discovery={discovery}
+        onNavigation={onNavigation}
+      />,
+    ),
+  );
+  const tabs = [...container!.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  expect(tabs.map((tab) => tab.textContent)).toEqual(["Session 1", "Session 2"]);
+  expect(tabs[1]!.getAttribute("aria-selected")).toBe("true");
+  for (const tab of tabs) {
+    const panel = document.getElementById(tab.getAttribute("aria-controls")!);
+    expect(panel?.getAttribute("aria-labelledby")).toBe(tab.id);
+  }
+  vi.mocked(openConversation).mockClear();
+  await act(async () => tabs[1]!.focus());
+  await press(tabs[1]!, { key: "ArrowLeft" });
+  expect(document.activeElement).toBe(tabs[0]);
+  expect(tabs[1]!.getAttribute("aria-selected")).toBe("true");
+  expect(openConversation).not.toHaveBeenCalled();
+  vi.mocked(loadConversationSelection).mockResolvedValue(selection);
+  await press(tabs[0]!, { key: "1", code: "Digit1", ctrlKey: true });
+  expect(openConversation).toHaveBeenCalledWith(pins[0]);
+  await act(async () =>
+    root?.render(
+      <ConversationView
+        session={session}
+        connected
+        navigation={navigation}
+        discovery={discovery}
+        onNavigation={onNavigation}
+      />,
+    ),
+  );
+  const second = [...container!.querySelectorAll<HTMLButtonElement>('[role="tab"]')][1]!;
+  await act(async () => second.focus());
+  await press(second, { key: "Delete" });
+  expect(container!.querySelectorAll('[role="tab"]')).toHaveLength(1);
+  expect(container!.querySelector('[role="tab"]')?.getAttribute("aria-selected")).toBe("true");
+});
+
+it("keeps the active tab and draft if closing cannot save the draft", async () => {
+  const { editor } = await setup();
+  vi.spyOn(root!.storage, "setItem").mockImplementation(() => {
+    throw new Error("Disk unavailable");
+  });
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+      editor,
+      "unsaved edit",
+    );
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const close = container!.querySelector<HTMLButtonElement>(
+    '[aria-label^="Close "][aria-label$=" tab"]',
+  )!;
+  await act(async () => close.click());
+  expect(container!.querySelectorAll('[role="tab"]')).toHaveLength(1);
+  expect(editor.value).toBe("unsaved edit");
+  expect(toastForeground).toHaveBeenCalledWith(
+    expect.stringContaining("Cannot close the tab:"),
+    "error",
+  );
+});
+
+it("keeps the conversation empty after closing the last tab and reconnecting", async () => {
+  setRemoteMode(true);
+  setRemoteController("controller");
+  try {
+    const { onNavigation } = await setup();
+    await vi.waitFor(() =>
+      expect(container!.querySelector('[aria-label^="Close "][aria-label$=" tab"]')).not.toBeNull(),
+    );
+    const close = container!.querySelector<HTMLButtonElement>(
+      '[aria-label^="Close "][aria-label$=" tab"]',
+    )!;
+    await act(async () => close.click());
+    expect(container!.querySelector('[role="tab"]')).toBeNull();
+    expect(container!.querySelector("textarea")).toBeNull();
+    expect(root!.store.load(selection.sessionFile)?.draft).toBe("draft");
+    expect(stopConversation).not.toHaveBeenCalled();
+    const render = (connected: boolean) =>
+      root?.render(
+        <ConversationView
+          session={session}
+          connected={connected}
+          navigation={navigation}
+          discovery={discovery}
+          onNavigation={onNavigation}
+        />,
+      );
+    await act(async () => render(false));
+    await act(async () => render(true));
+    expect(container!.querySelector('[role="tab"]')).toBeNull();
+    expect(container!.querySelector("textarea")).toBeNull();
+    await act(async () =>
+      container!.querySelector<HTMLButtonElement>("#sessions-disclosure")!.click(),
+    );
+    const item = document.getElementById(`session-${encodeURIComponent(selection.sessionFile)}`)!;
+    await act(async () => item.focus());
+    await press(item, { key: "Enter" });
+    expect(openConversation).toHaveBeenCalledWith({ cwd, sessionFile: selection.sessionFile });
+    expect(container!.querySelectorAll('[role="tab"]')).toHaveLength(1);
+  } finally {
+    setRemoteController(undefined);
+    setRemoteMode(false);
+  }
+});
+
 it("says why a message or session shortcut cannot run", async () => {
   function Notice({ open }: { open: boolean }) {
     useGlobalShortcuts(open);
@@ -132,7 +312,7 @@ it("says why a message or session shortcut cannot run", async () => {
   await act(async () => root?.render(<Notice open={false} />));
   await expectSpoken(document.body, message, "No conversation open.");
   await expectSpoken(document.body, cancel, "No conversation open.");
-  await expectSpoken(document.body, { key: "1", code: "Digit1", ctrlKey: true });
+  await expectSpoken(document.body, { key: "1", code: "Digit1", ctrlKey: true, shiftKey: true });
   await act(async () => root?.render(<Notice open />));
   await expectSpoken(document.body, message);
 
@@ -144,7 +324,11 @@ it("says why a message or session shortcut cannot run", async () => {
     const [checkbox, field] = overlay.querySelectorAll("input");
     const blocked = "Settings is open. Close it to use this shortcut.";
     await expectSpoken(checkbox!, message, blocked);
-    await expectSpoken(checkbox!, { key: "1", code: "Digit1", ctrlKey: true }, blocked);
+    await expectSpoken(
+      checkbox!,
+      { key: "1", code: "Digit1", ctrlKey: true, shiftKey: true },
+      blocked,
+    );
     await expectSpoken(checkbox!, cancel, blocked);
     await expectSpoken(field!, message);
     overlay.firstElementChild!.insertAdjacentHTML(
@@ -166,9 +350,10 @@ it("says why a message or session shortcut cannot run", async () => {
 it("announces the current pin without moving focus and opens slot zero after saving the draft", async () => {
   const { editor } = await setup();
   editor.focus();
-  expect((await press(editor, { key: "1", code: "Digit1", ctrlKey: true })).defaultPrevented).toBe(
-    true,
-  );
+  expect(
+    (await press(editor, { key: "1", code: "Digit1", ctrlKey: true, shiftKey: true }))
+      .defaultPrevented,
+  ).toBe(true);
   expect(announceForeground).toHaveBeenLastCalledWith("This session is already open.");
   expect(document.activeElement).toBe(editor);
   expect(openConversation).not.toHaveBeenCalled();
@@ -183,9 +368,10 @@ it("announces the current pin without moving focus and opens slot zero after sav
     sessionFile: pins[9]!.sessionFile,
     draft: "",
   });
-  expect((await press(editor, { key: "0", code: "Digit0", ctrlKey: true })).defaultPrevented).toBe(
-    true,
-  );
+  expect(
+    (await press(editor, { key: "0", code: "Digit0", ctrlKey: true, shiftKey: true }))
+      .defaultPrevented,
+  ).toBe(true);
   expect(root!.store.load(selection.sessionFile)?.draft).toBe("latest draft");
   expect(openConversation).toHaveBeenCalledWith(pins[9]);
   expect(announceForeground).toHaveBeenLastCalledWith("Session 10 opened.");
@@ -213,7 +399,7 @@ it("waits for the saved selection before announcing a shortcut switch", async ()
       finishSelection = resolve;
     }),
   );
-  await press(editor, { key: "2", code: "Digit2", ctrlKey: true });
+  await press(editor, { key: "2", code: "Digit2", ctrlKey: true, shiftKey: true });
   expect(announceForeground).not.toHaveBeenCalledWith("Session 2 opened.");
   await act(async () => finishSelection({ ...selection, sessionFile: pins[1]!.sessionFile }));
   expect(announceForeground).toHaveBeenLastCalledWith("Session 2 opened.");
@@ -221,7 +407,7 @@ it("waits for the saved selection before announcing a shortcut switch", async ()
 
 it("does not announce success when the saved selection is a different session", async () => {
   const { editor } = await setup();
-  await press(editor, { key: "2", code: "Digit2", ctrlKey: true });
+  await press(editor, { key: "2", code: "Digit2", ctrlKey: true, shiftKey: true });
   expect(openConversation).toHaveBeenCalledWith(pins[1]);
   expect(announceForeground).not.toHaveBeenCalledWith("Session 2 opened.");
 });
@@ -315,7 +501,7 @@ it.each(["same", "missing", "changed"] as const)(
 
 it("opens a pinned session during work and reports missing shortcuts", async () => {
   const { editor } = await setup({ busy: true });
-  await press(editor, { key: "2", code: "Digit2", ctrlKey: true });
+  await press(editor, { key: "2", code: "Digit2", ctrlKey: true, shiftKey: true });
   expect(openConversation).toHaveBeenCalledWith(pins[1]);
   await press(editor, { key: "4", code: "Digit4", altKey: true, shiftKey: true });
   expect(announceForeground).toHaveBeenLastCalledWith("No recent session in that slot.");
@@ -346,7 +532,7 @@ it("reports an unavailable visit history and enables recent shortcuts after retr
 it("reports a failed shortcut switch without losing the selected draft", async () => {
   const { editor } = await setup();
   vi.mocked(openConversation).mockRejectedValueOnce(new Error("Session no longer available"));
-  await press(editor, { key: "2", code: "Digit2", ctrlKey: true });
+  await press(editor, { key: "2", code: "Digit2", ctrlKey: true, shiftKey: true });
   expect(container!.textContent).toContain("Session no longer available");
   expect(toastForeground).toHaveBeenCalledWith("Session no longer available", "error");
   expect(container!.querySelector("textarea")?.value).toBe("draft");
@@ -375,7 +561,7 @@ it("opens the new-session dialog with Alt+N and leaves modal, repeated and compo
   document.body.append(dialog);
   try {
     expect((await press(input, { key: "n", altKey: true })).defaultPrevented).toBe(true);
-    await press(editor, { key: "2", code: "Digit2", ctrlKey: true, repeat: true });
+    await press(editor, { key: "2", code: "Digit2", ctrlKey: true, shiftKey: true, repeat: true });
     expect(openConversation).not.toHaveBeenCalled();
   } finally {
     dialog.remove();

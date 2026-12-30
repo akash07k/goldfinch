@@ -107,6 +107,9 @@ it.each(["recycled", "canceled-or-aborted"] as const)(
       await act(async () =>
         root.render(<ConversationView session={session} connected discovery={discovery} />),
       );
+      await act(async () =>
+        container.querySelector<HTMLButtonElement>("#sessions-disclosure")?.click(),
+      );
       const attach = [...container.querySelectorAll("button")].find(
         (item) => item.textContent === "Attach files",
       );
