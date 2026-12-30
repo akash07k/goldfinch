@@ -61,6 +61,11 @@ import { useSessionVisits } from "../sessions/navigation/use-session-visits";
 import type { TranscriptMessage } from "../transcript/data/transcript-messages";
 
 type Session = ConversationState["session"];
+export type ConversationNavigationControl = {
+  newSession: () => boolean;
+  newChat: () => boolean;
+  search: () => boolean;
+};
 export function ConversationView({
   session,
   connected,
