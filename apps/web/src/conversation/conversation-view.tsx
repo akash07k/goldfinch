@@ -1,4 +1,12 @@
-import { Fragment, useLayoutEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import { Toolbar } from "@base-ui/react/toolbar";
 import type {
   ComposerSendKey,
@@ -14,6 +22,8 @@ import type {
   SessionDiscovery,
 } from "contracts";
 import { Button } from "@/components/ui/button";
+import { ConversationTabs } from "./conversation-tabs";
+import { useConversationTabs } from "./use-conversation-tabs";
 import { loadConversationSelection, openConversation } from "./conversation";
 import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
@@ -86,6 +96,10 @@ export function ConversationView({
   questionPresentation = "modal",
   questionContextExpanded = true,
   onQuestionDialogChange,
+  navigationControlRef,
+  showSessionPaths,
+  onShowSessionPathsChange,
+  onEmptyChange,
 }: {
   session: Session;
   connected: boolean;
@@ -106,11 +120,17 @@ export function ConversationView({
   onQuestionDialogChange?: (question: { sessionId: string; id: string } | null) => void;
   onSessionControl?: SessionControlHandler;
   onProviderSetup?: () => void;
+  navigationControlRef?: Ref<ConversationNavigationControl>;
+  showSessionPaths?: boolean;
+  onShowSessionPathsChange?: (show: boolean) => void;
+  onEmptyChange?: (empty: boolean) => void;
 }) {
   const [usable, setUsable] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [restored, setRestored] = useState(false);
+  const closedLastTab = useRef(false);
+  const keepEmptyOnReconnect = useCallback(() => closedLastTab.current, []);
   const quickSessionCommand = useQuickSessionCommand();
   const {
     flushDraft,
@@ -130,6 +150,7 @@ export function ConversationView({
     flushDraft,
     flushTargetDraft,
     settleDraft,
+    keepEmptyOnReconnect,
   );
   const {
     selection,
@@ -212,6 +233,7 @@ export function ConversationView({
     openHistory = false,
     ownerReports = false,
     copyDraftFrom?: string,
+    openInNewTab = false,
   ) {
     const targetFile = "sessionFile" in target ? target.sessionFile : undefined;
     if (targetFile && isDeletionDraftPaused(targetFile)) {
@@ -258,6 +280,7 @@ export function ConversationView({
       const preparedFile = await prepareReplacement(saved, copyDraftFrom, Boolean(copyDraftFrom));
       if (!mounted.current) return false;
       select(saved, preparedFile);
+      tabState.switched(saved, target, openInNewTab);
       setUnsent(null);
       setUsable(true);
       if (openHistory) {
@@ -293,6 +316,23 @@ export function ConversationView({
 
   const canSwitch = connected && usable && !switching && (Boolean(session) || !selection);
 
+  const tabState = useConversationTabs({
+    selection,
+    restored,
+    connected,
+    canSwitch: Boolean(canSwitch),
+    mounted,
+    closedLastTabRef: closedLastTab,
+    select,
+    switchSession,
+    flushDraft,
+    settleDraft,
+    isSwitchPaused,
+    setSwitchPaused,
+    setSwitching,
+    onEmptyChange,
+  });
+
   const newSession = useNewSession({
     selection,
     sessionId: session?.sessionId,
@@ -300,6 +340,22 @@ export function ConversationView({
     canSwitch: Boolean(canSwitch),
     switchSession,
   });
+
+  useImperativeHandle(navigationControlRef, () => ({
+    newSession() {
+      if (!canSwitch) return false;
+      newSession.show();
+      return true;
+    },
+    newChat() {
+      if (!canSwitch) return false;
+      void switchSession({ chat: true });
+      return true;
+    },
+    search() {
+      return treeControls.current?.search() ?? false;
+    },
+  }));
 
   useSessionShortcuts({
     pins: navigation?.pinnedSessions ?? [],
@@ -314,26 +370,37 @@ export function ConversationView({
         : "Session switching is unavailable.",
     open: (target) => void switchSession(target, true),
     create: newSession.show,
+    focusTree: () => treeControls.current?.focus() ?? false,
+    tabs: tabState.tabs,
+    activateTab: (target) => void tabState.activate(target),
   });
 
   const sessionNavigation = (
     <Fragment key="sessions">
       <SessionTree
+        collapsible
+        showPaths={showSessionPaths}
+        onShowPathsChange={onShowSessionPathsChange}
         controlRef={treeControls}
         discovery={discovery}
-        currentFile={session?.sessionFile}
+        currentFile={selection?.sessionFile}
         background={background}
         canOpen={Boolean(canSwitch)}
         canManage={connected && !switching}
         onOpen={(cwd, sessionFile) => {
           if (
+            selection &&
             session?.sessionFile &&
+            sessionPathKey(selection.sessionFile) === sessionPathKey(sessionFile) &&
             sessionPathKey(session.sessionFile) === sessionPathKey(sessionFile) &&
             session.status !== "closed"
           )
             announceForeground("This session is already open.");
           else void switchSession({ cwd, sessionFile });
         }}
+        onOpenInNewTab={(cwd, sessionFile) =>
+          void switchSession({ cwd, sessionFile }, false, false, false, undefined, true)
+        }
         onOpenHistory={(cwd, sessionFile) => {
           if (
             session?.sessionFile &&
@@ -350,9 +417,11 @@ export function ConversationView({
         onNewSession={(cwd) => void switchSession({ cwd })}
         onDeleted={(deleted, unsaved) => {
           const key = sessionPathKey(deleted.sessionFile);
+          tabState.removeDeleted(deleted.sessionFile);
           if (unsaved) discardOwnDraft(deleted.sessionFile);
           forgetDraft(deleted.sessionFile);
           if (selection && sessionPathKey(selection.sessionFile) === key) {
+            closedLastTab.current = true;
             try {
               select(null);
             } catch (failure) {
@@ -410,202 +479,217 @@ export function ConversationView({
       )}
     </Fragment>
   );
+  const visibleSession = restored && selection === null ? null : session;
   return [
     sessionNavigation,
-    <section key="conversation" aria-labelledby="conversation-title" tabIndex={-1}>
-      <p id="conversation-title">Conversation</p>
-      {loading && (
-        <p id={connected ? "session-connection-recovery" : undefined} tabIndex={-1}>
-          Loading conversation...
-        </p>
-      )}
-      <ConversationStartupRecovery
-        connected={connected}
-        loading={loading}
-        error={error}
-        failed={session?.status === "failed"}
-        working={usable && session?.status === "ready"}
-        canRetry={Boolean(
-          canSwitch &&
-          selection &&
-          session?.sessionFile &&
-          sessionPathKey(session.sessionFile) === sessionPathKey(selection.sessionFile),
-        )}
-        onRestore={retry}
-        onStartNew={selectionState.clearUnavailableSelection}
-        onRetry={() => {
-          if (selection)
-            void switchSession({ cwd: selection.cwd, sessionFile: selection.sessionFile });
-        }}
-        onProviderSetup={onProviderSetup}
-      />
-      <QuestionRecovery connected={connected} />
-      {newSession.dialog}
-      <SessionInformation sessionId={session?.sessionId} controlRef={sessionInformation} />
-      <SessionTrustDialog sessionId={session?.sessionId} controlRef={sessionTrust} />
-      <SessionExport sessionId={session?.sessionId} controlRef={sessionExport} />
-      <SessionImport
-        sessionId={session?.sessionId}
-        controlRef={sessionImport}
-        switchSession={(target) => switchSession(target, false, false, true)}
-      />
-      <SessionBranch
-        sessionId={session?.sessionId}
-        controlRef={sessionBranch}
-        generation={switchGeneration}
-        isDraftMounted={isDraftMounted}
-        switchSession={(target) => switchSession(target, false, false, true)}
-      />
-      <SessionHandoff
-        session={session}
-        controlRef={sessionHandoff}
-        generation={switchGeneration}
-        isDraftMounted={isDraftMounted}
-        switchSession={(target) => switchSession(target, false, false, true)}
-      />
-      <SessionModelScope
-        key={session?.sessionId ?? "none"}
-        sessionId={session?.sessionId}
-        controlRef={sessionModelScope}
-      />
-      {!connected && (
-        <p id="session-connection-recovery" tabIndex={-1}>
-          {connecting ? "Connecting." : "Connection lost. Reconnecting."}
-        </p>
-      )}
-      {unsent && (
-        <UnsentDraft
-          draft={unsent}
-          selection={selection}
-          disabled={!canSwitch}
-          onOpen={() => void switchSession({ cwd: unsent.cwd, sessionFile: unsent.sessionFile })}
-          onCopy={() =>
-            void switchSession({ cwd: unsent.cwd }, false, false, false, unsent.sessionFile)
-          }
-        />
-      )}
-      {unsentError && (
-        <UnsentDraftError connected={connected} error={unsentError} onRetry={retryUnsent} />
-      )}
-      {!drafts.some(
-        (draft) =>
-          selection && sessionPathKey(draft.sessionFile) === sessionPathKey(selection.sessionFile),
-      ) && <StopControl session={session} connected={connected} />}
-      <SessionTranscript
-        session={session}
-        messages={messages}
-        reading={reading}
-        questionPresentation={questionPresentation}
-        inlineQuestionsRef={setInlineQuestionsTarget}
-      />
-      {session?.queues && <QueuedMessages queues={session.queues} />}
-      {selection && (
-        <>
-          <p className="break-all text-xs text-muted-foreground">
-            Working directory: {selection.cwd}
+    <ConversationTabs
+      key="conversation"
+      tabs={tabState.tabs}
+      selection={selection}
+      discovery={discovery}
+      canSwitch={Boolean(canSwitch)}
+      onActivate={(tab) => void tabState.activate(tab)}
+      onClose={(tab) => void tabState.close(tab)}
+    >
+      <section aria-labelledby="conversation-title" tabIndex={-1}>
+        <p id="conversation-title">Conversation</p>
+        {loading && (
+          <p id={connected ? "session-connection-recovery" : undefined} tabIndex={-1}>
+            Loading conversation...
           </p>
-          {!session && !loading && !error && (
-            <Button
-              ref={focusConversationWhenRemoved}
-              type="button"
-              disabled={!connected}
-              onClick={retry}
-            >
-              Open conversation
-            </Button>
+        )}
+        <ConversationStartupRecovery
+          connected={connected}
+          loading={loading}
+          error={error}
+          failed={visibleSession?.status === "failed"}
+          working={usable && visibleSession?.status === "ready"}
+          canRetry={Boolean(
+            canSwitch &&
+            selection &&
+            session?.sessionFile &&
+            sessionPathKey(session.sessionFile) === sessionPathKey(selection.sessionFile),
           )}
-          {session && session.status !== "ready" && <p>Conversation {session.status}.</p>}
-          {session?.status === "closed" && (
-            <Button
-              type="button"
-              disabled={!canSwitch}
-              onClick={() =>
-                void switchSession({ cwd: selection.cwd, sessionFile: selection.sessionFile })
-              }
-            >
-              Reopen conversation
-            </Button>
-          )}
-        </>
-      )}
-      <InputRequests
-        session={session}
-        background={background}
-        connected={connected}
-        feedback={feedback}
-        questionPresentation={questionPresentation}
-        questionContextExpanded={questionContextExpanded}
-        inlineQuestionsTarget={inlineQuestionsTarget}
-        onQuestionDialogChange={onQuestionDialogChange}
-      />
-      {drafts.map((draft) => {
-        const active = Boolean(
-          selection && sessionPathKey(draft.sessionFile) === sessionPathKey(selection.sessionFile),
-        );
-        const owner = [session, ...(background ?? [])].find(
-          (item) =>
-            item?.sessionFile &&
-            sessionPathKey(item.sessionFile) === sessionPathKey(draft.sessionFile),
-        );
-        return (
-          <ConversationDraft
-            key={sessionPathKey(draft.sessionFile)}
-            selection={draft}
-            active={active}
-            editable={
-              active &&
-              usable &&
-              !!session?.sessionFile &&
-              !!selection &&
-              sessionPathKey(session.sessionFile) === sessionPathKey(selection.sessionFile)
+          onRestore={retry}
+          onStartNew={selectionState.clearUnavailableSelection}
+          onRetry={() => {
+            if (selection)
+              void switchSession({ cwd: selection.cwd, sessionFile: selection.sessionFile });
+          }}
+          onProviderSetup={onProviderSetup}
+        />
+        <QuestionRecovery connected={connected} />
+        {newSession.dialog}
+        <SessionInformation sessionId={visibleSession?.sessionId} controlRef={sessionInformation} />
+        <SessionTrustDialog sessionId={visibleSession?.sessionId} controlRef={sessionTrust} />
+        <SessionExport sessionId={visibleSession?.sessionId} controlRef={sessionExport} />
+        <SessionImport
+          sessionId={visibleSession?.sessionId}
+          controlRef={sessionImport}
+          switchSession={(target) => switchSession(target, false, false, true)}
+        />
+        <SessionBranch
+          sessionId={visibleSession?.sessionId}
+          controlRef={sessionBranch}
+          generation={switchGeneration}
+          isDraftMounted={isDraftMounted}
+          switchSession={(target) => switchSession(target, false, false, true)}
+        />
+        <SessionHandoff
+          session={visibleSession}
+          controlRef={sessionHandoff}
+          generation={switchGeneration}
+          isDraftMounted={isDraftMounted}
+          switchSession={(target) => switchSession(target, false, false, true)}
+        />
+        <SessionModelScope
+          key={visibleSession?.sessionId ?? "none"}
+          sessionId={visibleSession?.sessionId}
+          controlRef={sessionModelScope}
+        />
+        {!connected && (
+          <p id="session-connection-recovery" tabIndex={-1}>
+            {connecting ? "Connecting." : "Connection lost. Reconnecting."}
+          </p>
+        )}
+        {unsent && (
+          <UnsentDraft
+            draft={unsent}
+            selection={selection}
+            disabled={!canSwitch}
+            onOpen={() => void switchSession({ cwd: unsent.cwd, sessionFile: unsent.sessionFile })}
+            onCopy={() =>
+              void switchSession({ cwd: unsent.cwd }, false, false, false, unsent.sessionFile)
             }
-            session={active ? session : null}
-            editorSession={owner ?? undefined}
-            connected={connected}
-            sendKey={sendKey}
-            busySend={busySend}
-            editLatestKey={editLatestKey}
-            switching={switching}
-            registerSwitchDraft={registerSwitchDraft}
-            isSwitchPaused={isSwitchPaused}
-            historyRequest={historyRequest}
-            reading={reading}
-            onSessionControl={(id, control, argument, canPresent) => {
-              if (control === "hand-off")
-                return sessionHandoff.current?.show(id, argument, canPresent) ?? false;
-              if (control === "fork" || control === "clone" || control === "fresh")
-                return sessionBranch.current?.show(id, control, argument, canPresent) ?? false;
-              if (control === "export")
-                return sessionExport.current?.show(id, argument, canPresent) ?? false;
-              if (control === "import")
-                return sessionImport.current?.show(id, argument, canPresent) ?? false;
-              if (control === "session" || control === "changelog")
-                return sessionInformation.current?.show(id, control, argument, canPresent) ?? false;
-              if (control === "trust")
-                return sessionTrust.current?.show(id, argument, canPresent) ?? false;
-              if (control === "scoped-models")
-                return sessionModelScope.current?.show(id, argument, canPresent) ?? false;
-              if (control === "reload" || control === "copy" || control === "clear")
-                return quickSessionCommand(id, session?.sessionId, control, argument, canPresent);
-              if (
-                control !== "new" &&
-                control !== "resume" &&
-                control !== "name" &&
-                control !== "delete"
-              )
-                return onSessionControl?.(id, control, argument, canPresent) ?? false;
-              return navigationCommand(id, control, argument, canPresent, {
-                session,
-                selection,
-                canSwitch,
-                tree: treeControls.current,
-                newSession: newSession.show,
-                switchSession,
-              });
-            }}
           />
-        );
-      })}
-    </section>,
+        )}
+        {unsentError && (
+          <UnsentDraftError connected={connected} error={unsentError} onRetry={retryUnsent} />
+        )}
+        {!drafts.some(
+          (draft) =>
+            selection &&
+            sessionPathKey(draft.sessionFile) === sessionPathKey(selection.sessionFile),
+        ) && <StopControl session={visibleSession} connected={connected} />}
+        <SessionTranscript
+          session={visibleSession}
+          messages={visibleSession ? messages : []}
+          reading={reading}
+          questionPresentation={questionPresentation}
+          inlineQuestionsRef={setInlineQuestionsTarget}
+        />
+        {visibleSession?.queues && <QueuedMessages queues={visibleSession.queues} />}
+        {selection && (
+          <>
+            <p className="break-all text-xs text-muted-foreground">
+              Working directory: {selection.cwd}
+            </p>
+            {!session && !loading && !error && (
+              <Button
+                ref={focusConversationWhenRemoved}
+                type="button"
+                disabled={!connected}
+                onClick={retry}
+              >
+                Open conversation
+              </Button>
+            )}
+            {session && session.status !== "ready" && <p>Conversation {session.status}.</p>}
+            {session?.status === "closed" && (
+              <Button
+                type="button"
+                disabled={!canSwitch}
+                onClick={() =>
+                  void switchSession({ cwd: selection.cwd, sessionFile: selection.sessionFile })
+                }
+              >
+                Reopen conversation
+              </Button>
+            )}
+          </>
+        )}
+        <InputRequests
+          session={visibleSession}
+          background={background}
+          connected={connected}
+          feedback={feedback}
+          questionPresentation={questionPresentation}
+          questionContextExpanded={questionContextExpanded}
+          inlineQuestionsTarget={inlineQuestionsTarget}
+          onQuestionDialogChange={onQuestionDialogChange}
+        />
+        {drafts.map((draft) => {
+          const active = Boolean(
+            selection &&
+            sessionPathKey(draft.sessionFile) === sessionPathKey(selection.sessionFile),
+          );
+          const owner = [session, ...(background ?? [])].find(
+            (item) =>
+              item?.sessionFile &&
+              sessionPathKey(item.sessionFile) === sessionPathKey(draft.sessionFile),
+          );
+          return (
+            <ConversationDraft
+              key={sessionPathKey(draft.sessionFile)}
+              selection={draft}
+              active={active}
+              editable={
+                active &&
+                usable &&
+                !!session?.sessionFile &&
+                !!selection &&
+                sessionPathKey(session.sessionFile) === sessionPathKey(selection.sessionFile)
+              }
+              session={active ? session : null}
+              editorSession={owner ?? undefined}
+              connected={connected}
+              sendKey={sendKey}
+              busySend={busySend}
+              editLatestKey={editLatestKey}
+              switching={switching}
+              registerSwitchDraft={registerSwitchDraft}
+              isSwitchPaused={isSwitchPaused}
+              historyRequest={historyRequest}
+              reading={reading}
+              onSessionControl={(id, control, argument, canPresent) => {
+                if (control === "hand-off")
+                  return sessionHandoff.current?.show(id, argument, canPresent) ?? false;
+                if (control === "fork" || control === "clone" || control === "fresh")
+                  return sessionBranch.current?.show(id, control, argument, canPresent) ?? false;
+                if (control === "export")
+                  return sessionExport.current?.show(id, argument, canPresent) ?? false;
+                if (control === "import")
+                  return sessionImport.current?.show(id, argument, canPresent) ?? false;
+                if (control === "session" || control === "changelog")
+                  return (
+                    sessionInformation.current?.show(id, control, argument, canPresent) ?? false
+                  );
+                if (control === "trust")
+                  return sessionTrust.current?.show(id, argument, canPresent) ?? false;
+                if (control === "scoped-models")
+                  return sessionModelScope.current?.show(id, argument, canPresent) ?? false;
+                if (control === "reload" || control === "copy" || control === "clear")
+                  return quickSessionCommand(id, session?.sessionId, control, argument, canPresent);
+                if (
+                  control !== "new" &&
+                  control !== "resume" &&
+                  control !== "name" &&
+                  control !== "delete"
+                )
+                  return onSessionControl?.(id, control, argument, canPresent) ?? false;
+                return navigationCommand(id, control, argument, canPresent, {
+                  session,
+                  selection,
+                  canSwitch,
+                  tree: treeControls.current,
+                  newSession: newSession.show,
+                  switchSession,
+                });
+              }}
+            />
+          );
+        })}
+      </section>
+    </ConversationTabs>,
   ];
 }

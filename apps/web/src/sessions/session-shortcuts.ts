@@ -10,7 +10,7 @@ type Shortcut =
   | { kind: "new" }
   | { kind: "focus" }
   | { kind: "toolbar" }
-  | { kind: "pinned" | "recent"; index: number };
+  | { kind: "tab" | "pinned" | "recent"; index: number };
 
 function openModals() {
   return [
@@ -57,10 +57,10 @@ export function useGlobalShortcuts(hasConversation: boolean) {
         !document.getElementById("conversation-title")
       )
         announceForeground("The session tree is unavailable or empty.");
-      // The toolbar has one Tab stop: the action last used in it.
+      // The menubar has one Tab stop: the menu last used in it.
       if (shortcut?.kind === "toolbar" && !event.repeat)
         document
-          .querySelector<HTMLElement>('[role="toolbar"][aria-label="Main actions"] [tabindex="0"]')
+          .querySelector<HTMLElement>('[role="menubar"][aria-label="Main actions"] [tabindex="0"]')
           ?.focus();
     }
     window.addEventListener("keydown", onKeyDown, true);
@@ -72,7 +72,7 @@ export function useGlobalShortcuts(hasConversation: boolean) {
     function onKeyDown(event: KeyboardEvent) {
       if (event.repeat || event.isComposing || event.keyCode === 229 || event.metaKey) return;
       const kind = sessionShortcutFor(event)?.kind;
-      const session = kind === "pinned" || kind === "recent";
+      const session = kind === "tab" || kind === "pinned" || kind === "recent";
       const key = event.key.toLowerCase();
       const message =
         event.altKey &&
@@ -121,12 +121,15 @@ export function sessionShortcutFor(event: KeyboardEvent): Shortcut | undefined {
   const index = digit === "0" ? 9 : digit === undefined ? undefined : Number(digit) - 1;
   if (event.altKey && !event.ctrlKey && !event.shiftKey) {
     if (event.key === "'" || event.code === "Quote") return { kind: "focus" };
-    if (event.key === ";" || event.code === "Semicolon") return { kind: "toolbar" };
+    if (event.key === ";" || event.code === "Semicolon" || event.key === "F9")
+      return { kind: "toolbar" };
   }
   if (event.ctrlKey && !event.altKey && !event.shiftKey) {
     if (event.key.toLowerCase() === "p") return { kind: "pin" };
-    if (index !== undefined) return { kind: "pinned", index };
+    if (index !== undefined) return { kind: "tab", index };
   }
+  if (event.ctrlKey && event.shiftKey && !event.altKey && index !== undefined)
+    return { kind: "pinned", index };
   // Browsers keep Ctrl+N for a new window, so browser clients use Alt+N.
   const desktop = hasDesktop();
   if (
@@ -157,6 +160,9 @@ export function useSessionShortcuts({
   switchReason,
   open,
   create,
+  focusTree,
+  tabs = [],
+  activateTab,
 }: {
   pins: SessionVisit[];
   visits?: SessionVisit[];
@@ -166,8 +172,15 @@ export function useSessionShortcuts({
   switchReason: string;
   open: (target: OpenConversation) => void;
   create: () => void;
+  focusTree?: () => boolean;
+  tabs?: SessionVisit[];
+  activateTab?: (target: SessionVisit) => void;
 }) {
-  const returnHeading = useRef<{ sessionId: string; messageId: string }>(undefined);
+  const returnFocus = useRef<{
+    sessionId: string;
+    element: HTMLElement;
+    messageId?: string;
+  }>(undefined);
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       const shortcut = preventShortcutDefault(event);
@@ -177,18 +190,26 @@ export function useSessionShortcuts({
       if (shortcut.kind === "focus") {
         const tree = document.querySelector<HTMLElement>('[role="tree"][aria-label="Sessions"]');
         if (tree?.contains(document.activeElement)) {
-          const remembered = returnHeading.current;
-          returnHeading.current = undefined;
+          const remembered = returnFocus.current;
+          returnFocus.current = undefined;
+          const previous =
+            remembered &&
+            remembered.sessionId === sessionId &&
+            remembered.element.isConnected &&
+            !remembered.element.closest('[hidden], [inert], [aria-hidden="true"]') &&
+            !remembered.element.matches(":disabled, [readonly]")
+              ? remembered.element
+              : undefined;
           const heading =
-            remembered && remembered.sessionId === sessionId
+            remembered?.messageId !== undefined && remembered.sessionId === sessionId
               ? [...document.querySelectorAll<HTMLElement>("[data-message-heading]")].find(
                   (item) =>
                     item.dataset.messageHeading === remembered.messageId &&
                     !item.closest("[hidden]"),
                 )
               : undefined;
-          if (heading) {
-            heading.focus();
+          if (previous || heading) {
+            (previous ?? heading)?.focus();
             return;
           }
           const editor = document.querySelector<HTMLTextAreaElement>("#conversation-draft");
@@ -199,14 +220,17 @@ export function useSessionShortcuts({
           const item =
             tree?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]') ??
             tree?.querySelector<HTMLElement>('[role="treeitem"]');
+          const active = document.activeElement;
+          returnFocus.current =
+            active instanceof HTMLElement &&
+            active.closest('section[aria-labelledby="conversation-title"]') &&
+            sessionId
+              ? { sessionId, element: active, messageId: active.dataset.messageHeading }
+              : undefined;
           if (item && !tree?.closest("[hidden]")) {
-            const active = document.activeElement;
-            const messageId =
-              active instanceof HTMLElement ? active.dataset.messageHeading : undefined;
-            returnHeading.current =
-              messageId !== undefined && sessionId ? { sessionId, messageId } : undefined;
             item.focus();
-          } else announceForeground("The session tree is unavailable or empty.");
+          } else if (!focusTree?.())
+            announceForeground("The session tree is unavailable or empty.");
         }
         return;
       }
@@ -216,12 +240,14 @@ export function useSessionShortcuts({
         return;
       }
       const targets =
-        shortcut.kind === "pinned"
-          ? pins
-          : visits?.filter(
-              (visit) =>
-                !currentFile || sessionPathKey(visit.sessionFile) !== sessionPathKey(currentFile),
-            );
+        shortcut.kind === "tab"
+          ? tabs
+          : shortcut.kind === "pinned"
+            ? pins
+            : visits?.filter(
+                (visit) =>
+                  !currentFile || sessionPathKey(visit.sessionFile) !== sessionPathKey(currentFile),
+              );
       if (!targets) {
         announceForeground("Recent sessions are unavailable.");
         return;
@@ -229,7 +255,7 @@ export function useSessionShortcuts({
       const target = targets[shortcut.index];
       if (!target) {
         announceForeground(
-          `No ${shortcut.kind === "pinned" ? "pinned" : "recent"} session in that slot.`,
+          `No ${shortcut.kind === "tab" ? "tab" : shortcut.kind === "pinned" ? "pinned session" : "recent session"} in that slot.`,
         );
       } else if (
         currentFile &&
@@ -238,11 +264,25 @@ export function useSessionShortcuts({
         announceForeground("This session is already open.");
       } else if (!canSwitch) {
         announceForeground(switchReason);
+      } else if (shortcut.kind === "tab" && activateTab) {
+        activateTab(target);
       } else {
         open(target);
       }
     }
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [pins, visits, currentFile, sessionId, canSwitch, switchReason, open, create]);
+  }, [
+    pins,
+    visits,
+    currentFile,
+    sessionId,
+    canSwitch,
+    switchReason,
+    open,
+    create,
+    focusTree,
+    tabs,
+    activateTab,
+  ]);
 }

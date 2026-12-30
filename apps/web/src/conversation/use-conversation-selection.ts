@@ -15,6 +15,7 @@ export function useConversationSelection(
   flushDraft?: () => Promise<void>,
   flushTargetDraft?: (sessionFile: string) => Promise<void>,
   settleDraft?: (sessionFile: string) => Promise<void>,
+  keepEmptyOnReconnect?: () => boolean,
 ) {
   const { store, error: storageError } = useFrontendDrafts();
   const [selection, setSelection] = useState<ConversationSelection | null>();
@@ -125,6 +126,11 @@ export function useConversationSelection(
     wasConnected.current = true;
     if (!reconnecting.current) return;
     reconnecting.current = false;
+    if (keepEmptyOnReconnect?.()) {
+      setLoading(false);
+      setUsable(true);
+      return;
+    }
     const ownerIsCurrent = captureRequestOwner();
     let active = true;
     setUsable(false);
@@ -164,7 +170,16 @@ export function useConversationSelection(
     return () => {
       active = false;
     };
-  }, [connected, enabled, prepareReplacement, select, setError, setLoading, setUsable]);
+  }, [
+    connected,
+    enabled,
+    keepEmptyOnReconnect,
+    prepareReplacement,
+    select,
+    setError,
+    setLoading,
+    setUsable,
+  ]);
 
   return {
     selection,

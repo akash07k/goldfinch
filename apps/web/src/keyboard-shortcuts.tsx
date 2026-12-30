@@ -19,11 +19,13 @@ export function KeyboardShortcuts({
   editLatestKey,
   controlRef,
   toolbar = false,
+  hideTrigger = false,
 }: {
   sendKey: ComposerSendKey;
   editLatestKey?: ComposerEditLatestKey;
   controlRef?: Ref<{ open: () => boolean }>;
   toolbar?: boolean;
+  hideTrigger?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -103,18 +105,20 @@ export function KeyboardShortcuts({
 
   return (
     <>
-      <Button
-        render={toolbar ? <Toolbar.Button /> : undefined}
-        ref={trigger}
-        type="button"
-        aria-keyshortcuts="Control+/"
-        onClick={() => {
-          returnFocus.current = trigger.current;
-          setOpen(true);
-        }}
-      >
-        Keyboard shortcuts
-      </Button>
+      {!hideTrigger && (
+        <Button
+          render={toolbar ? <Toolbar.Button /> : undefined}
+          ref={trigger}
+          type="button"
+          aria-keyshortcuts="Control+/"
+          onClick={() => {
+            returnFocus.current = trigger.current;
+            setOpen(true);
+          }}
+        >
+          Keyboard shortcuts
+        </Button>
+      )}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
           initialFocus={title}
@@ -135,9 +139,10 @@ export function KeyboardShortcuts({
             <li>Alt+Shift+O: open Connections.</li>
             <li>Ctrl+,: open Settings.</li>
             <li>
-              Alt+': switch between the session tree and the last focused message heading or editor.
+              Alt+': expand the session tree and switch between it and the last focused conversation
+              control or message heading.
             </li>
-            <li>Alt+;: move to the main actions toolbar.</li>
+            <li>Alt+F9 or Alt+;: move to the main menu bar.</li>
             <li>
               Alt+B: browse for files or folders in the active dialog or focused action section.
             </li>
@@ -153,7 +158,10 @@ export function KeyboardShortcuts({
           </ul>
           <h3>Sessions</h3>
           <ul>
-            <li>Ctrl+1 through Ctrl+0: open an individually pinned session.</li>
+            <li>
+              Ctrl+1 through Ctrl+0: select a conversation tab; browsers may intercept these keys.
+            </li>
+            <li>Ctrl+Shift+1 through Ctrl+Shift+0: open an individually pinned session.</li>
             <li>Alt+Shift+1 through Alt+Shift+0: open a recently visited session.</li>
             <li>Ctrl+K: open session search and focus its field.</li>
             <li>

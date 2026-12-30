@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Toolbar } from "@base-ui/react/toolbar";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   createConversationAnnouncements,
   samePiProfile,
@@ -21,7 +20,11 @@ import {
   subscribeFoundation,
   type Connection,
 } from "./platform/foundation";
-import { ConversationView } from "./conversation/conversation-view";
+import {
+  ConversationView,
+  type ConversationNavigationControl,
+} from "./conversation/conversation-view";
+import { ApplicationMenu } from "./application-menu";
 import { desktopAction, hasDesktop } from "./platform/platform";
 import { useDesktopStatus } from "./platform/use-desktop-status";
 import { DesktopWarnings } from "./platform/desktop-warnings";
@@ -45,11 +48,10 @@ import { saveSessionRoots } from "./sessions/navigation/session-discovery";
 import { SessionDiscoveryWarnings } from "./sessions/navigation/session-discovery-warnings";
 import { modalOpen, useGlobalShortcuts } from "./sessions/session-shortcuts";
 import { KeyboardShortcuts } from "./keyboard-shortcuts";
-import { sessionPathKey } from "./sessions/session-path";
+import { useSessionTitle } from "./use-session-title";
 import { SessionStatus } from "./sessions/presentation/session-status";
 import { SessionModels, type SessionControls } from "./sessions/models/session-models";
 import { SettingsDialog } from "./settings/settings-dialog";
-import { UpdateMenu } from "./settings/updates/update-menu";
 import { BrowserReloadNotice } from "./settings/updates/browser-reload-notice";
 import { useUpdateVersions } from "./settings/updates/use-update-versions";
 import { ConnectionDialog } from "./settings/connection/connection-dialog";
@@ -121,6 +123,10 @@ function App() {
   const settingsControl = useRef<{ open: (section?: "logging") => boolean }>(null);
   const hotkeysControl = useRef<{ open: () => boolean }>(null);
   const providerControl = useRef<{ open: (provider?: string) => boolean }>(null);
+  const connectionControl = useRef<{ open: () => boolean }>(null);
+  const navigationControl = useRef<ConversationNavigationControl>(null);
+  const [showSessionPaths, setShowSessionPaths] = useState(false);
+  const [conversationEmpty, setConversationEmpty] = useState(false);
   const savingSendKey = useRef(false);
 
   const reportTyping = useCallback((message: string) => {
@@ -138,29 +144,9 @@ function App() {
   }, [historyError, reportHistoryNotice, clearHistoryNotice]);
 
   const session = conversation?.session;
-  useGlobalShortcuts(Boolean(session));
-  const sessionFile = session?.sessionFile && sessionPathKey(session.sessionFile);
-  const discovered = useMemo(() => {
-    if (sessionList?.type !== "session-discovery" || !sessionFile) return;
-    for (const directory of sessionList.directories) {
-      const match = directory.sessions.find((item) => sessionPathKey(item.path) === sessionFile);
-      if (match) return match;
-    }
-  }, [sessionList, sessionFile]);
-  const firstPart = messages
-    .find((message) => message.role === "user")
-    ?.parts.find((part) => part.type === "text");
-  const firstMessage = firstPart?.type === "text" ? firstPart.text : undefined;
-  const label =
-    discovered?.name ||
-    (discovered?.messageCount ? discovered.firstMessage : firstMessage) ||
-    (session?.kind === "chat" ? "New chat" : "New session");
-  const title = session
-    ? `${label}${session.extensionUI?.title ? ` — ${session.extensionUI.title}` : ""} — Goldfinch`
-    : "Goldfinch";
-  useEffect(() => {
-    document.title = title;
-  }, [title]);
+  const activeSession = conversationEmpty ? null : session;
+  useGlobalShortcuts(Boolean(activeSession));
+  const label = useSessionTitle(activeSession, sessionList, messages);
 
   useEffect(() => {
     if (!activity) return;
@@ -460,31 +446,47 @@ function App() {
   return (
     <SessionReferencesProvider references={sessionReferences}>
       <ForegroundLiveRegion scope="root" />
-      <h1>{session ? label : "Goldfinch"}</h1>
+      <h1>{activeSession ? label : "Goldfinch"}</h1>
       <NotificationArea
         connection={connection}
         conversation={conversation}
         discovery={sessionList}
       />
       <LocalDraftRecovery />
-      <Toolbar.Root aria-label="Main actions">
+      <ApplicationMenu
+        state={state}
+        conversation={conversation}
+        sessionList={sessionList}
+        connection={connection}
+        desktop={desktop}
+        updates={updates}
+        showPaths={showSessionPaths}
+        setShowPaths={setShowSessionPaths}
+        navigation={navigationControl}
+        providers={providerControl}
+        settings={settingsControl}
+        connections={connectionControl}
+        shortcuts={hotkeysControl}
+        setDesktopError={setDesktopError}
+      />
+      <>
         <KeyboardShortcuts
           sendKey={state?.settings.composer?.sendKey ?? "enter"}
           editLatestKey={state?.settings.composer?.editLatestKey}
           controlRef={hotkeysControl}
-          toolbar
+          hideTrigger
         />
         <ProviderSetupDialog
           controlRef={providerControl}
           feedback={state?.settings.feedback}
-          toolbar
+          hideTrigger
         />
         <SettingsDialog
           settings={state?.settings}
           appVersion={state?.appVersion}
           available={Boolean(state) && connection === "connected"}
-          sessionId={connection === "connected" ? session?.sessionId : undefined}
-          sessionReady={connection === "connected" && session?.status === "ready"}
+          sessionId={connection === "connected" ? activeSession?.sessionId : undefined}
+          sessionReady={connection === "connected" && activeSession?.status === "ready"}
           desktopAvailable={desktop === "available"}
           localNetwork={desktop === "available" && !isRemoteMode() ? localNetwork : undefined}
           controlRef={settingsControl}
@@ -497,21 +499,10 @@ function App() {
             logging: saveLogging,
           }}
           openFile={desktopAction}
-          toolbar
+          hideTrigger
         />
-        <UpdateMenu
-          desktopAvailable={desktop === "available"}
-          localBackend={hasDesktop() && !isRemoteMode()}
-          available={Boolean(state) && connection === "connected"}
-          backendVersion={state?.appVersion}
-          desktopVersion={updates.version}
-          desktopVersionError={updates.error}
-          installUnavailableReason={
-            isRemoteMode() ? "Select Local before installing a desktop update." : undefined
-          }
-        />
-        <ConnectionDialog />
-      </Toolbar.Root>
+        <ConnectionDialog controlRef={connectionControl} hideTrigger />
+      </>
       {updates.browserReloadNeeded && <BrowserReloadNotice />}
       {status && <p>{status}</p>}
       <ForegroundSupportNotice nativeFeedback={desktop === "available" && !isRemoteMode()} />
@@ -553,6 +544,10 @@ function App() {
           questionPresentation={state?.settings.composer?.questionPresentation ?? "modal"}
           questionContextExpanded={state?.settings.composer?.questionContextExpanded ?? true}
           onQuestionDialogChange={setOpenQuestion}
+          navigationControlRef={navigationControl}
+          showSessionPaths={showSessionPaths}
+          onShowSessionPathsChange={setShowSessionPaths}
+          onEmptyChange={setConversationEmpty}
           feedback={state?.settings.feedback}
           discovery={sessionList}
           background={conversation.background}
@@ -562,7 +557,8 @@ function App() {
           focusStartupComposer={focusStartupComposer}
           onProviderSetup={() => providerControl.current?.open()}
           onSessionControl={(sessionId, control, argument, canPresent) => {
-            if (sessionId !== selectedSessionId.current || !canPresent()) return false;
+            if (conversationEmpty || sessionId !== selectedSessionId.current || !canPresent())
+              return false;
             if (control !== "model" && control !== "thinking") {
               if (control === "login") return providerControl.current?.open(argument) ?? false;
               if (argument) return Promise.reject(new Error(`/${control} takes no arguments.`));
@@ -581,7 +577,7 @@ function App() {
         />
       )}
       <SessionStatus
-        session={session ?? null}
+        session={activeSession ?? null}
         connected={connection === "connected"}
         feedback={state?.settings.feedback}
         typingConnection={typingConnection}
@@ -592,12 +588,12 @@ function App() {
       />
       <SessionModels
         controlRef={sessionControls}
-        key={session?.sessionId ?? "none"}
-        session={session ?? null}
+        key={activeSession?.sessionId ?? "none"}
+        session={activeSession ?? null}
         connected={connection === "connected"}
       />
       {activity && <p>{activity}</p>}
-      {conversation?.session?.diagnostics.map((diagnostic, index) => (
+      {activeSession?.diagnostics.map((diagnostic, index) => (
         <p key={index}>{diagnostic.message}</p>
       ))}
       <BackgroundDiagnostics sessions={conversation?.background} discovery={sessionList} />
