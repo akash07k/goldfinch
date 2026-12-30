@@ -74,7 +74,9 @@ it("navigates separate response groups after a queued user message is delivered"
     expect((document.activeElement as HTMLElement).dataset.messageHeading).toBe("user-queued");
     await act(async () => pressLetter(editor, "a"));
     await advance();
-    expect((document.activeElement as HTMLElement).dataset.messageHeading).toBe("assistant-two");
+    expect((document.activeElement as HTMLElement).dataset.segmentHeading).toBe(
+      "assistant-two:response:1",
+    );
     await act(async () => {
       press(editor, "3");
       press(editor, "3");
@@ -85,6 +87,47 @@ it("navigates separate response groups after a queued user message is delivered"
     await act(async () => root.unmount());
     container.remove();
     editor.remove();
+  }
+});
+
+it("navigates to the nearest response from a user message heading", async () => {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const entry = (id: string, role: string) => ({
+    id,
+    entry: {
+      type: "message",
+      message: {
+        role,
+        content: role === "user" ? id : [{ type: "text", text: id }],
+      },
+    },
+  });
+  const messages = transcriptMessages({
+    sessionId: "session",
+    entries: [
+      entry("first", "assistant"),
+      entry("user", "user"),
+      entry("second", "assistant"),
+      entry("third", "assistant"),
+    ],
+  });
+  try {
+    await act(async () => root.render(<Transcript messages={messages} />));
+    const heading = container.querySelector<HTMLElement>('[data-message-heading="user"]')!;
+    heading.focus();
+    await act(async () => pressLetter(heading, "]"));
+    await advance();
+    expect((document.activeElement as HTMLElement).dataset.segmentHeading).toBe(
+      "second:response:1",
+    );
+    heading.focus();
+    await act(async () => pressLetter(heading, "["));
+    await advance();
+    expect((document.activeElement as HTMLElement).dataset.segmentHeading).toBe("first:response:1");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
   }
 });
 

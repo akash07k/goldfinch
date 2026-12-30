@@ -69,6 +69,40 @@ it("groups activity around text and recorded questions, retaining tool status", 
   }
 });
 
+it("keeps activity groups within their response boundaries", async () => {
+  const first = thinking("first");
+  const second = tool("second", "success");
+  const third = thinking("third");
+  const fourth = tool("fourth", "running");
+  const messages: TranscriptMessage[] = [
+    {
+      id: "assistant",
+      role: "assistant",
+      parts: [first, second, third, fourth],
+      segments: [
+        { id: "one", sourceId: "one", extension: false, parts: [first] },
+        { id: "two", sourceId: "two", extension: false, parts: [second] },
+        { id: "three", sourceId: "three", extension: false, parts: [third, fourth] },
+      ],
+    },
+  ];
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<Transcript messages={messages} />));
+    const sections = [...container.querySelectorAll<HTMLElement>("[data-transcript-segment]")];
+    expect(sections).toHaveLength(3);
+    expect(sections[0]?.querySelector("[data-reasoning-trigger]")).not.toBeNull();
+    expect(sections[1]?.querySelector('[aria-label^="Completed: second"]')).not.toBeNull();
+    expect(sections[0]?.querySelector("[data-activity-trigger]")).toBeNull();
+    expect(sections[1]?.querySelector("[data-activity-trigger]")).toBeNull();
+    expect(sections[2]?.querySelector("[data-activity-trigger]")).not.toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 it.each(["opened", "focused", "untouched"] as const)(
   "preserves a %s singleton when another activity entry streams in",
   async (interaction) => {

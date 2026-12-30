@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { Transcript } from "./transcript";
-import type { TranscriptMessage } from "./data/transcript-messages";
+import { transcriptMessages, type TranscriptMessage } from "./data/transcript-messages";
 import { toastForeground } from "../feedback/foreground-toast";
 import { notificationDelivery } from "../notifications/notification-client";
 
@@ -12,6 +12,85 @@ vi.mock("../feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
 afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
+});
+
+it("renders and copies individual responses while retaining the whole assistant turn", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const messages = transcriptMessages({
+    sessionId: "session",
+    entries: [
+      {
+        id: "first",
+        entry: {
+          type: "message",
+          message: { role: "assistant", content: [{ type: "text", text: "# First" }] },
+        },
+      },
+      {
+        id: "second",
+        entry: {
+          type: "message",
+          message: { role: "assistant", content: [{ type: "text", text: "Second" }] },
+        },
+      },
+    ],
+  });
+  try {
+    await act(async () => root.render(<Transcript messages={messages} />));
+    expect(
+      [...container.querySelectorAll("[data-segment-heading]")].map((item) => item.textContent),
+    ).toEqual(["Assistant response 1", "Assistant response 2"]);
+    expect(container.querySelector("h4")?.textContent).toBe("First");
+    const response = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Copy response 2, assistant message 1"]',
+    )!;
+    await act(async () => response.click());
+    expect(writeText).toHaveBeenLastCalledWith("Second");
+    const whole = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Copy assistant message 1"]',
+    )!;
+    await act(async () => whole.click());
+    expect(writeText).toHaveBeenLastCalledWith("# First\n\nSecond");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("does not copy an empty response over the clipboard", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const messages = transcriptMessages({
+    sessionId: "session",
+    entries: [
+      {
+        id: "thinking",
+        entry: {
+          type: "message",
+          message: { role: "assistant", content: [{ type: "thinking", thinking: "Thinking" }] },
+        },
+      },
+    ],
+  });
+  try {
+    await act(async () => root.render(<Transcript messages={messages} />));
+    const response = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Copy response 1, assistant message 1"]',
+    )!;
+    expect(response.getAttribute("aria-disabled")).toBe("true");
+    response.click();
+    expect(writeText).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
 });
 
 it("displays shell output, cancellation, and context exclusion accessibly", async () => {

@@ -81,6 +81,7 @@ function Reasoning({
   hideThinkingBlock,
   initialChoice,
   onOpenChange,
+  underGeneratedHeading,
 }: {
   part: ThinkingPart;
   headingLevels: HeadingLevels;
@@ -88,6 +89,7 @@ function Reasoning({
   hideThinkingBlock?: boolean;
   initialChoice?: boolean;
   onOpenChange?: (open: boolean) => void;
+  underGeneratedHeading?: boolean;
 }) {
   const [manualOpen, setManualOpen] = useState(initialChoice);
   const open = manualOpen ?? hideThinkingBlock === false;
@@ -120,6 +122,7 @@ function Reasoning({
             streaming={part.streaming}
             headingLevels={headingLevels}
             messageLabel={`reasoning in ${label}`}
+            underGeneratedHeading={underGeneratedHeading}
           />
         </TraceCollapsibleContent>
       </TraceCollapsible>
@@ -228,12 +231,14 @@ function ActivityRun({
   position,
   hideThinkingBlock,
   memory,
+  underGeneratedHeading,
 }: {
   entries: IndexedPart[];
   headingLevels: HeadingLevels;
   position: number;
   hideThinkingBlock?: boolean;
   memory: ActivityMemory;
+  underGeneratedHeading?: boolean;
 }) {
   const grouped = entries.length > 1;
   const [wasGrouped, setWasGrouped] = useState(grouped);
@@ -299,6 +304,7 @@ function ActivityRun({
                 hideThinkingBlock={hideThinkingBlock}
                 initialChoice={memory.choices.get(part.id)}
                 onOpenChange={onOpenChange}
+                underGeneratedHeading={underGeneratedHeading}
               />
             ) : part.type === "tool" ? (
               <Tool
@@ -359,17 +365,57 @@ const TranscriptRow = memo(function TranscriptRow({
     ].find((element) => element.dataset.activityEntry === saved.id);
     entry?.querySelectorAll<HTMLElement>("button, a[href], [tabindex]")[saved.index]?.focus();
   });
-  const runs: IndexedPart[][] = [];
-  message.parts.forEach((part, index) => {
-    const previous = runs.at(-1);
-    if (isActivity(part) && previous && isActivity(previous[0]!.part))
-      previous.push({ part, index });
-    else runs.push([{ part, index }]);
-  });
-  async function copy() {
+  let offset = 0;
+  const groups = message.segments
+    ? message.segments.map((segment) => {
+        const indexed = segment.parts.map((part) => ({ part, index: offset++ }));
+        return { segment, indexed };
+      })
+    : [{ segment: undefined, indexed: message.parts.map((part, index) => ({ part, index })) }];
+  function renderParts(indexed: IndexedPart[], underGeneratedHeading: boolean) {
+    const runs: IndexedPart[][] = [];
+    for (const entry of indexed) {
+      const previous = runs.at(-1);
+      if (isActivity(entry.part) && previous && isActivity(previous[0]!.part)) previous.push(entry);
+      else runs.push([entry]);
+    }
+    return runs.map((entries) => {
+      const { part, index } = entries[0]!;
+      const label = `${message.role} message ${position}, part ${index + 1}`;
+      if (isActivity(part))
+        return (
+          <ActivityRun
+            key={part.id}
+            entries={entries}
+            headingLevels={headingLevels}
+            position={position}
+            hideThinkingBlock={hideThinkingBlock}
+            memory={memory}
+            underGeneratedHeading={underGeneratedHeading}
+          />
+        );
+      if (part.type === "tool") return <Tool key={part.id} part={part} context={label} />;
+      if (part.type === "shell") return <Shell key={part.id} part={part} context={label} />;
+      return (
+        <Bubble key={part.id} variant={message.role === "user" ? "secondary" : "ghost"}>
+          <BubbleContent>
+            {part.extension && <p>Extension message</p>}
+            <TranscriptMarkdown
+              text={part.text}
+              streaming={part.streaming}
+              headingLevels={headingLevels}
+              messageLabel={label}
+              underGeneratedHeading={underGeneratedHeading}
+            />
+          </BubbleContent>
+        </Bubble>
+      );
+    });
+  }
+  async function copy(value: string, label: string) {
     setCopyError("");
     try {
-      if (!(await writeClipboardText(copyText(message)))) return;
+      if (!(await writeClipboardText(value))) return;
     } catch (error) {
       const detail = error instanceof Error ? error.message : "Cannot copy this message.";
       setCopyError(detail);
@@ -380,7 +426,7 @@ const TranscriptRow = memo(function TranscriptRow({
       } else toastFrontend(message, "error");
       return;
     }
-    toastForeground("Message copied.", "success");
+    toastForeground(`${label} copied.`, "success");
   }
   return (
     <Message align={message.role === "user" ? "end" : "start"}>
@@ -409,34 +455,28 @@ const TranscriptRow = memo(function TranscriptRow({
             )}
           </h2>
         </MessageHeader>
-        {runs.map((entries) => {
-          const { part, index } = entries[0]!;
-          const label = `${message.role} message ${position}, part ${index + 1}`;
-          if (isActivity(part))
-            return (
-              <ActivityRun
-                key={part.id}
-                entries={entries}
-                headingLevels={headingLevels}
-                position={position}
-                hideThinkingBlock={hideThinkingBlock}
-                memory={memory}
-              />
-            );
-          if (part.type === "tool") return <Tool key={part.id} part={part} context={label} />;
-          if (part.type === "shell") return <Shell key={part.id} part={part} context={label} />;
+        {groups.map(({ segment, indexed }, index) => {
+          if (!segment) return renderParts(indexed, false);
+          const responseText = segment.parts
+            .flatMap((part) => (part.type === "text" ? [part.text] : []))
+            .filter(Boolean)
+            .join("\n\n");
           return (
-            <Bubble key={part.id} variant={message.role === "user" ? "secondary" : "ghost"}>
-              <BubbleContent>
-                {part.extension && <p>Extension message</p>}
-                <TranscriptMarkdown
-                  text={part.text}
-                  streaming={part.streaming}
-                  headingLevels={headingLevels}
-                  messageLabel={label}
-                />
-              </BubbleContent>
-            </Bubble>
+            <section key={segment.id} data-transcript-segment={segment.id}>
+              <h3 tabIndex={-1} data-segment-heading={segment.id}>
+                {segment.extension ? "Extension" : "Assistant"} response {index + 1}
+              </h3>
+              {renderParts(indexed, true)}
+              <Button
+                type="button"
+                variant="ghost"
+                aria-label={`Copy ${segment.extension ? "extension " : ""}response ${index + 1}, assistant message ${position}`}
+                disabled={!responseText.trim()}
+                onClick={() => void copy(responseText, "Response")}
+              >
+                Copy response
+              </Button>
+            </section>
           );
         })}
         {message.role === "assistant" && (
@@ -446,7 +486,7 @@ const TranscriptRow = memo(function TranscriptRow({
           type="button"
           variant="ghost"
           aria-label={`Copy ${message.role} message ${position}`}
-          onClick={() => void copy()}
+          onClick={() => void copy(copyText(message), "Message")}
         >
           Copy {message.role} message
         </Button>
@@ -497,6 +537,7 @@ export function Transcript({
     source: Element | null;
     previous?: string;
     direction: "older" | "newer";
+    response?: boolean;
   }>(undefined);
 
   // The caller recreates this on every render, which would redraw every row.
@@ -515,6 +556,19 @@ export function Transcript({
     shortcutMessages,
     onLatest: onShortcutLatest,
     lookup: lookupShortcut,
+    onResponseBoundary(direction) {
+      if (!history || history.loading || !(direction === "older" ? history.older : history.newer)) {
+        announceForeground(`No ${direction === "older" ? "previous" : "next"} response.`);
+        return;
+      }
+      pageFocus.current = {
+        source: document.activeElement,
+        previous: history.pageKey,
+        direction,
+        response: true,
+      };
+      (direction === "older" ? history.onOlder : history.onNewer)();
+    },
   });
   useLayoutEffect(() => {
     const pending = pageFocus.current;
@@ -527,12 +581,21 @@ export function Transcript({
       document.activeElement === document.body &&
       document.hasFocus();
     if (document.activeElement !== pending.source && !sourceRemoved) return;
-    const headings = root.current?.querySelectorAll<HTMLElement>("[data-message-heading]");
+    let headings = root.current?.querySelectorAll<HTMLElement>(
+      pending.response ? "[data-segment-heading]" : "[data-message-heading]",
+    );
+    if (pending.response && !headings?.length) {
+      announceForeground("No responses on this page.");
+      headings = root.current?.querySelectorAll<HTMLElement>("[data-message-heading]");
+    }
     const heading =
       pending.direction === "older"
         ? headings?.item((headings?.length ?? 0) - 1)
         : headings?.item(0);
-    heading?.focus();
+    const viewport = root.current?.querySelector<HTMLElement>(
+      '[aria-label="Conversation transcript"]',
+    );
+    (heading ?? viewport)?.focus();
   }, [history?.loading, history?.pageKey, messages]);
 
   if (messages.length === 0 && !hasInlineQuestions && !history?.older && !history?.latest)

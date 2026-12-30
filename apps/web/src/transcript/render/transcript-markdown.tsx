@@ -117,17 +117,28 @@ const nestedComponents: Components = {
   h5: defaultComponents.h6,
   h6: defaultComponents.h6,
 };
+const responseComponents: Components = {
+  ...components,
+  h1: defaultComponents.h4,
+  h2: defaultComponents.h5,
+  h3: defaultComponents.h6,
+  h4: defaultComponents.h6,
+  h5: defaultComponents.h6,
+  h6: defaultComponents.h6,
+};
 
 export function TranscriptMarkdown({
   text,
   streaming,
   headingLevels = "nested",
   messageLabel = "message",
+  underGeneratedHeading = false,
 }: {
   text: string;
   streaming: boolean;
   headingLevels?: "nested" | "authored";
   messageLabel?: string;
+  underGeneratedHeading?: boolean;
 }) {
   return (
     <SegmentedContent
@@ -141,7 +152,13 @@ export function TranscriptMarkdown({
             rehypePlugins={rehypePlugins}
             skipHtml
             urlTransform={safeUrl}
-            components={headingLevels === "nested" ? nestedComponents : components}
+            components={
+              headingLevels === "nested"
+                ? underGeneratedHeading
+                  ? responseComponents
+                  : nestedComponents
+                : components
+            }
             linkSafety={linkSafety}
             controls={false}
           >

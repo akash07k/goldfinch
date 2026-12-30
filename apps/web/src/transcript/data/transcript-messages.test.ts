@@ -107,6 +107,24 @@ it("groups assistant messages and tool results in their original order", () => {
     },
     { id: "second:0", type: "text", text: "Answer", streaming: false },
   ]);
+  expect(messages[1]?.segments?.map(({ sourceId, parts }) => [sourceId, parts])).toEqual([
+    ["first", messages[1]?.parts.slice(0, 3)],
+    ["second", messages[1]?.parts.slice(3)],
+  ]);
+  expect(messages[1]?.segments?.[0]?.parts[2]).toMatchObject({
+    outcome: "success",
+    result: "Done",
+  });
+});
+
+it("retains a distinct target for an empty assistant response", () => {
+  const [message] = transcriptMessages({
+    sessionId: "session",
+    entries: [entry("empty", { role: "assistant", content: [], stopReason: "aborted" })],
+  });
+  expect(message?.segments).toEqual([
+    { id: "empty:response:1", sourceId: "empty", extension: false, parts: [] },
+  ]);
 });
 
 it("uses message timestamps and keeps the first assistant timestamp for a grouped response", () => {
@@ -211,6 +229,16 @@ it("includes visible extension messages while ignoring hidden ones", () => {
       id: "visible",
       role: "assistant",
       parts: [{ id: "visible:0", type: "text", text: "Notice", extension: true, streaming: false }],
+      segments: [
+        {
+          id: "visible:response:1",
+          sourceId: "visible",
+          extension: true,
+          parts: [
+            { id: "visible:0", type: "text", text: "Notice", extension: true, streaming: false },
+          ],
+        },
+      ],
     },
   ]);
 });

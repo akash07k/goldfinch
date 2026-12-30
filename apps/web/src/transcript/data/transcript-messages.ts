@@ -1,14 +1,14 @@
 import type { ToolOutcome, TranscriptState } from "./transcript-state";
 import { assistantRequest, type AssistantRequest } from "./assistant-usage";
 
-type TextPart = {
+export type TextPart = {
   id: string;
   type: "text" | "thinking";
   text: string;
   extension?: boolean;
   streaming: boolean;
 };
-type ToolPart = {
+export type ToolPart = {
   id: string;
   type: "tool";
   callId: string;
@@ -17,7 +17,7 @@ type ToolPart = {
   outcome: "unknown" | ToolOutcome;
   result?: string;
 };
-type ShellPart = {
+export type ShellPart = {
   id: string;
   type: "shell";
   command: string;
@@ -29,13 +29,42 @@ type ShellPart = {
   fullOutputError?: string;
   excludeFromContext: boolean;
 };
+export type TranscriptPart = TextPart | ToolPart | ShellPart;
+export type TranscriptSegment = {
+  id: string;
+  sourceId: string;
+  extension: boolean;
+  parts: (TextPart | ToolPart)[];
+};
 export type TranscriptMessage = {
   id: string;
   role: "user" | "assistant" | "shell";
   timestamp?: number;
   requests?: AssistantRequest[];
-  parts: (TextPart | ToolPart | ShellPart)[];
+  parts: TranscriptPart[];
+  segments?: TranscriptSegment[];
 };
+
+function segment(message: TranscriptMessage, sourceId: string) {
+  const segments = (message.segments ??= []);
+  const previous = segments.at(-1);
+  if (previous?.sourceId === sourceId) return previous;
+  const next: TranscriptSegment = {
+    id: `${sourceId}:response:1`,
+    sourceId,
+    extension: false,
+    parts: [],
+  };
+  segments.push(next);
+  return next;
+}
+
+function addPart(message: TranscriptMessage, sourceId: string, part: TextPart | ToolPart) {
+  message.parts.push(part);
+  const response = segment(message, sourceId);
+  response.parts.push(part);
+  response.extension ||= part.type === "text" && part.extension === true;
+}
 
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -169,6 +198,7 @@ export function transcriptMessages(state: TranscriptState): TranscriptMessage[] 
       if (!Array.isArray(message.content))
         throw new Error("Invalid conversation history: expected assistant content.");
       const current = assistant(item.id);
+      segment(current, item.id);
       (current.requests ??= []).push(assistantRequest(message, item.streaming));
       if (!assistantSeen.has(current)) {
         const time = timestamp(message.timestamp);
@@ -179,7 +209,7 @@ export function transcriptMessages(state: TranscriptState): TranscriptMessage[] 
         const block = object(value);
         const id = `${item.id}:${index}`;
         if (block.type === "text" || block.type === "thinking") {
-          current.parts.push({
+          addPart(current, item.id, {
             id,
             type: block.type,
             text: text(block.type === "text" ? block.text : block.thinking),
@@ -196,14 +226,14 @@ export function transcriptMessages(state: TranscriptState): TranscriptMessage[] 
             outcome: state.tools?.get(text(block.id)) ?? "unknown",
           };
           calls.set(call.callId, call);
-          current.parts.push(call);
+          addPart(current, item.id, call);
         } else {
           throw new Error("Invalid conversation history: unsupported assistant content.");
         }
       });
       const error = typeof message.errorMessage === "string" ? message.errorMessage : "";
       if (message.stopReason === "error" || error) {
-        current.parts.push({
+        addPart(current, item.id, {
           id: `${item.id}:error`,
           type: "text",
           text:
@@ -214,7 +244,7 @@ export function transcriptMessages(state: TranscriptState): TranscriptMessage[] 
         });
       }
     } else if (message.role === "custom" && message.display === true) {
-      assistant(item.id).parts.push({
+      addPart(assistant(item.id), item.id, {
         id: `${item.id}:0`,
         type: "text",
         text: contentText(message.content),
@@ -233,7 +263,7 @@ export function transcriptMessages(state: TranscriptState): TranscriptMessage[] 
           arguments: undefined,
           outcome: "unknown",
         };
-        assistant(item.id).parts.push(call);
+        addPart(assistant(item.id), item.id, call);
         calls.set(callId, call);
       }
       if (typeof message.isError !== "boolean")

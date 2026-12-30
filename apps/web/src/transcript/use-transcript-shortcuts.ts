@@ -12,6 +12,7 @@ import { spokenMarkdown } from "./spoken-markdown";
 type PendingJump = {
   messageId: string;
   reasoningId?: string;
+  segmentId?: string;
   focus: Element | null;
   loading: boolean;
 };
@@ -74,6 +75,7 @@ export function useTranscriptShortcuts({
   shortcutMessages = messages,
   onLatest,
   lookup,
+  onResponseBoundary,
 }: {
   messages: TranscriptMessage[];
   shortcutMessages?: TranscriptMessage[];
@@ -82,11 +84,19 @@ export function useTranscriptShortcuts({
   reading?: ReadingSettings;
   root: RefObject<HTMLDivElement | null>;
   onCopyError?: (message: string) => void;
+  onResponseBoundary?: (direction: "older" | "newer") => void;
 }) {
-  const latest = useRef({ messages, shortcutMessages, reading, onLatest, lookup });
+  const latest = useRef({
+    messages,
+    shortcutMessages,
+    reading,
+    onLatest,
+    lookup,
+    onResponseBoundary,
+  });
   useLayoutEffect(() => {
-    latest.current = { messages, shortcutMessages, reading, onLatest, lookup };
-  }, [messages, shortcutMessages, reading, onLatest, lookup]);
+    latest.current = { messages, shortcutMessages, reading, onLatest, lookup, onResponseBoundary };
+  }, [messages, shortcutMessages, reading, onLatest, lookup, onResponseBoundary]);
   const previous = useRef<{
     slot: number;
     messageId: string;
@@ -110,10 +120,15 @@ export function useTranscriptShortcuts({
       if (search.current && event.target !== search.current.focus) search.current = undefined;
       if (pendingRef.current && event.target !== pendingRef.current.focus) cancel();
     }
-    async function jumpFound(found: TranscriptLookupResult, reasoningId?: string) {
+    async function jumpFound(
+      found: TranscriptLookupResult,
+      reasoningId?: string,
+      segmentId?: string,
+    ) {
       const next = {
         messageId: found.message.id,
         reasoningId,
+        segmentId,
         focus: document.activeElement,
         loading: true,
       };
@@ -178,7 +193,9 @@ export function useTranscriptShortcuts({
             announceForeground("No reasoning available in the latest assistant message.");
             return;
           }
-          void jumpFound(found, reasoning?.id);
+          const response =
+            request.role === "assistant" && !reason ? found.message.segments?.at(-1) : undefined;
+          void jumpFound(found, reasoning?.id, response?.id);
         },
         (error: unknown) => {
           if (!active || search.current !== job) return;
@@ -189,16 +206,22 @@ export function useTranscriptShortcuts({
         },
       );
     }
-    function jump(message: TranscriptMessage, reasoningId?: string) {
+    function jump(
+      message: TranscriptMessage,
+      reasoningId?: string,
+      segmentId?: string,
+      goLatest = true,
+    ) {
       const next = {
         messageId: message.id,
         reasoningId,
+        segmentId,
         focus: document.activeElement,
         loading: false,
       };
       pendingRef.current = next;
       setPending(next);
-      latest.current.onLatest?.();
+      if (goLatest) latest.current.onLatest?.();
     }
     function onKeyDown(event: KeyboardEvent) {
       const actionScope =
@@ -268,6 +291,51 @@ export function useTranscriptShortcuts({
         /^Digit([0-9])$/.exec(event.code)?.[1] ??
         (/^[0-9]$/.test(event.key) ? event.key : undefined);
       const key = event.key.toLowerCase();
+      const direction =
+        event.code === "BracketLeft" || event.key === "["
+          ? "older"
+          : event.code === "BracketRight" || event.key === "]"
+            ? "newer"
+            : undefined;
+      if (direction) {
+        event.preventDefault();
+        previous.current = undefined;
+        cancel();
+        const responses = latest.current.messages.flatMap((message) =>
+          (message.segments ?? []).map((segment) => ({ message, segment })),
+        );
+        const activeElement = document.activeElement;
+        const focused = activeElement?.closest<HTMLElement>("[data-transcript-segment]")?.dataset
+          .transcriptSegment;
+        const current = focused ? responses.findIndex(({ segment }) => segment.id === focused) : -1;
+        const headings = [
+          ...(root.current?.querySelectorAll<HTMLElement>("[data-segment-heading]") ?? []),
+        ];
+        const withinTranscript =
+          activeElement &&
+          root.current?.contains(activeElement) &&
+          !headings.some((heading) => activeElement.contains(heading));
+        const ordered = direction === "older" ? headings.toReversed() : headings;
+        const nearest = withinTranscript
+          ? ordered.find(
+              (heading) =>
+                activeElement.compareDocumentPosition(heading) &
+                (direction === "older"
+                  ? Node.DOCUMENT_POSITION_PRECEDING
+                  : Node.DOCUMENT_POSITION_FOLLOWING),
+            )
+          : undefined;
+        const target =
+          current >= 0
+            ? responses[current + (direction === "newer" ? 1 : -1)]
+            : withinTranscript
+              ? responses.find(({ segment }) => segment.id === nearest?.dataset.segmentHeading)
+              : responses.at(direction === "newer" ? -1 : -2);
+        if (target) jump(target.message, undefined, target.segment.id, false);
+        else if (latest.current.onResponseBoundary) latest.current.onResponseBoundary(direction);
+        else announceForeground(`No ${direction === "older" ? "previous" : "next"} response.`);
+        return;
+      }
       if (digit === undefined && !["a", "u", "c", "r"].includes(key)) return;
       event.preventDefault();
       if (digit === undefined) {
@@ -293,9 +361,7 @@ export function useTranscriptShortcuts({
             return;
           }
           jump(message, reasoning.id);
-        } else {
-          jump(message);
-        }
+        } else jump(message, undefined, key === "a" ? message.segments?.at(-1)?.id : undefined);
         return;
       }
       const slot = digit === "0" ? 9 : Number(digit) - 1;
@@ -377,6 +443,15 @@ export function useTranscriptShortcuts({
         announceForeground("The selected reasoning is no longer available.");
         return;
       }
+      if (
+        pending.segmentId &&
+        !current[target]?.segments?.some((segment) => segment.id === pending.segmentId)
+      ) {
+        pendingRef.current = undefined;
+        setPending(undefined);
+        announceForeground("The selected response is no longer available.");
+        return;
+      }
       const item = [
         ...(root.current?.querySelectorAll<HTMLElement>("[data-message-id]") ?? []),
       ].find((element) => element.dataset.messageId === pending.messageId);
@@ -384,7 +459,11 @@ export function useTranscriptShortcuts({
         ? [...(item?.querySelectorAll<HTMLButtonElement>("[data-reasoning-trigger]") ?? [])].find(
             (element) => element.dataset.reasoningTrigger === pending.reasoningId,
           )
-        : item?.querySelector<HTMLElement>("[data-message-heading]");
+        : pending.segmentId
+          ? [...(item?.querySelectorAll<HTMLElement>("[data-segment-heading]") ?? [])].find(
+              (element) => element.dataset.segmentHeading === pending.segmentId,
+            )
+          : item?.querySelector<HTMLElement>("[data-message-heading]");
       if (!destination) {
         pendingRef.current = undefined;
         setPending(undefined);
