@@ -56,7 +56,10 @@ describe("settings storage", () => {
   it("creates defaults on first use and reloads a saved preference", async () => {
     const root = join(await fixture(), "data");
     const store = await loadSettings(root);
-    expect(store.settings).toEqual({ schemaVersion: 1, logging: { debug: false } });
+    expect(store.settings).toEqual({
+      schemaVersion: 1,
+      logging: { debug: false, fullPayload: false },
+    });
     expect(Bun.TOML.parse(await readFile(join(root, "settings.toml"), "utf8"))).toEqual(
       store.settings,
     );

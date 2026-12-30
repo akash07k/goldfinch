@@ -69,7 +69,11 @@ it.each([false, true])(
         expect(await updates.json()).toEqual({ target: "standalone", includePrerelease: false });
         const response = await fetch(`${runtime.endpoint}/api/events?controller=${id}`);
         const reader = response.body!.getReader();
-        expect(await eventReader(reader)()).toContain('"appVersion":"0.1.0"');
+        const event = await eventReader(reader)();
+        expect(event).toContain('"appVersion":"0.1.0"');
+        expect(event).toContain(
+          `"runtime":${JSON.stringify({ os: process.platform, arch: process.arch, bunVersion: Bun.version })}`,
+        );
         await reader.cancel();
         const saved = await fetch(`${runtime.endpoint}/api/settings/debug`, {
           method: "POST",

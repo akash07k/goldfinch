@@ -187,7 +187,11 @@ describe("owned backend lifecycle", () => {
     await test.ready;
     test.publish(feedback);
     await test.enable();
-    expect(test.sent).toContainEqual({ type: "conversation-feedback-enabled" });
+    expect(test.sent).toContainEqual({
+      type: "conversation-feedback-enabled",
+      soundMuted: false,
+      progressSpeechMuted: false,
+    });
     test.publish(feedback);
     test.publish(providerFeedback);
     test.input.end();
@@ -199,9 +203,30 @@ describe("owned backend lifecycle", () => {
           message.type === "conversation-feedback",
       ),
     ).toEqual([
-      { type: "conversation-feedback-enabled" },
+      { type: "conversation-feedback-enabled", soundMuted: false, progressSpeechMuted: false },
       { type: "conversation-feedback", feedback },
       { type: "conversation-feedback", feedback: providerFeedback },
+    ]);
+  });
+
+  it("sends saved mute preferences before forwarding enabled feedback", async () => {
+    const test = feedbackFixture(undefined, { soundMuted: true, progressSpeechMuted: true });
+    await test.held;
+    test.input.write(frame(start));
+    await test.ready;
+    await test.enable();
+    test.publish(feedback);
+    test.input.end();
+    await test.running;
+    expect(
+      test.sent.filter(
+        (message) =>
+          message.type === "conversation-feedback-enabled" ||
+          message.type === "conversation-feedback",
+      ),
+    ).toEqual([
+      { type: "conversation-feedback-enabled", soundMuted: true, progressSpeechMuted: true },
+      { type: "conversation-feedback", feedback },
     ]);
   });
 

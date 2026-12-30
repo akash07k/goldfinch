@@ -3,6 +3,7 @@ import {
   type BackendControl,
   type ClassifiedFeedback,
   type ParentControl,
+  resolveFeedbackSettings,
   samePiProfile,
   validateParentControl,
 } from "contracts";
@@ -121,6 +122,7 @@ export async function startBackendRuntime(
     logging = await startBackendLogging(start.runDirectory, start.runId, debug, (error) =>
       reportError(new BackendRuntimeError("logging", error)),
     );
+    logging.setFullPayload(debug && (settings.settings.logging.fullPayload ?? false));
   } catch (error) {
     signal.throwIfAborted();
     throw new BackendStartupError(
@@ -180,6 +182,7 @@ export async function startBackendRuntime(
         () => ({
           type: "foundation-state",
           appVersion: start.appVersion,
+          runtime: { os: process.platform, arch: process.arch, bunVersion: Bun.version },
           settings: settings.settings,
         }),
         (error, operation) => {
@@ -191,12 +194,14 @@ export async function startBackendRuntime(
             reportError(new BackendRuntimeError("operation", error));
           }
         },
-        async (debug) => {
+        async (debug, fullPayload) => {
+          if (!debug && fullPayload) throw new Error("Full payload requires debug logging.");
           const saved = await saveSettings("debug", {
             ...settings.settings,
-            logging: { debug },
+            logging: { debug, fullPayload },
           });
           logging.setDebug(saved.logging.debug);
+          logging.setFullPayload(saved.logging.fullPayload ?? false);
           if (!setNativeDebug) return { settings: saved, nativeLogLevel: "unavailable" };
           try {
             await setNativeDebug(debug);
@@ -302,6 +307,12 @@ export async function startBackendRuntime(
   return {
     endpoint: listener.endpoint,
     debug,
+    feedbackMute() {
+      const { soundMuted, progressSpeechMuted } = resolveFeedbackSettings(
+        settings.settings.feedback,
+      );
+      return { soundMuted, progressSpeechMuted };
+    },
     beginDeletion: listener.beginDeletion,
     finishDeletion: listener.finishDeletion,
     prepareQuit: listener.prepareQuit,

@@ -26,7 +26,7 @@ it("synchronizes current names before activation and forwards subsequent changes
     ),
   ).toEqual([
     { type: "conversation-session-name", sessionId: "one", name: "Renamed" },
-    { type: "conversation-feedback-enabled" },
+    { type: "conversation-feedback-enabled", soundMuted: false, progressSpeechMuted: false },
     { type: "conversation-session-name", sessionId: "one", name: "Final: name" },
     { type: "conversation-feedback", feedback },
     { type: "conversation-session-name", sessionId: "one" },
@@ -78,7 +78,7 @@ it("orders activation and feedback when a name changes during initial synchroniz
     ),
   ).toEqual([
     { type: "conversation-session-name", sessionId: "one", name: "Original" },
-    { type: "conversation-feedback-enabled" },
+    { type: "conversation-feedback-enabled", soundMuted: false, progressSpeechMuted: false },
     { type: "conversation-session-name", sessionId: "one", name: "Renamed" },
     { type: "conversation-feedback", feedback },
   ]);

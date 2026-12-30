@@ -575,10 +575,10 @@ describe("foundation events", () => {
       () => ({ type: "foundation-state", appVersion: "0.1.0", settings: defaultSettings }),
       () => "http://127.0.0.1:1234",
       () => {},
-      async (debug) => {
+      async (debug, fullPayload) => {
         calls++;
         return {
-          settings: { ...defaultSettings, logging: { debug } },
+          settings: { ...defaultSettings, logging: { debug, fullPayload } },
           nativeLogLevel: "failed" as const,
         };
       },
@@ -589,15 +589,18 @@ describe("foundation events", () => {
       );
       expect((await postDebug(handler, '{"debug":"true"}')).status).toBe(400);
       expect((await postDebug(handler, '{"debug":true,"extra":1}')).status).toBe(400);
+      expect((await postDebug(handler, '{"debug":false,"fullPayload":true}')).status).toBe(400);
       expect((await postDebug(handler, "{")).status).toBe(400);
       expect(calls).toBe(0);
       const response = await postDebug(handler, '{"debug":true}');
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({
-        settings: { ...defaultSettings, logging: { debug: true } },
+        settings: { ...defaultSettings, logging: { debug: true, fullPayload: false } },
         nativeLogLevel: "failed",
       });
       expect(calls).toBe(1);
+      const optedIn = await postDebug(handler, '{"debug":true,"fullPayload":true}');
+      expect((await optedIn.json()).settings.logging).toEqual({ debug: true, fullPayload: true });
     } finally {
       await handler.close();
     }

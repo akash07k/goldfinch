@@ -77,7 +77,7 @@ export function createFoundationHandler(
   getState: () => FoundationStateEvent,
   getAllowedOrigin: () => OriginPolicy,
   reportError: (error: Error, operation: ServerOperation) => void,
-  updateDebug: (debug: boolean) => Promise<DebugActionResult>,
+  updateDebug: (debug: boolean, fullPayload: boolean) => Promise<DebugActionResult>,
   dataRoot: string,
   updateComposer: (
     sendKey: ComposerSendKey,
@@ -294,8 +294,12 @@ export function createFoundationHandler(
 
   app.post("/api/settings/debug", async (context) => {
     let debug: boolean;
+    let fullPayload: boolean;
     try {
-      ({ debug } = validateDebugAction(await context.req.json()));
+      const action = validateDebugAction(await context.req.json());
+      debug = action.debug;
+      fullPayload = action.fullPayload ?? false;
+      if (fullPayload && !debug) throw new Error("Full payload requires debug logging.");
     } catch {
       return context.json(
         { error: { code: "invalid-request", message: "Invalid debug preference" } },
@@ -304,7 +308,7 @@ export function createFoundationHandler(
     }
     let result: DebugActionResult;
     try {
-      result = await updateDebug(debug);
+      result = await updateDebug(debug, fullPayload);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Cannot save settings";
       return context.json({ error: { code: "settings-save-failed", message } }, 500);

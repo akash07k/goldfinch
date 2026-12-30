@@ -31,6 +31,7 @@ it.each([true, false])("logs content-free outcomes with debug=%s", async (debug)
   const directory = join(root, "logs");
   await mkdir(directory);
   const logging = await startBackendLogging(directory, "fixture", debug, () => {});
+  if (debug) logging.setFullPayload(true);
   const { fauxProvider, fauxAssistantMessage } = await loadFaux();
   const provider = fauxProvider({ tokensPerSecond: 100, tokenSize: { min: 1, max: 1 } });
   const original = piSession.startPiSession;
@@ -108,4 +109,7 @@ it.each([true, false])("logs content-free outcomes with debug=%s", async (debug)
   expect(log).not.toContain("private");
   expect(log).not.toContain(cwd);
   expect(log).not.toContain(agentDir);
+  const payload = await readFile(join(directory, "payload.log"), "utf8");
+  if (debug) expect(payload).toContain("private first prompt");
+  else expect(payload).not.toContain("private");
 });

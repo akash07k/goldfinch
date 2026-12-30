@@ -336,6 +336,7 @@ export function createConversation(
             record.transcript = createTranscript(
               session,
               (event) => {
+                logger?.payload("Conversation event", { sessionId, event });
                 if (event.event.type === "compaction_start") record.compacting = true;
                 if (event.event.type === "compaction_end") {
                   record.compacting = false;

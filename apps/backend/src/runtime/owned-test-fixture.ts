@@ -17,6 +17,7 @@ export const start: Extract<ParentControl, { type: "start" }> = {
   appVersion: "0.1.0",
 };
 export const idleQuit = {
+  feedbackMute: () => ({ soundMuted: false, progressSpeechMuted: false }),
   prepareQuit: async () => ({ sessions: [], drafts: { status: "ready" as const } }),
   cancelQuit: () => {},
   beginDeletion: () => {
@@ -66,7 +67,10 @@ export function fixture(
   };
 }
 
-export function feedbackFixture(onSend?: (message: BackendControl) => void | Promise<void>) {
+export function feedbackFixture(
+  onSend?: (message: BackendControl) => void | Promise<void>,
+  mute = { soundMuted: false, progressSpeechMuted: false },
+) {
   let publish: ((event: ClassifiedFeedback) => void) | undefined;
   let publishName: ((sessionId: string, name?: string) => void) | undefined;
   const enabled = Promise.withResolvers<void>();
@@ -76,6 +80,7 @@ export function feedbackFixture(onSend?: (message: BackendControl) => void | Pro
       publishName = onSessionName;
       return {
         ...idleQuit,
+        feedbackMute: () => mute,
         endpoint: "http://127.0.0.1:42",
         debug: false,
         async close() {},

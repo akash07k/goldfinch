@@ -12,6 +12,7 @@ type Start = Extract<ParentControl, { type: "start" }>;
 type Runtime = {
   endpoint: string;
   debug: boolean;
+  feedbackMute: () => { soundMuted: boolean; progressSpeechMuted: boolean };
   beginDeletion: (request: {
     cwd: string;
     sessionFile: string;
@@ -170,12 +171,16 @@ export async function runOwnedBackend(options: {
         if (startTask) throw new Error("Backend received more than one start request");
         startTask = begin(message);
       } else if (message.type === "enable-conversation-feedback") {
-        if (!ready) throw new Error("Cannot enable backend feedback before readiness");
-        feedbackEnabled = true;
+        if (!ready || !runtime) throw new Error("Cannot enable backend feedback before readiness");
         for (const [sessionId, name] of sessionNames) {
           void sendFeedback({ type: "conversation-session-name", sessionId, name });
         }
-        await sendFeedback({ type: "conversation-feedback-enabled" });
+        const enabled = sendFeedback({
+          type: "conversation-feedback-enabled",
+          ...runtime.feedbackMute(),
+        });
+        feedbackEnabled = true;
+        await enabled;
         abort.signal.throwIfAborted();
       } else if (message.type === "prepare-quit") {
         if (!runtime) throw new Error("Backend is not ready to check Quit");

@@ -68,7 +68,7 @@ export async function startFoundationListener(
   soundsDirectory: string,
   getState: () => FoundationStateEvent,
   reportError: (error: Error, operation: ServerOperation) => void,
-  updateDebug: (debug: boolean) => Promise<DebugActionResult>,
+  updateDebug: (debug: boolean, fullPayload: boolean) => Promise<DebugActionResult>,
   dataRoot: string,
   updateComposer: (
     sendKey: ComposerSendKey,

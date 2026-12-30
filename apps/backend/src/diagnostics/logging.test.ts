@@ -3,13 +3,15 @@ import { rejects } from "node:assert/strict";
 import { chmod, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { reset } from "@logtape/logtape";
-import { ProjectTrustStore } from "@earendil-works/pi-coding-agent";
+import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
 import {
   allowFixtureOrigin,
   cleanupFixtures,
   fixture as piFixture,
   guardFixtureNetwork,
+  loadFaux,
 } from "../pi/test-fixture";
+import * as piSession from "../pi/sessions/session";
 import { startBackendRuntime } from "../runtime/startup";
 import { loadSettings } from "../settings/settings";
 import * as atomicFile from "../storage/atomic-file";
@@ -283,6 +285,158 @@ describe("backend diagnostics", () => {
       properties: { component: "backend", runId: "run-id" },
     });
   });
+
+  it("writes payloads only after explicit opt-in and stops when debug is disabled", async () => {
+    const directory = await fixture();
+    const errors: Error[] = [];
+    const logging = await startBackendLogging(directory, "run-id", true, (error) =>
+      errors.push(error),
+    );
+    logging.logger.payload("event", { text: "before opt-in" });
+    logging.setFullPayload(true);
+    logging.logger.payload("event", { text: "opted-in content" });
+    logging.setDebug(false);
+    logging.logger.payload("event", { text: "after debug disabled" });
+    logging.setDebug(true);
+    logging.logger.payload("event", { text: "after debug restored" });
+    await logging.close();
+    expect(errors).toEqual([]);
+    const payload = await readFile(join(directory, "payload.log"), "utf8");
+    expect(payload).toContain("opted-in content");
+    expect(payload).not.toContain("before opt-in");
+    expect(payload).not.toContain("after debug disabled");
+    expect(payload).not.toContain("after debug restored");
+    expect(await readFile(join(directory, "backend.log"), "utf8")).not.toContain(
+      "opted-in content",
+    );
+  });
+
+  it("uses the persisted opt-in for conversation events after startup", async () => {
+    const root = await fixture();
+    const { cwd, agentDir } = await piFixture();
+    new ProjectTrustStore(agentDir).set(cwd, true);
+    const session = SessionManager.create(cwd, join(root, "sessions"));
+    session.appendMessage({ role: "user", content: "Initial message", timestamp: 1 });
+    const settings = await loadSettings(join(root, "data"));
+    await settings.save({ ...settings.settings, logging: { debug: true, fullPayload: true } });
+    const { fauxProvider, fauxAssistantMessage } = await loadFaux();
+    const provider = fauxProvider({ tokensPerSecond: 100, tokenSize: { min: 1, max: 1 } });
+    provider.setResponses([fauxAssistantMessage("persisted logging response")]);
+    const original = piSession.startPiSession;
+    const start = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
+      const result = await original(options);
+      if (result) result.session.agent.streamFunction = provider.provider.streamSimple;
+      return result;
+    });
+    const runtime = await startBackendRuntime(
+      {
+        type: "start",
+        dataRoot: join(root, "data"),
+        runDirectory: root,
+        runId: "test-run",
+        soundsDirectory: join(root, "sounds"),
+        appVersion: "0.1.0",
+      },
+      new AbortController().signal,
+      () => {},
+      async () => {},
+    );
+    try {
+      allowFixtureOrigin(runtime.endpoint);
+      const post = (path: string, value: unknown) =>
+        fetch(`${runtime.endpoint}${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: runtime.endpoint },
+          body: JSON.stringify(value),
+        });
+      expect(
+        (await post("/api/conversation/open", { cwd, sessionFile: session.getSessionFile() }))
+          .status,
+      ).toBe(202);
+      await waitFor(async () => start.mock.calls.length > 0, "the conversation to start");
+      await waitFor(async () => {
+        const response = await post("/api/conversation/prompt", {
+          sessionId: session.getSessionId(),
+          text: "persisted logging prompt",
+        });
+        return response.status === 202;
+      }, "the conversation to accept a prompt");
+      const contents = await waitFor(async () => {
+        const text = await readFile(join(root, "payload.log"), "utf8");
+        return text.includes("persisted logging prompt") && text;
+      }, "persisted logging to record a conversation event");
+      expect(contents).toContain("persisted logging prompt");
+    } finally {
+      start.mockRestore();
+      await runtime.close();
+    }
+  }, 30_000);
+
+  it("reports payload serialization failures without recording their content", async () => {
+    const directory = await fixture();
+    const errors: Error[] = [];
+    const logging = await startBackendLogging(directory, "run-id", true, (error) =>
+      errors.push(error),
+    );
+    const circular: { privateValue: string; self?: unknown } = { privateValue: "private" };
+    circular.self = circular;
+    logging.setFullPayload(true);
+    logging.logger.payload("event", circular);
+    await logging.close();
+    expect(errors).toHaveLength(1);
+    expect(errors[0]?.message).toContain("serialize");
+    expect(await readFile(join(directory, "payload.log"), "utf8")).not.toContain("private");
+  });
+
+  it("chunks large payloads and bounds retained payload files", async () => {
+    const directory = await fixture();
+    const errors: Error[] = [];
+    const logging = await startBackendLogging(directory, "run-id", true, (error) =>
+      errors.push(error),
+    );
+    logging.setFullPayload(true);
+    const value = "x".repeat(4 * 1024 * 1024);
+    for (let index = 0; index < 5; index++) logging.logger.payload("event", { index, value });
+    await logging.close();
+    expect(errors).toEqual([]);
+    const files = (await readdir(directory)).filter((name) => name.startsWith("payload.log"));
+    expect(files.length).toBeGreaterThan(1);
+    expect(files.length).toBeLessThanOrEqual(4);
+    for (const file of files) {
+      expect((await Bun.file(join(directory, file)).arrayBuffer()).byteLength).toBeLessThanOrEqual(
+        8 * 1024 * 1024,
+      );
+    }
+    const records = (await readFile(join(directory, "payload.log"), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(records.some((record) => record.properties.encoding === "base64")).toBe(true);
+  }, 30_000);
+
+  it("reconstructs a large payload from its ordered chunks", async () => {
+    const directory = await fixture();
+    const errors: Error[] = [];
+    const logging = await startBackendLogging(directory, "run-id", true, (error) =>
+      errors.push(error),
+    );
+    logging.setFullPayload(true);
+    const text = "🐦".repeat(1024 * 1024 + 1);
+    logging.logger.payload("event", { text });
+    await logging.close();
+    expect(errors).toEqual([]);
+    const chunks = (await readFile(join(directory, "payload.log"), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line).properties);
+    expect(chunks.map((chunk) => chunk.index)).toEqual([0, 1]);
+    expect(chunks.every((chunk) => chunk.total === 2 && chunk.encoding === "base64")).toBe(true);
+    const decoded = Buffer.concat(chunks.map((chunk) => Buffer.from(chunk.data, "base64")));
+    expect(JSON.parse(decoded.toString("utf8"))).toEqual({
+      message: "event",
+      properties: { text },
+    });
+  }, 30_000);
 
   it("rotates the real file within its configured backup count", async () => {
     const directory = await fixture();

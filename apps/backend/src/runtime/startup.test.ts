@@ -297,14 +297,14 @@ describe("backend startup", () => {
       const saved = await post(true);
       expect(saved.status).toBe(200);
       expect(await saved.json()).toEqual({
-        settings: { schemaVersion: 1, logging: { debug: true } },
+        settings: { schemaVersion: 1, logging: { debug: true, fullPayload: false } },
         nativeLogLevel: "failed",
       });
       expect(await eventUntil(reader, '"debug":true')).toContain('"debug":true');
       const path = join(start.dataRoot, "settings.toml");
       expect(Bun.TOML.parse(await readFile(path, "utf8"))).toEqual({
         schemaVersion: 1,
-        logging: { debug: true },
+        logging: { debug: true, fullPayload: false },
       });
       expect(nativeChanges).toEqual([true]);
       expect(errors[0]?.message).toBe("Cannot update the native logging level.");
@@ -489,13 +489,13 @@ describe("backend startup", () => {
       expect(saved.status).toBe(200);
       expect(await saved.json()).toEqual({
         schemaVersion: 1,
-        logging: { debug: false },
+        logging: { debug: false, fullPayload: false },
         composer: { sendKey: "ctrl-enter" },
       });
       const path = join(start.dataRoot, "settings.toml");
       expect(Bun.TOML.parse(await readFile(path, "utf8"))).toEqual({
         schemaVersion: 1,
-        logging: { debug: false },
+        logging: { debug: false, fullPayload: false },
         composer: { sendKey: "ctrl-enter" },
       });
       const debug = await fetch(`${runtime.endpoint}/api/settings/debug`, {
@@ -507,7 +507,7 @@ describe("backend startup", () => {
       expect(await debug.json()).toEqual({
         settings: {
           schemaVersion: 1,
-          logging: { debug: true },
+          logging: { debug: true, fullPayload: false },
           composer: { sendKey: "ctrl-enter" },
         },
         nativeLogLevel: "sent",
@@ -630,13 +630,13 @@ describe("backend startup", () => {
       expect(shortcut.status).toBe(200);
       expect(await shortcut.json()).toEqual({
         schemaVersion: 1,
-        logging: { debug: true },
+        logging: { debug: true, fullPayload: false },
         composer: { sendKey: "ctrl-enter" },
       });
       expect(Bun.TOML.parse(await readFile(join(start.dataRoot, "settings.toml"), "utf8"))).toEqual(
         {
           schemaVersion: 1,
-          logging: { debug: true },
+          logging: { debug: true, fullPayload: false },
           composer: { sendKey: "ctrl-enter" },
         },
       );
@@ -644,7 +644,7 @@ describe("backend startup", () => {
       const response = await debug;
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({
-        settings: { schemaVersion: 1, logging: { debug: true } },
+        settings: { schemaVersion: 1, logging: { debug: true, fullPayload: false } },
         nativeLogLevel: "sent",
       });
       const reader = (await fetch(`${runtime.endpoint}/api/events`)).body!.getReader();
