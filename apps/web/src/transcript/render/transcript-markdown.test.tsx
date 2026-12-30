@@ -174,3 +174,72 @@ it("keeps an unfinished code fence inert and copies its current text", async () 
   container.remove();
   vi.unstubAllGlobals();
 });
+
+it("navigates large content without splitting a character and copies the full original", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const emoji = "\u{1f600}";
+  const text = `${"a".repeat(11999)}${emoji}${"b".repeat(12000)}`;
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(<TranscriptMarkdown text={text} streaming={false} messageLabel="reply" />),
+    );
+    const previous = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Previous segment in reply"]',
+    );
+    const next = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Next segment in reply"]',
+    );
+    const copy = container.querySelector<HTMLButtonElement>('button[aria-label="Copy reply"]');
+    if (!previous || !next || !copy) throw new Error("Missing segment controls");
+    expect(container.querySelector("pre")?.textContent).toBe("a".repeat(11999));
+    expect(previous.getAttribute("aria-disabled")).toBe("true");
+    next.focus();
+    await act(async () => next.click());
+    expect(container.querySelector("pre")?.textContent).toBe(`${emoji}${"b".repeat(11999)}`);
+    expect(document.activeElement).toBe(next);
+    await act(async () => copy.click());
+    expect(writeText).toHaveBeenCalledWith(text);
+    await act(async () => next.click());
+    expect(container.querySelector("pre")?.textContent).toBe("b");
+    expect(next.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => previous.click());
+    expect(container.textContent).toContain("Segment 2 of 3");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps a focused streamed code control when content grows beyond the segment threshold", async () => {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const prefix = "```js\nfirst()\n```\n\n";
+  try {
+    await act(async () => root.render(<TranscriptMarkdown text={prefix} streaming />));
+    const copy = container.querySelector<HTMLButtonElement>('[data-slot="code-block-copy-button"]');
+    if (!copy) throw new Error("Missing code copy button");
+    copy.focus();
+    await act(async () =>
+      root.render(<TranscriptMarkdown text={`${prefix}${"x".repeat(13000)}`} streaming />),
+    );
+    expect(document.activeElement).toBe(copy);
+    expect(container.textContent).toContain("Additional content is available in segments.");
+    const show = [...container.querySelectorAll("button")].find(
+      (item) => item.textContent === "Show segments",
+    );
+    if (!show) throw new Error("Missing segment control");
+    show.focus();
+    await act(async () => show.click());
+    expect((document.activeElement as HTMLElement).getAttribute("aria-label")).toBe(
+      "Next segment in message",
+    );
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});

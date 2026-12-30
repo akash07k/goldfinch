@@ -10,6 +10,7 @@ import {
 } from "streamdown";
 import { CopyableCodeBlock } from "@/components/ui/code-block";
 import { hasDesktop } from "../../platform/desktop-detection";
+import { SegmentedContent } from "./segmented-content";
 
 type MarkdownNode = {
   type: string;
@@ -129,19 +130,25 @@ export function TranscriptMarkdown({
   messageLabel?: string;
 }) {
   return (
-    <MessageLabel.Provider value={messageLabel}>
-      <Streamdown
-        mode={streaming ? "streaming" : "static"}
-        BlockComponent={MarkdownBlock}
-        rehypePlugins={rehypePlugins}
-        skipHtml
-        urlTransform={safeUrl}
-        components={headingLevels === "nested" ? nestedComponents : components}
-        linkSafety={linkSafety}
-        controls={false}
-      >
-        {text}
-      </Streamdown>
-    </MessageLabel.Provider>
+    <SegmentedContent
+      value={text}
+      label={messageLabel}
+      smallContent={(visibleText) => (
+        <MessageLabel.Provider value={messageLabel}>
+          <Streamdown
+            mode={streaming ? "streaming" : "static"}
+            BlockComponent={MarkdownBlock}
+            rehypePlugins={rehypePlugins}
+            skipHtml
+            urlTransform={safeUrl}
+            components={headingLevels === "nested" ? nestedComponents : components}
+            linkSafety={linkSafety}
+            controls={false}
+          >
+            {visibleText}
+          </Streamdown>
+        </MessageLabel.Provider>
+      )}
+    />
   );
 }

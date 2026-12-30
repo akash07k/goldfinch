@@ -137,6 +137,7 @@ function CodeBlockCopyButton({
 
 function CopyableCodeBlock({
   value,
+  copyValue = value,
   size,
   wrap,
   lineNumbers,
@@ -145,6 +146,7 @@ function CopyableCodeBlock({
   landmark = true,
 }: {
   value: string;
+  copyValue?: string;
   size?: "default" | "sm";
   wrap?: boolean;
   lineNumbers?: boolean;
@@ -163,12 +165,12 @@ function CopyableCodeBlock({
         <CodeBlockHeader>
           <CodeBlockTitle>{title}</CodeBlockTitle>
           <CodeBlockActions>
-            <CodeBlockCopyButton value={value} aria-label={copyLabel} />
+            <CodeBlockCopyButton value={copyValue} aria-label={copyLabel} />
           </CodeBlockActions>
         </CodeBlockHeader>
       ) : (
         <CodeBlockActions>
-          <CodeBlockCopyButton value={value} aria-label={copyLabel} />
+          <CodeBlockCopyButton value={copyValue} aria-label={copyLabel} />
         </CodeBlockActions>
       )}
       <CodeBlockContent wrap={wrap} lineNumbers={lineNumbers}>
