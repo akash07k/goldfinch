@@ -243,6 +243,33 @@ it("includes visible extension messages while ignoring hidden ones", () => {
   ]);
 });
 
+it("shows a pre-persisted live extension once without merging identical entries", () => {
+  const custom = {
+    role: "custom",
+    customType: "notice",
+    display: true,
+    content: "Same",
+  };
+  const entries = [
+    { id: "earlier", entry: { ...custom, type: "custom_message" } },
+    { id: "live", entry: { ...custom, type: "custom_message" } },
+  ];
+  const messages = transcriptMessages({
+    sessionId: "session",
+    entries,
+    streaming: { id: "live", message: custom },
+  });
+  expect(messages[0]?.parts.map((part) => part.type === "text" && part.text)).toEqual([
+    "Same",
+    "Same",
+  ]);
+  expect(messages[0]?.segments?.map((segment) => segment.sourceId)).toEqual(["earlier", "live"]);
+  expect(messages[0]?.parts.map((part) => part.type === "text" && part.streaming)).toEqual([
+    false,
+    true,
+  ]);
+});
+
 it("keeps a failed attempt visible even when the provider gives no detail", () => {
   const messages = transcriptMessages({
     sessionId: "session",

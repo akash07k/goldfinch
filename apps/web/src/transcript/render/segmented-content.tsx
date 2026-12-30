@@ -16,12 +16,14 @@ function boundary(text: string, offset: number) {
 
 export function SegmentedContent({
   value,
+  copyValue = value,
   label,
   title,
   landmark = true,
   smallContent,
 }: {
   value: string;
+  copyValue?: string;
   label: string;
   title?: string;
   landmark?: boolean;
@@ -50,7 +52,7 @@ export function SegmentedContent({
             size="sm"
             wrap
             value={preview}
-            copyValue={value}
+            copyValue={copyValue}
             label={label}
             title={title}
             landmark={landmark}
@@ -83,7 +85,7 @@ export function SegmentedContent({
         size="sm"
         wrap
         value={value.slice(start, end)}
-        copyValue={value}
+        copyValue={copyValue}
         label={label}
         title={title}
         landmark={landmark}

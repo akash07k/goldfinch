@@ -125,8 +125,19 @@ export function transcriptMessages(state: TranscriptState): TranscriptMessage[] 
   const messages: TranscriptMessage[] = [];
   const calls = new Map<string, ToolPart>();
   const assistantSeen = new WeakSet<TranscriptMessage>();
+  const live = state.streaming;
+  const liveCustom =
+    live?.message &&
+    typeof live.message === "object" &&
+    "role" in live.message &&
+    live.message.role === "custom";
+  let liveIncluded = false;
   const items = state.entries.map(({ id, entry }) => {
     const value = object(entry);
+    if (live && liveCustom && value.type === "custom_message" && id === live.id) {
+      liveIncluded = true;
+      return { id, message: live.message, streaming: true };
+    }
     const message =
       value.type === "message"
         ? value.message
@@ -135,7 +146,7 @@ export function transcriptMessages(state: TranscriptState): TranscriptMessage[] 
           : undefined;
     return { id, message, streaming: false };
   });
-  if (state.streaming) items.push({ ...state.streaming, streaming: true });
+  if (live && !liveIncluded) items.push({ ...live, streaming: true });
 
   function assistant(id: string) {
     const last = messages.at(-1);

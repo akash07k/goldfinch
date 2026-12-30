@@ -42,6 +42,17 @@ type ToolPart = Extract<Part, { type: "tool" }>;
 type ShellPart = Extract<Part, { type: "shell" }>;
 type HeadingLevels = "nested" | "authored";
 
+function shellTruncationNotice(part: ShellPart) {
+  if (!part.truncated) return "";
+  return [
+    "Output truncated.",
+    part.fullOutputPath ? `Full output: ${part.fullOutputPath}` : "",
+    part.fullOutputError ? `Cannot save full output: ${part.fullOutputError}` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 function Shell({ part, context }: { part: ShellPart; context: string }) {
   const status = part.cancelled
     ? "Canceled"
@@ -62,14 +73,14 @@ function Shell({ part, context }: { part: ShellPart; context: string }) {
         value={part.command}
         label={`Shell command in ${context}`}
       />
-      {part.output && <SegmentedContent value={part.output} label={`Shell output in ${context}`} />}
-      {part.truncated && (
-        <p>
-          Output truncated.
-          {part.fullOutputPath ? ` Full output: ${part.fullOutputPath}` : ""}
-          {part.fullOutputError ? ` Cannot save full output: ${part.fullOutputError}` : ""}
-        </p>
+      {part.output && (
+        <SegmentedContent
+          value={part.output}
+          copyValue={[part.output, shellTruncationNotice(part)].filter(Boolean).join("\n")}
+          label={`${part.truncated ? "Truncated shell" : "Shell"} output in ${context}`}
+        />
       )}
+      {part.truncated && <p>{shellTruncationNotice(part)}</p>}
     </>
   );
 }
@@ -325,7 +336,8 @@ function ActivityRun({
 function copyText(message: TranscriptMessage) {
   return message.parts
     .map((part) => {
-      if (part.type === "shell") return [part.command, part.output].filter(Boolean).join("\n");
+      if (part.type === "shell")
+        return [part.command, part.output, shellTruncationNotice(part)].filter(Boolean).join("\n");
       if (part.type !== "tool") return part.text;
       return [
         part.name,
@@ -461,20 +473,25 @@ const TranscriptRow = memo(function TranscriptRow({
             .flatMap((part) => (part.type === "text" ? [part.text] : []))
             .filter(Boolean)
             .join("\n\n");
+          const hasOmissions = segment.parts.some((part) => part.type !== "text");
           return (
             <section key={segment.id} data-transcript-segment={segment.id}>
               <h3 tabIndex={-1} data-segment-heading={segment.id}>
                 {segment.extension ? "Extension" : "Assistant"} response {index + 1}
               </h3>
               {renderParts(indexed, true)}
+              {hasOmissions && (
+                <p>Reasoning and tool activity, including recorded questions, are not copied.</p>
+              )}
+              {!responseText.trim() && <p>No response text to copy.</p>}
               <Button
                 type="button"
                 variant="ghost"
-                aria-label={`Copy ${segment.extension ? "extension " : ""}response ${index + 1}, assistant message ${position}`}
+                aria-label={`Copy ${segment.extension ? "extension " : ""}response text ${index + 1}, assistant message ${position}${hasOmissions ? ", excludes reasoning and tool activity" : ""}`}
                 disabled={!responseText.trim()}
-                onClick={() => void copy(responseText, "Response")}
+                onClick={() => void copy(responseText, "Response text")}
               >
-                Copy response
+                Copy response text
               </Button>
             </section>
           );

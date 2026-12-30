@@ -45,7 +45,7 @@ it("renders and copies individual responses while retaining the whole assistant 
     ).toEqual(["Assistant response 1", "Assistant response 2"]);
     expect(container.querySelector("h4")?.textContent).toBe("First");
     const response = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Copy response 2, assistant message 1"]',
+      '[aria-label="Copy response text 2, assistant message 1"]',
     )!;
     await act(async () => response.click());
     expect(writeText).toHaveBeenLastCalledWith("Second");
@@ -81,9 +81,10 @@ it("does not copy an empty response over the clipboard", async () => {
   try {
     await act(async () => root.render(<Transcript messages={messages} />));
     const response = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Copy response 1, assistant message 1"]',
+      '[aria-label="Copy response text 1, assistant message 1, excludes reasoning and tool activity"]',
     )!;
     expect(response.getAttribute("aria-disabled")).toBe("true");
+    expect(container.textContent).toContain("No response text to copy.");
     response.click();
     expect(writeText).not.toHaveBeenCalled();
   } finally {
@@ -130,14 +131,14 @@ it("displays shell output, cancellation, and context exclusion accessibly", asyn
         ?.textContent,
     ).toContain("echo hello");
     expect(
-      container.querySelector('[aria-label="Shell output in shell message 1, part 1"]')
+      container.querySelector('[aria-label="Truncated shell output in shell message 1, part 1"]')
         ?.textContent,
     ).toContain("partial output");
     expect(container.querySelector('button[aria-label="Copy shell message 1"]')).not.toBeNull();
     const buttons = [...container.querySelectorAll('[data-slot="code-block-copy-button"]')];
     expect(buttons.map((item) => item.getAttribute("aria-label"))).toEqual([
       "Copy shell command in shell message 1, part 1",
-      "Copy shell output in shell message 1, part 1",
+      "Copy truncated shell output in shell message 1, part 1",
     ]);
     expect(buttons.every((item) => !item.hasAttribute("aria-description"))).toBe(true);
     expect([...container.querySelectorAll("pre")].map((item) => item.tabIndex)).toEqual([0, 0]);
@@ -219,6 +220,11 @@ it("segments large tool and shell output without changing their full copy text",
     if (!copy) throw new Error("Missing output copy control");
     await act(async () => copy.click());
     expect(writeText).toHaveBeenCalledWith(output);
+    const shellCopy = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Copy shell output in shell message 1, part 1"]',
+    )!;
+    await act(async () => shellCopy.click());
+    expect(writeText).toHaveBeenLastCalledWith(output);
   } finally {
     await act(async () => root.unmount());
     container.remove();

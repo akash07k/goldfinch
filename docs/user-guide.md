@@ -768,8 +768,9 @@ while editing text. The main shortcuts are:
 - Alt+A moves to the latest assistant response; Alt+U moves to the latest user message.
 - Alt+[ and Alt+] move between assistant responses, loading an adjacent page at
   the page boundary. If that page contains no responses, repeat the shortcut to
-  continue. Each response has a text-copy action, unavailable when it contains
-  no response text; the assistant message also has a whole-message copy action.
+  continue. **Copy response text** copies the response text without reasoning,
+  tool activity, or recorded questions, and is unavailable when there is no
+  response text. The assistant message also has a whole-message copy action.
 - Alt+Shift+C copies only the latest message's text.
 - In the transcript, Alt+Page Up and Alt+Page Down move between message pages.
 - Alt+/ answers pending questions, and Alt+Enter toggles and saves the editor's
@@ -1334,7 +1335,8 @@ in the latest assistant message, opening its activity group if needed.
 Very large message text, tool input or output, and shell output appear as plain
 text in segments. Use **Previous segment** and **Next segment** to read them.
 The content's Copy button copies the complete text, not just the visible
-segment; the saved history and model context are unchanged. If content grows
+segment; truncated shell output also includes its truncation notice when
+copied. The saved history and model context are unchanged. If content grows
 while being read, use **Show segments** to display the rest.
 
 ## Desktop window and tray
