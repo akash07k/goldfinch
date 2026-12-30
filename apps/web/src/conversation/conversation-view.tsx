@@ -291,6 +291,7 @@ export function ConversationView({
   const newSession = useNewSession({
     selection,
     sessionId: session?.sessionId,
+    isChat: session?.kind === "chat",
     canSwitch: Boolean(canSwitch),
     switchSession,
   });
@@ -374,7 +375,16 @@ export function ConversationView({
                 aria-keyshortcuts={canSwitch ? (hasDesktop() ? "Control+N" : "Alt+N") : undefined}
                 onClick={newSession.show}
               >
-                New session
+                New workspace session
+              </Toolbar.Button>
+            )}
+            {(selection || (selection === null && !loading && !error)) && (
+              <Toolbar.Button
+                render={<Button type="button" />}
+                disabled={!canSwitch}
+                onClick={() => void switchSession({ chat: true })}
+              >
+                New chat
               </Toolbar.Button>
             )}
           </>

@@ -30,11 +30,13 @@ type Choice = {
 export function useNewSession({
   selection,
   sessionId,
+  isChat,
   canSwitch,
   switchSession,
 }: {
   selection: ConversationSelection | null | undefined;
   sessionId: string | undefined;
+  isChat: boolean;
   canSwitch: boolean;
   switchSession: (target: OpenConversation) => Promise<boolean>;
 }) {
@@ -89,7 +91,7 @@ export function useNewSession({
     if (!canSwitch) return;
     setError("");
     setChoice({
-      cwd: selection?.cwd ?? "",
+      cwd: isChat ? "" : (selection?.cwd ?? ""),
       version: version.current,
       origin: selection ? sessionPathKey(selection.sessionFile) : undefined,
       sessionId,
@@ -165,7 +167,7 @@ export function useNewSession({
         showCloseButton={false}
       >
         <DialogHeader>
-          <DialogTitle>New session</DialogTitle>
+          <DialogTitle>New workspace session</DialogTitle>
           <DialogDescription>
             {isRemoteMode()
               ? "Enter an absolute working directory on the backend machine."

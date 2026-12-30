@@ -468,6 +468,7 @@ function SessionDeleteDialog({
               instead.
             </p>
             <p>{target?.sessionFile}</p>
+            <p>The working directory and its files are kept, including chat workspace files.</p>
             <p>
               Extension shutdown handlers can perform actions. Independently started extension work
               may remain invisible, continue after deletion, recreate the file or perform other

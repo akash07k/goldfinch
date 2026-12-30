@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createDraftRoot as createRoot, type DraftTestRoot } from "../../test-support/draft-root";
-import { afterEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { unavailable } from "../../test-support/unavailable";
 import {
   loadConversationSelection,
@@ -17,6 +17,7 @@ import { setRemoteController, setRemoteMode } from "../../platform/http";
 import { installQuitDraftBridge } from "../../platform/quit-draft";
 import { useNewSession } from "./new-session";
 import { renameSession } from "./session-discovery";
+import { loadQuestionRecovery } from "../../questions/question-recovery-api";
 
 vi.mock("../../conversation/conversation", () => ({
   loadConversationSelection: vi.fn(),
@@ -31,6 +32,10 @@ vi.mock("../../platform/platform", () => ({
 }));
 vi.mock("../../feedback/foreground-announcement", () => ({ announceForeground: vi.fn() }));
 vi.mock("../../feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
+vi.mock("../../questions/question-recovery-api", () => ({
+  loadQuestionRecovery: vi.fn(),
+  dismissQuestionRecovery: vi.fn(),
+}));
 vi.mock("./session-discovery", () => ({
   renameSession: vi.fn().mockResolvedValue({ ok: true }),
   saveSessionRoots: vi.fn(),
@@ -57,6 +62,10 @@ const session = {
 let root: DraftTestRoot | undefined;
 let container: HTMLDivElement | undefined;
 
+beforeEach(() => {
+  vi.mocked(loadQuestionRecovery).mockResolvedValue({ records: [], unreadable: 0 });
+});
+
 afterEach(async () => {
   await act(async () => root?.unmount());
   container?.remove();
@@ -68,7 +77,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-async function setup(withTree = false) {
+async function setup(withTree = false, chat = false) {
   vi.mocked(loadConversationSelection).mockResolvedValue(selection);
   vi.mocked(loadSessionVisits).mockResolvedValue([]);
   vi.mocked(openConversation).mockResolvedValue({ sessionId: "new" });
@@ -103,7 +112,13 @@ async function setup(withTree = false) {
       }
     : undefined;
   await act(async () =>
-    root?.render(<ConversationView session={session} connected discovery={discovery} />),
+    root?.render(
+      <ConversationView
+        session={chat ? { ...session, kind: "chat" } : session}
+        connected
+        discovery={discovery}
+      />,
+    ),
   );
   await vi.waitFor(() => expect(container?.querySelector("textarea")).not.toBeNull());
 }
@@ -124,10 +139,29 @@ it("groups the existing session actions and search in the toolbar", async () => 
     '[role="toolbar"][aria-label="Session actions"]',
   );
   expect([...toolbar!.querySelectorAll("button")].map((item) => item.textContent)).toEqual([
-    "New session",
+    "New workspace session",
+    "New chat",
     "Search",
     "Show session paths",
   ]);
+});
+
+it("starts a chat without opening a folder picker", async () => {
+  await setup();
+  const editor = container?.querySelector("textarea");
+  if (!editor) throw new Error("Missing composer");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+      editor,
+      "Keep this draft",
+    );
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  vi.mocked(loadConversationSelection).mockResolvedValue(next);
+  await click("New chat");
+  expect(openConversation).toHaveBeenCalledWith({ chat: true });
+  expect(chooseWorkingDirectory).not.toHaveBeenCalled();
+  expect(root?.store.load(selection.sessionFile)?.draft).toBe("Keep this draft");
 });
 
 it("allows browsing without creating until Start and preserves the existing text", async () => {
@@ -136,7 +170,7 @@ it("allows browsing without creating until Start and preserves the existing text
     { path: "C:\\first\\note.txt", size: 12, sizeError: null },
   ]);
   await click("Attach files");
-  await click("New session");
+  await click("New workspace session");
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain(selection.cwd);
   vi.mocked(chooseWorkingDirectory).mockResolvedValueOnce(null).mockResolvedValueOnce(next.cwd);
   await click("Browse...");
@@ -151,6 +185,22 @@ it("allows browsing without creating until Start and preserves the existing text
   await click("Open unsent draft");
   expect(container?.querySelector("textarea")?.value).toBe(selection.draft);
   expect(container?.textContent).toContain("note.txt");
+});
+
+it("requires choosing a workspace when starting from a chat", async () => {
+  await setup(false, true);
+  await click("New workspace session");
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+    "No working directory selected.",
+  );
+  expect(document.activeElement).toBe(button("Browse..."));
+  expect(unavailable(button("Start"))).toBe(true);
+  vi.mocked(chooseWorkingDirectory).mockResolvedValue(next.cwd);
+  await click("Browse...");
+  expect(unavailable(button("Start"))).toBe(false);
+  vi.mocked(loadConversationSelection).mockResolvedValue(next);
+  await click("Start");
+  expect(openConversation).toHaveBeenCalledWith({ cwd: next.cwd });
 });
 
 it("starts a named session in the current directory without the chooser", async () => {
@@ -240,7 +290,7 @@ it("opens a new session using a directory entered for the remote backend", async
   setRemoteMode(true);
   setRemoteController("controller");
   await setup();
-  await click("New session");
+  await click("New workspace session");
   const input = document.querySelector<HTMLInputElement>("#backend-working-directory");
   expect(input).not.toBeNull();
   expect(document.activeElement).toBe(input);
@@ -258,6 +308,24 @@ it("opens a new session using a directory entered for the remote backend", async
   expect(chooseWorkingDirectory).not.toHaveBeenCalled();
 });
 
+it("starts with an empty backend directory when opening a workspace from a chat", async () => {
+  setRemoteMode(true);
+  setRemoteController("controller");
+  await setup(false, true);
+  await click("New workspace session");
+  const input = document.querySelector<HTMLInputElement>("#backend-working-directory")!;
+  expect(input.value).toBe("");
+  expect(document.activeElement).toBe(input);
+  expect(unavailable(button("Start"))).toBe(true);
+  await act(async () => {
+    Reflect.set(HTMLInputElement.prototype, "value", "/srv/project", input);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  vi.mocked(loadConversationSelection).mockResolvedValue(next);
+  await click("Start");
+  expect(openConversation).toHaveBeenCalledWith({ cwd: "/srv/project" });
+});
+
 it("allows entering a remote backend directory for the first session", async () => {
   setRemoteMode(true);
   const switchSession = vi.fn().mockResolvedValue(true);
@@ -265,6 +333,7 @@ it("allows entering a remote backend directory for the first session", async () 
     const newSession = useNewSession({
       selection: undefined,
       sessionId: undefined,
+      isChat: false,
       canSwitch: true,
       switchSession,
     });
@@ -338,9 +407,9 @@ it("opens the directory choice for a first local session with Alt+N", async () =
 it("cancels the dialog and reports a picker error without changing the session", async () => {
   const record = vi.spyOn(notifications, "recordFrontendNotification").mockImplementation(() => {});
   await setup();
-  const trigger = button("New session");
+  const trigger = button("New workspace session");
   trigger.focus();
-  await click("New session");
+  await click("New workspace session");
   vi.mocked(chooseWorkingDirectory).mockRejectedValueOnce(new Error("Picker unavailable"));
   await click("Browse...");
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Picker unavailable");
@@ -372,7 +441,7 @@ it.each(["selected", "canceled", "failed"] as const)(
       }),
     );
     await setup();
-    await click("New session");
+    await click("New workspace session");
     const browse = button("Browse...");
     browse.focus();
     await click("Browse...");
@@ -403,9 +472,9 @@ it("does not restore focus to a dialog canceled while its picker is pending", as
     new Promise((resolve) => (finish = resolve)),
   );
   await setup();
-  const trigger = button("New session");
+  const trigger = button("New workspace session");
   trigger.focus();
-  await click("New session");
+  await click("New workspace session");
   await click("Browse...");
   await click("Cancel");
   await act(async () => finish(next.cwd));
@@ -419,7 +488,7 @@ it("does not move focus changed while the folder picker is pending", async () =>
     new Promise((resolve) => (finish = resolve)),
   );
   await setup();
-  await click("New session");
+  await click("New workspace session");
   await click("Browse...");
   const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
   if (!dialog) throw new Error("Missing new-session dialog");
@@ -435,7 +504,7 @@ it("keeps dialog focus after the picker returns during a disconnection", async (
     new Promise((resolve) => (finish = resolve)),
   );
   await setup();
-  await click("New session");
+  await click("New workspace session");
   await click("Browse...");
   await act(async () => root?.render(<ConversationView session={session} connected={false} />));
   document.body.tabIndex = -1;
@@ -450,7 +519,7 @@ it("keeps dialog focus after the picker returns during a disconnection", async (
 it("focuses the new editor after the dialog creates a session", async () => {
   await setup();
   vi.mocked(loadConversationSelection).mockResolvedValue(next);
-  await click("New session");
+  await click("New workspace session");
   await click("Start");
   await act(async () =>
     root?.render(
@@ -466,7 +535,7 @@ it("focuses the new editor after the dialog creates a session", async () => {
 it("reports creation failure and leaves the original draft available", async () => {
   await setup();
   vi.mocked(openConversation).mockRejectedValueOnce(new Error("Directory unavailable"));
-  await click("New session");
+  await click("New workspace session");
   await click("Start");
   expect(container?.textContent).toContain("Directory unavailable");
   expect(container?.querySelector("textarea")?.value).toBe(selection.draft);
@@ -475,7 +544,7 @@ it("reports creation failure and leaves the original draft available", async () 
 it("opens a directory choice before browsing or creating a session", async () => {
   await setup();
   vi.mocked(chooseWorkingDirectory).mockResolvedValueOnce(null).mockResolvedValueOnce(next.cwd);
-  await click("New session");
+  await click("New workspace session");
   expect(chooseWorkingDirectory).not.toHaveBeenCalled();
   await click("Browse...");
   expect(openConversation).not.toHaveBeenCalled();
@@ -508,7 +577,7 @@ it("ignores a picker result after another session switch begins", async () => {
   vi.mocked(chooseWorkingDirectory).mockReturnValueOnce(
     new Promise((resolve) => (finish = resolve)),
   );
-  await click("New session");
+  await click("New workspace session");
   await click("Browse...");
   await act(async () =>
     root?.render(<ConversationView session={{ ...session, sessionId: "other" }} connected />),
@@ -526,7 +595,7 @@ it("ignores a pending picker even if Quit is subsequently canceled", async () =>
   );
   const dispose = installQuitDraftBridge(vi.fn().mockResolvedValue(undefined));
   try {
-    await click("New session");
+    await click("New workspace session");
     await click("Browse...");
     await act(async () =>
       window.dispatchEvent(new CustomEvent("goldfinch:prepare-quit", { detail: "quit" })),
@@ -546,7 +615,7 @@ it("does not start a dialog choice captured before a canceled Quit", async () =>
   await setup();
   const dispose = installQuitDraftBridge(vi.fn().mockResolvedValue(undefined));
   try {
-    await click("New session");
+    await click("New workspace session");
     await act(async () =>
       window.dispatchEvent(new CustomEvent("goldfinch:prepare-quit", { detail: "quit" })),
     );
@@ -573,7 +642,7 @@ it("does not create a session when flushing the originating draft fails", async 
     Reflect.set(HTMLTextAreaElement.prototype, "value", "new unsent text", editor);
     editor.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await click("New session");
+  await click("New workspace session");
   await click("Start");
   expect(openConversation).not.toHaveBeenCalled();
   expect(editor.value).toBe("new unsent text");

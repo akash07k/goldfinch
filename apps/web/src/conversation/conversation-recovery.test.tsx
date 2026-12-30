@@ -184,7 +184,7 @@ it("flushes the current draft before opening a remembered draft and focuses the 
 it("allows switching during work and saves the draft before creating a session", async () => {
   const { editor } = await setup();
   const create = [...container!.querySelectorAll("button")].find(
-    (item) => item.textContent === "New session",
+    (item) => item.textContent === "New workspace session",
   );
   if (!create) throw new Error("Missing new session control");
   await act(async () =>
@@ -350,7 +350,7 @@ it("preserves newer edits when returning before the original send is admitted", 
   vi.mocked(openConversation).mockResolvedValue({ sessionId: "saved" });
   vi.mocked(loadConversationSelection).mockResolvedValue(saved);
   const create = [...container!.querySelectorAll("button")].find(
-    (item) => item.textContent === "New session",
+    (item) => item.textContent === "New workspace session",
   );
   if (!create) throw new Error("Missing session control");
   await act(async () => create.click());

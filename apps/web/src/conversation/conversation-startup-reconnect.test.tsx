@@ -83,7 +83,7 @@ it("waits for the first remote controller before restoring", async () => {
     setRemoteController("first");
     await act(async () => root.render(<ConversationView session={null} connected />));
     await vi.waitFor(() => expect(loadConversationSelection).toHaveBeenCalledOnce());
-    expect(container.textContent).toContain("New session");
+    expect(container.textContent).toContain("New workspace session");
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -201,7 +201,7 @@ it("does not reopen an unsent session while its hidden draft has a failed save",
     vi.mocked(openConversation).mockResolvedValueOnce({ sessionId: "saved" });
     vi.mocked(loadConversationSelection).mockResolvedValueOnce(saved);
     const create = [...container.querySelectorAll("button")].find(
-      (item) => item.textContent === "New session",
+      (item) => item.textContent === "New workspace session",
     );
     if (!create) throw new Error("Missing session control");
     await act(async () => create.click());

@@ -14,6 +14,7 @@ import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
 import { chooseWorkingDirectory } from "../platform/platform";
 import { installQuitDraftBridge } from "../platform/quit-draft";
+import { loadQuestionRecovery } from "../questions/question-recovery-api";
 vi.mock("../../../desktop/src-tauri/bootstrap/local-editor-quit.js", () => ({
   finishLocalEditorQuit: vi.fn().mockResolvedValue(undefined),
 }));
@@ -31,6 +32,10 @@ vi.mock("../feedback/foreground-announcement", () => ({
   isForeground: () => true,
 }));
 vi.mock("../feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
+vi.mock("../questions/question-recovery-api", () => ({
+  loadQuestionRecovery: vi.fn(),
+  dismissQuestionRecovery: vi.fn(),
+}));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 let root: DraftTestRoot | undefined;
@@ -44,6 +49,7 @@ const selection = {
 
 beforeEach(() => {
   vi.mocked(loadSessionVisits).mockResolvedValue([]);
+  vi.mocked(loadQuestionRecovery).mockResolvedValue({ records: [], unreadable: 0 });
 });
 
 async function render() {
@@ -133,7 +139,7 @@ it("opens the folder chosen on first use and reports an opening failure", async 
   vi.mocked(chooseWorkingDirectory).mockResolvedValue(selection.cwd);
   vi.mocked(openConversation).mockResolvedValue({ sessionId: "session" });
   await render();
-  await vi.waitFor(() => expect(document.body.textContent).toContain("New session"));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("New workspace session"));
   const button = document.querySelector<HTMLButtonElement>("#new-session");
   if (!button) throw new Error("Folder chooser not found");
   expect(button.closest('[role="toolbar"]')?.getAttribute("aria-label")).toBe("Session actions");
@@ -557,7 +563,7 @@ it("honors the configured shortcut, IME and busy-send behavior", async () => {
   ).toBe("Control+Enter");
   expect(
     [...document.querySelectorAll("button")]
-      .find((item) => item.textContent === "New session")
+      .find((item) => item.textContent === "New workspace session")
       ?.getAttribute("aria-keyshortcuts"),
   ).toBe("Alt+N");
   expect((await press(editor, {})).defaultPrevented).toBe(false);

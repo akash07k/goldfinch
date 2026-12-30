@@ -108,7 +108,7 @@ it("keeps background attachments registered for Quit when selection is cleared",
     await vi.waitFor(() => expect(container.textContent).toContain("Attach files"));
     await act(async () => button("Attach files").click());
     await vi.waitFor(() => expect(container.textContent).toContain("one.txt"));
-    await act(async () => button("New session").click());
+    await act(async () => button("New workspace session").click());
     await act(async () => button("Start").click());
     await vi.waitFor(() => expect(container.textContent).toContain("Cannot switch"));
     drafts.saveSelection(null);

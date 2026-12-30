@@ -270,6 +270,11 @@ export const SessionList = memo(function SessionList({
               <DirectoryTreeItem
                 key={directory.cwd}
                 cwd={directory.cwd}
+                label={
+                  directory.kind === "chat"
+                    ? `Chat: ${directory.sessions[0]?.name || directory.sessions[0]?.firstMessage || "Untitled"}`
+                    : undefined
+                }
                 pinned={directoryRow.pinned}
                 canManage={directoryRow.canManage}
                 pinSaving={pinSaving}

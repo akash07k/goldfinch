@@ -61,7 +61,7 @@ it("keeps focus in a foreground trust request when session switching finishes", 
     await act(async () => render(initial));
     await vi.waitFor(() => expect(container.querySelector("textarea")).not.toBeNull());
     const newSession = [...container.querySelectorAll("button")].find(
-      (item) => item.textContent === "New session",
+      (item) => item.textContent === "New workspace session",
     );
     if (!newSession) throw new Error("Missing New session button");
     await act(async () => newSession.click());

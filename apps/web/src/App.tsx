@@ -154,7 +154,7 @@ function App() {
   const label =
     discovered?.name ||
     (discovered?.messageCount ? discovered.firstMessage : firstMessage) ||
-    "New session";
+    (session?.kind === "chat" ? "New chat" : "New session");
   const title = session
     ? `${label}${session.extensionUI?.title ? ` — ${session.extensionUI.title}` : ""} — Goldfinch`
     : "Goldfinch";

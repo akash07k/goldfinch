@@ -89,7 +89,7 @@ it("lets the frontend start another conversation without discarding a missing se
     expect(root.store.loadSelection()).toBeNull();
     expect(openConversation).toHaveBeenCalledTimes(1);
     expect(container.textContent).not.toContain("Session history is missing");
-    expect(unavailable(button("New session"))).toBe(false);
+    expect(unavailable(button("New workspace session"))).toBe(false);
   } finally {
     await act(async () => root.unmount());
     container.remove();

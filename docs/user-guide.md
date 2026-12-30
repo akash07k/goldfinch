@@ -660,12 +660,24 @@ decisions, stop Goldfinch and Pi CLI, back up the trust file named in the
 error, and reconcile the entries for that directory to the intended decision
 without changing unrelated entries. Reopen the applications afterward.
 
-New session and Ctrl+N (Alt+N in a browser) open a working-directory choice,
+**New workspace session** and Ctrl+N (Alt+N in a browser) open a working-directory choice,
 prefilled with the current directory when available. Browse for a local folder
 or enter a path on the selected remote backend, then choose Start. A
 directory's session-tree menu also offers New session here. These actions
 create a separate session and do not change the existing session's working
 directory.
+
+**New chat** starts without choosing a folder. Each chat uses its own
+Goldfinch-managed scratch working directory on the backend. Pi's tools, shell,
+global settings, skills, and configured extensions remain available; the
+scratch directory is not a sandbox. Normal Pi resource discovery applies,
+including instruction files in ancestor directories. Chats use a general-purpose
+default system prompt unless a custom Pi prompt is configured. Chats with saved
+history appear in Sessions; an untouched chat may not have a history file.
+If a saved chat's scratch directory is missing, restore it before reopening the
+chat. A fresh chat has its own directory, while clones and forks share the
+source chat's files. Deleting a session does not delete its working directory
+or scratch files.
 
 ### The session tree
 
