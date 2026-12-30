@@ -627,7 +627,9 @@ frontend can select another session or observe the same conversation. See the
 The **Sessions** region contains the session actions and visible tree. The
 separate **Conversation** region contains the selected session's transcript
 and message editor. Other sessions can continue working in the background.
-The main menu bar remains available with Alt+F9 or Alt+;.
+The application navigation list contains Notifications, Menu, and Sessions.
+Expand Menu to access the main menu bar. Alt+F9 focuses the Menu button, and
+Alt+; focuses the active conversation tab.
 
 ### New sessions and workspace trust
 
@@ -681,12 +683,14 @@ or scratch files.
 
 ### The session tree
 
-The Sessions region starts collapsed. Select **Expand sessions** to show the
-tree and its actions; collapsing it retains the current search and tree state.
+The Sessions region starts collapsed. Select **Sessions** to show or hide the
+tree; collapsing it retains the current search and tree state.
 The Sessions tree groups discovered Pi sessions by working directory.
 Use arrow keys to browse and Enter to open a session. Search filters the
-tree by directory, session name, first message, or path immediately and
-announces the result after 500 milliseconds without typing. Goldfinch checks
+tree by directory, session name, first-message preview, or path immediately and
+announces the result after 500 milliseconds without typing. First-message
+previews are limited to 32 KiB of serialized text; search does not include
+text beyond that preview. Goldfinch checks
 the default and environment-selected Pi stores and project settings for known
 working directories. In Settings, under **Session storage**, choose additional
 folders or enter absolute paths, one per line, then select Save session
@@ -718,9 +722,11 @@ or unavailable parent leaves its matching children at the top level.
 New chats and workspace sessions open in a new in-app tab. Opening a session from the tree replaces
 the current tab, unless that session is already open. Use **Open in new tab**
 in its context menu to keep the current tab. In the tab list, arrow keys move
-focus; Enter or Space selects the focused tab. Use **Close tab** for the active
-tab, or Delete on a focused tab. Closing a tab does not delete the session,
-stop its work, or discard its draft. Closing the active tab focuses its neighbor.
+focus; Enter or Space selects the focused tab. Use **Close current tab** in the
+Session menu, or press Delete on a focused tab. A tab's context menu also offers
+**Close tab**; open it with Shift+F10, the Applications key, or right-click.
+Closing a tab does not delete the session, stop its work, or discard its draft.
+Closing the active tab focuses its neighbor.
 
 Tabs are not restored across reloads, restarts, or backend changes. Goldfinch
 may restore the selected conversation as one fresh tab. A temporary disconnect
@@ -735,8 +741,9 @@ while editing text. The main shortcuts are:
 - Ctrl+, opens Settings; Ctrl+K expands Sessions and focuses its search field.
 - Alt+' expands the session tree and switches between it and the last focused
   conversation control or message heading.
-- Alt+F9 or Alt+; moves to the main menu bar. Use the arrow keys to navigate
-  menus, and the letters shown in parentheses to activate menu items.
+- Alt+F9 moves to the Menu button. Expand it, then use the arrow keys to
+  navigate the menu bar and the letters shown in parentheses to activate items.
+- Alt+; focuses the active conversation tab.
 - Ctrl+1 through Ctrl+0 select the first ten conversation tabs. Browsers may
   intercept these shortcuts for browser tabs or zoom.
 - Ctrl+Shift+1 through Ctrl+Shift+0 open individually pinned sessions.
@@ -758,8 +765,12 @@ while editing text. The main shortcuts are:
 - Ctrl+U attaches files; Alt+Shift+Up or `/tree` opens session history.
 - Alt+Up in the editor selects the latest user message on the current branch;
   see [Editing the latest message](#editing-the-latest-message).
-- Alt+A and Alt+U move to the latest assistant or user message heading;
-  Alt+Shift+C copies only the latest message's text.
+- Alt+A moves to the latest assistant response; Alt+U moves to the latest user message.
+- Alt+[ and Alt+] move between assistant responses, loading an adjacent page at
+  the page boundary. If that page contains no responses, repeat the shortcut to
+  continue. Each response has a text-copy action, unavailable when it contains
+  no response text; the assistant message also has a whole-message copy action.
+- Alt+Shift+C copies only the latest message's text.
 - In the transcript, Alt+Page Up and Alt+Page Down move between message pages.
 - Alt+/ answers pending questions, and Alt+Enter toggles and saves the editor's
   send-key mode.
@@ -819,6 +830,12 @@ count, 50 messages load at a time, headings sit below the message heading, and
 the double-press interval is 500 milliseconds.
 
 ### Announcements
+
+Use Tools to mute sounds or automatic progress speech for the current run.
+Alt+Shift+M toggles sound mute, and Alt+Ctrl+M toggles progress speech mute.
+Settings under Speech and sound set the defaults. When muted, a sound or
+screen-reader announcement already in progress may finish; explicit status
+requests remain available.
 
 While a response is active, Goldfinch announces its status periodically, using
 varied progress messages. When it has seen the response start, one message per
@@ -1299,9 +1316,10 @@ The transcript shows a page of messages at a time. Use **Older messages** and
 live output. A page stays in place when new output arrives. Browser Find and
 heading navigation cover the displayed page only.
 
-In the transcript, consecutive reasoning and tool entries are grouped under
-**Activity** when there are two or more. Response text and recorded questions
-separate groups; a single entry remains on its own. Groups start collapsed and
+In the transcript, consecutive reasoning and tool entries within a response
+are grouped under **Activity** when there are two or more. Response boundaries,
+response text, and recorded questions separate groups; a single entry remains
+on its own. Groups start collapsed and
 show whether tools are running or have failed. Open a group to access its
 individual entries. If another entry arrives while a single entry is open or
 focused, the new group stays open.
@@ -1467,20 +1485,38 @@ portable marker, the runtime uses the local app-data directory for
 Each run that starts the local backend has a directory under `logs` with
 `native.log` and, once backend logging starts, `backend.log`. A desktop run in
 Remote mode writes no local log. The application retains the current owned run
-and up to nine previous owned runs. Use the Open logs control to find the
-directory.
-Settings, under **Logging and files**, has **Enable debug logging**, **Open
-logs**, and **Open settings file**. Manual edits to settings take effect after a full Quit and
-relaunch, not a tray hide. An externally changed settings file is reported
-on save rather than silently overwritten.
+and up to nine verified previous owned runs. Runs whose manifests cannot be
+verified are preserved separately and reported; they can increase the total.
+A run's `run.json` describes its start time, runtime, package versions, and data
+directory. Use the Open logs control to find the directory.
+Settings, under **Logging and files**, has controls for logging, **Open
+logs**, and **Open settings file**. Manual edits to settings take effect after
+a full Quit and relaunch, not a tray hide. An externally changed settings file
+is reported on save rather than silently overwritten.
 
 Backend diagnostic entries use fixed failure categories and agent or extension
 outcomes; debug logging also records selected lifecycle and queue transitions.
 Frontend failures include a fixed exception category and, when available, an
 app-source or bundle category, raw error message, stack, source, and location.
+Packaged desktop builds can also report the original source location for a
+bundle error, using a mapping that does not contain source code.
 Error details may themselves contain private text, filesystem paths, URLs, or
 credentials; entries are subject to log size limits. Inspect logs before sharing
 them; Goldfinch does not transmit logs automatically.
+
+**Log full conversation event payloads** is a separate opt-in that requires
+debug logging. It records published conversation events in a separate
+`payload.log`, which can contain conversation text, tool input and output,
+error details, credentials, and paths. It does not record every provider
+request or response. The log rotates and discards older entries. Disabling
+debug logging also disables payload logging; existing logs remain until
+removed or rotated out. Review logs before sharing them.
+
+Help > **App Info** (Alt+I) displays application and runtime information.
+Its **Copy diagnostics** action copies the displayed report; review it before
+sharing. **Open logs** opens the local log directory when available.
+The Git revision identifies the source commit when available; it does not
+indicate whether the source tree had uncommitted changes.
 
 Startup errors offer relevant recovery actions, including Retry and Quit.
 If the interface fails to draw later, Goldfinch shows a message with a
