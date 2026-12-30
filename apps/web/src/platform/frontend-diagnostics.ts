@@ -43,6 +43,28 @@ function locationOf(filename: string): Location {
   return "unknown";
 }
 
+function bundleFrame(stack: string): { source: string; line: number; column: number } | undefined {
+  for (const frame of stack.split("\n")) {
+    const match = frame.match(/((?:https?:\/\/|tauri:\/\/)[^\s()]+):(\d+):(\d+)\)?$/);
+    if (!match) continue;
+    const [, source, rawLine, rawColumn] = match;
+    const line = Number(rawLine);
+    const column = Number(rawColumn);
+    if (
+      locationOf(source) === "app-bundle" &&
+      Number.isSafeInteger(line) &&
+      line > 0 &&
+      line <= 0xffffffff &&
+      Number.isSafeInteger(column) &&
+      column > 0 &&
+      column <= 0xffffffff
+    ) {
+      return { source, line, column };
+    }
+  }
+  return undefined;
+}
+
 export function installFrontendDiagnostics() {
   function report(
     kind: "uncaught-error" | "unhandled-rejection",
@@ -52,6 +74,14 @@ export function installFrontendDiagnostics() {
     column = 0,
     eventMessage = "",
   ) {
+    if (kind === "unhandled-rejection" && error instanceof Error && error.stack) {
+      const frame = bundleFrame(error.stack);
+      if (frame) {
+        filename = frame.source;
+        line = frame.line;
+        column = frame.column;
+      }
+    }
     const location = locationOf(filename);
     const diagnostic: FrontendDiagnostic = { classification: classify(error), location };
     const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
