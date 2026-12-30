@@ -38,6 +38,7 @@ pub type SpeechResult = Result<SpeechDelivery, String>;
 enum Request {
     Speak {
         text: String,
+        should_speak: Box<dyn FnOnce() -> bool + Send>,
         reply: Box<dyn FnOnce(SpeechResult) + Send>,
     },
     Stop,
@@ -134,9 +135,19 @@ impl SpeechWorker {
         text: String,
         report: impl FnOnce(SpeechResult) + Send + 'static,
     ) -> io::Result<()> {
+        self.speak_if_with_report(text, || true, report)
+    }
+
+    pub(crate) fn speak_if_with_report(
+        &self,
+        text: String,
+        should_speak: impl FnOnce() -> bool + Send + 'static,
+        report: impl FnOnce(SpeechResult) + Send + 'static,
+    ) -> io::Result<()> {
         self.sender
             .send(Request::Speak {
                 text,
+                should_speak: Box::new(should_speak),
                 reply: Box::new(report),
             })
             .map_err(|_| io::Error::other("Native speech worker is unavailable"))
@@ -174,8 +185,14 @@ impl Drop for SpeechWorker {
 fn run(receiver: Receiver<Request>, mut deliver: impl FnMut(&str) -> SpeechResult) {
     for request in receiver {
         match request {
-            Request::Speak { text, reply } => {
-                reply(deliver(&text));
+            Request::Speak {
+                text,
+                should_speak,
+                reply,
+            } => {
+                if should_speak() {
+                    reply(deliver(&text));
+                }
             }
             Request::Stop => break,
         }
@@ -354,6 +371,7 @@ mod tests {
             sender
                 .send(Request::Speak {
                     text: text.into(),
+                    should_speak: Box::new(|| true),
                     reply: Box::new(move |outcome| {
                         let _ = reply.send(outcome);
                     }),

@@ -138,7 +138,11 @@ impl SoundCue {
 type Report = Box<dyn FnOnce(Result<(), String>) + Send>;
 
 enum Request {
-    Play { wave: Arc<[u8]>, report: Report },
+    Play {
+        wave: Arc<[u8]>,
+        should_play: Box<dyn FnOnce() -> bool + Send>,
+        report: Report,
+    },
     Stop,
 }
 
@@ -185,9 +189,19 @@ impl SoundWorker {
         wave: Arc<[u8]>,
         report: impl FnOnce(Result<(), String>) + Send + 'static,
     ) {
+        self.play_if_with_report(wave, || true, report);
+    }
+
+    pub(crate) fn play_if_with_report(
+        &self,
+        wave: Arc<[u8]>,
+        should_play: impl FnOnce() -> bool + Send + 'static,
+        report: impl FnOnce(Result<(), String>) + Send + 'static,
+    ) {
         if let Err(mpsc::SendError(Request::Play { report, .. })) =
             self.sender.send(Request::Play {
                 wave,
+                should_play: Box::new(should_play),
                 report: Box::new(report),
             })
         {
@@ -227,7 +241,17 @@ impl Drop for SoundWorker {
 fn run(receiver: Receiver<Request>, mut deliver: impl FnMut(&[u8]) -> Result<(), String>) {
     for request in receiver {
         match request {
-            Request::Play { wave, report } => report(deliver(&wave)),
+            Request::Play {
+                wave,
+                should_play,
+                report,
+            } => {
+                if should_play() {
+                    report(deliver(&wave));
+                } else {
+                    report(Ok(()));
+                }
+            }
             Request::Stop => break,
         }
     }
@@ -333,6 +357,7 @@ mod tests {
             sender
                 .send(Request::Play {
                     wave: Arc::from([value]),
+                    should_play: Box::new(|| true),
                     report: Box::new(move |result| results.send((value, result)).unwrap()),
                 })
                 .unwrap();

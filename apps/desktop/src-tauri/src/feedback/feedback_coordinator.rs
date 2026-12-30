@@ -103,6 +103,7 @@ pub struct Delivery {
     /// Feedback to deliver.
     pub feedback: ConversationFeedback,
     pub(crate) session_generation: Option<u64>,
+    pub(crate) progress_speech_epoch: u64,
 }
 
 /// One labeled field in a structured announcement.
@@ -340,6 +341,24 @@ impl FeedbackCoordinator {
         self.acknowledge(id, (delivered, shortened).into())
     }
 
+    pub(crate) fn suppress_progress_frontend(&mut self, frontend: u64, id: u64) -> io::Result<()> {
+        self.require_frontend(frontend)?;
+        if !matches!(
+            self.pending.get(&id),
+            Some(Pending::Claimed(delivery)) if delivery.feedback.kind == FeedbackKind::Thinking
+        ) {
+            return Err(invalid_transition());
+        }
+        self.pending.remove(&id);
+        Ok(())
+    }
+
+    pub(crate) fn discard_offered_progress(&mut self) {
+        self.pending.retain(|_, pending| {
+            !matches!(pending, Pending::Offered(delivery) if delivery.feedback.kind == FeedbackKind::Thinking)
+        });
+    }
+
     fn require_frontend(&self, frontend: u64) -> io::Result<()> {
         if self.frontend == Some(frontend) {
             Ok(())
@@ -399,6 +418,7 @@ impl FeedbackCoordinator {
             id: self.next_sequence()?,
             feedback,
             session_generation,
+            progress_speech_epoch: 0,
         };
         if delivery.feedback.speech {
             self.latest = Some(Announcement {
