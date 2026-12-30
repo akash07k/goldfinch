@@ -44,6 +44,7 @@ pub fn plugin() -> TauriPlugin<tauri::Wry> {
             connection_frontend::prepare_local_backend,
             connection_frontend::select_connection,
             frontend_updates::desktop_version,
+            frontend_updates::desktop_info,
             frontend_updates::check_updates,
             frontend_updates::download_update,
             frontend_updates::install_update,
@@ -62,13 +63,16 @@ pub fn plugin() -> TauriPlugin<tauri::Wry> {
             feedback_frontend::feedback_connection_active,
             feedback_frontend::feedback_disconnect,
             feedback_frontend::feedback_claim,
+            feedback_frontend::feedback_suppress_progress,
             feedback_frontend::feedback_acknowledge,
             feedback_frontend::feedback_remember_ordered,
             feedback_frontend::feedback_latest,
             feedback_frontend::feedback_repeat_reply,
             feedback_frontend_sequence::feedback_share_sequence,
             feedback_frontend::feedback_provider_presented,
-            feedback_frontend::feedback_typing
+            feedback_frontend::feedback_typing,
+            feedback_frontend::feedback_sound_muted,
+            feedback_frontend::feedback_progress_speech_muted
         ])
         .build()
 }
@@ -454,12 +458,22 @@ fn action(
         } else {
             "unhandled rejection"
         };
-        frontend_diagnostics::report(kind, diagnostic)?;
+        let map_path = match window.app_handle().path().resource_dir() {
+            Ok(directory) => Some(directory.join("app").join("diagnostics-map.json")),
+            Err(error) => {
+                log::warn!("Cannot locate frontend diagnostics map: {error}");
+                None
+            }
+        };
+        frontend_diagnostics::report(kind, diagnostic, map_path.as_deref())?;
         return Ok(None);
     }
     authorize_frontend(&snapshot, &window, scope.allows())?;
     match action {
-        "probe" => Ok(None),
+        "probe" => {
+            bootstrap.record_frontend_ready();
+            Ok(None)
+        }
         "status" => Ok(Some(snapshot.warnings)),
         "open-logs" => open_path(snapshot.logs_path, "logs").map(|()| None),
         "open-settings" => open_path(snapshot.settings_path, "settings file").map(|()| None),

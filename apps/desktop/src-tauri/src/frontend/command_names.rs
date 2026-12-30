@@ -4,6 +4,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "prepare_local_backend",
     "select_connection",
     "desktop_version",
+    "desktop_info",
     "check_updates",
     "download_update",
     "install_update",
@@ -22,6 +23,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "feedback_connection_active",
     "feedback_disconnect",
     "feedback_claim",
+    "feedback_suppress_progress",
     "feedback_acknowledge",
     "feedback_remember_ordered",
     "feedback_share_sequence",
@@ -29,4 +31,6 @@ pub(crate) const COMMANDS: &[&str] = &[
     "feedback_repeat_reply",
     "feedback_provider_presented",
     "feedback_typing",
+    "feedback_sound_muted",
+    "feedback_progress_speech_muted",
 ];

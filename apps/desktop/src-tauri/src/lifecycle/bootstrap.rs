@@ -183,6 +183,23 @@ impl Bootstrap {
         Arc::clone(&self.runtime)
     }
 
+    pub(crate) fn runtime_info(
+        &self,
+        resolve_package: impl FnOnce() -> Result<crate::payload::PackageInfo, String>,
+    ) -> Result<Option<Result<crate::payload::PackageInfo, String>>, String> {
+        self.runtime.runtime_info(resolve_package)
+    }
+
+    pub(crate) fn record_frontend_ready(&self) {
+        if let Err(error) = self.runtime.record_frontend_ready()
+            && let Err(report) = self.runtime.report_diagnostics_failure(format!(
+                "Cannot record WebView startup diagnostics: {error}"
+            ))
+        {
+            log::warn!("Cannot report WebView diagnostics warning: {report}");
+        }
+    }
+
     pub(crate) fn deletion_active(&self) -> io::Result<bool> {
         self.deletion_gate.is_deleting()
     }

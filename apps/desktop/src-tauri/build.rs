@@ -40,10 +40,54 @@ fn provide_prism() {
     println!("cargo:rustc-link-arg-bins=delayimp.lib");
 }
 
+fn git_output(arguments: &[&str]) -> Option<String> {
+    let output = Command::new("git")
+        .current_dir("../..")
+        .args(arguments)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let value = String::from_utf8(output.stdout).ok()?;
+    (!value.trim().is_empty()).then(|| value.trim().to_owned())
+}
+
+fn provide_git_revision() {
+    if let Some(path) = git_output(&["rev-parse", "--path-format=absolute", "--git-path", "HEAD"]) {
+        println!("cargo:rerun-if-changed={path}");
+    }
+    if let Some(reference) = git_output(&["symbolic-ref", "-q", "HEAD"])
+        && let Some(path) = git_output(&[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-path",
+            &reference,
+        ])
+    {
+        println!("cargo:rerun-if-changed={path}");
+    }
+    if let Some(path) = git_output(&[
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-path",
+        "packed-refs",
+    ]) {
+        println!("cargo:rerun-if-changed={path}");
+    }
+    if let Some(revision) = git_output(&["rev-parse", "HEAD"])
+        && matches!(revision.len(), 40 | 64)
+        && revision.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        println!("cargo:rustc-env=GOLDFINCH_GIT_SHA={revision}");
+    }
+}
+
 fn main() {
     if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {
         provide_prism();
     }
+    provide_git_revision();
     tauri_build::try_build(tauri_build::Attributes::new().plugin(
         "desktop",
         tauri_build::InlinedPlugin::new().commands(command_names::COMMANDS),

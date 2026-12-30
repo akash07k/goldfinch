@@ -5,6 +5,27 @@ fn runtime(owner: &str) -> DesktopRuntime {
 }
 
 #[test]
+fn runtime_info_resolves_bundled_versions_without_starting_backend() {
+    let runtime = runtime("remote-info-test");
+    let info = runtime
+        .runtime_info(|| {
+            Ok(payload::PackageInfo {
+                bun_version: "1.5.0".into(),
+                pi_version: "1.12.0".into(),
+            })
+        })
+        .unwrap();
+    let info = info.unwrap().unwrap();
+    assert_eq!(info.bun_version, "1.5.0");
+    assert_eq!(info.pi_version, "1.12.0");
+    assert!(runtime.resources.lock().unwrap().run.is_none());
+    let cached = runtime
+        .runtime_info(|| Err("unexpected second resolution".into()))
+        .unwrap();
+    assert_eq!(cached.unwrap().unwrap().pi_version, "1.12.0");
+}
+
+#[test]
 fn failed_finish_preserves_the_confirmed_deletion_outcome() {
     for confirmed in [false, true] {
         let runtime = runtime("deletion-finish-test");

@@ -196,6 +196,25 @@ pub(super) fn feedback_claim(
     clippy::needless_pass_by_value,
     reason = "Tauri injects owned state, window, and scope command arguments."
 )]
+pub(super) fn feedback_suppress_progress(
+    bootstrap: State<'_, Bootstrap>,
+    window: tauri::WebviewWindow,
+    scope: CommandScope<String>,
+    connection: &str,
+    delivery: &str,
+) -> Result<(), String> {
+    authorize(&bootstrap, &window, &scope)?;
+    bootstrap
+        .feedback()
+        .suppress_progress(id(connection)?, id(delivery)?)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned state, window, and scope command arguments."
+)]
 pub(super) fn feedback_typing(
     bootstrap: State<'_, Bootstrap>,
     window: tauri::WebviewWindow,
@@ -211,6 +230,50 @@ pub(super) fn feedback_typing(
         .typing(id(connection)?, id(sequence)?, theme, pause_ms, || {
             foreground(&window)
         })
+}
+
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned state, window, and scope command arguments."
+)]
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "The frontend IPC carries the sound mute as one boolean."
+)]
+pub(super) fn feedback_sound_muted(
+    bootstrap: State<'_, Bootstrap>,
+    window: tauri::WebviewWindow,
+    scope: CommandScope<String>,
+    connection: &str,
+    muted: bool,
+) -> Result<(), String> {
+    authorize(&bootstrap, &window, &scope)?;
+    bootstrap
+        .feedback()
+        .set_sound_muted(id(connection)?, muted, || foreground(&window))
+}
+
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects owned state, window, and scope command arguments."
+)]
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "The frontend IPC carries the progress-speech mute as one boolean."
+)]
+pub(super) fn feedback_progress_speech_muted(
+    bootstrap: State<'_, Bootstrap>,
+    window: tauri::WebviewWindow,
+    scope: CommandScope<String>,
+    connection: &str,
+    muted: bool,
+) -> Result<(), String> {
+    authorize(&bootstrap, &window, &scope)?;
+    bootstrap
+        .feedback()
+        .set_progress_speech_muted(id(connection)?, muted)
 }
 
 #[tauri::command]

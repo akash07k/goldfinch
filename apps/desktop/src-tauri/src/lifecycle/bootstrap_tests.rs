@@ -42,11 +42,13 @@ fn remote_selection_is_ready_without_starting_a_local_runtime() {
 fn remote_selection_retains_local_network_status() {
     let mut local = crate::startup_state::StartupState::default();
     local.begin().unwrap();
+    local.paths(Some("local logs".into()), None);
     local.ready("http://127.0.0.1:1234".into()).unwrap();
     local.set_local_network_status(true, None);
     let snapshot =
         Bootstrap::remote_snapshot("https://example.test".into(), local.snapshot(), true.into());
     assert_eq!(snapshot.endpoint.as_deref(), Some("https://example.test"));
+    assert!(snapshot.logs_path.is_none());
     assert_eq!(snapshot.warnings, ["Local network access is enabled."]);
     local.set_local_network_status(false, None);
     assert_eq!(
