@@ -1,6 +1,7 @@
 import { isForeground } from "./foreground-announcement";
 import { toastForeground } from "./foreground-toast";
 import { errorText as detail } from "../error-text";
+import type { ProgressMuteSnapshot } from "./use-feedback-mute";
 
 type Offer = {
   connection: string;
@@ -41,6 +42,7 @@ export function connectFeedback(
   report: (message: string) => void,
   onConnection?: (connection: string | null) => void,
   selectedSession?: () => string | undefined,
+  progressState?: () => ProgressMuteSnapshot,
 ): () => void {
   const desktop = window.__TAURI__?.core;
   if (!desktop?.Channel) throw new Error("Desktop feedback is unavailable.");
@@ -103,6 +105,7 @@ export function connectFeedback(
   }
 
   channel.onmessage = (value) => {
+    const progressAtOffer = progressState?.();
     void (async () => {
       const connection = await connected;
       if (!connection) {
@@ -123,6 +126,21 @@ export function connectFeedback(
       });
       if (typeof granted !== "boolean") throw new Error("Invalid feedback claim.");
       if (!granted || closed) return;
+      const currentProgress = progressState?.();
+      if (
+        value.kind === "thinking" &&
+        currentProgress &&
+        (currentProgress.muted ||
+          currentProgress.revision !== progressAtOffer?.revision ||
+          progressAtOffer?.synchronizedConnection !== connection ||
+          currentProgress.synchronizedConnection !== connection)
+      ) {
+        await core.invoke("plugin:desktop|feedback_suppress_progress", {
+          connection,
+          delivery: value.id,
+        });
+        return;
+      }
       let delivered = false;
       let shortened = false;
       if (isForeground() && value.sessionId === null) {

@@ -120,6 +120,8 @@ export function SessionStatus({
   remoteSoundPlayer,
   remoteSoundRevision = 0,
   openQuestion,
+  soundMuted = false,
+  progressSpeechMuted = false,
 }: {
   session: Session;
   connected: boolean;
@@ -129,6 +131,8 @@ export function SessionStatus({
   remoteSoundPlayer?: RemoteSoundPlayer;
   remoteSoundRevision?: number;
   openQuestion?: { sessionId: string; id: string } | null;
+  soundMuted?: boolean;
+  progressSpeechMuted?: boolean;
 }) {
   const [details, setDetails] = useState<ForegroundDetails | null>(null);
   const returnFocus = useRef<HTMLElement>(null);
@@ -162,14 +166,14 @@ export function SessionStatus({
   useTypingSound(
     typingConnection,
     sessionId,
-    connected && !!sessionId && generating && typingSound,
+    connected && !!sessionId && generating && typingSound && !soundMuted,
     soundTheme,
     generationSoundPauseMs,
     reportTyping ?? console.error,
   );
   useRemoteGenerationSound(
     remoteSoundPlayer,
-    connected && !!sessionId && generating && typingSound,
+    connected && !!sessionId && generating && typingSound && !soundMuted,
     soundTheme,
     generationSoundPauseMs,
     remoteSoundRevision,
@@ -212,7 +216,7 @@ export function SessionStatus({
     };
   }, [connected, sessionId, working]);
   useEffect(() => {
-    if (!connected || !sessionId || !working || !periodicStatus) return;
+    if (!connected || !sessionId || !working || !periodicStatus || progressSpeechMuted) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const interval = periodicIntervalSeconds * 1000;
     function schedule(remaining: number) {
@@ -303,7 +307,15 @@ export function SessionStatus({
       window.removeEventListener("blur", syncTimer);
       document.removeEventListener("visibilitychange", syncTimer);
     };
-  }, [connected, sessionId, working, periodicStatus, periodicIntervalSeconds, workingMessageStyle]);
+  }, [
+    connected,
+    sessionId,
+    working,
+    periodicStatus,
+    periodicIntervalSeconds,
+    workingMessageStyle,
+    progressSpeechMuted,
+  ]);
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (

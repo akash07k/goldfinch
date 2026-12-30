@@ -1,5 +1,13 @@
 import { afterAll, afterEach } from "vite-plus/test";
 
+// Happy DOM reports AltGraph for every Alt key, unlike browsers.
+if (typeof navigator !== "undefined" && navigator.userAgent.includes("HappyDOM")) {
+  const modifierState = KeyboardEvent.prototype.getModifierState;
+  KeyboardEvent.prototype.getModifierState = function (key) {
+    return key === "AltGraph" ? false : modifierState.call(this, key);
+  };
+}
+
 const blockedRequests: string[] = [];
 
 function block(transport: string): never {

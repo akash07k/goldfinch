@@ -9,7 +9,7 @@ type Offer = {
   id: string;
   message: string;
   sessionId?: string | null;
-  kind?: "error" | "completion";
+  kind?: "error" | "completion" | "thinking";
   foregroundMessage?: string | null;
 };
 
@@ -124,6 +124,74 @@ it("does not speak or acknowledge a transferred offer", async () => {
   offer();
   await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
   expect(notify).not.toHaveBeenCalled();
+  close();
+});
+
+it("suppresses a claimed progress offer if mute changes while the claim is pending", async () => {
+  const { invoke, notify, offer, report } = fixture();
+  let grant!: (value: boolean) => void;
+  let progress = { muted: false, revision: 0, synchronizedConnection: "2" };
+  invoke.mockImplementation(async (command) => {
+    if (command.endsWith("feedback_connect")) return "2";
+    if (command.endsWith("feedback_claim")) return new Promise((resolve) => (grant = resolve));
+    return undefined;
+  });
+  const close = connectFeedback(report, undefined, undefined, () => progress);
+  offer({ kind: "thinking" });
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+  progress = { muted: false, revision: 2, synchronizedConnection: "2" };
+  grant(true);
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(3));
+  expect(notify).not.toHaveBeenCalled();
+  expect(invoke).toHaveBeenLastCalledWith("plugin:desktop|feedback_suppress_progress", {
+    connection: "2",
+    delivery: "9007199254740993",
+  });
+  close();
+});
+
+it("suppresses progress offered before native mute synchronization completes", async () => {
+  const { invoke, notify, offer, report } = fixture();
+  let grant!: (value: boolean) => void;
+  let progress: { muted: boolean; revision: number; synchronizedConnection?: string } = {
+    muted: false,
+    revision: 2,
+  };
+  invoke.mockImplementation(async (command) => {
+    if (command.endsWith("feedback_connect")) return "2";
+    if (command.endsWith("feedback_claim")) return new Promise((resolve) => (grant = resolve));
+    return undefined;
+  });
+  const close = connectFeedback(report, undefined, undefined, () => progress);
+  offer({ kind: "thinking" });
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+  progress = { ...progress, synchronizedConnection: "2" };
+  grant(true);
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(3));
+  expect(notify).not.toHaveBeenCalled();
+  expect(invoke).toHaveBeenLastCalledWith("plugin:desktop|feedback_suppress_progress", {
+    connection: "2",
+    delivery: "9007199254740993",
+  });
+  close();
+});
+
+it("announces progress after mute synchronization for the active connection", async () => {
+  const { invoke, notify, offer, report } = fixture();
+  const close = connectFeedback(report, undefined, undefined, () => ({
+    muted: false,
+    revision: 2,
+    synchronizedConnection: "2",
+  }));
+  offer({ kind: "thinking" });
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(3));
+  expect(notify).toHaveBeenCalledExactlyOnceWith("Done");
+  expect(invoke).toHaveBeenLastCalledWith("plugin:desktop|feedback_acknowledge", {
+    connection: "2",
+    delivery: "9007199254740993",
+    delivered: true,
+    shortened: false,
+  });
   close();
 });
 
