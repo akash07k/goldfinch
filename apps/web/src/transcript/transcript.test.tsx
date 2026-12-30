@@ -68,6 +68,85 @@ it("displays shell output, cancellation, and context exclusion accessibly", asyn
   }
 });
 
+it("segments large tool and shell output without changing their full copy text", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const output = `${"x".repeat(12000)}tail`;
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <Transcript
+          messages={[
+            {
+              id: "shell",
+              role: "shell",
+              parts: [
+                {
+                  id: "shell:0",
+                  type: "shell",
+                  command: "echo",
+                  output,
+                  cancelled: false,
+                  truncated: false,
+                  excludeFromContext: false,
+                },
+              ],
+            },
+            {
+              id: "assistant",
+              role: "assistant",
+              parts: [
+                {
+                  id: "tool",
+                  type: "tool",
+                  callId: "call",
+                  name: "read",
+                  arguments: {},
+                  outcome: "success",
+                  result: output,
+                },
+              ],
+            },
+          ]}
+        />,
+      ),
+    );
+    const tool = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Completed: read in assistant message 2, part 1"]',
+    );
+    if (!tool) throw new Error("Missing tool disclosure");
+    await act(async () => tool.click());
+    const shellNext = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Next segment in Shell output in shell message 1, part 1"]',
+    );
+    const toolNext = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Next segment in Tool output in assistant message 2, part 1"]',
+    );
+    if (!shellNext || !toolNext) throw new Error("Missing output segment controls");
+    await act(async () => {
+      shellNext.click();
+      toolNext.click();
+    });
+    expect(
+      container.querySelector('[aria-label="Shell output in shell message 1, part 1"] pre')
+        ?.textContent,
+    ).toBe("tail");
+    const copy = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Copy tool output in assistant message 2, part 1"]',
+    );
+    if (!copy) throw new Error("Missing output copy control");
+    await act(async () => copy.click());
+    expect(writeText).toHaveBeenCalledWith(output);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("applies the heading preference to message text and reasoning", async () => {
   const container = document.createElement("div");
   document.body.append(container);

@@ -1289,6 +1289,12 @@ does not specify it, reasoning still starts collapsed. The setting does not
 automatically open an existing activity group. Alt+R opens the latest reasoning
 in the latest assistant message, opening its activity group if needed.
 
+Very large message text, tool input or output, and shell output appear as plain
+text in segments. Use **Previous segment** and **Next segment** to read them.
+The content's Copy button copies the complete text, not just the visible
+segment; the saved history and model context are unchanged. If content grows
+while being read, use **Show segments** to display the rest.
+
 ## Desktop window and tray
 
 The window close button and Alt+F4 hide the window. Use Alt+Shift+G or the

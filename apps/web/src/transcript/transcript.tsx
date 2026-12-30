@@ -26,6 +26,7 @@ import {
   TraceTitle,
 } from "@/components/ui/trace";
 import { TranscriptMarkdown } from "./render/transcript-markdown";
+import { SegmentedContent } from "./render/segmented-content";
 import { TranscriptUsage } from "./render/transcript-usage";
 import { closeDisclosureOnEscape } from "../disclosure-escape";
 import { messageTime } from "../message-time";
@@ -60,14 +61,7 @@ function Shell({ part, context }: { part: ShellPart; context: string }) {
         value={part.command}
         label={`Shell command in ${context}`}
       />
-      {part.output && (
-        <CopyableCodeBlock
-          size="sm"
-          wrap
-          value={part.output}
-          label={`Shell output in ${context}`}
-        />
-      )}
+      {part.output && <SegmentedContent value={part.output} label={`Shell output in ${context}`} />}
       {part.truncated && (
         <p>
           Output truncated.
@@ -195,9 +189,7 @@ function Tool({
             <p>No tool input or output available.</p>
           )}
           {args !== undefined && (
-            <CopyableCodeBlock
-              size="sm"
-              wrap
+            <SegmentedContent
               value={args}
               title="Input"
               label={`Tool input in ${context}`}
@@ -205,9 +197,7 @@ function Tool({
             />
           )}
           {part.result !== undefined && (
-            <CopyableCodeBlock
-              size="sm"
-              wrap
+            <SegmentedContent
               value={part.result}
               title="Output"
               label={`Tool output in ${context}`}
