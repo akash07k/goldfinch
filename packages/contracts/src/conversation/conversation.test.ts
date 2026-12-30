@@ -1,5 +1,20 @@
 import { expect, it } from "vite-plus/test";
-import { validateConversationEvent, validatePromptConversation } from "./conversation.js";
+import {
+  validateConversationEvent,
+  validateOpenConversation,
+  validatePromptConversation,
+} from "./conversation.js";
+
+it("validates selection correlation without changing the folder-free chat contract", () => {
+  const open = { cwd: "C:\\project", selectionId: "switch" };
+  const state = { type: "conversation-state", session: null, selectionId: "switch" };
+  expect(validateOpenConversation(open)).toEqual(open);
+  expect(validateConversationEvent(state)).toEqual(state);
+  expect(validateOpenConversation({ chat: true })).toEqual({ chat: true });
+  expect(() => validateOpenConversation({ ...open, selectionId: "" })).toThrow();
+  expect(() => validateConversationEvent({ ...state, selectionId: "" })).toThrow();
+  expect(() => validateOpenConversation({ chat: true, selectionId: "switch" })).toThrow();
+});
 
 it("accepts attachment-only prompts and rejects invalid attachment data", () => {
   const image = { type: "image", mimeType: "image/png", data: "aGVsbG8=" };

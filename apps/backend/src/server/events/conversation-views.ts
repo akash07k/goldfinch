@@ -70,12 +70,12 @@ export function createConversationViews(
       }
       return undefined;
     },
-    select(controller: string | undefined, sessionId: string | null) {
+    select(controller: string | undefined, sessionId: string | null, selectionId?: string) {
       if (controller && canDeliver && !canDeliver(controller)) return;
       views.set(controller, sessionId);
       for (const subscriber of subscribers) {
         if (subscriber.controller === controller) {
-          const state = snapshot(subscriber);
+          const state = { ...snapshot(subscriber), ...(selectionId && { selectionId }) };
           subscriber.enqueue({
             name: state.type,
             data: JSON.stringify(validateConversationEvent(state)),

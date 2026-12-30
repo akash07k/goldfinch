@@ -3,6 +3,43 @@ import type { ConversationEvent } from "contracts";
 import { createConversation } from "../../pi/conversation/conversation";
 import { createConversationViews } from "./conversation-views";
 
+it("sends a correlated selected snapshot only to its active controller", () => {
+  const conversation = createConversation(
+    () => {},
+    (error) => {
+      throw error;
+    },
+  );
+  const received: { name: string; data: string }[] = [];
+  const other: { name: string; data: string }[] = [];
+  const subscriber = {
+    controller: "first",
+    discovery: false,
+    enqueue: (event: { name: string; data: string }) => received.push(event),
+    finishWith: () => {},
+    stop: () => {},
+    finished: Promise.resolve(),
+  };
+  const views = createConversationViews(
+    conversation,
+    new Set([
+      subscriber,
+      { ...subscriber, controller: "second", enqueue: (event) => other.push(event) },
+    ]),
+    (controller) => controller !== "expired",
+  );
+  views.select("first", "not-retained", "switch");
+  expect(received).toHaveLength(1);
+  expect(JSON.parse(received[0]!.data)).toEqual({
+    type: "conversation-state",
+    session: null,
+    selectionId: "switch",
+  });
+  expect(other).toEqual([]);
+  views.select("expired", "not-retained", "expired-switch");
+  expect(views.has("expired")).toBe(false);
+});
+
 it("projects a known background interruption without private tool results", () => {
   const conversation = createConversation(
     () => {},

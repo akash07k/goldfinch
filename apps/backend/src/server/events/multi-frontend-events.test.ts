@@ -35,18 +35,24 @@ async function untilReady(
   expected: string,
   allowed: string,
   previous?: string,
+  selectionId?: string,
 ) {
   let changed = false;
+  let acknowledged = false;
   while (true) {
     const event = await next(reader);
     if (event.name !== "conversation-state") continue;
     const state = validateConversationEvent(JSON.parse(event.data));
     if (state.type !== "conversation-state") throw new Error("Invalid conversation event");
+    if (selectionId && state.selectionId === selectionId) acknowledged = true;
     if (state.session) {
       if (state.session.sessionId === allowed) changed = true;
       else expect(!changed && state.session.sessionId === previous).toBe(true);
     }
-    if (state.session?.sessionId === expected && state.session.status === "ready") return;
+    if (state.session?.sessionId === expected && state.session.status === "ready") {
+      if (selectionId) expect(acknowledged).toBe(true);
+      return;
+    }
   }
 }
 
@@ -106,11 +112,11 @@ it("keeps each frontend's conversation snapshots on its own selection", async ()
       return active.has(id);
     },
   );
-  const open = (controller: string, manager: SessionManager) =>
+  const open = (controller: string, manager: SessionManager, selectionId?: string) =>
     handler.app.request("http://127.0.0.1:1234/api/conversation/open", {
       method: "POST",
       headers: { "content-type": "application/json", "x-goldfinch-controller": controller },
-      body: JSON.stringify({ cwd, sessionFile: manager.getSessionFile() }),
+      body: JSON.stringify({ cwd, sessionFile: manager.getSessionFile(), selectionId }),
     });
   try {
     const readerA = (
@@ -130,8 +136,9 @@ it("keeps each frontend's conversation snapshots on its own selection", async ()
     await untilReady(readerA, first.getSessionId(), first.getSessionId());
     await untilReady(readerB, first.getSessionId(), first.getSessionId());
     expect(start).toHaveBeenCalledTimes(1);
-    expect((await open("client-b", second)).status).toBe(202);
-    await untilReady(readerB, second.getSessionId(), second.getSessionId(), first.getSessionId());
+    expect((await open("client-b", second, "switch-b")).status).toBe(202);
+    const secondId = second.getSessionId();
+    await untilReady(readerB, secondId, secondId, first.getSessionId(), "switch-b");
 
     const response = await handler.app.request("http://127.0.0.1:1234/api/conversation/prompt", {
       method: "POST",

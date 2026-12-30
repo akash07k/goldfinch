@@ -67,6 +67,7 @@ export const openConversationSchema = Type.Union([
       cwd: Type.String({ minLength: 1 }),
       sessionFile: Type.Optional(Type.String({ minLength: 1 })),
       name: Type.Optional(Type.String({ minLength: 1 })),
+      selectionId: Type.Optional(Type.String({ minLength: 1 })),
     },
     { additionalProperties: false },
   ),
@@ -349,6 +350,7 @@ const conversationState = Type.Object(
   {
     type: Type.Literal("conversation-state"),
     background: Type.Optional(Type.Array(backgroundSession)),
+    selectionId: Type.Optional(Type.String({ minLength: 1 })),
     session: Type.Union([
       Type.Null(),
       Type.Object(

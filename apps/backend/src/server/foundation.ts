@@ -576,7 +576,8 @@ export function createFoundationHandler(
           throw error;
         }
       });
-      views.select(controller, manager.getSessionId());
+      const selectionId = "selectionId" in selection ? selection.selectionId : undefined;
+      views.select(controller, manager.getSessionId(), selectionId);
       void discovery.refresh();
       await recordVisit(manager.getCwd(), manager.getSessionFile()!);
       return context.json({ sessionId: manager.getSessionId() }, 202);
