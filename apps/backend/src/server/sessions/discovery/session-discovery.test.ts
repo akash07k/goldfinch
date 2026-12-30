@@ -47,6 +47,55 @@ function beforeTimeout<T>(promise: Promise<T>): Promise<T> {
   return within(promise, "discovery");
 }
 
+it("bounds serialized first-message previews without changing stored history", async () => {
+  const { root, cwd } = await fixture(false);
+  const sessionRoot = join(root, "preview-sessions");
+  const exact = "x".repeat(32 * 1024 - Buffer.byteLength(JSON.stringify({ firstMessage: "" })));
+  const prompts = ['"\\\n'.repeat(20_000), "🐦".repeat(12_000), "short prompt", exact, `${exact}x`];
+  const sessions = prompts.map((content) => {
+    const manager = SessionManager.create(cwd, sessionRoot);
+    manager.appendMessage({ role: "user", content, timestamp: Date.now() });
+    return manager;
+  });
+  const published: string[] = [];
+  const errors: Error[] = [];
+  const discovery = createSessionDiscovery(
+    () => ({ ...defaultSettings, sessionRoots: [sessionRoot] }),
+    async () => [],
+    () => [],
+    (error) => errors.push(error),
+    (value) => published.push(value),
+  );
+  try {
+    discovery.start();
+    await waitFor(() => published.length > 0, "bounded discovery");
+    const snapshot = validateSessionDiscovery(JSON.parse(published[0]!) as unknown);
+    if (snapshot.type !== "session-discovery") throw new Error("Expected discovery snapshot");
+    for (const [index, manager] of sessions.entries()) {
+      const prompt = prompts[index];
+      if (prompt === undefined) throw new Error("Missing prompt");
+      const session = snapshot.directories
+        .flatMap((directory) => directory.sessions)
+        .find((item) => item.path === manager.getSessionFile());
+      if (!session) throw new Error("Missing session");
+      const preview = session.firstMessage;
+      expect(Buffer.byteLength(JSON.stringify({ firstMessage: preview }), "utf8"))
+        .toBeLessThanOrEqual(32 * 1024);
+      if (index < 2 || index === 4) {
+        expect(preview.endsWith("...")).toBe(true);
+        expect(prompt.startsWith(preview.slice(0, -3))).toBe(true);
+        expect(preview.slice(0, -3).endsWith("\ud83d")).toBe(false);
+      } else {
+        expect(preview).toBe(prompt);
+      }
+      expect(await readFile(manager.getSessionFile()!, "utf8")).toContain(JSON.stringify(prompt));
+    }
+    expect(errors).toEqual([]);
+  } finally {
+    await discovery.close();
+  }
+});
+
 it("labels saved chat workspaces in discovery", async () => {
   const { root } = await fixture(false);
   const chats = createChatWorkspaces(root);

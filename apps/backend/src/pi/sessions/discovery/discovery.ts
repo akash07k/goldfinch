@@ -11,15 +11,44 @@ type DiscoveryError = {
   message: string;
 };
 
+type DiscoverySession = Omit<SessionInfo, "allMessagesText">;
+
 type DirectorySessions = {
   cwd: string;
-  sessions: SessionInfo[];
-  today: SessionInfo[];
-  yesterday: SessionInfo[];
-  last7Days: SessionInfo[];
-  last15Days: SessionInfo[];
-  last30Days: SessionInfo[];
+  sessions: DiscoverySession[];
+  today: DiscoverySession[];
+  yesterday: DiscoverySession[];
+  last7Days: DiscoverySession[];
+  last15Days: DiscoverySession[];
+  last30Days: DiscoverySession[];
 };
+
+const maxFirstMessageBytes = 32 * 1024;
+
+function firstMessagePreview(value: string) {
+  const fits = (text: string) =>
+    Buffer.byteLength(JSON.stringify({ firstMessage: text }), "utf8") <= maxFirstMessageBytes;
+  if (value.length <= maxFirstMessageBytes && fits(value)) return value;
+  let low = 0;
+  let high = Math.min(value.length, maxFirstMessageBytes);
+  let end = 0;
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    const previous = value.charCodeAt(middle - 1);
+    const next = value.charCodeAt(middle);
+    const boundary =
+      previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff
+        ? middle - 1
+        : middle;
+    if (fits(`${value.slice(0, boundary)}...`)) {
+      end = boundary;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return `${value.slice(0, end)}...`;
+}
 
 function localDay(value: Date): number {
   return Date.UTC(value.getFullYear(), value.getMonth(), value.getDate()) / 86_400_000;
@@ -105,13 +134,15 @@ export async function discoverSessions(options: {
           });
         }
       }
-      group.sessions.push(session);
-      const age = localDay(options.now) - localDay(session.modified);
-      if (age === 0) group.today.push(session);
-      else if (age === 1) group.yesterday.push(session);
-      else if (age >= 2 && age <= 6) group.last7Days.push(session);
-      else if (age >= 7 && age <= 14) group.last15Days.push(session);
-      else if (age >= 15 && age <= 29) group.last30Days.push(session);
+      const { allMessagesText: _allMessagesText, ...details } = session;
+      const preview = { ...details, firstMessage: firstMessagePreview(session.firstMessage) };
+      group.sessions.push(preview);
+      const age = localDay(options.now) - localDay(preview.modified);
+      if (age === 0) group.today.push(preview);
+      else if (age === 1) group.yesterday.push(preview);
+      else if (age >= 2 && age <= 6) group.last7Days.push(preview);
+      else if (age >= 7 && age <= 14) group.last15Days.push(preview);
+      else if (age >= 15 && age <= 29) group.last30Days.push(preview);
     }
     if (includeChildren) {
       for (const entry of entries) {
