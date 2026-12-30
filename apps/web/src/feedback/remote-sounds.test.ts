@@ -169,6 +169,36 @@ it("discards an in-flight sound when its frontend closes", async () => {
   expect(FakeAudioContext.current.started).toHaveLength(0);
 });
 
+it("discards a pending sound when muted", async () => {
+  vi.stubGlobal("AudioContext", FakeAudioContext);
+  let release!: (value: unknown) => void;
+  http.request.mockImplementation(() => new Promise((resolve) => (release = resolve)));
+  const player = createRemoteSoundPlayer(vi.fn(), vi.fn());
+  const playing = player.play("input", "finch");
+  player.stopForMute();
+  release({ data: null });
+  await playing;
+  expect(FakeAudioContext.current.started).toHaveLength(0);
+  player.close();
+});
+
+it("loads the selected theme again when playback resumes after mute", async () => {
+  vi.stubGlobal("AudioContext", FakeAudioContext);
+  let release!: (value: unknown) => void;
+  http.request
+    .mockImplementationOnce(() => new Promise((resolve) => (release = resolve)))
+    .mockResolvedValueOnce({ data: btoa("wave") });
+  const player = createRemoteSoundPlayer(vi.fn(), vi.fn());
+  const stale = player.play("input", "finch");
+  player.stopForMute();
+  await player.play("input", "finch");
+  release({ data: btoa("old") });
+  await stale;
+  expect(http.request).toHaveBeenCalledTimes(2);
+  expect(FakeAudioContext.current.decodeAudioData).toHaveBeenCalledOnce();
+  player.close();
+});
+
 it("stops an active generation cue and reports invalid or failed sounds", async () => {
   vi.stubGlobal("AudioContext", FakeAudioContext);
   http.request.mockResolvedValue({ data: null });
@@ -186,5 +216,36 @@ it("stops an active generation cue and reports invalid or failed sounds", async 
   await expect(player.play("error", "")).rejects.toThrow("invalid sound");
   http.request.mockRejectedValueOnce(new Error("Cannot read sound"));
   await expect(player.play("error", "")).rejects.toThrow("Cannot read sound");
+  player.close();
+});
+
+it("lets an active alert finish when muted", async () => {
+  vi.stubGlobal("AudioContext", FakeAudioContext);
+  http.request.mockResolvedValue({ data: null });
+  const player = createRemoteSoundPlayer(vi.fn(), vi.fn());
+  await player.enable();
+  FakeAudioContext.current.endsAutomatically = false;
+  const playing = player.play("input", "");
+  await vi.waitFor(() => expect(FakeAudioContext.current.started).toHaveLength(1));
+  const context = FakeAudioContext.current;
+  player.stopForMute();
+  expect(context.source?.stop).not.toHaveBeenCalled();
+  context.source?.onended?.();
+  await playing;
+  player.close();
+});
+
+it("stops an active generation cue when muted", async () => {
+  vi.stubGlobal("AudioContext", FakeAudioContext);
+  http.request.mockResolvedValue({ data: null });
+  const player = createRemoteSoundPlayer(vi.fn(), vi.fn());
+  await player.enable();
+  const context = FakeAudioContext.current;
+  context.endsAutomatically = false;
+  const playing = player.play("generation", "");
+  await vi.waitFor(() => expect(context.started).toHaveLength(1));
+  player.stopForMute();
+  await playing;
+  expect(context.source?.stop).toHaveBeenCalledOnce();
   player.close();
 });

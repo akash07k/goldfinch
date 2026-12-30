@@ -55,6 +55,7 @@ export function createRemoteSoundPlayer(report: (message: string) => void, block
   let context: AudioContext | undefined;
   let revision = 0;
   let refused = false;
+  const active = new Map<() => void, Cue>();
   const cache = new Map<string, { owner: () => boolean; buffer: Promise<AudioBuffer> }>();
   const audio = () => (context ??= new AudioContext());
 
@@ -131,6 +132,7 @@ export function createRemoteSoundPlayer(report: (message: string) => void, block
         const finish = () => {
           if (finished) return;
           finished = true;
+          active.delete(stop);
           signal?.removeEventListener("abort", stop);
           source.onended = null;
           source.disconnect();
@@ -144,6 +146,7 @@ export function createRemoteSoundPlayer(report: (message: string) => void, block
           }
           finish();
         };
+        active.set(stop, cue);
         source.onended = finish;
         signal?.addEventListener("abort", stop, { once: true });
         try {
@@ -151,13 +154,20 @@ export function createRemoteSoundPlayer(report: (message: string) => void, block
           onStarted?.();
         } catch (error) {
           signal?.removeEventListener("abort", stop);
+          active.delete(stop);
           source.disconnect();
           reject(error);
         }
       });
     },
+    stopForMute() {
+      revision++;
+      for (const [stop, cue] of active) if (cue === "generation") stop();
+      cache.clear();
+    },
     close() {
       revision++;
+      for (const stop of active.keys()) stop();
       cache.clear();
       if (context && context.state !== "closed")
         void context.close().catch((error: unknown) => {

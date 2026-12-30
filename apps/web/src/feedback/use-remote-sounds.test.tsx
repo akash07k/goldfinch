@@ -45,6 +45,7 @@ function player() {
   return {
     play: vi.fn<RemoteSoundPlayer["play"]>().mockResolvedValue(undefined),
     enable: vi.fn<RemoteSoundPlayer["enable"]>(),
+    stopForMute: vi.fn<RemoteSoundPlayer["stopForMute"]>(),
     close: vi.fn<RemoteSoundPlayer["close"]>(),
   };
 }
@@ -79,6 +80,28 @@ it("honors event sound preferences and sound-first or simultaneous speech", asyn
   expect(audio.play).not.toHaveBeenCalled();
   expect(announceForeground).not.toHaveBeenCalled();
   expect(report).not.toHaveBeenCalled();
+});
+
+it("does not deliver delayed progress speech after mute was toggled", async () => {
+  const audio = player();
+  let end!: () => void;
+  let progress = { muted: false, epoch: 0 };
+  vi.mocked(audio.play).mockImplementationOnce(
+    () => new Promise<void>((resolve) => (end = resolve)),
+  );
+  deliverRemoteFeedback(
+    { ...event, kind: "thinking" },
+    audio,
+    vi.fn(),
+    undefined,
+    undefined,
+    () => progress,
+  );
+  progress = { muted: true, epoch: 1 };
+  progress = { muted: false, epoch: 1 };
+  end();
+  await Promise.resolve();
+  expect(announceForeground).not.toHaveBeenCalled();
 });
 
 it("reports sound failures without losing the speech announcement", async () => {
@@ -281,6 +304,59 @@ it("keeps Local native feedback separate and enables remote desktop playback", a
     await act(async () => root.unmount());
     container.remove();
     focused.mockRestore();
+  }
+});
+
+it("lets an active alert finish on mute and suppresses later sounds", async () => {
+  const started = vi.fn();
+  const stopped = vi.fn();
+  let end!: () => void;
+  class AudioFixture {
+    state = "running";
+    destination = {};
+    async close() {}
+    createBuffer(_channels: number, count: number) {
+      return { getChannelData: () => new Float32Array(count) };
+    }
+    createBufferSource() {
+      const source = {
+        buffer: null,
+        onended: null as (() => void) | null,
+        connect() {},
+        disconnect() {},
+        stop: stopped,
+        start() {
+          started();
+          end = () => source.onended?.();
+        },
+      };
+      return source;
+    }
+  }
+  vi.stubGlobal("AudioContext", AudioFixture);
+  let feedback!: ReturnType<typeof useRemoteSounds>["feedback"];
+  function Example({ muted }: { muted: boolean }) {
+    feedback = useRemoteSounds(undefined, undefined, muted).feedback;
+    return null;
+  }
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<Example muted={false} />));
+    await act(async () => {
+      feedback(event);
+      await vi.waitFor(() => expect(started).toHaveBeenCalledOnce());
+    });
+    await act(async () => root.render(<Example muted />));
+    expect(stopped).not.toHaveBeenCalled();
+    expect(announceForeground).not.toHaveBeenCalled();
+    await act(async () => end());
+    expect(announceForeground).toHaveBeenCalledWith("Finished.");
+    await act(async () => feedback(event));
+    expect(started).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
   }
 });
 

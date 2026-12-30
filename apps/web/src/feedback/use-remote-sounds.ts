@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { ClassifiedConversationFeedback } from "contracts";
 import { captureRequestOwner, isRemoteMode } from "../platform/http";
 import { hasDesktop } from "../platform/platform";
@@ -22,10 +22,22 @@ export function deliverRemoteFeedback(
   report: (message: string) => void,
   selectedSession?: () => string | undefined,
   sessionLabel?: { original: string; current: () => string },
+  progressSpeechState?: () => { muted: boolean; epoch: number },
 ) {
   const owner = captureRequestOwner();
+  const progressState = progressSpeechState?.();
   const announce = () => {
-    if (owner() && event.speech) {
+    const currentProgress = progressSpeechState?.();
+    if (
+      owner() &&
+      event.speech &&
+      !(
+        event.kind === "thinking" &&
+        (progressState?.muted ||
+          currentProgress?.muted ||
+          progressState?.epoch !== currentProgress?.epoch)
+      )
+    ) {
       const short =
         !selectedSession || selectedSession() === event.sessionId
           ? event.foregroundMessage
@@ -59,14 +71,30 @@ export function deliverRemoteFeedback(
 export function useRemoteSounds(
   selectedSession?: RefObject<string | undefined>,
   references?: SessionReferences,
+  soundMuted = false,
+  progressSpeechMuted = false,
 ) {
   const { report } = useDeferredErrorToast();
   const [blocked, setBlocked] = useState(false);
   const [revision, setRevision] = useState(0);
   const [player] = useState(() => createRemoteSoundPlayer(report, () => setBlocked(true)));
+  const muted = useRef(soundMuted);
+  const progress = useRef({ muted: progressSpeechMuted, epoch: 0 });
+  useLayoutEffect(() => {
+    muted.current = soundMuted;
+    if (soundMuted) player.stopForMute();
+  }, [player, soundMuted]);
+  useLayoutEffect(() => {
+    if (progressSpeechMuted && !progress.current.muted) {
+      progress.current = { muted: true, epoch: progress.current.epoch + 1 };
+    } else {
+      progress.current = { ...progress.current, muted: progressSpeechMuted };
+    }
+  }, [progressSpeechMuted]);
   const feedback = useCallback(
     (event: ClassifiedConversationFeedback, original?: string) => {
       if (!hasDesktop() || isRemoteMode()) {
+        if (muted.current && event.sound) event = { ...event, sound: false };
         const label = references && original ? references.capture(event.sessionId) : undefined;
         deliverRemoteFeedback(
           event,
@@ -74,6 +102,7 @@ export function useRemoteSounds(
           report,
           selectedSession ? () => selectedSession.current : undefined,
           label && original ? { original, current: label } : undefined,
+          () => progress.current,
         );
       }
     },
