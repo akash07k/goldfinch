@@ -29,6 +29,7 @@ import { requireJson } from "./require-json";
 import { beginSessionDeletion } from "./sessions/session-routes";
 import { backendUpdates } from "./backend-updates";
 import type { BackendLogger } from "../diagnostics/logging";
+import type { PiProfileControl } from "./settings/pi-profile-route";
 
 export type RemoteListenerOptions = {
   hostname: string;
@@ -85,6 +86,7 @@ export async function startFoundationListener(
   remote?: RemoteListenerOptions,
   localNetworkOptions?: LocalNetworkOptions,
   onSessionName?: (sessionId: string, name?: string) => void,
+  profile?: PiProfileControl,
 ) {
   const frontend = remote ? await frontendApplication(remote.frontend) : undefined;
   const controller = createController((id) => handler.forgetRemoteView(id));
@@ -109,6 +111,7 @@ export async function startFoundationListener(
     updateAutomaticRefresh,
     (id) => controller.owns(id, performance.now()),
     onSessionName,
+    profile,
   );
   const updates = backendUpdates(getState().appVersion, !!remote);
   handler.remoteBackend.route("/api/backend-updates", updates);

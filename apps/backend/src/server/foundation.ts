@@ -36,6 +36,7 @@ import { navigationRoute } from "./sessions/navigation/navigation-route";
 import { inspectQuitDrafts } from "./sessions/drafts/quit-drafts";
 import { accessibilitySettingsRoute } from "./settings/accessibility-settings-route";
 import { composerSettingsRoute } from "./settings/composer-settings-route";
+import { piProfileRoute, type PiProfileControl } from "./settings/pi-profile-route";
 import { createProviderSetupService } from "./providers/provider-setup-service";
 import { automaticRefreshRoute } from "./providers/automatic-refresh-route";
 import { providerSetupRoute } from "./providers/provider-setup-route";
@@ -91,6 +92,7 @@ export function createFoundationHandler(
   updateAutomaticRefresh?: (enabled: boolean) => Promise<Settings>,
   canDeliverRemoteEvents?: (controller: string) => boolean,
   onSessionName?: (sessionId: string, name?: string) => void,
+  profile?: PiProfileControl,
 ) {
   const app = new Hono();
   const feedback =
@@ -315,6 +317,11 @@ export function createFoundationHandler(
       reportError(error, "state-publish"),
     ),
   );
+  if (profile)
+    app.route(
+      "/api/settings/pi-profile",
+      piProfileRoute(profile, publishState, (error) => reportError(error, "state-publish")),
+    );
   app.route("/api/providers", providerSetupRoute(providerSetup, conversation.assertAdmission));
   app.route("/api/settings", systemPromptRoute(conversation, undefined, views.get));
   app.route("/api/settings", providerDefaultsRoute(providerSetup, conversation, views.get));

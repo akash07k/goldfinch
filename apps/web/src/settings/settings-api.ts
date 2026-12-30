@@ -1,4 +1,10 @@
-import { validateSettings, validateSoundThemes, type AccessibilityAction } from "contracts";
+import {
+  validateSettings,
+  validateSoundThemes,
+  validatePiProfileStatus,
+  type AccessibilityAction,
+  type PiProfile,
+} from "contracts";
 import { postJson, requestJson } from "../platform/http";
 
 export async function saveAccessibility(action: AccessibilityAction) {
@@ -24,5 +30,17 @@ export async function saveAutomaticCatalogRefresh(enabled: boolean) {
 export async function loadSoundThemes() {
   return validateSoundThemes(
     await requestJson("/api/settings/sound-themes", "Cannot discover sound themes"),
+  );
+}
+
+export async function loadPiProfile() {
+  return validatePiProfileStatus(
+    await requestJson("/api/settings/pi-profile", "Cannot load Pi profile"),
+  );
+}
+
+export async function savePiProfile(profile: PiProfile) {
+  return validatePiProfileStatus(
+    await requestJson("/api/settings/pi-profile", "Cannot save Pi profile", postJson(profile)),
   );
 }

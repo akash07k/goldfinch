@@ -1,10 +1,12 @@
 import { useRef, useState } from "react";
+import { samePiProfile } from "contracts";
 import type {
   AccessibilityAction,
   ComposerBusySend,
   ComposerEditLatestKey,
   ComposerSendKey,
   DebugActionResult,
+  PiProfile,
   QuestionPresentation,
   Settings,
 } from "contracts";
@@ -23,7 +25,13 @@ import {
   type ReadingErrors,
 } from "./reading/reading-draft";
 
-export type SettingsSection = "reading" | "feedback" | "composer" | "storage" | "logging";
+export type SettingsSection =
+  | "reading"
+  | "feedback"
+  | "composer"
+  | "storage"
+  | "logging"
+  | "profile";
 export type SettingsActions = {
   automaticCatalogRefresh?: (enabled: boolean) => Promise<void>;
   accessibility: (action: AccessibilityAction) => Promise<void>;
@@ -36,6 +44,7 @@ export type SettingsActions = {
   ) => Promise<void>;
   storage: (roots: string[]) => Promise<void>;
   logging: (debug: boolean) => Promise<DebugActionResult["nativeLogLevel"]>;
+  profile?: (profile: PiProfile) => Promise<void>;
 };
 
 const labels: Record<SettingsSection, string> = {
@@ -44,6 +53,7 @@ const labels: Record<SettingsSection, string> = {
   composer: "Composer",
   storage: "Session storage",
   logging: "Logging",
+  profile: "Pi profile",
 };
 
 const invalidSettings = "Correct the invalid settings before saving.";
@@ -77,6 +87,7 @@ export function useSettingsDraft(
   const [questionContextExpanded, setQuestionContextExpanded] = useState<boolean | null>(null);
   const [storage, setStorage] = useState<string | null>(null);
   const [logging, setLogging] = useState<boolean | null>(null);
+  const [profile, setProfile] = useState<PiProfile | null>(null);
   const [storageError, setStorageError] = useState("");
   const [readingErrors, setReadingErrors] = useState<ReadingErrors>({});
   const [feedbackErrors, setFeedbackErrors] = useState<FeedbackErrors>({});
@@ -97,6 +108,7 @@ export function useSettingsDraft(
     questionContextExpanded ?? settings?.composer?.questionContextExpanded ?? true;
   const storageValue = storage ?? settings?.sessionRoots?.join("\n") ?? "";
   const loggingValue = logging ?? settings?.logging.debug ?? false;
+  const profileValue: PiProfile = profile ?? settings?.piProfile ?? { kind: "shared" };
   const dirty: SettingsSection[] = [];
   if (reading && JSON.stringify(reading) !== JSON.stringify(readingDraft(settings?.reading)))
     dirty.push("reading");
@@ -115,6 +127,8 @@ export function useSettingsDraft(
   if (storage !== null && storage !== (settings?.sessionRoots?.join("\n") ?? ""))
     dirty.push("storage");
   if (logging !== null && logging !== (settings?.logging.debug ?? false)) dirty.push("logging");
+  if (profile && !samePiProfile(profile, settings?.piProfile ?? { kind: "shared" }))
+    dirty.push("profile");
 
   function discard() {
     setReading(null);
@@ -126,6 +140,7 @@ export function useSettingsDraft(
     setQuestionContextExpanded(null);
     setStorage(null);
     setLogging(null);
+    setProfile(null);
     setStorageError("");
     setReadingErrors({});
     setFeedbackErrors({});
@@ -216,6 +231,11 @@ export function useSettingsDraft(
             nativeLoggingFailed = (await actions.logging(loggingValue)) === "failed";
             setLogging(null);
             break;
+          case "profile":
+            if (!actions.profile) throw new Error("Pi profile settings are unavailable.");
+            await actions.profile(profileValue);
+            setProfile(null);
+            break;
         }
       }
       if (nativeLoggingFailed) {
@@ -278,6 +298,8 @@ export function useSettingsDraft(
     storageError,
     logging: loggingValue,
     setLogging,
+    profile: profileValue,
+    setProfile,
     readingErrors,
     feedbackErrors,
     failure:

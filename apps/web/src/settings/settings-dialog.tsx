@@ -31,6 +31,7 @@ import { ReadingFields } from "./reading/reading-fields";
 import { loadSoundThemes } from "./settings-api";
 import { ProviderSettings } from "./providers/provider-settings";
 import { PiSettingsDialog } from "./pi/pi-settings-dialog";
+import { PiProfileFields } from "./pi/pi-profile-fields";
 import { McpManagerDialog } from "./mcp/mcp-manager-dialog";
 import { PackageManagerDialog } from "./packages/package-manager-dialog";
 import { SystemPromptDialog } from "./system-prompts/system-prompt-dialog";
@@ -319,6 +320,14 @@ export function SettingsDialog({
             </section>
             <section aria-labelledby="pi-settings-heading">
               <h2 id="pi-settings-heading">Pi settings</h2>
+              <PiProfileFields
+                value={draft.profile}
+                saved={settings?.piProfile}
+                onChange={draft.setProfile}
+                available={!disabled && Boolean(actions.profile)}
+                active={open && !confirming}
+              />
+              {saveButton("profile")}
               <PiSettingsDialog
                 sessionId={sessionId}
                 available={available && !quitPaused}

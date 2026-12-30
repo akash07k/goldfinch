@@ -112,8 +112,8 @@ export function PiSettingsDialog({
               Pi settings
             </DialogTitle>
             <DialogDescription>
-              Edit one setting at a time. Global settings are shared with Pi and other applications;
-              project resources require trust.
+              Edit one setting at a time. Global settings are shared with applications using this Pi
+              profile; project resources require trust.
             </DialogDescription>
           </DialogHeader>
           {confirm && (

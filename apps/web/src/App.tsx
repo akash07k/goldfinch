@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Toolbar } from "@base-ui/react/toolbar";
 import {
   createConversationAnnouncements,
+  samePiProfile,
   type AccessibilityAction,
+  type PiProfile,
   type ComposerSendKey,
   type ComposerBusySend,
   type ConversationState,
@@ -25,7 +27,7 @@ import { useDesktopStatus } from "./platform/use-desktop-status";
 import { DesktopWarnings } from "./platform/desktop-warnings";
 import { useDesktopAvailability } from "./platform/use-desktop-availability";
 import { useQuitShortcut } from "./platform/use-quit-shortcut";
-import { isRemoteMode } from "./platform/http";
+import { captureRequestOwner, isRemoteMode } from "./platform/http";
 import type { TranscriptMessage } from "./transcript/data/transcript-messages";
 import { createTranscriptFeed } from "./transcript/data/transcript-feed";
 import { announceForeground } from "./feedback/foreground-announcement";
@@ -52,7 +54,11 @@ import { BrowserReloadNotice } from "./settings/updates/browser-reload-notice";
 import { useUpdateVersions } from "./settings/updates/use-update-versions";
 import { ConnectionDialog } from "./settings/connection/connection-dialog";
 import { ProviderSetupDialog } from "./settings/providers/provider-setup-dialog";
-import { saveAccessibility, saveAutomaticCatalogRefresh } from "./settings/settings-api";
+import {
+  saveAccessibility,
+  saveAutomaticCatalogRefresh,
+  savePiProfile,
+} from "./settings/settings-api";
 import { useStartupComposerFocus } from "./use-startup-composer-focus";
 import { useKeepFocusOnDisconnect } from "./use-keep-focus-on-disconnect";
 import { useLocalNetwork } from "./settings/local-network/use-local-network";
@@ -416,6 +422,20 @@ function App() {
     );
   }
 
+  async function saveProfile(profile: PiProfile) {
+    const ownsRequest = captureRequestOwner();
+    const previous = state?.settings.piProfile;
+    const saved = await savePiProfile(profile);
+    if (!ownsRequest()) throw new Error("The backend changed while saving the Pi profile.");
+    if (!samePiProfile(saved.choice, profile))
+      throw new Error("The Pi profile changed while saving. Review the current selection.");
+    setState((current) =>
+      current && current.settings.piProfile === previous
+        ? { ...current, settings: { ...current.settings, piProfile: saved.choice } }
+        : current,
+    );
+  }
+
   async function updateNavigation(action: NavigationAction) {
     const previous = state?.settings.navigation;
     const saved = await saveNavigation(action);
@@ -470,6 +490,7 @@ function App() {
           controlRef={settingsControl}
           actions={{
             automaticCatalogRefresh: saveAutomaticRefresh,
+            profile: saveProfile,
             accessibility: saveAccessibilitySection,
             composer: saveSendKey,
             storage: saveRoots,

@@ -9,6 +9,38 @@ import { useSettingsDraft, type SettingsActions } from "./use-settings-draft";
 vi.mock("../feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
+it("keeps a failed Pi profile draft and saves the corrected choice", async () => {
+  const actions: SettingsActions = {
+    accessibility: vi.fn(),
+    composer: vi.fn(),
+    storage: vi.fn(),
+    logging: vi.fn(),
+    profile: vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Directory not found"))
+      .mockResolvedValueOnce(undefined),
+  };
+  let draft!: ReturnType<typeof useSettingsDraft>;
+  function Example() {
+    draft = useSettingsDraft(defaultSettings, true, actions);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(<Example />));
+    await act(async () => draft.setProfile({ kind: "directory", path: "C:\\missing" }));
+    await act(async () => draft.save(["profile"]));
+    expect(draft.failure).toContain("Directory not found");
+    expect(draft.dirty).toContain("profile");
+    await act(async () => draft.setProfile({ kind: "managed" }));
+    await act(async () => draft.save(["profile"]));
+    expect(actions.profile).toHaveBeenLastCalledWith({ kind: "managed" });
+    expect(draft.dirty).not.toContain("profile");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("saves the question context default without changing other composer preferences", async () => {
   const actions: SettingsActions = {
     accessibility: vi.fn(),

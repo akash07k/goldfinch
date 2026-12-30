@@ -3,12 +3,14 @@ import {
   type BackendControl,
   type ClassifiedFeedback,
   type ParentControl,
+  samePiProfile,
   validateParentControl,
 } from "contracts";
 import { startBackendLogging } from "../diagnostics/logging";
 import { startFoundationListener, type RemoteListenerOptions } from "../server/listener";
 import { UploadStorageError } from "../server/connection/uploads";
 import { loadSettings, SettingsChangedError, SettingsLoadError } from "../settings/settings";
+import { activatePiProfile } from "../pi/sessions/pi-profile";
 
 type Start = Extract<ParentControl, { type: "start" }>;
 type FailureKind = Extract<BackendControl, { type: "startup-failure" }>["kind"];
@@ -138,7 +140,8 @@ export async function startBackendRuntime(
       | "navigation"
       | "accessibility"
       | "local-network"
-      | "providers",
+      | "providers"
+      | "pi-profile",
     value: unknown,
   ) {
     try {
@@ -154,8 +157,23 @@ export async function startBackendRuntime(
   }
 
   let listener: Awaited<ReturnType<typeof startFoundationListener>> | undefined;
+  let profile: Awaited<ReturnType<typeof activatePiProfile>> | undefined;
   try {
     signal.throwIfAborted();
+    try {
+      profile = await activatePiProfile(
+        start.dataRoot,
+        settings.settings.piProfile ?? { kind: "shared" },
+      );
+    } catch (error) {
+      throw new BackendStartupError(
+        "settings-io",
+        error instanceof Error ? error.message : "Cannot initialize the Pi profile.",
+        undefined,
+        error,
+      );
+    }
+    const activeProfile = profile;
     try {
       listener = await startFoundationListener(
         start.soundsDirectory,
@@ -227,6 +245,21 @@ export async function startBackendRuntime(
               },
             },
         onSessionName,
+        {
+          status: () => {
+            const choice = settings.settings.piProfile ?? { kind: "shared" };
+            return {
+              choice,
+              activeDirectory: activeProfile.activeDirectory,
+              environmentOverride: activeProfile.overridden,
+              pendingRestart:
+                !activeProfile.overridden && !samePiProfile(choice, activeProfile.startupChoice),
+            };
+          },
+          save: async (choice) => {
+            await saveSettings("pi-profile", { ...settings.settings, piProfile: choice });
+          },
+        },
       );
     } catch (error) {
       signal.throwIfAborted();
@@ -260,6 +293,7 @@ export async function startBackendRuntime(
     } catch (closeError) {
       errors.push(closeError);
     }
+    profile?.release();
     if (errors.length > 1) throw new AggregateError(errors, "Backend startup and cleanup failed");
     throw error;
   }
@@ -274,26 +308,30 @@ export async function startBackendRuntime(
     cancelQuit: listener.cancelQuit,
     close() {
       return (closing ??= (async () => {
-        logging.logger.debug("Backend shutdown started");
         try {
-          await listener.close();
-        } catch (error) {
-          logging.logger.error("Backend operation failed", {
-            operation: "listener-close",
-            reason: failureReason(error),
-          });
+          logging.logger.debug("Backend shutdown started");
           try {
-            await logging.close();
-          } catch (closeError) {
-            throw new AggregateError(
-              [error, closeError],
-              "Backend listener and logging shutdown failed",
-            );
+            await listener.close();
+          } catch (error) {
+            logging.logger.error("Backend operation failed", {
+              operation: "listener-close",
+              reason: failureReason(error),
+            });
+            try {
+              await logging.close();
+            } catch (closeError) {
+              throw new AggregateError(
+                [error, closeError],
+                "Backend listener and logging shutdown failed",
+              );
+            }
+            throw error;
           }
-          throw error;
+          logging.logger.debug("Backend shutdown completed");
+          await logging.close();
+        } finally {
+          profile?.release();
         }
-        logging.logger.debug("Backend shutdown completed");
-        await logging.close();
       })());
     },
   };

@@ -505,6 +505,15 @@ are reported without discarding the draft.
 
 ### Pi settings
 
+The **Backend Pi profile** selects the shared Pi profile, a Goldfinch-managed
+profile, or an existing absolute directory on the backend machine. A saved
+choice takes effect when the backend restarts, for all chats and workspace
+sessions. `PI_CODING_AGENT_DIR`, when set, overrides the saved choice.
+Goldfinch does not copy credentials, settings, packages, or sessions between
+profiles. Sign-in and trust can differ. Separately configured session roots
+remain in use and can show sessions from other profiles; the old profile's
+default root is not automatically added. A profile is not an isolation boundary.
+
 In Settings, **Edit Pi settings** saves or clears individual Pi settings
 globally, for the selected session's project, or for a chosen project
 folder. It includes compaction and per-model limits, queue batching, transport,
@@ -512,7 +521,7 @@ images, thinking defaults and budgets, retries and timeouts, tools, shell,
 codemode, branch summaries, and extension, skill and prompt paths. Enter
 per-model keys as exact `provider/model` IDs. The dialog shows the saved and
 effective values, their source, and trust where known. Global settings are
-shared with Pi and other applications; project settings require trust.
+shared with applications using the selected Pi profile; project settings require trust.
 Global resource paths are relative to the Pi agent directory, and project
 paths to the project's `.pi` directory. Pi combines those paths with package
 resources and their inclusion and exclusion rules. Cache warming is
@@ -530,7 +539,7 @@ available for review.
 
 ### System prompts
 
-In Settings, **Edit system prompts** edits Pi's shared `SYSTEM.md` (custom
+In Settings, **Edit system prompts** edits the selected Pi profile's `SYSTEM.md` (custom
 replacement) and `APPEND_SYSTEM.md` (additional instructions) globally or
 for the selected session's project. A workspace-trusted project file takes
 precedence over its corresponding global file, even when empty. An empty
@@ -667,8 +676,9 @@ announces the result after 500 milliseconds without typing. Goldfinch checks
 the default and environment-selected Pi stores and project settings for known
 working directories. In Settings, under **Session storage**, choose additional
 folders or enter absolute paths, one per line, then select Save session
-storage. The list also
-lets you remove folders; removal does not delete their sessions. Historical
+storage. Goldfinch checks each folder and its immediate subfolders, so you can
+add a previous profile's `sessions` folder. The list also lets you remove
+folders; removal does not delete their sessions. Historical
 Pi `--session-dir` locations are not discoverable unless they are otherwise
 known or added here. Discovery errors are listed on the page.
 
