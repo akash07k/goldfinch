@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import {
   type AgentSession,
   type AgentSessionEvent,
@@ -36,6 +36,28 @@ function fixture(sessionManager = SessionManager.inMemory(process.cwd())) {
 }
 
 describe("Pi transcript identity", () => {
+  it("finds a completed message without copying the branch, even when later entries exist", async () => {
+    const manager = SessionManager.inMemory(process.cwd());
+    manager.appendMessage({ role: "user", content: "earlier", timestamp: 0 });
+    const f = fixture(manager);
+    const branch = spyOn(manager, "getBranch");
+    try {
+      const message = { role: "user" as const, content: "hello", timestamp: 1 };
+      f.emit({ type: "message_start", message });
+      f.emit({ type: "message_end", message });
+      const entryId = manager.appendMessage(message);
+      manager.appendMessage({ role: "user", content: "later", timestamp: 2 });
+      await Promise.resolve();
+      expect(branch).not.toHaveBeenCalled();
+      const entry = f.transcript.snapshot().entries.find(({ entry }) => entry.id === entryId);
+      expect(entry?.id).toBe(f.events[0]?.messageId);
+      expect(f.errors).toEqual([]);
+    } finally {
+      branch.mockRestore();
+      f.transcript.close();
+    }
+  });
+
   it("keeps live message IDs stable after Pi persists them and on reconnect", async () => {
     const f = fixture();
     const message = { role: "user" as const, content: "hello", timestamp: 1 };

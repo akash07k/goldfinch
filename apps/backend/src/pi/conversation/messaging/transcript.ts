@@ -4,9 +4,13 @@ import type {
   AgentSessionEvent,
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
+import { transcriptPage, transcriptPageAfter } from "./transcript-page";
 
 type TranscriptSession = {
-  sessionManager: Pick<SessionManager, "getBranch" | "getSessionId">;
+  sessionManager: Pick<
+    SessionManager,
+    "getBranch" | "getSessionId" | "getLeafId" | "getLeafEntry" | "getEntry"
+  >;
   subscribe: AgentSession["subscribe"];
 };
 
@@ -102,7 +106,7 @@ export function createTranscript(
       livePersisted = false;
       // Pi persists non-turn custom messages before emitting their start/end events.
       const entry =
-        event.message.role === "custom" ? session.sessionManager.getBranch().at(-1) : undefined;
+        event.message.role === "custom" ? session.sessionManager.getLeafEntry() : undefined;
       if (
         event.message.role === "custom" &&
         entry?.type === "custom_message" &&
@@ -121,8 +125,7 @@ export function createTranscript(
       event.type === "message_end"
         ? liveId
         : undefined;
-    const previousId =
-      event.type === "message_end" ? session.sessionManager.getBranch().at(-1)?.id : undefined;
+    const previousId = event.type === "message_end" ? session.sessionManager.getLeafId() : null;
     const published = wireEvent(event, reportError);
     if (published.type === "message_start") streaming = { ...published.message };
     else if (event.type === "message_update" && streaming?.role === "assistant")
@@ -143,27 +146,45 @@ export function createTranscript(
     if (livePersisted) return;
     queueMicrotask(() => {
       // Turn messages are persisted after the end event; later entries may already exist.
-      const branch = session.sessionManager.getBranch();
-      const previousIndex = previousId ? branch.findIndex((entry) => entry.id === previousId) : -1;
-      const entry = branch
-        .slice(previousIndex + 1)
-        .find(
-          (entry) =>
-            !aliases.has(entry.id) &&
-            ((entry.type === "message" && entry.message === message) ||
-              (entry.type === "custom_message" &&
-                message.role === "custom" &&
-                entry.customType === message.customType &&
-                entry.content === message.content)),
-        );
-      if ((previousId && previousIndex === -1) || !entry) {
+      let current = session.sessionManager.getLeafEntry();
+      let persisted: typeof current;
+      while (current && current.id !== previousId) {
+        if (
+          !aliases.has(current.id) &&
+          ((current.type === "message" && current.message === message) ||
+            (current.type === "custom_message" &&
+              message.role === "custom" &&
+              current.customType === message.customType &&
+              current.content === message.content))
+        )
+          persisted = current;
+        current = current.parentId ? session.sessionManager.getEntry(current.parentId) : undefined;
+      }
+      if ((previousId && !current) || !persisted) {
         reportError(new Error("Pi did not persist the completed message."));
         return;
       }
-      aliases.set(entry.id, messageId);
+      aliases.set(persisted.id, messageId);
     });
   });
   return {
+    streaming() {
+      return liveId && streaming ? { id: liveId, message: streaming } : undefined;
+    },
+    page(options: { limit: number; anchor?: string; end?: string }) {
+      const page = transcriptPage(session.sessionManager, options);
+      return {
+        ...page,
+        entries: page.entries.map((entry) => ({ id: aliases.get(entry.id) ?? entry.id, entry })),
+      };
+    },
+    pageAfter(options: { limit: number; anchor: string; end: string }) {
+      const page = transcriptPageAfter(session.sessionManager, options);
+      return {
+        ...page,
+        entries: page.entries.map((entry) => ({ id: aliases.get(entry.id) ?? entry.id, entry })),
+      };
+    },
     snapshot() {
       return {
         sessionId,
