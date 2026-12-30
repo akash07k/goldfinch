@@ -5,6 +5,9 @@ export async function openMainMenuAction(
   menu: string,
   ...actions: string[]
 ) {
+  const disclosure = container.querySelector<HTMLButtonElement>("#main-menu-disclosure");
+  if (disclosure?.getAttribute("aria-expanded") === "false")
+    await act(async () => disclosure.click());
   const trigger = [
     ...container.querySelectorAll<HTMLButtonElement>('[role="menubar"] button'),
   ].find((item) => item.textContent === menu);

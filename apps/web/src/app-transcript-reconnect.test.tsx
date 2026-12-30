@@ -161,10 +161,10 @@ it("clears session controls when the last conversation tab is closed", async () 
       }),
     );
     expect(container.querySelector("#session-model")).not.toBeNull();
-    const close = container.querySelector<HTMLButtonElement>(
-      '[aria-label^="Close "][aria-label$=" tab"]',
-    )!;
-    await act(async () => close.click());
+    const tab = container.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')!;
+    await act(async () =>
+      tab.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })),
+    );
     expect(container.querySelector("#session-model")).toBeNull();
     expect(container.querySelector("h1")?.textContent).toBe("Goldfinch");
     expect(stopConversation).not.toHaveBeenCalled();

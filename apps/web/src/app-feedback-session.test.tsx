@@ -84,8 +84,13 @@ it("announces compaction and retries for the current session only", async () => 
   }
 });
 
-it("places Notifications before draft recovery and the main menubar", async () => {
-  vi.mocked(subscribeFoundation).mockReturnValue(() => {});
+it("groups Notifications, Menu, and Sessions in application navigation", async () => {
+  let emit!: (event: ConversationEvent) => void;
+  vi.mocked(subscribeFoundation).mockImplementation((_state, connection, _error, conversation) => {
+    emit = conversation!;
+    connection("connected");
+    return () => {};
+  });
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container, [
     {
@@ -97,8 +102,21 @@ it("places Notifications before draft recovery and the main menubar", async () =
   ]);
   try {
     await act(async () => root.render(<App />));
-    const buttons = [...container.querySelectorAll("button")].map((button) => button.textContent);
-    expect(buttons.slice(0, 3)).toEqual(["Notifications", "Review saved local drafts", "Session"]);
+    await act(async () => emit({ type: "conversation-state", session: null }));
+    const navigation = container.querySelector('nav[aria-label="Application navigation"]');
+    const items = navigation?.querySelectorAll(":scope > ul > li");
+    expect(items).toHaveLength(3);
+    expect(items?.[0]?.querySelector("#notifications-trigger")).not.toBeNull();
+    expect(items?.[1]?.querySelector("#main-menu-disclosure")).not.toBeNull();
+    const sessions = items?.[2]?.querySelector<HTMLButtonElement>("#sessions-disclosure");
+    expect(sessions?.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => sessions?.click());
+    expect(sessions?.getAttribute("aria-expanded")).toBe("true");
+    expect(items?.[2]?.querySelector("#sessions-content")?.hasAttribute("hidden")).toBe(false);
+    await act(async () => emit({ type: "conversation-state", session: null }));
+    expect(items?.[2]?.querySelector("#sessions-disclosure")).toBe(sessions);
+    expect(sessions?.getAttribute("aria-expanded")).toBe("true");
+    expect(container.textContent).toContain("Review saved local drafts");
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -113,7 +131,7 @@ it("omits draft recovery when no drafts are saved", async () => {
   try {
     await act(async () => root.render(<App />));
     const buttons = [...container.querySelectorAll("button")].map((button) => button.textContent);
-    expect(buttons.slice(0, 2)).toEqual(["Notifications", "Session"]);
+    expect(buttons.slice(0, 2)).toEqual(["Notifications", "▸ Menu"]);
     expect(buttons).not.toContain("Review saved local drafts");
   } finally {
     await act(async () => root.unmount());

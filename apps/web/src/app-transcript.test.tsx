@@ -491,7 +491,7 @@ it.each(["before-shortcut", "before-debug", "no-snapshot"] as const)(
       );
     }
     await act(async () => finishShortcut(shortcutResult));
-    expect(saveDebug).toHaveBeenCalledWith(true);
+    expect(saveDebug).toHaveBeenCalledWith(true, false);
     if (order === "before-debug") {
       await act(async () =>
         stateEvent({ type: "foundation-state", appVersion: "1", settings: shortcutResult }),

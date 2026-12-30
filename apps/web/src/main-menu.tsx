@@ -3,6 +3,7 @@ import { Menubar } from "@base-ui/react/menubar";
 import { Menu } from "@base-ui/react/menu";
 import { Button } from "@/components/ui/button";
 import { activateMenuAccelerator } from "./sessions/navigation/tree/session-menu";
+import type { FeedbackMuteState } from "./feedback/use-feedback-mute";
 
 type UpdateActions = {
   desktopAvailable: boolean;
@@ -20,33 +21,41 @@ const popupClass = "rounded-md border bg-popover p-1 text-popover-foreground sha
 export function MainMenu({
   canNavigate,
   canSearch,
+  canCloseTab,
   showPaths,
   setShowPaths,
   desktop,
   updates,
+  mute,
   onNewSession,
   onNewChat,
   onSearch,
+  onCloseTab,
   onQuit,
   onProviders,
   onSettings,
   onConnections,
   onShortcuts,
+  onAppInfo,
 }: {
   canNavigate: boolean;
   canSearch: boolean;
+  canCloseTab: boolean;
   showPaths: boolean;
   setShowPaths: (show: boolean) => void;
   desktop: boolean;
   updates: UpdateActions;
+  mute: FeedbackMuteState;
   onNewSession: () => void;
   onNewChat: () => void;
   onSearch: () => void;
+  onCloseTab: () => void;
   onQuit: () => void;
   onProviders: () => void;
   onSettings: () => void;
   onConnections: () => void;
   onShortcuts: () => void;
+  onAppInfo: () => void;
 }) {
   const pending = useRef<(() => void) | null>(null);
   const sessionTrigger = useRef<HTMLButtonElement>(null);
@@ -65,28 +74,52 @@ export function MainMenu({
   return (
     <Menubar aria-label="Main actions">
       <Menu.Root onOpenChangeComplete={(open) => dispatch(open, sessionTrigger.current)}>
-        <Menu.Trigger ref={sessionTrigger} aria-keyshortcuts="Alt+F9 Alt+;" render={<Button />}>
+        <Menu.Trigger ref={sessionTrigger} render={<Button />}>
           Session
         </Menu.Trigger>
         <Menu.Portal>
           <Menu.Positioner>
             <Menu.Popup className={popupClass} onKeyDownCapture={activateMenuAccelerator}>
               <Menu.Group>
+                <Menu.SubmenuRoot>
+                  <Menu.SubmenuTrigger
+                    className={itemClass}
+                    disabled={!canNavigate}
+                    data-accelerator="n"
+                  >
+                    New (N)
+                  </Menu.SubmenuTrigger>
+                  <Menu.Portal>
+                    <Menu.Positioner>
+                      <Menu.Popup className={popupClass} onKeyDownCapture={activateMenuAccelerator}>
+                        <Menu.Group>
+                          <Menu.Item
+                            className={itemClass}
+                            data-accelerator="w"
+                            aria-keyshortcuts={desktop ? "Control+N" : "Alt+N"}
+                            onClick={() => defer(onNewSession)}
+                          >
+                            Workspace session (W)
+                          </Menu.Item>
+                          <Menu.Item
+                            className={itemClass}
+                            data-accelerator="c"
+                            onClick={() => defer(onNewChat)}
+                          >
+                            Chat (C)
+                          </Menu.Item>
+                        </Menu.Group>
+                      </Menu.Popup>
+                    </Menu.Positioner>
+                  </Menu.Portal>
+                </Menu.SubmenuRoot>
                 <Menu.Item
                   className={itemClass}
-                  disabled={!canNavigate}
-                  data-accelerator="n"
-                  onClick={() => defer(onNewSession)}
-                >
-                  New workspace session (N)
-                </Menu.Item>
-                <Menu.Item
-                  className={itemClass}
-                  disabled={!canNavigate}
+                  disabled={!canCloseTab}
                   data-accelerator="c"
-                  onClick={() => defer(onNewChat)}
+                  onClick={() => defer(onCloseTab)}
                 >
-                  New chat (C)
+                  Close current tab (C)
                 </Menu.Item>
                 <Menu.Item
                   className={itemClass}
@@ -128,6 +161,28 @@ export function MainMenu({
           <Menu.Positioner>
             <Menu.Popup className={popupClass} onKeyDownCapture={activateMenuAccelerator}>
               <Menu.Group>
+                <Menu.CheckboxItem
+                  className={itemClass}
+                  checked={mute.soundMuted}
+                  disabled={!mute.loaded}
+                  data-accelerator="m"
+                  aria-keyshortcuts="Alt+Shift+M"
+                  onCheckedChange={() => mute.toggleSounds()}
+                >
+                  <Menu.CheckboxItemIndicator aria-hidden="true">✓ </Menu.CheckboxItemIndicator>
+                  Mute sounds (M)
+                </Menu.CheckboxItem>
+                <Menu.CheckboxItem
+                  className={itemClass}
+                  checked={mute.progressSpeechMuted}
+                  disabled={!mute.loaded}
+                  data-accelerator="r"
+                  aria-keyshortcuts="Alt+Control+M"
+                  onCheckedChange={() => mute.toggleProgressSpeech()}
+                >
+                  <Menu.CheckboxItemIndicator aria-hidden="true">✓ </Menu.CheckboxItemIndicator>
+                  Mute progress speech (R)
+                </Menu.CheckboxItem>
                 <Menu.Item
                   className={itemClass}
                   data-accelerator="p"
@@ -203,6 +258,14 @@ export function MainMenu({
                   onClick={() => defer(onShortcuts)}
                 >
                   Keyboard shortcuts (K)
+                </Menu.Item>
+                <Menu.Item
+                  className={itemClass}
+                  data-accelerator="i"
+                  aria-keyshortcuts="Alt+I"
+                  onClick={() => defer(onAppInfo)}
+                >
+                  App Info (I)
                 </Menu.Item>
               </Menu.Group>
             </Menu.Popup>

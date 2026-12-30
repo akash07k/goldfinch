@@ -62,6 +62,12 @@ vi.mock("./conversation/conversation", () => ({
 }));
 vi.mock("./settings/settings-api", () => ({
   loadSoundThemes: vi.fn().mockResolvedValue([]),
+  loadPiProfile: vi.fn().mockResolvedValue({
+    choice: { kind: "shared" },
+    activeDirectory: "C:\\profile",
+    environmentOverride: false,
+    pendingRestart: false,
+  }),
   saveAccessibility: vi.fn(),
 }));
 vi.mock("./settings/providers/provider-api", () => ({
@@ -118,7 +124,7 @@ it.each([
   ["login", "Provider management"],
   ["logout", "Provider management"],
   ["debug", "Logging and files"],
-  ["new", "New session"],
+  ["new", "New workspace session"],
   ["resume", "Search sessions"],
   ["name", "Rename session"],
   ["rename", "Rename session"],

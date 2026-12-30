@@ -43,6 +43,8 @@ import { useDeferredToast } from "./feedback/use-deferred-toast";
 import { FeedbackConnectionStatus } from "./feedback/feedback-connection-status";
 import { useDesktopFeedback } from "./feedback/use-desktop-feedback";
 import { useRemoteSounds } from "./feedback/use-remote-sounds";
+import { useDesktopMute, useFeedbackMute } from "./feedback/use-feedback-mute";
+import { useFeedbackMuteShortcuts } from "./feedback/use-feedback-mute-shortcuts";
 import { RemoteSoundControl } from "./feedback/remote-sound-control";
 import { saveSessionRoots } from "./sessions/navigation/session-discovery";
 import { SessionDiscoveryWarnings } from "./sessions/navigation/session-discovery-warnings";
@@ -77,11 +79,15 @@ function App() {
   const { report: reportWarning } = useDeferredToast("warning");
   const focusStartupComposer = useStartupComposerFocus();
   const [state, setState] = useState<FoundationStateEvent>();
+  const mute = useFeedbackMute(state?.settings.feedback, Boolean(state));
   const [discovery, setDiscovery] = useState<SessionDiscovery>();
   // The last successful discovery, so a failed refresh keeps the session list.
   const [sessionList, setSessionList] = useState<SessionDiscovery>();
   const [discoveryError, setDiscoveryError] = useState("");
   const [conversation, setConversation] = useState<ConversationState>();
+  const [sessionNavigationTarget, setSessionNavigationTarget] = useState<HTMLLIElement | null>(
+    null,
+  );
   const [messages, setMessages] = useState<TranscriptMessage[]>([]);
   const [transcriptError, setTranscriptError] = useState("");
   const [subscription, setSubscription] = useState(0);
@@ -89,7 +95,12 @@ function App() {
   const [activity, setActivity] = useState("");
   const selectedSessionId = useRef<string | undefined>(undefined);
   const lastSelectedSessionId = useRef<string | undefined>(undefined);
-  const remoteSounds = useRemoteSounds(selectedSessionId, sessionReferences);
+  const remoteSounds = useRemoteSounds(
+    selectedSessionId,
+    sessionReferences,
+    mute.soundMuted,
+    mute.progressSpeechMuted,
+  );
   const [announcements] = useState(() =>
     createConversationAnnouncements(() => {}, {
       onCompletion: setActivity,
@@ -118,7 +129,21 @@ function App() {
     connection: typingConnection,
     error: feedbackError,
     retry: retryFeedback,
-  } = useDesktopFeedback(isRemoteMode() ? "unavailable" : desktop, selectedSessionId);
+  } = useDesktopFeedback(
+    isRemoteMode() ? "unavailable" : desktop,
+    selectedSessionId,
+    mute.currentProgress,
+  );
+  const muteSyncError = useDesktopMute(
+    typingConnection,
+    Boolean(state),
+    mute.soundMuted,
+    mute.progressSpeechMuted,
+    reportNotice,
+    mute.currentProgress,
+    mute.synchronizeProgress,
+  );
+  useFeedbackMuteShortcuts(mute);
   const sessionControls = useRef<SessionControls>(null);
   const settingsControl = useRef<{ open: (section?: "logging") => boolean }>(null);
   const hotkeysControl = useRef<{ open: () => boolean }>(null);
@@ -277,11 +302,13 @@ function App() {
     };
   }, [announcements, reportNotice, reportWarning, sessionReferences, subscription, observeBackend]);
 
-  async function saveLogging(debug: boolean) {
-    const previous = state?.settings.logging.debug;
-    const result = await saveDebug(debug);
+  async function saveLogging(debug: boolean, fullPayload: boolean) {
+    const previous = state?.settings.logging;
+    const result = await saveDebug(debug, fullPayload);
     setState((current) =>
-      current && current.settings.logging.debug === previous
+      current &&
+      current.settings.logging.debug === previous?.debug &&
+      (current.settings.logging.fullPayload ?? false) === (previous?.fullPayload ?? false)
         ? {
             ...current,
             settings: { ...current.settings, logging: result.settings.logging },
@@ -391,6 +418,7 @@ function App() {
   async function saveAccessibilitySection(action: AccessibilityAction) {
     const previous = state?.settings[action.kind];
     const saved = await saveAccessibility(action);
+    if (action.kind === "feedback") mute.reconcile(state?.settings.feedback, saved.feedback);
     setState((current) =>
       current && current.settings[action.kind] === previous
         ? { ...current, settings: { ...current.settings, [action.kind]: saved[action.kind] } }
@@ -447,28 +475,39 @@ function App() {
     <SessionReferencesProvider references={sessionReferences}>
       <ForegroundLiveRegion scope="root" />
       <h1>{activeSession ? label : "Goldfinch"}</h1>
-      <NotificationArea
-        connection={connection}
-        conversation={conversation}
-        discovery={sessionList}
-      />
+      <nav aria-label="Application navigation">
+        <ul>
+          <li>
+            <NotificationArea
+              connection={connection}
+              conversation={conversation}
+              discovery={sessionList}
+            />
+          </li>
+          <li>
+            <ApplicationMenu
+              state={state}
+              conversation={conversation}
+              conversationEmpty={conversationEmpty}
+              sessionList={sessionList}
+              connection={connection}
+              desktop={desktop}
+              updates={updates}
+              showPaths={showSessionPaths}
+              setShowPaths={setShowSessionPaths}
+              navigation={navigationControl}
+              providers={providerControl}
+              settings={settingsControl}
+              connections={connectionControl}
+              shortcuts={hotkeysControl}
+              mute={mute}
+              setDesktopError={setDesktopError}
+            />
+          </li>
+          {conversation && <li ref={setSessionNavigationTarget} />}
+        </ul>
+      </nav>
       <LocalDraftRecovery />
-      <ApplicationMenu
-        state={state}
-        conversation={conversation}
-        sessionList={sessionList}
-        connection={connection}
-        desktop={desktop}
-        updates={updates}
-        showPaths={showSessionPaths}
-        setShowPaths={setShowSessionPaths}
-        navigation={navigationControl}
-        providers={providerControl}
-        settings={settingsControl}
-        connections={connectionControl}
-        shortcuts={hotkeysControl}
-        setDesktopError={setDesktopError}
-      />
       <>
         <KeyboardShortcuts
           sendKey={state?.settings.composer?.sendKey ?? "enter"}
@@ -545,6 +584,7 @@ function App() {
           questionContextExpanded={state?.settings.composer?.questionContextExpanded ?? true}
           onQuestionDialogChange={setOpenQuestion}
           navigationControlRef={navigationControl}
+          sessionNavigationTarget={sessionNavigationTarget}
           showSessionPaths={showSessionPaths}
           onShowSessionPathsChange={setShowSessionPaths}
           onEmptyChange={setConversationEmpty}
@@ -584,6 +624,8 @@ function App() {
         reportTyping={reportTyping}
         remoteSoundPlayer={!hasDesktop() || isRemoteMode() ? remoteSounds.player : undefined}
         remoteSoundRevision={remoteSounds.revision}
+        soundMuted={mute.soundMuted}
+        progressSpeechMuted={mute.progressSpeechMuted}
         openQuestion={openQuestion}
       />
       <SessionModels
@@ -616,7 +658,7 @@ function App() {
       {desktop === "available" && !isRemoteMode() && (
         <FeedbackConnectionStatus
           connected={Boolean(typingConnection)}
-          error={feedbackError}
+          error={feedbackError || muteSyncError}
           onRetry={retryFeedback}
         />
       )}

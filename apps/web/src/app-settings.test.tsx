@@ -63,6 +63,31 @@ it("groups main actions into a keyboard-operable menubar and returns focus", asy
   const root = createRoot(container);
   try {
     await act(async () => root.render(<App />));
+    const disclosure = container.querySelector<HTMLButtonElement>("#main-menu-disclosure")!;
+    expect(disclosure.getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector("#main-menu-content")?.hasAttribute("hidden")).toBe(true);
+    await act(async () => {
+      disclosure.focus();
+      disclosure.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "i",
+          code: "KeyI",
+          altKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    const info = document.querySelector<HTMLElement>('[role="dialog"]');
+    expect(info?.textContent).toContain("App Info");
+    const infoClose = [...(info?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
+      (button) => button.textContent === "Close",
+    );
+    if (!infoClose) throw new Error("Missing App Info close action");
+    await act(async () => infoClose.click());
+    expect(document.activeElement).toBe(disclosure);
+    await act(async () => disclosure.click());
+    expect(disclosure.getAttribute("aria-expanded")).toBe("true");
     const menubar = container.querySelector<HTMLElement>(
       '[role="menubar"][aria-label="Main actions"]',
     );
@@ -97,6 +122,10 @@ it("groups main actions into a keyboard-operable menubar and returns focus", asy
     if (!shortcutsClose) throw new Error("Missing shortcuts close action");
     await act(async () => shortcutsClose.click());
     expect(document.activeElement).toBe(buttons[2]);
+    await act(async () => disclosure.click());
+    expect(document.activeElement).toBe(disclosure);
+    expect(disclosure.getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector("#main-menu-content")?.hasAttribute("hidden")).toBe(true);
   } finally {
     await act(async () => root.unmount());
     container.remove();

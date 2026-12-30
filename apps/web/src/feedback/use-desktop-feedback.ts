@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState, type RefObject } from "react";
 import { connectFeedback } from "./feedback-connection";
 import { useDeferredErrorToast } from "./use-deferred-error-toast";
+import type { ProgressMuteSnapshot } from "./use-feedback-mute";
 
 export function useDesktopFeedback(
   desktop: "checking" | "available" | "unavailable",
   selectedSessionId: RefObject<string | undefined>,
+  progressState: () => ProgressMuteSnapshot,
 ) {
   const { report, clear } = useDeferredErrorToast();
   const [connection, setConnection] = useState<string | null>(null);
@@ -38,6 +40,7 @@ export function useDesktopFeedback(
               }
             },
             () => selectedSessionId.current,
+            progressState,
           );
       })
       .catch((failure: unknown) => {
@@ -52,7 +55,7 @@ export function useDesktopFeedback(
       disconnect?.();
       active = false;
     };
-  }, [desktop, attempt, report, clear, selectedSessionId]);
+  }, [desktop, attempt, report, clear, selectedSessionId, progressState]);
 
   return { connection, error, retry };
 }
