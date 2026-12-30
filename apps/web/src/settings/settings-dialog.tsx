@@ -53,6 +53,7 @@ export function SettingsDialog({
   controlRef,
   toolbar = false,
   localNetwork,
+  hideTrigger = false,
 }: {
   settings: Settings | undefined;
   appVersion?: string;
@@ -64,6 +65,7 @@ export function SettingsDialog({
   openFile: (action: "open-logs" | "open-settings") => Promise<void>;
   controlRef?: Ref<{ open: (section?: "logging") => boolean }>;
   toolbar?: boolean;
+  hideTrigger?: boolean;
   localNetwork?: ReturnType<typeof useLocalNetwork>;
 }) {
   const [open, setOpen] = useState(false);
@@ -224,20 +226,22 @@ export function SettingsDialog({
 
   return (
     <>
-      <Button
-        render={toolbar ? <Toolbar.Button /> : undefined}
-        ref={trigger}
-        type="button"
-        disabled={quitPaused}
-        aria-keyshortcuts="Control+,"
-        onClick={() => {
-          returnFocus.current = trigger.current;
-          setFocusSection(undefined);
-          setOpen(true);
-        }}
-      >
-        Settings
-      </Button>
+      {!hideTrigger && (
+        <Button
+          render={toolbar ? <Toolbar.Button /> : undefined}
+          ref={trigger}
+          type="button"
+          disabled={quitPaused}
+          aria-keyshortcuts="Control+,"
+          onClick={() => {
+            returnFocus.current = trigger.current;
+            setFocusSection(undefined);
+            setOpen(true);
+          }}
+        >
+          Settings
+        </Button>
+      )}
       {!open && themeError && <p>Sound themes: {themeError}</p>}
       <Dialog
         open={open}

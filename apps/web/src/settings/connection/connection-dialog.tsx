@@ -1,11 +1,12 @@
 import {
   useCallback,
-  useEffect,
   useId,
   useLayoutEffect,
+  useImperativeHandle,
   useRef,
   useState,
   useSyncExternalStore,
+  type Ref,
 } from "react";
 import { Toolbar } from "@base-ui/react/toolbar";
 import { Button } from "@/components/ui/button";
@@ -30,7 +31,6 @@ import {
   type ConnectionTarget,
 } from "../../platform/connection/connection-settings";
 import { switchConnection } from "../../platform/connection/switch-connection";
-import { activeBrowserBackend, isRemoteMode } from "../../platform/http";
 import { hasDesktop } from "../../platform/platform";
 import { modalOpen } from "../../sessions/session-shortcuts";
 import {
@@ -38,36 +38,27 @@ import {
   registerQuitDraft,
   startBackendSwitch,
   subscribeQuitDraft,
-  type AttachmentDraft,
 } from "../../platform/quit-draft";
 import { providerSelectClass } from "../providers/provider-interaction";
 import { useRetryFocus } from "../use-retry-focus";
 import { ProxySignIn } from "./proxy-sign-in";
+import { useConnectionShortcut } from "./use-connection-shortcut";
+import {
+  currentFallback,
+  isAddressError,
+  targetValue,
+  type SwitchWarning,
+} from "./connection-dialog-utils";
 
-type SwitchWarning = { attachments: AttachmentDraft[]; unsavedDrafts: string[] };
 type Transition = ReturnType<typeof startBackendSwitch>;
 
-function currentFallback(client: "desktop" | "browser"): ConnectionTarget {
-  if (client === "browser")
-    return { mode: "remote", endpoint: activeBrowserBackend() ?? window.location.origin };
-  if (!isRemoteMode()) return { mode: "local" };
-  const endpoint = new URLSearchParams(window.location.search).get("backend");
-  if (!endpoint) throw new Error("The current backend address is unavailable.");
-  return { mode: "remote", endpoint };
-}
-
-function targetValue(target: ConnectionTarget) {
-  return target.mode === "local" ? "local" : target.endpoint;
-}
-
-function isAddressError(message: string) {
-  return (
-    (message.startsWith("Enter ") && message !== "Enter a connection name.") ||
-    message === "Each saved backend address must be unique."
-  );
-}
-
-export function ConnectionDialog() {
+export function ConnectionDialog({
+  controlRef,
+  hideTrigger = false,
+}: {
+  controlRef?: Ref<{ open: () => boolean }>;
+  hideTrigger?: boolean;
+} = {}) {
   const client = hasDesktop() ? "desktop" : "browser";
   const [open, setOpen] = useState(false);
   const [settings, setSettings] = useState<ConnectionSettings>();
@@ -154,29 +145,21 @@ export function ConnectionDialog() {
     setOpen(true);
   }, [client]);
 
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (
-        event.defaultPrevented ||
-        event.isComposing ||
-        event.keyCode === 229 ||
-        !event.altKey ||
-        !event.shiftKey ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.key.toLowerCase() !== "o" ||
-        modalOpen()
-      )
-        return;
-      event.preventDefault();
-      if (event.repeat) return;
-      returnFocus.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : trigger.current;
-      show();
-    }
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [show]);
+  useImperativeHandle(
+    controlRef,
+    () => ({
+      open() {
+        if (modalOpen() || isQuitDraftPaused()) return false;
+        returnFocus.current =
+          document.activeElement instanceof HTMLElement ? document.activeElement : trigger.current;
+        show();
+        return true;
+      },
+    }),
+    [show],
+  );
+
+  useConnectionShortcut(show, returnFocus, trigger);
 
   function cancelSwitch() {
     transition.current?.cancel();
@@ -317,19 +300,21 @@ export function ConnectionDialog() {
 
   return (
     <>
-      <Button
-        render={<Toolbar.Button />}
-        ref={trigger}
-        type="button"
-        variant="outline"
-        aria-keyshortcuts="Alt+Shift+O"
-        onClick={() => {
-          returnFocus.current = trigger.current;
-          show();
-        }}
-      >
-        Connections
-      </Button>
+      {!hideTrigger && (
+        <Button
+          render={<Toolbar.Button />}
+          ref={trigger}
+          type="button"
+          variant="outline"
+          aria-keyshortcuts="Alt+Shift+O"
+          onClick={() => {
+            returnFocus.current = trigger.current;
+            show();
+          }}
+        >
+          Connections
+        </Button>
+      )}
       <Dialog
         open={open}
         onOpenChange={(next) => {

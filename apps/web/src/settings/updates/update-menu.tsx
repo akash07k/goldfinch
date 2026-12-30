@@ -23,6 +23,7 @@ export function UpdateMenu({
   desktopVersion,
   desktopVersionError,
   installUnavailableReason,
+  children,
 }: {
   desktopAvailable: boolean;
   localBackend: boolean;
@@ -31,6 +32,14 @@ export function UpdateMenu({
   desktopVersion?: string;
   desktopVersionError?: string;
   installUnavailableReason?: string;
+  children?: (actions: {
+    desktopAvailable: boolean;
+    backendAvailable: boolean;
+    disabled: boolean;
+    updateAvailable: boolean;
+    openDesktop: () => void;
+    openBackend: () => void;
+  }) => ReactNode;
 }) {
   const pending = useRef<"desktop" | "backend">(undefined);
   const desktopTitle = useRef<HTMLHeadingElement>(null);
@@ -46,51 +55,62 @@ export function UpdateMenu({
 
   return (
     <>
-      <Menu.Root
-        onOpenChangeComplete={(open) => {
-          if (open || !pending.current) return;
-          const target = pending.current;
-          pending.current = undefined;
-          if (target === "desktop") setDesktopOpen(true);
-          else setBackendOpen(true);
-        }}
-      >
-        <Menu.Trigger
-          disabled={quitPaused || (!desktopAvailable && localBackend)}
-          render={<Toolbar.Button render={<Button />} />}
+      {children ? (
+        children({
+          desktopAvailable,
+          backendAvailable: !localBackend,
+          disabled: quitPaused || (!desktopAvailable && localBackend),
+          updateAvailable,
+          openDesktop: () => setDesktopOpen(true),
+          openBackend: () => setBackendOpen(true),
+        })
+      ) : (
+        <Menu.Root
+          onOpenChangeComplete={(open) => {
+            if (open || !pending.current) return;
+            const target = pending.current;
+            pending.current = undefined;
+            if (target === "desktop") setDesktopOpen(true);
+            else setBackendOpen(true);
+          }}
         >
-          Updates{updateAvailable ? " (update available)" : ""}
-        </Menu.Trigger>
-        <Menu.Portal>
-          <Menu.Positioner>
-            <Menu.Popup
-              aria-label="Updates"
-              className="rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
-              onKeyDownCapture={activateMenuAccelerator}
-            >
-              {desktopAvailable && (
-                <Menu.Item
-                  className="cursor-default rounded-sm px-3 py-2 outline-none focus:bg-accent focus:text-accent-foreground"
-                  data-accelerator="d"
-                  onClick={() => (pending.current = "desktop")}
-                >
-                  Desktop updates{desktopUpdateAvailable ? " (update available)" : ""} (D)
-                </Menu.Item>
-              )}
-              {!localBackend && (
-                <Menu.Item
-                  className="cursor-default rounded-sm px-3 py-2 outline-none focus:bg-accent focus:text-accent-foreground"
-                  data-accelerator="c"
-                  onClick={() => (pending.current = "backend")}
-                >
-                  Connected backend updates
-                  {available && backendAvailable ? " (update available)" : ""} (C)
-                </Menu.Item>
-              )}
-            </Menu.Popup>
-          </Menu.Positioner>
-        </Menu.Portal>
-      </Menu.Root>
+          <Menu.Trigger
+            disabled={quitPaused || (!desktopAvailable && localBackend)}
+            render={<Toolbar.Button render={<Button />} />}
+          >
+            Updates{updateAvailable ? " (update available)" : ""}
+          </Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Positioner>
+              <Menu.Popup
+                aria-label="Updates"
+                className="rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+                onKeyDownCapture={activateMenuAccelerator}
+              >
+                {desktopAvailable && (
+                  <Menu.Item
+                    className="cursor-default rounded-sm px-3 py-2 outline-none focus:bg-accent focus:text-accent-foreground"
+                    data-accelerator="d"
+                    onClick={() => (pending.current = "desktop")}
+                  >
+                    Desktop updates{desktopUpdateAvailable ? " (update available)" : ""} (D)
+                  </Menu.Item>
+                )}
+                {!localBackend && (
+                  <Menu.Item
+                    className="cursor-default rounded-sm px-3 py-2 outline-none focus:bg-accent focus:text-accent-foreground"
+                    data-accelerator="c"
+                    onClick={() => (pending.current = "backend")}
+                  >
+                    Connected backend updates
+                    {available && backendAvailable ? " (update available)" : ""} (C)
+                  </Menu.Item>
+                )}
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      )}
       {desktopAvailable && (
         <UpdateSettings
           desktopVersion={desktopVersion}

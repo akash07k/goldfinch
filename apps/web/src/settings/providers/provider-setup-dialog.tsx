@@ -1,5 +1,4 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
-import { Toolbar } from "@base-ui/react/toolbar";
 import {
   resolveFeedbackSettings,
   type FeedbackSettings,
@@ -7,6 +6,7 @@ import {
   type ProviderSetupState,
 } from "contracts";
 import { Button } from "@/components/ui/button";
+import { ProviderSetupTrigger } from "./provider-setup-trigger";
 import {
   Dialog,
   DialogContent,
@@ -14,7 +14,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
 import { isForeground } from "../../feedback/foreground-announcement";
 import { toastForeground } from "../../feedback/foreground-toast";
@@ -534,11 +533,13 @@ export function ProviderSetupDialog({
   feedback,
   nested = false,
   toolbar = false,
+  hideTrigger = false,
 }: {
   controlRef?: Ref<{ open: (provider?: string) => boolean }>;
   feedback?: FeedbackSettings;
   nested?: boolean;
   toolbar?: boolean;
+  hideTrigger?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [initialProvider, setInitialProvider] = useState("");
@@ -566,18 +567,17 @@ export function ProviderSetupDialog({
         else contents.current.dismiss(details.reason === "escape-key" ? "escape" : "other");
       }}
     >
-      <DialogTrigger
-        render={
-          <Button ref={trigger} type="button" render={toolbar ? <Toolbar.Button /> : undefined} />
-        }
+      <ProviderSetupTrigger
+        trigger={trigger}
+        nested={nested}
+        toolbar={toolbar}
+        hidden={hideTrigger}
         onClick={() => {
           returnFocus.current = trigger.current;
           setInitialProvider("");
           setInitialAdd(nested);
         }}
-      >
-        {nested ? "Add provider" : "Provider management"}
-      </DialogTrigger>
+      />
       <DialogContent
         initialFocus={title}
         finalFocus={() =>
