@@ -10,6 +10,7 @@ use std::{
 use tauri::ipc::InvokeResponseBody;
 
 use super::*;
+use crate::control_message::FeedbackMute;
 use crate::feedback_coordinator::{FeedbackKind, SoundOrder};
 use crate::test_deadlines::POSITIVE_WAIT;
 
@@ -27,6 +28,102 @@ fn feedback() -> ConversationFeedback {
         sound_order: SoundOrder::SoundFirst,
         sound_theme: String::new(),
     }
+}
+
+#[test]
+fn startup_mute_is_applied_before_delivery_and_does_not_override_an_active_frontend() {
+    let delivery = Arc::new(FeedbackDelivery::new(Arc::new(Mutex::new(
+        StartupState::default(),
+    ))));
+    delivery
+        .initialize_mute(FeedbackMute {
+            sound: true,
+            progress_speech: true,
+        })
+        .unwrap();
+    let mut progress = feedback();
+    progress.kind = FeedbackKind::Thinking;
+    progress.sound = true;
+    delivery.deliver(progress, || Ok(false)).unwrap();
+    assert!(delivery.sound.lock().unwrap().is_none());
+    assert!(delivery.speech.lock().unwrap().is_none());
+
+    let connection: u64 = delivery
+        .connect(Channel::new(|_| Ok(())))
+        .unwrap()
+        .parse()
+        .unwrap();
+    delivery
+        .set_sound_muted(connection, false, || Ok(true))
+        .unwrap();
+    delivery
+        .set_progress_speech_muted(connection, false)
+        .unwrap();
+    delivery
+        .initialize_mute(FeedbackMute {
+            sound: true,
+            progress_speech: true,
+        })
+        .unwrap();
+    let state = delivery.lock().unwrap();
+    assert!(!state.sound_muted);
+    assert!(!state.progress_speech_muted);
+}
+
+#[test]
+fn startup_mute_applies_to_a_connection_that_has_not_synchronized_yet() {
+    let delivery = Arc::new(FeedbackDelivery::new(Arc::new(Mutex::new(
+        StartupState::default(),
+    ))));
+    let connection: u64 = delivery
+        .connect(Channel::new(|_| Ok(())))
+        .unwrap()
+        .parse()
+        .unwrap();
+    delivery
+        .set_sound_muted(connection, false, || Ok(true))
+        .unwrap();
+    delivery
+        .initialize_mute(FeedbackMute {
+            sound: true,
+            progress_speech: true,
+        })
+        .unwrap();
+    let state = delivery.lock().unwrap();
+    assert!(!state.sound_muted);
+    assert!(state.progress_speech_muted);
+}
+
+#[test]
+fn muting_discards_offered_progress_and_claimed_progress_can_be_suppressed() {
+    let delivery = Arc::new(FeedbackDelivery::new(Arc::new(Mutex::new(
+        StartupState::default(),
+    ))));
+    let connection: u64 = delivery
+        .connect(Channel::new(|_| Ok(())))
+        .unwrap()
+        .parse()
+        .unwrap();
+    let mut progress = feedback();
+    progress.kind = FeedbackKind::Thinking;
+    delivery.deliver(progress.clone(), || Ok(true)).unwrap();
+    delivery
+        .set_progress_speech_muted(connection, true)
+        .unwrap();
+    delivery
+        .set_progress_speech_muted(connection, false)
+        .unwrap();
+    assert!(!delivery.claim(connection, 1, || Ok(true)).unwrap());
+
+    delivery.deliver(progress, || Ok(true)).unwrap();
+    assert!(delivery.claim(connection, 2, || Ok(true)).unwrap());
+    delivery.suppress_progress(connection, 2).unwrap();
+    assert!(delivery.acknowledge(connection, 2, true, false).is_err());
+
+    delivery.deliver(feedback(), || Ok(true)).unwrap();
+    assert!(delivery.claim(connection, 3, || Ok(true)).unwrap());
+    assert!(delivery.suppress_progress(connection, 3).is_err());
+    delivery.acknowledge(connection, 3, true, false).unwrap();
 }
 
 #[test]
@@ -190,4 +287,46 @@ fn simultaneous_speech_does_not_wait_for_sound() {
     playing.recv_timeout(POSITIVE_WAIT).unwrap();
     received.recv_timeout(POSITIVE_WAIT).unwrap();
     release.send(()).unwrap();
+}
+
+#[test]
+fn muting_drops_queued_sounds_but_keeps_current_playback_and_speech() {
+    let delivery = Arc::new(FeedbackDelivery::new(Arc::new(Mutex::new(
+        StartupState::default(),
+    ))));
+    assert!(delivery.themes.set(Ok(SoundThemes::default())).is_ok());
+    let (started, playing) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    *delivery.sound.lock().unwrap() = Some(
+        SoundWorker::start_with(move |_| {
+            started.send(()).unwrap();
+            released.recv_timeout(POSITIVE_WAIT).unwrap();
+            Ok(())
+        })
+        .unwrap(),
+    );
+    let (offered, received) = mpsc::channel();
+    let connection: u64 = delivery
+        .connect(Channel::new(move |body| {
+            offered.send(body).unwrap();
+            Ok(())
+        }))
+        .unwrap()
+        .parse()
+        .unwrap();
+    let mut event = feedback();
+    event.sound = true;
+    delivery.deliver(event.clone(), || Ok(true)).unwrap();
+    playing.recv_timeout(POSITIVE_WAIT).unwrap();
+    delivery.deliver(event, || Ok(true)).unwrap();
+    delivery
+        .set_sound_muted(connection, true, || Ok(true))
+        .unwrap();
+    delivery
+        .set_sound_muted(connection, false, || Ok(true))
+        .unwrap();
+    release.send(()).unwrap();
+    received.recv_timeout(POSITIVE_WAIT).unwrap();
+    received.recv_timeout(POSITIVE_WAIT).unwrap();
+    assert!(playing.try_recv().is_err());
 }

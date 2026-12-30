@@ -10,7 +10,8 @@ use std::{
 use crate::{
     backend_child::BackendChild,
     control_message::{
-        BackendControl, BeginDeletionResult, FinishDeletionResult, ParentControl, QuitState,
+        BackendControl, BeginDeletionResult, FeedbackMute, FinishDeletionResult, ParentControl,
+        QuitState,
     },
     control_pipe::{ControlPipe, interrupt_pending_accept},
     control_reader::{ControlEvent, ControlReader},
@@ -59,7 +60,7 @@ pub enum BackendEvent {
     /// Local network listener state and optional error.
     LocalNetworkStatus(bool, Option<String>),
     /// Conversation feedback has been enabled.
-    ConversationFeedbackEnabled,
+    ConversationFeedbackEnabled(FeedbackMute),
     /// Feedback associated with a conversation or provider operation.
     ConversationFeedback(ConversationFeedback),
     /// Updated session display name.
@@ -303,8 +304,8 @@ impl BackendAttempt {
             HandshakeAction::LocalNetworkStatus(active, error) => {
                 Ok(Some(BackendEvent::LocalNetworkStatus(active, error)))
             }
-            HandshakeAction::ConversationFeedbackEnabled => {
-                Ok(Some(BackendEvent::ConversationFeedbackEnabled))
+            HandshakeAction::ConversationFeedbackEnabled(mute) => {
+                Ok(Some(BackendEvent::ConversationFeedbackEnabled(mute)))
             }
             HandshakeAction::ConversationFeedback(feedback) => {
                 Ok(Some(BackendEvent::ConversationFeedback(feedback)))

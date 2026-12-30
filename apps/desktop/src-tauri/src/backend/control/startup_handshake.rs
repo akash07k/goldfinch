@@ -1,7 +1,7 @@
 use std::io;
 
 use crate::control_message::{
-    BackendControl, BeginDeletionResult, FinishDeletionResult, QuitState,
+    BackendControl, BeginDeletionResult, FeedbackMute, FinishDeletionResult, QuitState,
 };
 use crate::feedback_coordinator::ConversationFeedback;
 
@@ -30,7 +30,7 @@ pub enum HandshakeAction {
     /// Update local network listener status and any error.
     LocalNetworkStatus(bool, Option<String>),
     /// Acknowledge that conversation feedback is enabled.
-    ConversationFeedbackEnabled,
+    ConversationFeedbackEnabled(FeedbackMute),
     /// Deliver conversation feedback.
     ConversationFeedback(ConversationFeedback),
     /// Update a conversation session's optional display name.
@@ -128,12 +128,16 @@ impl StartupHandshake {
             BackendControl::LocalNetworkStatus { active, error } if self.phase == Phase::Ready => {
                 Ok(HandshakeAction::LocalNetworkStatus(active, error))
             }
-            BackendControl::ConversationFeedbackEnabled {}
-                if self.phase == Phase::Ready && self.feedback_requested =>
-            {
+            BackendControl::ConversationFeedbackEnabled {
+                sound_muted,
+                progress_speech_muted,
+            } if self.phase == Phase::Ready && self.feedback_requested => {
                 self.feedback_requested = false;
                 self.feedback_enabled = true;
-                Ok(HandshakeAction::ConversationFeedbackEnabled)
+                Ok(HandshakeAction::ConversationFeedbackEnabled(FeedbackMute {
+                    sound: sound_muted,
+                    progress_speech: progress_speech_muted,
+                }))
             }
             BackendControl::ConversationFeedback { feedback } if self.phase == Phase::Ready => {
                 Ok(HandshakeAction::ConversationFeedback(feedback))

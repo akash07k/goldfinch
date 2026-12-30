@@ -253,6 +253,7 @@ fn ready_supervisor(
             POSITIVE_WAIT,
             |_| {},
             |_| Ok(()),
+            |_| Ok(()),
             |_, _| Ok(()),
         )
     });
@@ -356,6 +357,7 @@ fn supervisor_preserves_invalid_settings_failure() {
         POSITIVE_WAIT,
         |_| {},
         |_| Ok(()),
+        |_| Ok(()),
         |_, _| Ok(()),
     )
     .unwrap();
@@ -410,6 +412,7 @@ fn queued_shutdown_does_not_replace_a_reported_startup_failure() {
         POSITIVE_WAIT,
         |_| {},
         |_| Ok(()),
+        |_| Ok(()),
         |_, _| Ok(()),
     )
     .unwrap();
@@ -448,6 +451,7 @@ fn supervisor_reports_early_stderr_and_timeout() {
             receiver,
             POSITIVE_WAIT,
             |_| {},
+            |_| Ok(()),
             |_| Ok(()),
             |_, _| Ok(()),
         )
@@ -489,6 +493,7 @@ fn failed_attempt_waits_for_explicit_force_after_startup_deadline() {
             receiver,
             POSITIVE_WAIT,
             |_| {},
+            |_| Ok(()),
             |_| Ok(()),
             |_, _| Ok(()),
         );

@@ -1,12 +1,12 @@
 use std::{
     io,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, atomic::Ordering},
 };
 
 use super::{FeedbackDelivery, SoundCue, TypingWorker};
-use crate::startup_state::StartupState;
 use crate::typing_wave::MAX_PAUSE_MS;
 use crate::typing_worker::TypingNotice;
+use crate::{control_message::FeedbackMute, startup_state::StartupState};
 
 fn report_typing_notice(state: &Mutex<StartupState>, notice: TypingNotice) {
     match state.lock() {
@@ -22,6 +22,103 @@ fn report_typing_notice(state: &Mutex<StartupState>, notice: TypingNotice) {
 }
 
 impl FeedbackDelivery {
+    pub(crate) fn initialize_mute(&self, mute: FeedbackMute) -> io::Result<()> {
+        let mut state = self.lock()?;
+        let apply_sound = state.channel.is_none() || !state.frontend_mute.sound;
+        let apply_progress = state.channel.is_none() || !state.frontend_mute.progress_speech;
+        if apply_sound && mute.sound && !state.sound_muted {
+            let next = self
+                .sound_epoch
+                .load(Ordering::SeqCst)
+                .checked_add(1)
+                .ok_or_else(|| io::Error::other("Sound revision is exhausted"))?;
+            self.sound_epoch.store(next, Ordering::SeqCst);
+        }
+        if apply_progress && mute.progress_speech && !state.progress_speech_muted {
+            let next = self
+                .progress_speech_epoch
+                .load(Ordering::SeqCst)
+                .checked_add(1)
+                .ok_or_else(|| io::Error::other("Progress speech revision is exhausted"))?;
+            self.progress_speech_epoch.store(next, Ordering::SeqCst);
+            state.coordinator.discard_offered_progress();
+        }
+        if apply_sound {
+            state.sound_muted = mute.sound;
+        }
+        if apply_progress {
+            state.progress_speech_muted = mute.progress_speech;
+        }
+        if apply_sound && mute.sound {
+            self.stop_typing()?;
+        }
+        Ok(())
+    }
+
+    /// Mutes queued and future sounds and stops the generation sound.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the connection is inactive or playback cannot be updated.
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "The frontend IPC carries the sound mute as one boolean."
+    )]
+    pub fn set_sound_muted(
+        &self,
+        connection: u64,
+        muted: bool,
+        foreground: impl FnOnce() -> io::Result<bool>,
+    ) -> Result<(), String> {
+        let mut state = self.lock().map_err(|error| error.to_string())?;
+        if state.channel.as_ref().map(|(id, _)| *id) != Some(connection) {
+            return Err("Feedback connection is no longer active.".into());
+        }
+        if muted && !state.sound_muted {
+            let next = self
+                .sound_epoch
+                .load(Ordering::SeqCst)
+                .checked_add(1)
+                .ok_or_else(|| "Sound revision is exhausted.".to_string())?;
+            self.sound_epoch.store(next, Ordering::SeqCst);
+        }
+        state.sound_muted = muted;
+        state.frontend_mute.sound = true;
+        if muted {
+            self.stop_typing().map_err(|error| error.to_string())
+        } else {
+            self.update_typing(state.typing_theme.as_ref(), foreground)
+        }
+    }
+
+    /// Mutes automatic progress speech without interrupting the screen reader.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the frontend connection is inactive or the revision is exhausted.
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "The frontend IPC carries the progress-speech mute as one boolean."
+    )]
+    pub fn set_progress_speech_muted(&self, connection: u64, muted: bool) -> Result<(), String> {
+        let mut state = self.lock().map_err(|error| error.to_string())?;
+        if state.channel.as_ref().map(|(id, _)| *id) != Some(connection) {
+            return Err("Feedback connection is no longer active.".into());
+        }
+        if muted && !state.progress_speech_muted {
+            let next = self
+                .progress_speech_epoch
+                .load(Ordering::SeqCst)
+                .checked_add(1)
+                .ok_or_else(|| "Progress speech revision is exhausted.".to_string())?;
+            self.progress_speech_epoch.store(next, Ordering::SeqCst);
+            state.coordinator.discard_offered_progress();
+        }
+        state.progress_speech_muted = muted;
+        state.frontend_mute.progress_speech = true;
+        Ok(())
+    }
+
     /// Applies a generation-sound intent from the active feedback connection.
     ///
     /// Older or repeated sequences are ignored.
@@ -53,7 +150,11 @@ impl FeedbackDelivery {
         }
         state.typing_sequence = sequence;
         state.typing_theme = theme.map(|name| (name.to_owned(), pause_ms));
-        self.update_typing(state.typing_theme.as_ref(), foreground)
+        if state.sound_muted {
+            self.stop_typing().map_err(|error| error.to_string())
+        } else {
+            self.update_typing(state.typing_theme.as_ref(), foreground)
+        }
     }
 
     /// Restores the current generation-sound intent when the window gains focus.
@@ -66,7 +167,11 @@ impl FeedbackDelivery {
         foreground: impl FnOnce() -> io::Result<bool>,
     ) -> Result<(), String> {
         let state = self.lock().map_err(|error| error.to_string())?;
-        self.update_typing(state.typing_theme.as_ref(), foreground)
+        if state.sound_muted {
+            self.stop_typing().map_err(|error| error.to_string())
+        } else {
+            self.update_typing(state.typing_theme.as_ref(), foreground)
+        }
     }
 
     fn update_typing(
@@ -264,5 +369,63 @@ mod tests {
         assert_eq!(received.recv().unwrap(), "stop");
         delivery.focus_gained(|| Ok(true)).unwrap();
         assert!(received.try_recv().is_err());
+    }
+
+    #[test]
+    fn mute_stops_generation_and_unmute_restores_its_latest_intent() {
+        let delivery = FeedbackDelivery::new(Arc::new(Mutex::new(StartupState::default())));
+        assert!(delivery.themes.set(Ok(SoundThemes::default())).is_ok());
+        let (sent, received) = mpsc::channel();
+        let started = sent.clone();
+        let stopped = sent;
+        *delivery.typing.lock().unwrap() = Some(
+            TypingWorker::start_with(
+                move |_, pause| {
+                    let _ = started.send(format!("start {pause:?}"));
+                    Ok(())
+                },
+                move |()| {
+                    let _ = stopped.send("stop".into());
+                    Ok(())
+                },
+                move |error| panic!("{error:?}"),
+            )
+            .unwrap(),
+        );
+        let connection: u64 = delivery
+            .connect(Channel::new(|_| Ok(())))
+            .unwrap()
+            .parse()
+            .unwrap();
+        delivery
+            .typing(connection, 1, Some(""), Some(100), || Ok(true))
+            .unwrap();
+        assert_eq!(
+            received
+                .recv_timeout(crate::test_deadlines::POSITIVE_WAIT)
+                .unwrap(),
+            "start Some(100)"
+        );
+        delivery
+            .set_sound_muted(connection, true, || Ok(true))
+            .unwrap();
+        assert_eq!(
+            received
+                .recv_timeout(crate::test_deadlines::POSITIVE_WAIT)
+                .unwrap(),
+            "stop"
+        );
+        delivery
+            .typing(connection, 2, Some(""), Some(200), || Ok(true))
+            .unwrap();
+        delivery
+            .set_sound_muted(connection, false, || Ok(true))
+            .unwrap();
+        assert_eq!(
+            received
+                .recv_timeout(crate::test_deadlines::POSITIVE_WAIT)
+                .unwrap(),
+            "start Some(200)"
+        );
     }
 }

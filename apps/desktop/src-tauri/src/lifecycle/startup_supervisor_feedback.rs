@@ -2,6 +2,7 @@ use std::{io, sync::Mutex};
 
 use crate::{
     backend_attempt::BackendAttempt,
+    control_message::FeedbackMute,
     feedback_coordinator::ConversationFeedback,
     startup_state::{StartupPhase, StartupState},
 };
@@ -42,7 +43,18 @@ pub(super) fn enabled(
     state: &Mutex<StartupState>,
     pending_endpoint: &mut Option<String>,
     notify_failure: &impl Fn(bool),
+    initialize: &impl Fn(FeedbackMute) -> io::Result<()>,
+    mute: FeedbackMute,
 ) -> io::Result<()> {
+    if let Err(error) = initialize(mute) {
+        fail(
+            state,
+            format!("Cannot initialize feedback mute: {error}"),
+            notify_failure,
+        )?;
+        attempt.stop_after_error();
+        return Ok(());
+    }
     if let Some(endpoint) = pending_endpoint.take() {
         let ready = lock(state)?.ready(endpoint);
         if let Err(error) = ready {

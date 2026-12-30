@@ -1,7 +1,10 @@
 use std::{
     io,
     path::Path,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use tauri::ipc::Channel;
@@ -36,6 +39,8 @@ mod typing;
 /// Coordinates foreground feedback with native speech and sound workers.
 pub struct FeedbackDelivery {
     feedback: Mutex<FeedbackState>,
+    progress_speech_epoch: Arc<AtomicU64>,
+    sound_epoch: Arc<AtomicU64>,
     speech: Mutex<Option<SpeechWorker>>,
     provider_presented: Arc<Mutex<Option<(u64, String)>>>,
     sound: Mutex<Option<SoundWorker>>,
@@ -51,7 +56,16 @@ struct FeedbackState {
     channel: Option<(u64, Channel<FeedbackOffer>)>,
     typing_sequence: u64,
     typing_theme: Option<(String, Option<u32>)>,
+    progress_speech_muted: bool,
+    sound_muted: bool,
+    frontend_mute: FrontendMuteSync,
     session_names: session_names::SessionNames,
+}
+
+#[derive(Default)]
+struct FrontendMuteSync {
+    sound: bool,
+    progress_speech: bool,
 }
 
 impl std::fmt::Debug for FeedbackDelivery {
@@ -75,6 +89,8 @@ impl FeedbackDelivery {
     ) -> Self {
         Self {
             feedback: Mutex::new(FeedbackState::default()),
+            progress_speech_epoch: Arc::new(AtomicU64::new(0)),
+            sound_epoch: Arc::new(AtomicU64::new(0)),
             speech: Mutex::new(None),
             provider_presented: Arc::new(Mutex::new(None)),
             sound: Mutex::new(None),
@@ -130,6 +146,7 @@ impl FeedbackDelivery {
             state.channel = Some((connection, channel));
             state.typing_sequence = 0;
             state.typing_theme = None;
+            state.frontend_mute = FrontendMuteSync::default();
             (connection, interrupted)
         };
         self.recover(interrupted);
@@ -255,6 +272,12 @@ impl FeedbackDelivery {
         Ok(())
     }
 
+    pub(crate) fn suppress_progress(&self, connection: u64, id: u64) -> io::Result<()> {
+        self.lock()?
+            .coordinator
+            .suppress_progress_frontend(connection, id)
+    }
+
     /// Routes feedback to the foreground or native speech and optionally plays a sound.
     ///
     /// # Errors
@@ -269,6 +292,15 @@ impl FeedbackDelivery {
         mut feedback: ConversationFeedback,
         foreground: impl Fn() -> io::Result<bool> + Send + 'static,
     ) -> io::Result<()> {
+        let (sound_was_muted, sound_epoch, speech_was_muted, progress_speech_epoch) = {
+            let state = self.lock()?;
+            (
+                state.sound_muted,
+                self.sound_epoch.load(Ordering::SeqCst),
+                state.progress_speech_muted,
+                self.progress_speech_epoch.load(Ordering::SeqCst),
+            )
+        };
         if feedback.speech && feedback.foreground_message.is_some() {
             match foreground() {
                 Ok(true) => {}
@@ -284,7 +316,19 @@ impl FeedbackDelivery {
         }
         let mut state = self.lock()?;
         let generation = state.session_names.generation();
-        let delivery = state.coordinator.prepare(feedback, Some(generation))?;
+        if feedback.kind == FeedbackKind::Thinking
+            && (speech_was_muted || state.progress_speech_muted)
+        {
+            feedback.speech = false;
+        }
+        if sound_was_muted
+            || state.sound_muted
+            || sound_epoch != self.sound_epoch.load(Ordering::SeqCst)
+        {
+            feedback.sound = false;
+        }
+        let mut delivery = state.coordinator.prepare(feedback, Some(generation))?;
+        delivery.progress_speech_epoch = progress_speech_epoch;
         drop(state);
         if !delivery.feedback.sound {
             return self.route_delivery(delivery, foreground);
@@ -302,6 +346,16 @@ impl FeedbackDelivery {
         if let Some(warning) = selection.warning {
             self.report("sound-theme-fallback", warning);
         }
+        self.play_delivery_sound(delivery, selection.wave, sound_epoch, foreground)
+    }
+
+    fn play_delivery_sound(
+        self: &Arc<Self>,
+        delivery: Delivery,
+        wave: Arc<[u8]>,
+        sound_epoch: u64,
+        foreground: impl Fn() -> io::Result<bool> + Send + 'static,
+    ) -> io::Result<()> {
         let mut sound = match self.sound.lock() {
             Ok(sound) => sound,
             Err(error) => {
@@ -326,38 +380,47 @@ impl FeedbackDelivery {
         }
         let worker = sound.as_ref().expect("sound worker started");
         let service = Arc::clone(self);
+        let current_sound_epoch = Arc::clone(&self.sound_epoch);
         if delivery.feedback.speech && delivery.feedback.sound_order == SoundOrder::SoundFirst {
-            worker.play_with_report(selection.wave, move |result| {
+            worker.play_if_with_report(
+                wave,
+                move || current_sound_epoch.load(Ordering::SeqCst) == sound_epoch,
+                move |result| {
+                    if let Err(error) = result {
+                        service.report(
+                            "sound-playback",
+                            format!("Cannot play feedback sound: {error}"),
+                        );
+                    }
+                    if let Err(error) = service.route_delivery(delivery, foreground) {
+                        service.report(
+                            "feedback-delivery",
+                            format!("Cannot deliver feedback: {error}"),
+                        );
+                    }
+                },
+            );
+            return Ok(());
+        }
+        worker.play_if_with_report(
+            wave,
+            move || current_sound_epoch.load(Ordering::SeqCst) == sound_epoch,
+            move |result| {
                 if let Err(error) = result {
                     service.report(
                         "sound-playback",
                         format!("Cannot play feedback sound: {error}"),
                     );
                 }
-                if let Err(error) = service.route_delivery(delivery, foreground) {
-                    service.report(
-                        "feedback-delivery",
-                        format!("Cannot deliver feedback: {error}"),
-                    );
-                }
-            });
-            return Ok(());
-        }
-        worker.play_with_report(selection.wave, move |result| {
-            if let Err(error) = result {
-                service.report(
-                    "sound-playback",
-                    format!("Cannot play feedback sound: {error}"),
-                );
-            }
-        });
+            },
+        );
         drop(sound);
         self.route_delivery(delivery, foreground)
     }
 
     fn route_delivery(
         &self,
-        delivery: Delivery,
+        mut delivery: Delivery,
         foreground: impl FnOnce() -> io::Result<bool>,
     ) -> io::Result<()> {
         // Window queries from a background thread wait for the main thread, so run them unlocked.
@@ -370,6 +433,13 @@ impl FeedbackDelivery {
                 false
             });
         let mut state = self.lock()?;
+        if delivery.feedback.kind == FeedbackKind::Thinking
+            && (state.progress_speech_muted
+                || delivery.progress_speech_epoch
+                    != self.progress_speech_epoch.load(Ordering::SeqCst))
+        {
+            delivery.feedback.speech = false;
+        }
         let rendered = if foreground {
             Some(
                 state

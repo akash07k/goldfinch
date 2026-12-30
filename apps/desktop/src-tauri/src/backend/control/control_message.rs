@@ -4,6 +4,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::feedback_coordinator::{ConversationFeedback, FeedbackKind};
 
+/// Initial native feedback mute preferences.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FeedbackMute {
+    /// Whether sounds are muted.
+    pub sound: bool,
+    /// Whether automatic progress speech is muted.
+    pub progress_speech: bool,
+}
+
 /// Messages sent by the backend over the control channel.
 #[derive(Debug, Deserialize, PartialEq)]
 #[expect(
@@ -28,7 +37,14 @@ pub enum BackendControl {
         error: Option<String>,
     },
     /// Conversation feedback has been enabled.
-    ConversationFeedbackEnabled {},
+    ConversationFeedbackEnabled {
+        /// Initial sound mute preference.
+        #[serde(rename = "soundMuted")]
+        sound_muted: bool,
+        /// Initial progress speech mute preference.
+        #[serde(rename = "progressSpeechMuted")]
+        progress_speech_muted: bool,
+    },
     /// Feedback associated with a conversation or provider operation.
     ConversationFeedback {
         /// Feedback to deliver.
@@ -295,7 +311,7 @@ impl BackendControl {
         let valid = match &message {
             Self::OwnerHeld {}
             | Self::LogLevel { .. }
-            | Self::ConversationFeedbackEnabled {}
+            | Self::ConversationFeedbackEnabled { .. }
             | Self::QuitCanceled {} => true,
             Self::LocalNetworkStatus { error, .. } => {
                 error.as_ref().is_none_or(|message| !message.is_empty())

@@ -87,6 +87,52 @@ fn speech_success_is_recorded_but_missing_reader_and_failure_are_not() {
 }
 
 #[test]
+fn muting_drops_queued_progress_without_interrupting_inflight_speech() {
+    let delivery = service();
+    let connection: u64 = delivery
+        .connect(Channel::new(|_| Ok(())))
+        .unwrap()
+        .parse()
+        .unwrap();
+    let (started, playing) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let (spoken, received) = mpsc::channel();
+    *delivery.speech.lock().unwrap() = Some(
+        SpeechWorker::start_for_test(move |message| {
+            if message == "in-flight" {
+                started.send(()).unwrap();
+                released.recv_timeout(POSITIVE_WAIT).unwrap();
+            }
+            spoken.send(message.to_owned()).unwrap();
+            Ok(SpeechDelivery::Delivered {
+                reader: "fixture".into(),
+            })
+        })
+        .unwrap(),
+    );
+    delivery.speak("in-flight".into(), None).unwrap();
+    playing.recv_timeout(POSITIVE_WAIT).unwrap();
+    let mut progress = provider("progress");
+    progress.kind = FeedbackKind::Thinking;
+    progress.completion = false;
+    progress.session_id = Some("session".into());
+    progress.session_label = Some("Session".into());
+    progress.operation_id = None;
+    delivery.deliver(progress, || Ok(false)).unwrap();
+    delivery
+        .set_progress_speech_muted(connection, true)
+        .unwrap();
+    delivery
+        .set_progress_speech_muted(connection, false)
+        .unwrap();
+    release.send(()).unwrap();
+    delivery.speak("barrier".into(), None).unwrap();
+    assert_eq!(received.recv_timeout(POSITIVE_WAIT).unwrap(), "in-flight");
+    assert_eq!(received.recv_timeout(POSITIVE_WAIT).unwrap(), "barrier");
+    assert!(received.try_recv().is_err());
+}
+
+#[test]
 fn successful_speech_clears_failed_speech_warnings_without_clearing_other_warnings() {
     let delivery = service();
     delivery

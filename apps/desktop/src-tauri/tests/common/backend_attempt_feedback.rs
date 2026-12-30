@@ -48,7 +48,7 @@ for await (const control of readParentControls(process.stdin)) {{
     await channel.send({{type: "log-level", debug: false}});
     await channel.send({{type: "ready", protocolVersion: 1, endpoint: "http://127.0.0.1:1234"}});
   }} else if (control.type === "enable-conversation-feedback") {{
-    if ({reply}) await channel.send({{type: "conversation-feedback-enabled"}});
+    if ({reply}) await channel.send({{type: "conversation-feedback-enabled", soundMuted: false, progressSpeechMuted: false}});
   }} else if (control.type === "shutdown") break;
 }}
 await channel.close();"#,
@@ -69,7 +69,7 @@ fn observes_feedback_activation_acknowledgment_over_the_control_pipe() {
         assert!(Instant::now() < deadline, "Backend attempt did not settle");
         match attempt.poll().unwrap() {
             Some(BackendEvent::Ready(_)) => attempt.enable_conversation_feedback().unwrap(),
-            Some(BackendEvent::ConversationFeedbackEnabled) => {
+            Some(BackendEvent::ConversationFeedbackEnabled(_)) => {
                 enabled = true;
                 attempt.request_shutdown().unwrap();
             }
@@ -138,7 +138,7 @@ for await (const control of readParentControls(process.stdin)) {{
   }} else if (control.type === "enable-conversation-feedback") {{
     await Bun.write({waiting:?}, "waiting");
     while (!(await Bun.file({release:?}).exists())) await Bun.sleep(10);
-    await channel.send({{type: "conversation-feedback-enabled"}});
+    await channel.send({{type: "conversation-feedback-enabled", soundMuted: false, progressSpeechMuted: false}});
   }} else if (control.type === "shutdown") break;
 }}
 await channel.close();"#,
@@ -171,6 +171,7 @@ fn supervisor_waits_for_activation_before_exposing_readiness() {
             receiver,
             POSITIVE_WAIT,
             |_| {},
+            |_| Ok(()),
             |_| Ok(()),
             |_, _| Ok(()),
         )
@@ -215,6 +216,7 @@ fn shutdown_during_activation_never_exposes_readiness() {
             POSITIVE_WAIT,
             |_| {},
             |_| Ok(()),
+            |_| Ok(()),
             |_, _| Ok(()),
         )
     });
@@ -253,6 +255,7 @@ fn supervisor_does_not_expose_readiness_when_activation_times_out() {
             POSITIVE_WAIT,
             |_| {},
             |_| Ok(()),
+            |_| Ok(()),
             |_, _| Ok(()),
         )
     });
@@ -282,7 +285,7 @@ for await (const control of readParentControls(process.stdin)) {{
     await channel.send({{type: "log-level", debug: false}});
     await channel.send({{type: "ready", protocolVersion: 1, endpoint: "http://127.0.0.1:1234"}});
   }} else if (control.type === "enable-conversation-feedback") {{
-    await channel.send({{type: "conversation-feedback-enabled"}});
+    await channel.send({{type: "conversation-feedback-enabled", soundMuted: false, progressSpeechMuted: false}});
     for (const message of ["first", "second", "third"]) {{
       await channel.send({{type: "conversation-feedback", feedback: {{
         kind: "completion", sessionId: "session", message, foregroundMessage: "short", completion: true,
@@ -343,6 +346,7 @@ fn supervises_feedback_and_reports_delivery_failure_without_stopping() {
                     Ok(())
                 }
             },
+            |_| Ok(()),
             |_, _| Ok(()),
         )
     });

@@ -42,6 +42,7 @@ struct Resources {
     paths: Option<StartupPaths>,
     run: Option<LogRun>,
     debug: Option<Arc<AtomicBool>>,
+    package_info: Option<Result<payload::PackageInfo, String>>,
 }
 
 /// Owns desktop backend startup, shutdown, feedback, and deletion coordination.
@@ -162,6 +163,40 @@ impl DesktopRuntime {
 
     pub(crate) fn feedback(&self) -> &Arc<FeedbackDelivery> {
         &self.feedback
+    }
+
+    pub(crate) fn runtime_info(
+        &self,
+        resolve_package: impl FnOnce() -> Result<payload::PackageInfo, String>,
+    ) -> Result<Option<Result<payload::PackageInfo, String>>, String> {
+        let mut resources = self
+            .resources
+            .lock()
+            .map_err(|_| "Startup resources are unavailable".to_string())?;
+        if resources.package_info.is_none() {
+            resources.package_info = Some(resolve_package());
+        }
+        Ok(resources.package_info.clone())
+    }
+
+    pub(crate) fn record_frontend_ready(&self) -> io::Result<()> {
+        let resources = self
+            .resources
+            .lock()
+            .map_err(|_| io::Error::other("Startup resources are unavailable"))?;
+        if let Some(run) = &resources.run {
+            run.set_webview_startup(tauri::webview_version().map_err(|error| error.to_string()))?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn report_diagnostics_failure(&self, message: String) -> io::Result<()> {
+        log::warn!("{message}");
+        self.state
+            .lock()
+            .map_err(|_| io::Error::other("Startup state is unavailable"))?
+            .warn(message);
+        Ok(())
     }
 
     /// Starts a backend attempt on a worker thread.
@@ -523,8 +558,25 @@ impl DesktopRuntime {
                 .join("backend")
                 .join("sounds"),
         );
+        resources.package_info = None;
         let payload = payload::inspect(&paths.package_root, &paths.resource_root)?;
         payload::check_runtime_version(&payload.backend, &payload.bun_version, RUNTIME_TIMEOUT)?;
+        resources.package_info =
+            Some(payload::package_info(&payload).map_err(|error| error.to_string()));
+        if let Err(error) = resources
+            .run
+            .as_ref()
+            .expect("created log run")
+            .set_package_identity(
+                &payload,
+                resources
+                    .package_info
+                    .as_ref()
+                    .and_then(|result| result.as_ref().ok()),
+            )
+        {
+            self.report_diagnostics_failure(format!("Cannot update log run manifest: {error}"))?;
+        }
         Ok((paths, id, directory, debug, payload))
     }
 
@@ -607,6 +659,7 @@ impl DesktopRuntime {
                 let app = app.clone();
                 self.feedback.deliver(feedback, move || is_foreground(&app))
             },
+            |mute| self.feedback.initialize_mute(mute),
             |session_id, name| self.feedback.update_session_name(session_id, name),
         )
     }

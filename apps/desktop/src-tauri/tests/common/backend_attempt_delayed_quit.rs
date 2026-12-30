@@ -27,6 +27,7 @@ fn delayed_ready_supervisor(launch: BackendLaunch) -> DelayedSupervisor {
             POSITIVE_WAIT,
             |_| {},
             |_| Ok(()),
+            |_| Ok(()),
             |_, _| Ok(()),
         )
     });

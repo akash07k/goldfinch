@@ -1,7 +1,8 @@
 //! Tests for startup and shutdown handshake state transitions.
 use app_lib::{
     control_message::{
-        BackendControl, BeginDeletionResult, QuitDraftState, QuitState, StartupFailureKind,
+        BackendControl, BeginDeletionResult, FeedbackMute, QuitDraftState, QuitState,
+        StartupFailureKind,
     },
     feedback_coordinator::{ConversationFeedback, FeedbackKind, SoundOrder},
     startup_handshake::{HandshakeAction, StartupHandshake},
@@ -11,6 +12,13 @@ fn ready() -> BackendControl {
     BackendControl::Ready {
         protocol_version: 1,
         endpoint: "http://127.0.0.1:42".into(),
+    }
+}
+
+fn feedback_enabled() -> BackendControl {
+    BackendControl::ConversationFeedbackEnabled {
+        sound_muted: true,
+        progress_speech_muted: false,
     }
 }
 
@@ -101,36 +109,25 @@ fn session_name_updates_require_readiness() {
 fn feedback_acknowledgment_requires_a_request_after_readiness() {
     let mut handshake = StartupHandshake::default();
     assert!(handshake.request_feedback().is_err());
-    assert!(
-        handshake
-            .accept(BackendControl::ConversationFeedbackEnabled {})
-            .is_err()
-    );
+    assert!(handshake.accept(feedback_enabled()).is_err());
     handshake.accept(BackendControl::OwnerHeld {}).unwrap();
     handshake
         .accept(BackendControl::LogLevel { debug: false })
         .unwrap();
     handshake.accept(ready()).unwrap();
-    assert!(
-        handshake
-            .accept(BackendControl::ConversationFeedbackEnabled {})
-            .is_err()
-    );
+    assert!(handshake.accept(feedback_enabled()).is_err());
     handshake.request_feedback().unwrap();
     assert!(handshake.feedback_pending());
     assert!(handshake.request_feedback().is_err());
     assert_eq!(
-        handshake
-            .accept(BackendControl::ConversationFeedbackEnabled {})
-            .unwrap(),
-        HandshakeAction::ConversationFeedbackEnabled
+        handshake.accept(feedback_enabled()).unwrap(),
+        HandshakeAction::ConversationFeedbackEnabled(FeedbackMute {
+            sound: true,
+            progress_speech: false,
+        })
     );
     assert!(!handshake.feedback_pending());
-    assert!(
-        handshake
-            .accept(BackendControl::ConversationFeedbackEnabled {})
-            .is_err()
-    );
+    assert!(handshake.accept(feedback_enabled()).is_err());
     assert!(handshake.request_feedback().is_err());
 }
 

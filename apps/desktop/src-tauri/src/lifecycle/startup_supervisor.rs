@@ -27,6 +27,7 @@ use support::{Pending, lock};
 
 use crate::{
     backend_attempt::{BackendAttempt, BackendEvent},
+    control_message::FeedbackMute,
     feedback_coordinator::ConversationFeedback,
     startup_state::{StartupPhase, StartupState},
 };
@@ -44,6 +45,10 @@ use crate::{
     clippy::needless_pass_by_value,
     reason = "The existing public supervisor API owns its shared state and command receiver"
 )]
+#[expect(
+    clippy::too_many_lines,
+    reason = "The supervisor keeps the backend event loop and its ordering together"
+)]
 pub fn supervise(
     mut attempt: BackendAttempt,
     state: Arc<Mutex<StartupState>>,
@@ -52,6 +57,7 @@ pub fn supervise(
     shutdown_timeout: Duration,
     notify_failure: impl Fn(bool),
     on_feedback: impl Fn(ConversationFeedback) -> io::Result<()>,
+    on_feedback_mute: impl Fn(FeedbackMute) -> io::Result<()>,
     on_session_name: impl Fn(String, Option<String>) -> io::Result<()>,
 ) -> io::Result<()> {
     let mut pending = Pending::default();
@@ -81,9 +87,14 @@ pub fn supervise(
                 &notify_failure,
                 endpoint,
             )?,
-            Ok(Some(BackendEvent::ConversationFeedbackEnabled)) => {
-                feedback::enabled(&mut attempt, &state, &mut pending.endpoint, &notify_failure)?;
-            }
+            Ok(Some(BackendEvent::ConversationFeedbackEnabled(mute))) => feedback::enabled(
+                &mut attempt,
+                &state,
+                &mut pending.endpoint,
+                &notify_failure,
+                &on_feedback_mute,
+                mute,
+            )?,
             Ok(Some(BackendEvent::ConversationFeedback(feedback))) => {
                 feedback::deliver(&state, &on_feedback, feedback)?;
             }

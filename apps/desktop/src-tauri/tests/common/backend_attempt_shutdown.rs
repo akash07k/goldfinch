@@ -72,6 +72,7 @@ fn timed_out_shutdown_keeps_the_child_until_retry_cancel_or_force() {
                 Duration::from_millis(300),
                 |_| notice.send(()).unwrap(),
                 |_| Ok(()),
+                |_| Ok(()),
                 |_, _| Ok(()),
             )
         });
@@ -164,7 +165,7 @@ for await (const control of readParentControls(process.stdin)) {{
       await channel.send({{type: "ready", protocolVersion: 1, endpoint: "http://127.0.0.1:1234"}});
     }}
   }} else if (control.type === "enable-conversation-feedback") {{
-    await channel.send({{type: "conversation-feedback-enabled"}});
+    await channel.send({{type: "conversation-feedback-enabled", soundMuted: false, progressSpeechMuted: false}});
     while (!(await Bun.file({trigger:?}).exists())) await Bun.sleep(10);
     await channel.close();
     while (!(await Bun.file({release:?}).exists())) await Bun.sleep(10);
@@ -207,6 +208,7 @@ fn failed_control_cleanup_can_be_force_quit_after_confirmation() {
                 receiver,
                 POSITIVE_WAIT,
                 |_| {},
+                |_| Ok(()),
                 |_| Ok(()),
                 |_, _| Ok(()),
             )
