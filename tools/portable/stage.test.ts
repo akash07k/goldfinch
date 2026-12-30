@@ -56,6 +56,7 @@ it("replaces generated package files without touching portable data", async () =
   await writeFile(join(input, "frontend", "index.html"), "new frontend");
   await writeFile(join(input, "frontend", "assets", "app.js"), "script");
   await writeFile(join(input, "photon.wasm"), "wasm");
+  await writeFile(join(input, "diagnostics-map.json"), '{"formatVersion":1,"assets":[]}');
   await writeFile(join(destination, "data", "settings.toml"), "keep");
   await writeFile(join(destination, "app", "stale"), "remove");
   await writeFile(join(destination, "app", "frontend", "index.html"), "old frontend");
@@ -70,6 +71,7 @@ it("replaces generated package files without touching portable data", async () =
   await stageResources(resources, [
     { name: join("app", "backend", "sounds"), path: join(input, "sounds") },
     { name: join("app", "frontend"), path: join(input, "frontend") },
+    { name: join("app", "diagnostics-map.json"), path: join(input, "diagnostics-map.json") },
     { name: join("pi", "theme"), path: join(input, "theme") },
     { name: join("photon", "photon_rs_bg.wasm"), path: join(input, "photon.wasm") },
   ]);
@@ -129,6 +131,9 @@ it("replaces generated package files without touching portable data", async () =
   );
   expect(await readFile(join(destination, "app", "frontend", "assets", "app.js"), "utf8")).toBe(
     "script",
+  );
+  expect(await readFile(join(destination, "app", "diagnostics-map.json"), "utf8")).toBe(
+    '{"formatVersion":1,"assets":[]}',
   );
   await rejects(stat(join(destination, "runtime")), { code: "ENOENT" });
   await rejects(stat(join(destination, "node_modules")), { code: "ENOENT" });

@@ -3,6 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { parseVersion, releaseNotes } from "../release/notes";
 import { compileBackend } from "./compile";
+import { compactDiagnosticsMaps } from "./diagnostics-map";
 import { inspectReleaseFeed, velopackPackArguments } from "./feed";
 import { acquireBuildLock } from "./lock";
 import { packageResources } from "./resources";
@@ -104,7 +105,12 @@ async function build() {
     ...buildOptions,
     "contracts#build",
   ]);
-  await run(process.execPath, ["x", "--no-install", "vp", "run", ...buildOptions, "web#build"]);
+  await run(process.execPath, ["x", "--no-install", "vp", "run", "--no-cache", "web#build"], {
+    ...process.env,
+    GOLDFINCH_DIAGNOSTICS_MAP: "1",
+  });
+  const diagnosticsMap = join(root, "target", "frontend-diagnostics-map.json");
+  await compactDiagnosticsMaps(join(root, "apps", "web", "dist"), diagnosticsMap);
   const backendDirectory = join(root, "target", debug ? "debug-backend" : "portable-backend");
   const compiled = await compileBackend(root, backendDirectory);
   const rustc = Bun.spawn(["rustc", "--print", "host-tuple"], {
@@ -138,6 +144,7 @@ async function build() {
     await stageResources(resources, [
       ...packageResources(root, compiled, join("app", "backend", "sounds")),
       { name: join("app", "frontend"), path: join(root, "apps", "web", "dist") },
+      { name: join("app", "diagnostics-map.json"), path: diagnosticsMap },
     ]);
     const configDirectory = join(root, "apps", "desktop", "src-tauri");
     packageConfig.build = {
