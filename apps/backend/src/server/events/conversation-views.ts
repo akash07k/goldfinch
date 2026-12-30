@@ -19,7 +19,12 @@ export function createConversationViews(
   return {
     snapshot,
     project(subscriber: Subscriber, event: ConversationEvent): ConversationEvent | undefined {
-      if (event.type === "conversation-state") return snapshot(subscriber);
+      if (event.type === "conversation-state") {
+        const selected = views.get(subscriber.controller);
+        if (selected && event.session?.sessionId === selected && conversation.hasRetained(selected))
+          return event;
+        return snapshot(subscriber);
+      }
       if (views.get(subscriber.controller) === event.sessionId) return event;
       if (event.type === "conversation-notice") return event.level === "info" ? undefined : event;
       if (event.type !== "conversation-event") return undefined;

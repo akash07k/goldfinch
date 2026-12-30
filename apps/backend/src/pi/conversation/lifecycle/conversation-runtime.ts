@@ -10,6 +10,7 @@ import type { ConversationState, QuestionFormRequest } from "contracts";
 import type { createInputRequests } from "../../extensions/input";
 import { createExtensionText } from "../../extensions/extension-ui";
 import type { createTranscript } from "../messaging/transcript";
+import { createHistoryRevision } from "../messaging/transcript-page";
 
 export const credentialSettlementMessage = "Cannot finish waiting for Pi credential writes.";
 
@@ -37,6 +38,7 @@ export type ConversationRuntime = {
   automaticRefresh?: AbortController;
   release?: Promise<ExtensionError[]>;
   transcript?: ReturnType<typeof createTranscript>;
+  historyRevision: ReturnType<typeof createHistoryRevision>;
   submissions: Set<Promise<void>>;
   modelChanges: Set<Promise<void>>;
   operations: Set<Promise<unknown>>;
@@ -106,6 +108,7 @@ export function createConversationRuntime(
     inputs,
     interruptedToolCalls: new Set(),
     extensionText: createExtensionText(publish),
+    historyRevision: createHistoryRevision(manager),
     status: "starting",
     preparingDestination,
     diagnostics: [],

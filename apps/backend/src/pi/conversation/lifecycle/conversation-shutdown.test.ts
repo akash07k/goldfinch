@@ -30,6 +30,7 @@ function runtime(manager: SessionManager, session?: AgentSession): ConversationR
     inputs: createInputRequests(manager.getSessionId(), () => {}),
     interruptedToolCalls: new Set(),
     extensionText: createExtensionText(() => {}),
+    historyRevision: () => "fixture",
     status: session ? "ready" : "starting",
     diagnostics: [],
     session,
