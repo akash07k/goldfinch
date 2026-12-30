@@ -4,12 +4,45 @@ import { join } from "node:path";
 import * as sdk from "@earendil-works/pi-coding-agent";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { createSessionManager } from "../manager";
+import { activatePiProfile } from "../pi-profile";
 import { discoverSessions } from "./discovery";
 import { cleanupFixtures, fixture } from "../../test-fixture";
 
 afterEach(cleanupFixtures);
 
 describe("session discovery", () => {
+  it("finds old-profile sessions only when their root is explicitly included after a switch", async () => {
+    const { root, cwd, agentDir } = await fixture(false);
+    delete process.env.PI_CODING_AGENT_DIR;
+    const previous = await activatePiProfile(root, { kind: "directory", path: agentDir });
+    const session = SessionManager.create(
+      cwd,
+      join(previous.activeDirectory, "sessions", "project"),
+    );
+    session.appendMessage({ role: "user", content: "previous profile", timestamp: Date.now() });
+    const path = session.getSessionFile()!;
+    previous.release();
+    const current = await activatePiProfile(root, { kind: "managed" });
+    try {
+      const options = {
+        defaultRoot: join(sdk.getAgentDir(), "sessions"),
+        customRoots: [] as string[],
+        now: new Date(),
+      };
+      expect((await discoverSessions(options)).directories).toEqual([]);
+      const withPreviousRoot = await discoverSessions({
+        ...options,
+        customRoots: [join(previous.activeDirectory, "sessions")],
+      });
+      expect(
+        withPreviousRoot.directories.flatMap((group) => group.sessions.map((s) => s.path)),
+      ).toContain(path);
+      expect(await readFile(path, "utf8")).toContain("previous profile");
+    } finally {
+      current.release();
+    }
+  });
+
   it("finds sessions in default and custom stores and groups by local message day", async () => {
     const { root, cwd, agentDir } = await fixture(false);
     const custom = join(root, "custom-sessions");

@@ -1,4 +1,5 @@
 import { readdir, stat } from "node:fs/promises";
+import type { Dirent } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { SessionManager, SettingsManager, type SessionInfo } from "@earendil-works/pi-coding-agent";
 import { isErrorCode } from "../../../storage/atomic-file";
@@ -39,13 +40,13 @@ export async function discoverSessions(options: {
   const visitedFiles = new Set<string>();
   const roots = new Map<string, string>([[pathKey(options.defaultRoot), options.defaultRoot]]);
 
-  async function scan(directory: string) {
+  async function scan(directory: string, includeChildren = false) {
     roots.set(pathKey(directory), directory);
     if (visitedDirectories.has(pathKey(directory))) return;
     visitedDirectories.add(pathKey(directory));
-    let names: string[];
+    let entries: Dirent[];
     try {
-      names = await readdir(directory);
+      entries = await readdir(directory, { withFileTypes: true });
     } catch {
       errors.push({
         path: directory,
@@ -58,8 +59,8 @@ export async function discoverSessions(options: {
     const listed = new Map(
       (await SessionManager.listAll(directory)).map((session) => [pathKey(session.path), session]),
     );
-    for (const name of names.filter((entry) => entry.endsWith(".jsonl"))) {
-      const path = resolve(directory, name);
+    for (const entry of entries.filter((entry) => entry.name.endsWith(".jsonl"))) {
+      const path = resolve(directory, entry.name);
       if (visitedFiles.has(pathKey(path))) continue;
       visitedFiles.add(pathKey(path));
       // Pi lists only files with a session header; the listing already parsed them.
@@ -112,6 +113,11 @@ export async function discoverSessions(options: {
       else if (age >= 7 && age <= 14) group.last15Days.push(session);
       else if (age >= 15 && age <= 29) group.last30Days.push(session);
     }
+    if (includeChildren) {
+      for (const entry of entries) {
+        if (entry.isDirectory()) await scan(join(directory, entry.name));
+      }
+    }
   }
 
   try {
@@ -131,7 +137,7 @@ export async function discoverSessions(options: {
     }
   }
   for (const root of options.customRoots) {
-    if (isAbsolute(root)) await scan(root);
+    if (isAbsolute(root)) await scan(root, true);
     else
       errors.push({
         path: root,
