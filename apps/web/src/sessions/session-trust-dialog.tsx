@@ -132,10 +132,24 @@ export function SessionTrustDialog({
           </>
         )}
         <DialogFooter>
-          <Button type="button" disabled={busy || Boolean(error)} onClick={() => void save(true)}>
+          <Button
+            type="button"
+            aria-keyshortcuts="Alt+T"
+            data-shortcut="Alt+T"
+            className="after:ml-2 after:text-muted-foreground after:content-[attr(data-shortcut)]"
+            disabled={busy || Boolean(error)}
+            onClick={() => void save(true)}
+          >
             Trust directory
           </Button>
-          <Button type="button" disabled={busy || Boolean(error)} onClick={() => void save(false)}>
+          <Button
+            type="button"
+            aria-keyshortcuts="Alt+D"
+            data-shortcut="Alt+D"
+            className="after:ml-2 after:text-muted-foreground after:content-[attr(data-shortcut)]"
+            disabled={busy || Boolean(error)}
+            onClick={() => void save(false)}
+          >
             Don't trust
           </Button>
           <Button type="button" disabled={busy} onClick={close}>

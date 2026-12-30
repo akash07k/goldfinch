@@ -84,6 +84,63 @@ it("offers session-only and explicitly scoped parent trust", async () => {
   });
 });
 
+it.each([
+  ["t", true],
+  ["d", false],
+  ["o", "trust-session"],
+  ["e", "deny-session"],
+  ["p", "trust-parent"],
+] as const)("activates the Alt+%s trust decision", async (key, value) => {
+  vi.mocked(respondToInput).mockResolvedValue();
+  await render(
+    <InputDialog
+      connected
+      request={{
+        id: "request",
+        sessionId: "session",
+        method: "project-trust",
+        title: "Trust?",
+        parent: "C:\\projects",
+      }}
+    />,
+  );
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+  if (!dialog) throw new Error("Missing dialog");
+  await act(async () =>
+    dialog.dispatchEvent(new KeyboardEvent("keydown", { key, altKey: true, bubbles: true })),
+  );
+  expect(respondToInput).toHaveBeenCalledExactlyOnceWith({
+    id: "request",
+    sessionId: "session",
+    value,
+  });
+});
+
+it("handles later without answering and ignores modified or disabled trust shortcuts", async () => {
+  await render(
+    <InputDialog
+      connected={false}
+      request={{ id: "request", sessionId: "session", method: "project-trust", title: "Trust?" }}
+    />,
+  );
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+  if (!dialog) throw new Error("Missing dialog");
+  for (const options of [{}, { ctrlKey: true }, { isComposing: true }, { shiftKey: true }]) {
+    await act(async () =>
+      dialog.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "t", altKey: true, bubbles: true, ...options }),
+      ),
+    );
+  }
+  expect(respondToInput).not.toHaveBeenCalled();
+  await act(async () =>
+    dialog.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "h", altKey: true, bubbles: true }),
+    ),
+  );
+  expect(handleLater).toHaveBeenCalledOnce();
+});
+
 it("retains editor input after a failed response and retries it", async () => {
   vi.mocked(respondToInput)
     .mockRejectedValueOnce(new Error("Connection failed"))

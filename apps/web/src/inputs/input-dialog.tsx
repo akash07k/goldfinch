@@ -270,12 +270,22 @@ export function InputDialog({
           )}
           {request.method === "project-trust" && (
             <div className="grid gap-2">
-              <Button type="button" disabled={busy} onClick={() => void answer(true)}>
+              <Button
+                type="button"
+                aria-keyshortcuts="Alt+T"
+                data-shortcut="Alt+T"
+                className="after:ml-2 after:text-muted-foreground after:content-[attr(data-shortcut)]"
+                disabled={busy}
+                onClick={() => void answer(true)}
+              >
                 Trust
               </Button>
               <Button
                 type="button"
                 variant="outline"
+                aria-keyshortcuts="Alt+D"
+                data-shortcut="Alt+D"
+                className="after:ml-2 after:text-muted-foreground after:content-[attr(data-shortcut)]"
                 disabled={busy}
                 onClick={() => void answer(false)}
               >
@@ -284,6 +294,9 @@ export function InputDialog({
               <Button
                 type="button"
                 variant="outline"
+                aria-keyshortcuts="Alt+O"
+                data-shortcut="Alt+O"
+                className="after:ml-2 after:text-muted-foreground after:content-[attr(data-shortcut)]"
                 disabled={busy}
                 onClick={() => void answer("trust-session")}
               >
@@ -292,6 +305,9 @@ export function InputDialog({
               <Button
                 type="button"
                 variant="outline"
+                aria-keyshortcuts="Alt+E"
+                data-shortcut="Alt+E"
+                className="after:ml-2 after:text-muted-foreground after:content-[attr(data-shortcut)]"
                 disabled={busy}
                 onClick={() => void answer("deny-session")}
               >
@@ -301,6 +317,9 @@ export function InputDialog({
                 <Button
                   type="button"
                   variant="outline"
+                  aria-keyshortcuts="Alt+P"
+                  data-shortcut="Alt+P"
+                  className="after:ml-2 after:text-muted-foreground after:content-[attr(data-shortcut)]"
                   disabled={busy}
                   onClick={() => void answer("trust-parent")}
                 >
@@ -310,7 +329,15 @@ export function InputDialog({
             </div>
           )}
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={answering} onClick={onHandleLater}>
+            <Button
+              type="button"
+              variant="outline"
+              aria-keyshortcuts="Alt+H"
+              data-shortcut="Alt+H"
+              className="after:ml-2 after:text-muted-foreground after:content-[attr(data-shortcut)]"
+              disabled={answering}
+              onClick={onHandleLater}
+            >
               Handle later
             </Button>
             <Button
