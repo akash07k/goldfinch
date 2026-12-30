@@ -158,11 +158,20 @@ export {
   validateDebugAction,
   validateDebugActionResult,
   validateComposerSendKeyAction,
+  validateDesktopRuntimeInfo,
   validateFoundationStateEvent,
   validateNavigationAction,
   validateSessionRootsAction,
+  createRuntimeDiagnosticsReport,
+  formatRuntimeDiagnostics,
 } from "./foundation.js";
-export type { DebugActionResult, FoundationStateEvent, NavigationAction } from "./foundation.js";
+export type {
+  DebugActionResult,
+  DesktopRuntimeInfo,
+  FoundationStateEvent,
+  NavigationAction,
+  RuntimeDiagnosticsReport,
+} from "./foundation.js";
 export {
   defaultFeedbackSettings,
   defaultLocalNetworkSettings,

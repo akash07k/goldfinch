@@ -75,6 +75,8 @@ export const feedbackSettingsSchema = Type.Partial(
       Type.Literal("mischievous"),
       Type.Literal("plain"),
     ]),
+    soundMuted: Type.Boolean(),
+    progressSpeechMuted: Type.Boolean(),
     typingSound: Type.Boolean(),
     generationSoundPauseMs: Type.Integer({ minimum: 0, maximum: maxGenerationSoundPauseMs }),
     inputCountdown: Type.Boolean(),
@@ -145,6 +147,8 @@ export const defaultFeedbackSettings = {
   periodicStatus: true,
   periodicIntervalSeconds: 5,
   workingMessageStyle: "mixed",
+  soundMuted: false,
+  progressSpeechMuted: false,
   typingSound: true,
   generationSoundPauseMs: undefined as number | undefined,
   inputCountdown: true,
@@ -242,7 +246,10 @@ export function validatePiProfileStatus(value: unknown): PiProfileStatus {
 export const settingsSchema = Type.Object(
   {
     schemaVersion: Type.Literal(1),
-    logging: Type.Object({ debug: Type.Boolean() }, { additionalProperties: false }),
+    logging: Type.Object(
+      { debug: Type.Boolean(), fullPayload: Type.Optional(Type.Boolean()) },
+      { additionalProperties: false },
+    ),
     sessionRoots: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
     piProfile: Type.Optional(piProfileSchema),
     composer: Type.Optional(
@@ -281,7 +288,7 @@ export type NavigationPreferences = NonNullable<Settings["navigation"]>;
 
 export const defaultSettings: Settings = {
   schemaVersion: 1,
-  logging: { debug: false },
+  logging: { debug: false, fullPayload: false },
 };
 
 export class SettingsValidationError extends Error {

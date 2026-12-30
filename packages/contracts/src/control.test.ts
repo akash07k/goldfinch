@@ -99,9 +99,13 @@ describe("native control messages", () => {
     expect(validateParentControl({ type: "enable-conversation-feedback" })).toEqual({
       type: "enable-conversation-feedback",
     });
-    expect(validateBackendControl({ type: "conversation-feedback-enabled" })).toEqual({
+    const feedbackEnabled = {
       type: "conversation-feedback-enabled",
-    });
+      soundMuted: false,
+      progressSpeechMuted: true,
+    };
+    expect(validateBackendControl(feedbackEnabled)).toEqual(feedbackEnabled);
+    expect(() => validateBackendControl({ type: "conversation-feedback-enabled" })).toThrow();
     const begin = {
       type: "begin-session-deletion",
       requestId: "1",

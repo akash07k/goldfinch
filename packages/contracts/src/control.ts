@@ -56,7 +56,14 @@ export const backendControlSchema = Type.Union([
     },
     options,
   ),
-  Type.Object({ type: Type.Literal("conversation-feedback-enabled") }, options),
+  Type.Object(
+    {
+      type: Type.Literal("conversation-feedback-enabled"),
+      soundMuted: Type.Boolean(),
+      progressSpeechMuted: Type.Boolean(),
+    },
+    options,
+  ),
   Type.Object(
     { type: Type.Literal("conversation-feedback"), feedback: classifiedFeedbackSchema },
     options,

@@ -86,6 +86,16 @@ describe("settings contract", () => {
     expect(resolveReadingSettings({ previewTime: "clock" }).previewTime).toBe("clock");
   });
 
+  it("preserves independent feedback mute preferences", () => {
+    expect(resolveFeedbackSettings()).toMatchObject({
+      soundMuted: false,
+      progressSpeechMuted: false,
+    });
+    const feedback = { soundMuted: true, progressSpeechMuted: false };
+    expect(Value.Check(settingsSchema, { ...defaultSettings, feedback })).toBe(true);
+    expect(resolveFeedbackSettings(feedback)).toMatchObject(feedback);
+  });
+
   it("accepts a valid Local network preference", () => {
     expect(
       Value.Check(settingsSchema, {
