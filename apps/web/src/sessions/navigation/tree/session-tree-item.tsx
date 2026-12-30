@@ -17,6 +17,7 @@ export function SessionTreeItem({
   starting,
   canOpen,
   canManage,
+  hasMenu,
   pinSaving,
   onOpen,
   onRename,
@@ -41,6 +42,7 @@ export function SessionTreeItem({
   starting: boolean;
   canOpen: boolean;
   canManage: boolean;
+  hasMenu: boolean;
   pinSaving: boolean;
   onOpen: () => void;
   onRename: () => void;
@@ -52,6 +54,7 @@ export function SessionTreeItem({
     <TreeView.Item
       id={id}
       data-session-file={sessionFile}
+      aria-haspopup={hasMenu ? "menu" : undefined}
       expanded={expanded}
       onExpandedChange={onExpandedChange}
       current={current}

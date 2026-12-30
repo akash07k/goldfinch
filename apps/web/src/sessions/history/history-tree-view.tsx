@@ -102,7 +102,7 @@ export const HistoryTreeView = memo(function HistoryTreeView({
       >
         <TreeView aria-label="Session history">
           {rows.map((row) => (
-            <HistoryItem key={row.id} row={row} handlers={handlers} />
+            <HistoryItem key={row.id} row={row} handlers={handlers} hasMenu={!busy} />
           ))}
         </TreeView>
       </ContextMenu.Trigger>

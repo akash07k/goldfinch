@@ -242,13 +242,18 @@ it("pins directories by context menu without assigning session slots", async () 
         new KeyboardEvent("keydown", { key: "p", bubbles: true, cancelable: true }),
       ),
     );
-    expect(directory.hasAttribute("aria-haspopup")).toBe(false);
+    expect(directory.getAttribute("aria-haspopup")).toBe("menu");
     expect(announceForeground).toHaveBeenLastCalledWith(`${cwd} pinned.`);
     expect(actions).toEqual([{ kind: "directory", cwd, pinned: true }]);
     expect(directory.textContent).toContain(`${cwd}) - pinned`);
     const pinned = document.getElementById(`pinned-${encodeURIComponent(cwd)}`);
     expect(pinned?.querySelectorAll('[role="treeitem"]')).toHaveLength(3);
     expect(pinned?.textContent).not.toContain("pinned 1");
+    expect(pinned?.hasAttribute("aria-haspopup")).toBe(false);
+    const groupMenu = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    await act(async () => pinned?.dispatchEvent(groupMenu));
+    expect(groupMenu.defaultPrevented).toBe(false);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
     await choose(await openMenu(directory), "Unpin directory");
     expect(announceForeground).toHaveBeenLastCalledWith(`${cwd} unpinned.`);
     expect(document.getElementById(`pinned-${encodeURIComponent(cwd)}`)).toBeNull();

@@ -15,6 +15,7 @@ export function DirectoryTreeItem({
   label,
   pinned,
   canManage,
+  hasMenu,
   pinSaving,
   onPin,
   expanded,
@@ -25,6 +26,7 @@ export function DirectoryTreeItem({
   label?: string;
   pinned: boolean;
   canManage: boolean;
+  hasMenu: boolean;
   pinSaving: boolean;
   onPin?: () => void;
   expanded: boolean;
@@ -35,6 +37,7 @@ export function DirectoryTreeItem({
     <TreeView.Item
       id={`cwd-${encodeURIComponent(cwd)}`}
       data-cwd={cwd}
+      aria-haspopup={hasMenu ? "menu" : undefined}
       expanded={expanded}
       onExpandedChange={onExpandedChange}
       onKeyDownCapture={(event) => {

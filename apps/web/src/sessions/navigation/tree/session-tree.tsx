@@ -400,7 +400,7 @@ export function SessionTree({
   }, [searchAvailable, query]);
 
   const contents = [
-    <Toolbar.Root key="toolbar" aria-label="Session actions" className="flex flex-wrap gap-1">
+    !collapsible && <Toolbar.Root key="toolbar" aria-label="Session actions" className="flex flex-wrap gap-1">
       {toolbarActions}
       <Toolbar.Button
         render={<Button type="button" />}
@@ -462,7 +462,7 @@ export function SessionTree({
               if (query) setQuery("");
               else {
                 setSearchOpen(false);
-                searchToggle.current?.focus();
+                (searchToggle.current ?? disclosure.current)?.focus();
               }
             }}
           />
@@ -574,9 +574,10 @@ export function SessionTree({
             setExpanded((current) => !current);
           }}
         >
-          {expanded ? "Collapse sessions" : "Expand sessions"}
+          <span aria-hidden="true">{expanded ? "▾ " : "▸ "}</span>Sessions
         </Button>
       )}
+      {collapsible && term && !searchOpen && <p>Session filter active.</p>}
       <div id={collapsible ? "sessions-content" : undefined} ref={contentsRef} hidden={!expanded}>
         {contents}
       </div>

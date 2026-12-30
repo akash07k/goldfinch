@@ -43,7 +43,9 @@ export function SessionTreeMenu({
             event.target instanceof Element
               ? event.target.closest<HTMLElement>('[role="treeitem"]')
               : null;
-          const cwd = item?.closest<HTMLElement>("[data-cwd]")?.dataset.cwd;
+          const cwd = item?.dataset.sessionFile
+            ? item.closest<HTMLElement>("[data-cwd]")?.dataset.cwd
+            : item?.dataset.cwd;
           const next =
             item && cwd !== undefined
               ? { cwd, sessionFile: item.dataset.sessionFile, itemId: item.id }

@@ -194,7 +194,7 @@ it("offers context-menu actions without shortcut instructions in the item name",
     const label = labelledBy.map((id) => document.getElementById(id)?.textContent).join(" ");
     expect(label).toContain("Original");
     expect(label).not.toContain("Press");
-    expect(item.hasAttribute("aria-haspopup")).toBe(false);
+    expect(item.getAttribute("aria-haspopup")).toBe("menu");
     const context = new MouseEvent("contextmenu", {
       bubbles: true,
       cancelable: true,
