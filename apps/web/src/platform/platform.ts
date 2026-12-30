@@ -1,4 +1,8 @@
-import type { SessionDeletionTarget } from "contracts";
+import {
+  validateDesktopRuntimeInfo,
+  type DesktopRuntimeInfo,
+  type SessionDeletionTarget,
+} from "contracts";
 import type { FrontendDiagnostic } from "./frontend-diagnostics";
 import { isRemoteMode } from "./http";
 
@@ -68,6 +72,15 @@ export async function desktopVersion(): Promise<string> {
   );
   if (typeof result !== "string" || !result) throw new Error("Invalid desktop version.");
   return result;
+}
+
+export async function desktopRuntimeInfo(): Promise<DesktopRuntimeInfo> {
+  const result = await invokeNative(
+    "plugin:desktop|desktop_info",
+    undefined,
+    "Desktop information is unavailable in this browser.",
+  );
+  return validateDesktopRuntimeInfo(result);
 }
 
 export async function checkUpdates(
