@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createDraftRoot as createRoot } from "../test-support/draft-root";
+import { openNewWorkspaceSession } from "../test-support/new-session";
 import { expect, it, vi } from "vite-plus/test";
 import type { ConversationState, InputRequest } from "contracts";
 import { loadConversationSelection, loadSessionVisits, openConversation } from "./conversation";
@@ -60,11 +61,7 @@ it("keeps focus in a foreground trust request when session switching finishes", 
   try {
     await act(async () => render(initial));
     await vi.waitFor(() => expect(container.querySelector("textarea")).not.toBeNull());
-    const newSession = [...container.querySelectorAll("button")].find(
-      (item) => item.textContent === "New workspace session",
-    );
-    if (!newSession) throw new Error("Missing New session button");
-    await act(async () => newSession.click());
+    await openNewWorkspaceSession(container);
     const start = [...document.querySelectorAll("button")].find(
       (item) => item.textContent === "Start",
     );

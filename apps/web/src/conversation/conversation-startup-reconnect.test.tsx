@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createDraftRoot as createRoot } from "../test-support/draft-root";
+import { openNewWorkspaceSession } from "../test-support/new-session";
 import { expect, it, vi } from "vite-plus/test";
 import {
   loadConversationSelection,
@@ -83,7 +84,10 @@ it("waits for the first remote controller before restoring", async () => {
     setRemoteController("first");
     await act(async () => root.render(<ConversationView session={null} connected />));
     await vi.waitFor(() => expect(loadConversationSelection).toHaveBeenCalledOnce());
-    expect(container.textContent).toContain("New workspace session");
+    await openNewWorkspaceSession(container);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "New workspace session",
+    );
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -200,11 +204,7 @@ it("does not reopen an unsent session while its hidden draft has a failed save",
     );
     vi.mocked(openConversation).mockResolvedValueOnce({ sessionId: "saved" });
     vi.mocked(loadConversationSelection).mockResolvedValueOnce(saved);
-    const create = [...container.querySelectorAll("button")].find(
-      (item) => item.textContent === "New workspace session",
-    );
-    if (!create) throw new Error("Missing session control");
-    await act(async () => create.click());
+    await openNewWorkspaceSession(container);
     const start = [...document.querySelectorAll("button")].find(
       (item) => item.textContent === "Start",
     );

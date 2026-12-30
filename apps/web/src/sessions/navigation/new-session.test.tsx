@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, createRef } from "react";
 import { createDraftRoot as createRoot, type DraftTestRoot } from "../../test-support/draft-root";
+import { openNewWorkspaceSession } from "../../test-support/new-session";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { unavailable } from "../../test-support/unavailable";
 import {
@@ -8,7 +9,10 @@ import {
   loadSessionVisits,
   openConversation,
 } from "../../conversation/conversation";
-import { ConversationView } from "../../conversation/conversation-view";
+import {
+  ConversationView,
+  type ConversationNavigationControl,
+} from "../../conversation/conversation-view";
 import { announceForeground } from "../../feedback/foreground-announcement";
 import { toastForeground } from "../../feedback/foreground-toast";
 import * as notifications from "../../notifications/notification-client";
@@ -61,6 +65,7 @@ const session = {
 };
 let root: DraftTestRoot | undefined;
 let container: HTMLDivElement | undefined;
+const navigation = createRef<ConversationNavigationControl>();
 
 beforeEach(() => {
   vi.mocked(loadQuestionRecovery).mockResolvedValue({ records: [], unreadable: 0 });
@@ -117,6 +122,7 @@ async function setup(withTree = false, chat = false) {
         session={chat ? { ...session, kind: "chat" } : session}
         connected
         discovery={discovery}
+        navigationControlRef={navigation}
       />,
     ),
   );
@@ -133,20 +139,26 @@ function button(name: string) {
 }
 
 async function click(name: string) {
+  if (name === "New workspace session") {
+    if (!container) throw new Error("Missing conversation");
+    await openNewWorkspaceSession(container);
+    return;
+  }
   await act(async () => button(name).click());
 }
 
-it("groups the existing session actions and search in the toolbar", async () => {
+it("keeps session search available without a session toolbar", async () => {
   await setup(true);
   const toolbar = document.querySelector<HTMLElement>(
     '[role="toolbar"][aria-label="Session actions"]',
   );
-  expect([...toolbar!.querySelectorAll("button")].map((item) => item.textContent)).toEqual([
-    "New workspace session",
-    "New chat",
-    "Search",
-    "Show session paths",
-  ]);
+  expect(toolbar).toBeNull();
+  await act(async () =>
+    container?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }),
+    ),
+  );
+  expect(document.activeElement).toBe(document.getElementById("search-sessions"));
 });
 
 it("starts a chat without opening a folder picker", async () => {
@@ -161,7 +173,7 @@ it("starts a chat without opening a folder picker", async () => {
     editor.dispatchEvent(new Event("input", { bubbles: true }));
   });
   vi.mocked(loadConversationSelection).mockResolvedValue(next);
-  await click("New chat");
+  await act(async () => expect(navigation.current?.newChat()).toBe(true));
   expect(openConversation).toHaveBeenCalledWith({ chat: true });
   expect(chooseWorkingDirectory).not.toHaveBeenCalled();
   expect(root?.store.load(selection.sessionFile)?.draft).toBe("Keep this draft");
@@ -415,7 +427,7 @@ it("opens the directory choice for a first local session with Alt+N", async () =
 it("cancels the dialog and reports a picker error without changing the session", async () => {
   const record = vi.spyOn(notifications, "recordFrontendNotification").mockImplementation(() => {});
   await setup();
-  const trigger = button("New workspace session");
+  const trigger = container!.querySelector<HTMLButtonElement>("#sessions-disclosure")!;
   trigger.focus();
   await click("New workspace session");
   vi.mocked(chooseWorkingDirectory).mockRejectedValueOnce(new Error("Picker unavailable"));
@@ -480,7 +492,7 @@ it("does not restore focus to a dialog canceled while its picker is pending", as
     new Promise((resolve) => (finish = resolve)),
   );
   await setup();
-  const trigger = button("New workspace session");
+  const trigger = container!.querySelector<HTMLButtonElement>("#sessions-disclosure")!;
   trigger.focus();
   await click("New workspace session");
   await click("Browse...");

@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createDraftRoot as createRoot } from "../test-support/draft-root";
+import { openNewWorkspaceSession } from "../test-support/new-session";
 import { expect, it, vi } from "vite-plus/test";
-import { unavailable } from "../test-support/unavailable";
 import { loadConversationSelection, loadSessionVisits, openConversation } from "./conversation";
 import { ConversationView } from "./conversation-view";
 import { toastForeground } from "../feedback/foreground-toast";
@@ -89,7 +89,10 @@ it("lets the frontend start another conversation without discarding a missing se
     expect(root.store.loadSelection()).toBeNull();
     expect(openConversation).toHaveBeenCalledTimes(1);
     expect(container.textContent).not.toContain("Session history is missing");
-    expect(unavailable(button("New workspace session"))).toBe(false);
+    await openNewWorkspaceSession(container);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "New workspace session",
+    );
   } finally {
     await act(async () => root.unmount());
     container.remove();

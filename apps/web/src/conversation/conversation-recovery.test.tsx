@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, createRef } from "react";
 import { createDraftRoot as createRoot, type DraftTestRoot } from "../test-support/draft-root";
+import { openNewWorkspaceSession } from "../test-support/new-session";
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import { unavailable } from "../test-support/unavailable";
 import { loadConversationSelection, loadSessionVisits } from "./conversation";
 import { openConversation } from "./conversation";
 import { sendConversation, stopConversation } from "./conversation";
-import { ConversationView } from "./conversation-view";
+import { ConversationView, type ConversationNavigationControl } from "./conversation-view";
 import { HttpError } from "../platform/http";
 import { toastForeground } from "../feedback/foreground-toast";
 import { installQuitDraftBridge } from "../platform/quit-draft";
@@ -60,6 +60,7 @@ function session(sessionFile: string, sessionId: string) {
 
 let root: DraftTestRoot | undefined;
 let container: HTMLDivElement | undefined;
+const navigation = createRef<ConversationNavigationControl>();
 afterEach(async () => {
   await act(async () => root?.unmount());
   container?.remove();
@@ -75,7 +76,13 @@ async function setup() {
   document.body.append(container);
   root = createRoot(container, [saved, unsent, restored]);
   await act(async () =>
-    root?.render(<ConversationView session={session(saved.sessionFile, "saved")} connected />),
+    root?.render(
+      <ConversationView
+        session={session(saved.sessionFile, "saved")}
+        connected
+        navigationControlRef={navigation}
+      />,
+    ),
   );
   await vi.waitFor(() => expect(container?.textContent).toContain("Open unsent draft"));
   const editor = container.querySelector("textarea");
@@ -183,19 +190,24 @@ it("flushes the current draft before opening a remembered draft and focuses the 
 
 it("allows switching during work and saves the draft before creating a session", async () => {
   const { editor } = await setup();
-  const create = [...container!.querySelectorAll("button")].find(
-    (item) => item.textContent === "New workspace session",
-  );
-  if (!create) throw new Error("Missing new session control");
+  const checkAvailable = async () => {
+    await act(async () => expect(navigation.current?.newSession()).toBe(true));
+    const cancel = [...document.querySelectorAll("button")].find(
+      (item) => item.textContent === "Cancel",
+    );
+    if (!cancel) throw new Error("Missing session dialog");
+    await act(async () => cancel.click());
+  };
   await act(async () =>
     root?.render(
       <ConversationView
         session={{ ...session(saved.sessionFile, "saved"), idle: false }}
         connected
+        navigationControlRef={navigation}
       />,
     ),
   );
-  expect(unavailable(create)).toBe(false);
+  await checkAvailable();
   await act(async () =>
     root?.render(
       <ConversationView
@@ -204,10 +216,11 @@ it("allows switching during work and saves the draft before creating a session",
           inputs: [{ sessionId: "saved", id: "request", method: "input", title: "Input" }],
         }}
         connected
+        navigationControlRef={navigation}
       />,
     ),
   );
-  expect(unavailable(create)).toBe(false);
+  await checkAvailable();
   await act(async () =>
     root?.render(<ConversationView session={session(saved.sessionFile, "saved")} connected />),
   );
@@ -218,7 +231,7 @@ it("allows switching during work and saves the draft before creating a session",
   root!.store.save({ ...restored, draft: "" });
   vi.mocked(loadConversationSelection).mockResolvedValue({ ...restored, draft: "" });
   await edit(editor, "keep this edit");
-  await act(async () => create.click());
+  await openNewWorkspaceSession(container!);
   const start = [...document.querySelectorAll("button")].find(
     (item) => item.textContent === "Start",
   );
@@ -349,11 +362,7 @@ it("preserves newer edits when returning before the original send is admitted", 
   );
   vi.mocked(openConversation).mockResolvedValue({ sessionId: "saved" });
   vi.mocked(loadConversationSelection).mockResolvedValue(saved);
-  const create = [...container!.querySelectorAll("button")].find(
-    (item) => item.textContent === "New workspace session",
-  );
-  if (!create) throw new Error("Missing session control");
-  await act(async () => create.click());
+  await openNewWorkspaceSession(container!);
   const start = [...document.querySelectorAll("button")].find(
     (item) => item.textContent === "Start",
   );

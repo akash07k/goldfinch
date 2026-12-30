@@ -17,6 +17,7 @@ import { HttpError } from "../../platform/http";
 import { chooseAttachments, chooseSessionFile } from "../../platform/platform";
 import { installQuitDraftBridge } from "../../platform/quit-draft";
 import { memoryStorage } from "../../test-support/memory-storage";
+import { openNewWorkspaceSession } from "../../test-support/new-session";
 import { frontendDraftsContext } from "./frontend-drafts";
 import { createLocalDrafts } from "./local-drafts";
 
@@ -108,7 +109,7 @@ it("keeps background attachments registered for Quit when selection is cleared",
     await vi.waitFor(() => expect(container.textContent).toContain("Attach files"));
     await act(async () => button("Attach files").click());
     await vi.waitFor(() => expect(container.textContent).toContain("one.txt"));
-    await act(async () => button("New workspace session").click());
+    await openNewWorkspaceSession(container);
     await act(async () => button("Start").click());
     await vi.waitFor(() => expect(container.textContent).toContain("Cannot switch"));
     drafts.saveSelection(null);
