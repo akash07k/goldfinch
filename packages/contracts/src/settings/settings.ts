@@ -204,11 +204,47 @@ export function validateLocalNetworkStatus(value: unknown): LocalNetworkStatus {
   throw new Error("Invalid Local network status.");
 }
 
+export const piProfileSchema = Type.Union([
+  Type.Object({ kind: Type.Literal("shared") }, { additionalProperties: false }),
+  Type.Object({ kind: Type.Literal("managed") }, { additionalProperties: false }),
+  Type.Object(
+    { kind: Type.Literal("directory"), path: Type.String({ minLength: 1 }) },
+    { additionalProperties: false },
+  ),
+]);
+export type PiProfile = Static<typeof piProfileSchema>;
+
+export function validatePiProfile(value: unknown): PiProfile {
+  if (Value.Check(piProfileSchema, value)) return value;
+  throw new Error("Invalid Pi profile.");
+}
+
+export function samePiProfile(left: PiProfile, right: PiProfile): boolean {
+  if (left.kind !== right.kind) return false;
+  return left.kind !== "directory" || (right.kind === "directory" && left.path === right.path);
+}
+
+const piProfileStatusSchema = Type.Object(
+  {
+    choice: piProfileSchema,
+    activeDirectory: Type.String({ minLength: 1 }),
+    environmentOverride: Type.Boolean(),
+    pendingRestart: Type.Boolean(),
+  },
+  { additionalProperties: false },
+);
+export type PiProfileStatus = Static<typeof piProfileStatusSchema>;
+export function validatePiProfileStatus(value: unknown): PiProfileStatus {
+  if (Value.Check(piProfileStatusSchema, value)) return value;
+  throw new Error("Invalid Pi profile status.");
+}
+
 export const settingsSchema = Type.Object(
   {
     schemaVersion: Type.Literal(1),
     logging: Type.Object({ debug: Type.Boolean() }, { additionalProperties: false }),
     sessionRoots: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
+    piProfile: Type.Optional(piProfileSchema),
     composer: Type.Optional(
       Type.Object(
         {

@@ -5,6 +5,7 @@ import {
   defaultLocalNetworkSettings,
   resolveFeedbackSettings,
   resolveReadingSettings,
+  samePiProfile,
   settingsSchema,
 } from "./settings.js";
 
@@ -100,6 +101,32 @@ describe("settings contract", () => {
     ).toBe(true);
   });
 
+  it("accepts explicit Pi profiles without changing the settings version", () => {
+    for (const piProfile of [
+      { kind: "shared" },
+      { kind: "managed" },
+      { kind: "directory", path: "C:\\profile" },
+    ]) {
+      expect(Value.Check(settingsSchema, { ...defaultSettings, piProfile })).toBe(true);
+    }
+  });
+
+  it("compares Pi profiles by their choice and path, not property order", () => {
+    expect(
+      samePiProfile(
+        { kind: "directory", path: "C:\\profile" },
+        { path: "C:\\profile", kind: "directory" },
+      ),
+    ).toBe(true);
+    expect(
+      samePiProfile(
+        { kind: "directory", path: "C:\\profile" },
+        { kind: "directory", path: "C:\\other" },
+      ),
+    ).toBe(false);
+    expect(samePiProfile({ kind: "shared" }, { kind: "managed" })).toBe(false);
+  });
+
   it.each([
     { schemaVersion: 2, logging: { debug: false } },
     { schemaVersion: 1, logging: { debug: "false" } },
@@ -110,6 +137,9 @@ describe("settings contract", () => {
     { ...defaultSettings, composer: { sendKey: "enter", busySend: "invalid" } },
     { schemaVersion: 1, logging: { debug: false }, composer: { sendKey: "enter", extra: true } },
     { schemaVersion: 1, logging: { debug: false }, sessionRoots: [""] },
+    { ...defaultSettings, piProfile: { kind: "directory", path: "" } },
+    { ...defaultSettings, piProfile: { kind: "shared", path: "unexpected" } },
+    { ...defaultSettings, piProfile: { kind: "unknown" } },
     { ...defaultSettings, reading: { transcriptLoadSize: 0 } },
     { ...defaultSettings, reading: { previewWordLimit: 1.5 } },
     { ...defaultSettings, reading: { previewTime: "unknown" } },
