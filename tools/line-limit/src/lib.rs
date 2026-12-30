@@ -20,7 +20,7 @@ const EXCLUDED_DIRS: &[&str] = &[
 ];
 const NON_SOURCE_EXTENSIONS: &[&str] = &[
     "json", "json5", "toml", "yaml", "yml", "md", "lock", "txt", "png", "jpg", "jpeg", "gif",
-    "webp", "svg", "ico", "icns", "woff", "woff2", "ttf", "otf", "wav",
+    "webp", "svg", "ico", "icns", "woff", "woff2", "ttf", "otf", "wav", "jar",
 ];
 
 /// An approved higher line limit for a specific source file.
@@ -110,7 +110,11 @@ fn visit(
                         .join("desktop")
                         .join("src-tauri")
                         .join("gen")
-                || relative == Path::new(".agents").join("skills"))
+                || relative == Path::new(".agents").join("skills")
+                || relative == Path::new("apps").join("android").join(".gradle")
+                || relative == Path::new("apps").join("android").join(".kotlin")
+                || relative == Path::new("apps").join("android").join("build")
+                || relative == Path::new("apps").join("android").join("app").join("build"))
         {
             continue;
         }

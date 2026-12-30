@@ -183,6 +183,31 @@ fn ignores_binary_wave_assets() {
 }
 
 #[test]
+fn ignores_android_build_outputs_and_binary_jars_but_counts_kotlin_sources() {
+    let root = test_root();
+    for path in [
+        "apps/android/.gradle",
+        "apps/android/.kotlin",
+        "apps/android/build",
+        "apps/android/app/build",
+    ] {
+        let directory = root.path().join(path);
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join("generated.kt"), "content\n".repeat(601)).unwrap();
+    }
+    let source = root.path().join("apps/android/app/src");
+    fs::create_dir_all(&source).unwrap();
+    fs::write(source.join("source.kt"), "content\n".repeat(601)).unwrap();
+    fs::write(source.join("gradle-wrapper.jar"), [0xff]).unwrap();
+    let violations = check_tree(root.path(), &[]).unwrap();
+    assert_eq!(violations.len(), 1);
+    assert_eq!(
+        violations[0].path,
+        Path::new("apps/android/app/src/source.kt")
+    );
+}
+
+#[test]
 fn counts_unknown_file_types_conservatively() {
     let root = test_root();
     fs::write(root.path().join("source.unknown"), "content\n".repeat(601)).unwrap();
