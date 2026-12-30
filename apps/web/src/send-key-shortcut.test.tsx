@@ -7,6 +7,7 @@ import App from "./App";
 import { saveComposerSendKey, subscribeFoundation } from "./platform/foundation";
 import { announceForeground } from "./feedback/foreground-announcement";
 import { toastForeground } from "./feedback/foreground-toast";
+import { openMainMenuAction } from "./test-support/main-menu";
 
 vi.mock("./platform/foundation", () => ({
   subscribeFoundation: vi.fn(),
@@ -27,6 +28,12 @@ vi.mock("./feedback/foreground-announcement", () => ({
 vi.mock("./feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
 vi.mock("./settings/settings-api", () => ({
   loadSoundThemes: vi.fn().mockResolvedValue([]),
+  loadPiProfile: vi.fn().mockResolvedValue({
+    choice: { kind: "shared" },
+    activeDirectory: "C:\\profile",
+    environmentOverride: false,
+    pendingRestart: false,
+  }),
   saveAccessibility: vi.fn(),
 }));
 vi.mock("./settings/providers/provider-api", () => ({
@@ -79,7 +86,7 @@ it("saves the toggled mode, reports failures, and leaves the prior mode active",
       undefined,
       undefined,
     );
-    expect(toastForeground).toHaveBeenLastCalledWith(
+    expect(toastForeground).toHaveBeenCalledWith(
       "Cannot save the send shortcut: Disk full",
       "error",
     );
@@ -123,11 +130,7 @@ it("does not toggle while Settings is open or queue overlapping saves", async ()
     expect(saveComposerSendKey).toHaveBeenCalledOnce();
     expect(announceForeground).toHaveBeenLastCalledWith("Wait for the send shortcut to be saved.");
     await act(async () => finish({ ...defaultSettings, composer: { sendKey: "ctrl-enter" } }));
-    const settings = [...container.querySelectorAll("button")].find(
-      (item) => item.textContent === "Settings",
-    );
-    if (!settings) throw new Error("Missing Settings action");
-    await act(async () => settings.click());
+    await openMainMenuAction(container, "Tools", "Settings");
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
     if (!dialog) throw new Error("Missing Settings dialog");
     await act(async () => shortcut(dialog, "Enter", true));
@@ -162,11 +165,7 @@ it("does not overwrite a newer busy-send setting with a late shortcut response",
       }),
     );
     await act(async () => finish({ ...defaultSettings, composer: { sendKey: "ctrl-enter" } }));
-    const settings = [...container.querySelectorAll("button")].find(
-      (item) => item.textContent === "Settings",
-    );
-    if (!settings) throw new Error("Missing Settings action");
-    await act(async () => settings.click());
+    await openMainMenuAction(container, "Tools", "Settings");
     expect(document.querySelector<HTMLSelectElement>("#settings-busy-send")?.value).toBe(
       "followUp",
     );

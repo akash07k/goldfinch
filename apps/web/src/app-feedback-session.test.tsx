@@ -84,7 +84,7 @@ it("announces compaction and retries for the current session only", async () => 
   }
 });
 
-it("places Notifications before draft recovery and the main toolbar", async () => {
+it("places Notifications before draft recovery and the main menubar", async () => {
   vi.mocked(subscribeFoundation).mockReturnValue(() => {});
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container, [
@@ -98,11 +98,7 @@ it("places Notifications before draft recovery and the main toolbar", async () =
   try {
     await act(async () => root.render(<App />));
     const buttons = [...container.querySelectorAll("button")].map((button) => button.textContent);
-    expect(buttons.slice(0, 3)).toEqual([
-      "Notifications",
-      "Review saved local drafts",
-      "Keyboard shortcuts",
-    ]);
+    expect(buttons.slice(0, 3)).toEqual(["Notifications", "Review saved local drafts", "Session"]);
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -117,7 +113,7 @@ it("omits draft recovery when no drafts are saved", async () => {
   try {
     await act(async () => root.render(<App />));
     const buttons = [...container.querySelectorAll("button")].map((button) => button.textContent);
-    expect(buttons.slice(0, 2)).toEqual(["Notifications", "Keyboard shortcuts"]);
+    expect(buttons.slice(0, 2)).toEqual(["Notifications", "Session"]);
     expect(buttons).not.toContain("Review saved local drafts");
   } finally {
     await act(async () => root.unmount());
@@ -243,9 +239,9 @@ it("keeps the version in Settings rather than on the main page", async () => {
     await act(async () => root.render(<App />));
     expect(container.textContent).not.toContain("Connected backend version 1.2.3");
     await act(async () =>
-      [...container.querySelectorAll("button")]
-        .find((button) => button.textContent === "Settings")!
-        .click(),
+      container.dispatchEvent(
+        new KeyboardEvent("keydown", { key: ",", ctrlKey: true, bubbles: true }),
+      ),
     );
     expect(document.body.textContent).toContain("Connected backend version 1.2.3");
   } finally {

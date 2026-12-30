@@ -30,6 +30,12 @@ vi.mock("../sessions/navigation/session-discovery", () => ({
 }));
 vi.mock("../settings/settings-api", () => ({
   loadSoundThemes: vi.fn().mockResolvedValue([]),
+  loadPiProfile: vi.fn().mockResolvedValue({
+    choice: { kind: "shared" },
+    activeDirectory: "C:\\profile",
+    environmentOverride: false,
+    pendingRestart: false,
+  }),
   saveAccessibility: vi.fn(),
 }));
 vi.mock("../settings/local-network/local-network-api", () => ({

@@ -18,6 +18,7 @@ import { loadConversationSelection } from "./conversation/conversation";
 import { toastForeground } from "./feedback/foreground-toast";
 import { saveSessionRoots } from "./sessions/navigation/session-discovery";
 import { savePiProfile } from "./settings/settings-api";
+import { openMainMenuAction } from "./test-support/main-menu";
 
 vi.mock("./platform/foundation", () => ({
   subscribeFoundation: vi.fn(),
@@ -101,11 +102,7 @@ it.each(["saved", "changed"] as const)(
     try {
       await act(async () => root.render(<App />));
       await act(async () => emit({ type: "conversation-state", session: null }));
-      const settings = [...container.querySelectorAll("button")].find(
-        (button) => button.textContent === "Settings",
-      );
-      if (!settings) throw new Error("Missing Settings action");
-      await act(async () => settings.click());
+      await openMainMenuAction(container, "Tools", "Settings");
       const select = document.querySelector<HTMLSelectElement>("#pi-profile");
       const save = [...document.querySelectorAll("button")].find(
         (button) => button.textContent === "Save pi profile",
@@ -165,11 +162,7 @@ it("connects session storage controls and discovery errors to the application", 
   });
   document.body.dispatchEvent(shortcut);
   expect(shortcut.defaultPrevented).toBe(true);
-  const settings = [...container.querySelectorAll("button")].find(
-    (item) => item.textContent === "Settings",
-  );
-  if (!settings) throw new Error("Missing Settings action");
-  await act(async () => settings.click());
+  await openMainMenuAction(container, "Tools", "Settings");
   const textarea = document.querySelector<HTMLTextAreaElement>("#session-roots");
   const button = [...document.querySelectorAll("button")].find((item) =>
     item.textContent?.includes("Save session storage"),
@@ -405,11 +398,7 @@ it("keeps a newer settings snapshot when a preference save response arrives late
   expect(container.textContent).not.toContain("Ready. Version");
   expect(container.textContent).not.toContain("Version 1");
   await act(async () => emit({ type: "conversation-state", session: null }));
-  const settings = [...container.querySelectorAll("button")].find(
-    (item) => item.textContent === "Settings",
-  );
-  if (!settings) throw new Error("Missing Settings action");
-  await act(async () => settings.click());
+  await openMainMenuAction(container, "Tools", "Settings");
   const select = document.querySelector<HTMLSelectElement>("#settings-send-key");
   const save = [...document.querySelectorAll("button")].find(
     (item) => item.textContent === "Save composer",
@@ -472,11 +461,7 @@ it.each(["before-shortcut", "before-debug", "no-snapshot"] as const)(
     const root = createRoot(container);
     await act(async () => root.render(<App />));
     await act(async () => emit({ type: "conversation-state", session: null }));
-    const settings = [...container.querySelectorAll("button")].find(
-      (item) => item.textContent === "Settings",
-    );
-    if (!settings) throw new Error("Missing Settings action");
-    await act(async () => settings.click());
+    await openMainMenuAction(container, "Tools", "Settings");
     const debug = document.querySelector<HTMLInputElement>("#settings-debug");
     const select = document.querySelector<HTMLSelectElement>("#settings-send-key");
     const saveAll = [...document.querySelectorAll("button")].find(

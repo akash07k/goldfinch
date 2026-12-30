@@ -5,7 +5,11 @@ import { expect, it, vi } from "vite-plus/test";
 import { defaultSettings, type ConversationEvent } from "contracts";
 import App from "./App";
 import { subscribeFoundation } from "./platform/foundation";
-import { loadConversationSelection } from "./conversation/conversation";
+import {
+  loadConversationSelection,
+  openConversation,
+  stopConversation,
+} from "./conversation/conversation";
 import { announceForeground } from "./feedback/foreground-announcement";
 
 vi.mock("./platform/foundation", () => ({ subscribeFoundation: vi.fn() }));
@@ -83,6 +87,7 @@ it("keeps the model field and its focus place across a lost connection", async (
     emit = conversation!;
     return () => {};
   });
+
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   try {
@@ -114,6 +119,56 @@ it("keeps the model field and its focus place across a lost connection", async (
     expect(recovery()).toBe("Connecting.");
     await act(async () => connect("connected"));
     expect(container.querySelector("#session-model")).toBe(model);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("clears session controls when the last conversation tab is closed", async () => {
+  let emit!: (event: ConversationEvent) => void;
+  const saved = {
+    cwd: "C:\\project",
+    sessionFile: "C:\\session.jsonl",
+    persistence: "persisted" as const,
+    draft: "draft",
+  };
+  vi.mocked(loadConversationSelection).mockResolvedValue(saved);
+  vi.mocked(openConversation).mockResolvedValue({ sessionId: "one" });
+  vi.mocked(subscribeFoundation).mockImplementation((state, connection, _error, conversation) => {
+    state({ type: "foundation-state", appVersion: "1", settings: defaultSettings });
+    connection("connected");
+    emit = conversation!;
+    return () => {};
+  });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container, [saved]);
+  try {
+    await act(async () => root.render(<App />));
+    await act(async () =>
+      emit({
+        type: "conversation-state",
+        session: {
+          sessionId: "one",
+          cwd: saved.cwd,
+          sessionFile: saved.sessionFile,
+          status: "ready",
+          idle: true,
+          inputs: [],
+          diagnostics: [],
+          entries: [],
+        },
+      }),
+    );
+    expect(container.querySelector("#session-model")).not.toBeNull();
+    const close = container.querySelector<HTMLButtonElement>(
+      '[aria-label^="Close "][aria-label$=" tab"]',
+    )!;
+    await act(async () => close.click());
+    expect(container.querySelector("#session-model")).toBeNull();
+    expect(container.querySelector("h1")?.textContent).toBe("Goldfinch");
+    expect(stopConversation).not.toHaveBeenCalled();
+    expect(root.store.load(saved.sessionFile)?.draft).toBe("draft");
   } finally {
     await act(async () => root.unmount());
     container.remove();

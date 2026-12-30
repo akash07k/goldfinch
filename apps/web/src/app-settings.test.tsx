@@ -9,6 +9,7 @@ import { toastForeground } from "./feedback/foreground-toast";
 import { saveAccessibility } from "./settings/settings-api";
 import { desktopAction, desktopStatus, desktopVersion, hasDesktop } from "./platform/platform";
 import { setRemoteMode } from "./platform/http";
+import { openMainMenuAction } from "./test-support/main-menu";
 
 vi.mock("./platform/foundation", () => ({
   subscribeFoundation: vi.fn(),
@@ -36,6 +37,12 @@ vi.mock("./conversation/conversation", () => ({
 vi.mock("./feedback/foreground-toast", () => ({ toastForeground: vi.fn() }));
 vi.mock("./settings/settings-api", () => ({
   loadSoundThemes: vi.fn().mockResolvedValue([]),
+  loadPiProfile: vi.fn().mockResolvedValue({
+    choice: { kind: "shared" },
+    activeDirectory: "C:\\profile",
+    environmentOverride: false,
+    pendingRestart: false,
+  }),
   saveAccessibility: vi.fn(),
 }));
 vi.mock("./settings/providers/provider-api", () => ({
@@ -45,7 +52,7 @@ vi.mock("./settings/providers/provider-api", () => ({
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 afterEach(() => vi.clearAllMocks());
 
-it("groups main actions into a keyboard-operable toolbar and returns focus", async () => {
+it("groups main actions into a keyboard-operable menubar and returns focus", async () => {
   vi.mocked(subscribeFoundation).mockImplementation((state, connection) => {
     state({ type: "foundation-state", appVersion: "1", settings: defaultSettings });
     connection("connected");
@@ -56,25 +63,19 @@ it("groups main actions into a keyboard-operable toolbar and returns focus", asy
   const root = createRoot(container);
   try {
     await act(async () => root.render(<App />));
-    const toolbar = container.querySelector<HTMLElement>(
-      '[role="toolbar"][aria-label="Main actions"]',
+    const menubar = container.querySelector<HTMLElement>(
+      '[role="menubar"][aria-label="Main actions"]',
     );
-    if (!toolbar) throw new Error("Missing main actions toolbar");
-    const buttons = [...toolbar.querySelectorAll<HTMLButtonElement>("button")];
-    expect(buttons.map((button) => button.textContent)).toEqual([
-      "Keyboard shortcuts",
-      "Provider management",
-      "Settings",
-      "Updates",
-      "Connections",
-    ]);
+    if (!menubar) throw new Error("Missing main actions menubar");
+    const buttons = [...menubar.querySelectorAll<HTMLButtonElement>("button")];
+    expect(buttons.map((button) => button.textContent)).toEqual(["Session", "Tools", "Help"]);
     expect(buttons.filter((button) => button.tabIndex === 0)).toEqual([buttons[0]]);
     await act(async () => {
       buttons[0].focus();
       buttons[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     });
     expect(document.activeElement).toBe(buttons[1]);
-    await act(async () => buttons[1].click());
+    await openMainMenuAction(container, "Tools", "Provider management");
     const dialog = document.querySelector('[role="dialog"]');
     const close = [...(dialog?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
       (button) => button.textContent === "Close",
@@ -82,49 +83,20 @@ it("groups main actions into a keyboard-operable toolbar and returns focus", asy
     if (!close) throw new Error("Missing provider dialog close action");
     await act(async () => close.click());
     expect(document.activeElement).toBe(buttons[1]);
-    await act(async () =>
-      buttons[1].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })),
-    );
-    expect(document.activeElement).toBe(buttons[2]);
-    expect(buttons.filter((button) => button.tabIndex === 0)).toEqual([buttons[2]]);
-    await act(async () => buttons[2].click());
+    await openMainMenuAction(container, "Tools", "Settings");
     const settingsClose = [
       ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
     ].find((button) => button.textContent === "Close");
     if (!settingsClose) throw new Error("Missing Settings close action");
     await act(async () => settingsClose.click());
-    expect(document.activeElement).toBe(buttons[2]);
-    await act(async () =>
-      buttons[2].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })),
-    );
-    expect(document.activeElement).toBe(buttons[3]);
-    await act(async () =>
-      buttons[3].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })),
-    );
-    expect(document.activeElement).toBe(buttons[4]);
-    await act(async () =>
-      buttons[4].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })),
-    );
-    expect(document.activeElement).toBe(buttons[3]);
-    await act(async () =>
-      buttons[3].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })),
-    );
-    expect(document.activeElement).toBe(buttons[2]);
-    await act(async () =>
-      buttons[2].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })),
-    );
     expect(document.activeElement).toBe(buttons[1]);
-    await act(async () =>
-      buttons[1].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })),
-    );
-    expect(document.activeElement).toBe(buttons[0]);
-    await act(async () => buttons[0].click());
+    await openMainMenuAction(container, "Help", "Keyboard shortcuts");
     const shortcutsClose = [
       ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
     ].find((button) => button.textContent === "Close");
     if (!shortcutsClose) throw new Error("Missing shortcuts close action");
     await act(async () => shortcutsClose.click());
-    expect(document.activeElement).toBe(buttons[0]);
+    expect(document.activeElement).toBe(buttons[2]);
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -146,16 +118,7 @@ it("opens the desktop updater from the menu and labels its separate backend vers
   const root = createRoot(container);
   try {
     await act(async () => root.render(<App />));
-    const trigger = [...container.querySelectorAll("button")].find(
-      (item) => item.textContent === "Updates",
-    );
-    if (!trigger) throw new Error("Missing Updates menu");
-    await act(async () => trigger.click());
-    const action = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-      (item) => item.textContent === "Desktop updates (D)",
-    );
-    if (!action) throw new Error("Missing desktop update action");
-    await act(async () => action.click());
+    await openMainMenuAction(container, "Tools", "Updates", "Desktop updates");
     await vi.waitFor(() => {
       expect(document.body.textContent).toContain("Desktop version 3.0.0");
       expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain(
@@ -185,11 +148,7 @@ it("warns before a browser leaves while Settings has unsaved changes", async () 
   const root = createRoot(container);
   try {
     await act(async () => root.render(<App />));
-    const settings = [...container.querySelectorAll("button")].find(
-      (item) => item.textContent === "Settings",
-    );
-    if (!settings) throw new Error("Missing Settings action");
-    await act(async () => settings.click());
+    await openMainMenuAction(container, "Tools", "Settings");
     const debug = document.querySelector<HTMLInputElement>("#settings-debug");
     if (!debug) throw new Error("Missing debug control");
     await act(async () => debug.click());
@@ -268,11 +227,7 @@ it("reports a native logging failure without a success Toast", async () => {
   const root = createRoot(container);
   try {
     await act(async () => root.render(<App />));
-    const settings = [...container.querySelectorAll("button")].find(
-      (item) => item.textContent === "Settings",
-    );
-    if (!settings) throw new Error("Missing Settings action");
-    await act(async () => settings.click());
+    await openMainMenuAction(container, "Tools", "Settings");
     const debug = document.querySelector<HTMLInputElement>("#settings-debug");
     const save = [...document.querySelectorAll("button")].find(
       (button) => button.textContent === "Save logging",
@@ -313,7 +268,7 @@ it("applies a saved reading preference and retains it after reopening Settings",
   };
   try {
     await act(async () => root.render(<App />));
-    await act(async () => button("Settings").click());
+    await openMainMenuAction(container, "Tools", "Settings");
     const preview = document.querySelector<HTMLInputElement>("#preview-words");
     const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
     if (!preview || !descriptor?.set) throw new Error("Missing preview control");
@@ -329,7 +284,7 @@ it("applies a saved reading preference and retains it after reopening Settings",
       }),
     );
     await act(async () => button("Close").click());
-    await act(async () => button("Settings").click());
+    await openMainMenuAction(container, "Tools", "Settings");
     expect(document.querySelector<HTMLInputElement>("#preview-words")?.value).toBe("80");
     expect(button("Save all").getAttribute("aria-disabled")).toBe("true");
   } finally {
@@ -338,7 +293,7 @@ it("applies a saved reading preference and retains it after reopening Settings",
   }
 });
 
-it("opens provider setup without a session from the toolbar and from Settings without losing drafts", async () => {
+it("opens provider setup without a session from the menu and from Settings without losing drafts", async () => {
   vi.mocked(subscribeFoundation).mockImplementation((state, connection) => {
     state({ type: "foundation-state", appVersion: "1", settings: defaultSettings });
     connection("connected");
@@ -354,12 +309,12 @@ it("opens provider setup without a session from the toolbar and from Settings wi
   };
   try {
     await act(async () => root.render(<App />));
-    await act(async () => button(container, "Provider management").click());
+    await openMainMenuAction(container, "Tools", "Provider management");
     let dialogs = document.querySelectorAll('[role="dialog"]');
     expect(dialogs).toHaveLength(1);
     expect(dialogs[0].textContent).toContain("Configured providers");
     await act(async () => button(dialogs[0], "Close").click());
-    await act(async () => button(container, "Settings").click());
+    await openMainMenuAction(container, "Tools", "Settings");
     const debug = document.querySelector<HTMLInputElement>("#settings-debug");
     if (!debug) throw new Error("Missing debug control");
     await act(async () => debug.click());

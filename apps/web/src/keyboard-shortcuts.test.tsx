@@ -7,6 +7,7 @@ import { subscribeFoundation } from "./platform/foundation";
 import { announceForeground } from "./feedback/foreground-announcement";
 import { toastForeground } from "./feedback/foreground-toast";
 import { desktopAction, hasDesktop, openBrowserTaskManager } from "./platform/platform";
+import { openMainMenuAction } from "./test-support/main-menu";
 
 vi.mock("./platform/foundation", () => ({
   subscribeFoundation: vi.fn(),
@@ -59,11 +60,7 @@ it("opens the browser task manager only for the chosen shortcut and reports fail
     await press({ keyCode: 229 });
     await press({ ctrlKey: true });
     await press({ metaKey: true });
-    const help = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Keyboard shortcuts",
-    );
-    if (!help) throw new Error("Missing Keyboard shortcuts button");
-    await act(async () => help.click());
+    await openMainMenuAction(container, "Help", "Keyboard shortcuts");
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
       "Alt+Shift+G: show the running Goldfinch window.",
@@ -125,17 +122,17 @@ it("blocks the browser task manager shortcut without consuming Stop", async () =
   }
 });
 
-it("moves to the toolbar with Alt+; unless a dialog is open", async () => {
+it("moves to the menubar with Alt+; and Alt+F9 unless a dialog is open", async () => {
   vi.mocked(subscribeFoundation).mockReturnValue(() => {});
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   try {
     await act(async () => root.render(<App />));
-    const press = async () => {
+    const press = async (key = ";") => {
       const event = new KeyboardEvent("keydown", {
-        key: ";",
-        code: "Semicolon",
+        key,
+        code: key === ";" ? "Semicolon" : "F9",
         altKey: true,
         bubbles: true,
         cancelable: true,
@@ -143,11 +140,11 @@ it("moves to the toolbar with Alt+; unless a dialog is open", async () => {
       await act(async () => (document.activeElement ?? document.body).dispatchEvent(event));
       return event;
     };
-    const toolbar = container.querySelector('[role="toolbar"][aria-label="Main actions"]');
+    const toolbar = container.querySelector('[role="menubar"][aria-label="Main actions"]');
     expect((await press()).defaultPrevented).toBe(true);
     expect(toolbar?.contains(document.activeElement)).toBe(true);
-    const help = document.activeElement as HTMLButtonElement;
-    await act(async () => help.click());
+    expect((await press("F9")).defaultPrevented).toBe(true);
+    await openMainMenuAction(container, "Help", "Keyboard shortcuts");
     expect((await press()).defaultPrevented).toBe(false);
     expect(document.querySelector('[role="dialog"]')?.contains(document.activeElement)).toBe(true);
   } finally {
@@ -165,19 +162,15 @@ it("opens shortcut help at the top and restores the invoking focus", async () =>
   try {
     await act(async () => root.render(<App />));
     const help = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Keyboard shortcuts",
+      (button) => button.textContent === "Help",
     );
-    if (!help) throw new Error("Missing Keyboard shortcuts button");
-    expect(
-      container.querySelector('main > [role="toolbar"][aria-label="Main actions"] > button'),
-    ).toBe(help);
-    expect(help.getAttribute("aria-keyshortcuts")).toBe("Control+/");
+    if (!help) throw new Error("Missing Help menu");
     const f1 = new KeyboardEvent("keydown", { key: "F1", bubbles: true, cancelable: true });
     await act(async () => help.dispatchEvent(f1));
     expect(f1.defaultPrevented).toBe(false);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    help.focus();
-    await act(async () => help.click());
+    await act(async () => help.focus());
+    await openMainMenuAction(container, "Help", "Keyboard shortcuts");
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
     expect(dialog?.textContent).toContain("Keyboard shortcuts");
     expect(dialog?.textContent).not.toContain("Alt+Shift+G: show the running Goldfinch window.");
@@ -220,9 +213,9 @@ it("opens shortcut help at the top and restores the invoking focus", async () =>
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(help);
     const other = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Settings",
+      (button) => button.textContent === "Tools",
     )!;
-    other.focus();
+    await act(async () => other.focus());
     await act(async () =>
       other.dispatchEvent(
         new KeyboardEvent("keydown", { key: "/", code: "Slash", ctrlKey: true, bubbles: true }),

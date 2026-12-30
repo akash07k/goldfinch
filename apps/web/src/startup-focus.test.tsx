@@ -73,8 +73,8 @@ it.each(["default", "user", "preexisting", "dialog", "toast"] as const)(
       await act(async () => root.render(<App />));
       if (scenario === "preexisting") external.blur();
       if (scenario === "user") {
-        const help = [...container.querySelectorAll("button")].find((item) =>
-          item.textContent?.includes("Keyboard shortcuts"),
+        const help = [...container.querySelectorAll("button")].find(
+          (item) => item.textContent === "Help",
         );
         if (!help) throw new Error("Missing help button");
         await act(async () => {
@@ -156,9 +156,13 @@ it("applies saved transcript reading preferences to the open conversation", asyn
           idle: true,
           inputs: [],
           diagnostics: [],
-          entries: Array.from({ length: 4 }, (_, index) => ({
-            id: `message-${index}`,
-            entry: { type: "message", message: { role: "user", content: `# Message ${index}` } },
+          transcriptWindow: { anchor: "message-3", before: "message-1", limit: 2 },
+          entries: Array.from({ length: 2 }, (_, index) => ({
+            id: `message-${index + 2}`,
+            entry: {
+              type: "message",
+              message: { role: "user", content: `# Message ${index + 2}` },
+            },
           })),
         },
       }),
