@@ -123,6 +123,8 @@ export {
   validateSessionVisits,
   validateStopConversation,
   validateStopConversationResult,
+  validateTranscriptPageRequest,
+  validateTranscriptPageResult,
   validateThinkingResult,
   validateThinkingSelection,
 } from "./conversation/conversation.js";
@@ -139,6 +141,8 @@ export type {
   PromptConversation,
   SessionVisit,
   ThinkingSelection,
+  TranscriptPageRequest,
+  TranscriptPageResult,
 } from "./conversation/conversation.js";
 export {
   addedDiagnostics,
@@ -167,10 +171,13 @@ export {
   maxGenerationSoundPauseMs,
   resolveFeedbackSettings,
   resolveReadingSettings,
+  samePiProfile,
   SettingsValidationError,
   validateAccessibilityAction,
   validateLocalNetworkSettings,
   validateLocalNetworkStatus,
+  validatePiProfile,
+  validatePiProfileStatus,
   validateSoundThemes,
   validateSettings,
 } from "./settings/settings.js";
@@ -183,6 +190,8 @@ export type {
   LocalNetworkSettings,
   LocalNetworkStatus,
   NavigationPreferences,
+  PiProfile,
+  PiProfileStatus,
   QuestionPresentation,
   ReadingSettings,
   Settings,

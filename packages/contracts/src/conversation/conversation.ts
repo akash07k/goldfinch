@@ -75,6 +75,33 @@ export const stopConversationSchema = Type.Object(
   { additionalProperties: false },
 );
 
+export const transcriptPageRequestSchema = Type.Object(
+  {
+    sessionId: Type.String({ minLength: 1 }),
+    anchor: Type.String({ minLength: 1 }),
+    end: Type.String({ minLength: 1 }),
+    limit: Type.Integer({ minimum: 1 }),
+    direction: Type.Optional(Type.Union([Type.Literal("older"), Type.Literal("newer")])),
+  },
+  { additionalProperties: false },
+);
+
+export const transcriptPageResultSchema = Type.Object(
+  {
+    entries: Type.Array(
+      Type.Object(
+        { id: Type.String({ minLength: 1 }), entry: Type.Unknown() },
+        { additionalProperties: false },
+      ),
+    ),
+    anchor: Type.String({ minLength: 1 }),
+    before: Type.Optional(Type.String({ minLength: 1 })),
+    end: Type.Optional(Type.String({ minLength: 1 })),
+    hasNewer: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false },
+);
+
 export const acknowledgeRecallSchema = Type.Object(
   { sessionId: Type.String({ minLength: 1 }), id: Type.String({ minLength: 1 }) },
   { additionalProperties: false },
@@ -383,6 +410,17 @@ const conversationState = Type.Object(
               { additionalProperties: false },
             ),
           ),
+          transcriptWindow: Type.Optional(
+            Type.Object(
+              {
+                anchor: Type.Optional(Type.String({ minLength: 1 })),
+                before: Type.Optional(Type.String({ minLength: 1 })),
+                revision: Type.Optional(Type.String({ minLength: 1 })),
+                limit: Type.Integer({ minimum: 1 }),
+              },
+              { additionalProperties: false },
+            ),
+          ),
           streaming: Type.Optional(
             Type.Object(
               { id: Type.String({ minLength: 1 }), message: Type.Unknown() },
@@ -443,6 +481,8 @@ export type InputRequest = Static<typeof inputRequestSchema>;
 export type InputResponse = Static<typeof inputResponseSchema>;
 export type OpenConversation = Static<typeof openConversationSchema>;
 export type StopConversation = Static<typeof stopConversationSchema>;
+export type TranscriptPageRequest = Static<typeof transcriptPageRequestSchema>;
+export type TranscriptPageResult = Static<typeof transcriptPageResultSchema>;
 export type AcknowledgeRecall = Static<typeof acknowledgeRecallSchema>;
 export type EditorAction = Static<typeof editorActionSchema>;
 export type AcknowledgeEditorAction = Static<typeof acknowledgeEditorActionSchema>;
@@ -475,6 +515,16 @@ export function validateOpenConversation(value: unknown): OpenConversation {
 export function validateStopConversation(value: unknown): StopConversation {
   if (Value.Check(stopConversationSchema, value)) return value;
   throw new Error("Invalid Stop request");
+}
+
+export function validateTranscriptPageRequest(value: unknown): TranscriptPageRequest {
+  if (Value.Check(transcriptPageRequestSchema, value)) return value;
+  throw new Error("Invalid transcript page request");
+}
+
+export function validateTranscriptPageResult(value: unknown): TranscriptPageResult {
+  if (Value.Check(transcriptPageResultSchema, value)) return value;
+  throw new Error("Invalid transcript page");
 }
 
 export function validateAcknowledgeRecall(value: unknown): AcknowledgeRecall {

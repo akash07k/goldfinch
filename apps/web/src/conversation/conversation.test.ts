@@ -5,6 +5,7 @@ import {
   loadSessionPaths,
   loadSessionCommands,
   loadSessionVisits,
+  loadTranscriptPage,
   openConversation,
   reloadConversation,
   respondToInput,
@@ -17,6 +18,34 @@ import {
 import { HttpError } from "../platform/http";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("validates transcript page cursors in both directions", async () => {
+  const entry = { id: "new", entry: { type: "message" } };
+  const request = { sessionId: "session", anchor: "old", end: "old", limit: 2 };
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ anchor: "other", entries: [] }))
+      .mockResolvedValueOnce(
+        Response.json({ anchor: "new", entries: [entry], end: "new", hasNewer: false }),
+      )
+      .mockResolvedValueOnce(Response.json({ anchor: "new", entries: [entry], hasNewer: false }))
+      .mockResolvedValueOnce(
+        Response.json({ anchor: "new", entries: [entry], end: "old", hasNewer: false }),
+      )
+      .mockResolvedValueOnce(Response.json({ anchor: "new", entries: [], hasNewer: true })),
+  );
+  await expect(loadTranscriptPage(request)).rejects.toThrow("another view");
+  await expect(loadTranscriptPage({ ...request, direction: "newer" })).resolves.toMatchObject({
+    anchor: "new",
+    end: "new",
+  });
+  for (let index = 0; index < 3; index++)
+    await expect(loadTranscriptPage({ ...request, direction: "newer" })).rejects.toThrow(
+      "Invalid newer transcript page",
+    );
+});
 
 it("loads paths for the requested session and rejects invalid or stale results", async () => {
   const request = { sessionId: "session", prefix: "src/" };

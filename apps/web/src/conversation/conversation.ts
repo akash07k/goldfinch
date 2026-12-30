@@ -24,6 +24,7 @@ import {
   validateSessionVisits,
   validateStopConversationResult,
   validateThinkingResult,
+  validateTranscriptPageResult,
   type ExportSessionRequest,
   type InputResponse,
   type CommandArgumentsRequest,
@@ -38,9 +39,30 @@ import {
   type OpenConversation,
   type PromptConversation,
   type ThinkingSelection,
+  type TranscriptPageRequest,
 } from "contracts";
 import { hasDesktop } from "../platform/desktop-detection";
 import { postJson, requestJson } from "../platform/http";
+
+export async function loadTranscriptPage(request: TranscriptPageRequest) {
+  const result = validateTranscriptPageResult(
+    await requestJson(
+      "/api/conversation/transcript-page",
+      "Cannot load transcript",
+      postJson(request),
+    ),
+  );
+  if (request.direction !== "newer" && result.anchor !== request.anchor)
+    throw new Error("Transcript page belongs to another view.");
+  if (
+    request.direction === "newer" &&
+    (result.hasNewer === undefined ||
+      (result.entries.length === 0 && result.hasNewer) ||
+      (result.entries.length > 0 && (!result.end || result.end === request.end)))
+  )
+    throw new Error("Invalid newer transcript page.");
+  return result;
+}
 
 export async function exportConversation(request: ExportSessionRequest) {
   const result = validateExportSessionResult(
