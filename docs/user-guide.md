@@ -114,7 +114,7 @@ moved; use `--data-dir` to keep using it. Stop the backend explicitly with
 Ctrl+C or a supported termination signal; shutdown may interrupt active work.
 The backend cannot inspect drafts stored on frontend devices.
 
-Use **Connections** in the main toolbar to add, edit, remove, and select
+Use **Tools**, then **Connections**, to add, edit, remove, and select
 named backends. Desktop also offers **Local**. Switching reloads the frontend,
 not the desktop application, and does not stop work on the backend being left.
 Multiple frontends can select different sessions or share one conversation
@@ -162,7 +162,7 @@ newer edits. Storage failures are reported; clearing site data, losing the
 device, or a failed save can lose drafts.
 
 For an authenticated proxy, sign in through your browser. In the desktop app,
-select the remote backend, open **Connections**, and choose **Sign in to
+select the remote backend, open **Tools**, then **Connections**, and choose **Sign in to
 current backend**. Complete the proxy sign-in in the new window, then close
 it. Its cookies use the desktop WebView profile, not your usual browser's
 profile. Proxy and identity-provider behavior varies; some providers or
@@ -181,7 +181,7 @@ Background Local work can still announce itself as Local.
 
 ### Updating a standalone backend
 
-Open **Updates**, then **Connected backend updates**, to check a standalone
+Open **Tools**, **Updates**, then **Connected backend updates**, to check a standalone
 backend for a newer package. Goldfinch also checks when the connection becomes
 available. An automatic check that finds an update produces a local notice;
 an available update is also indicated on **Updates**. The dialog shows the
@@ -309,10 +309,9 @@ still need Bash. Some tools or extensions may require other system tools.
 
 ### Provider management and sign-in
 
-Use **Provider management** in the main actions toolbar or **Add provider** in
-Settings to manage supported API keys and account logins without an open
-conversation. The toolbar uses one Tab stop; use arrow keys to move between
-its actions. The manager lists configured providers, with **Manage** for each
+Use **Tools**, then **Provider management**, or **Add provider** in Settings
+to manage supported API keys and account logins without an open conversation.
+The manager lists configured providers, with **Manage** for each
 and **Add provider** for the full catalog. Sign-in buttons distinguish API
 keys from account logins. Account sign-in may open the
 system browser or ask for a code. Cancel sign-in requests cancellation; check
@@ -628,7 +627,7 @@ frontend can select another session or observe the same conversation. See the
 The **Sessions** region contains the session actions and visible tree. The
 separate **Conversation** region contains the selected session's transcript
 and message editor. Other sessions can continue working in the background.
-The main actions toolbar remains available with Alt+;.
+The main menu bar remains available with Alt+F9 or Alt+;.
 
 ### New sessions and workspace trust
 
@@ -660,7 +659,8 @@ decisions, stop Goldfinch and Pi CLI, back up the trust file named in the
 error, and reconcile the entries for that directory to the intended decision
 without changing unrelated entries. Reopen the applications afterward.
 
-**New workspace session** and Ctrl+N (Alt+N in a browser) open a working-directory choice,
+Use the **Session** menu or session actions for **New workspace session** and
+**New chat**. Ctrl+N (Alt+N in a browser) opens the working-directory choice,
 prefilled with the current directory when available. Browse for a local folder
 or enter a path on the selected remote backend, then choose Start. A
 directory's session-tree menu also offers New session here. These actions
@@ -681,6 +681,8 @@ or scratch files.
 
 ### The session tree
 
+The Sessions region starts collapsed. Select **Expand sessions** to show the
+tree and its actions; collapsing it retains the current search and tree state.
 The Sessions tree groups discovered Pi sessions by working directory.
 Use arrow keys to browse and Enter to open a session. Search filters the
 tree by directory, session name, first message, or path immediately and
@@ -699,7 +701,7 @@ To open it, focus a session or directory in the tree and press Shift+F10 or
 the Applications key, or right-click it.
 With the menu open, P pins or unpins, U moves a pin up, N moves it down, R
 renames, H opens session history, and D deletes, when the action is available.
-In a directory's menu, N starts a new session there and P pins or unpins the
+T opens a session in a new tab. In a directory's menu, N starts a new session there and P pins or unpins the
 directory. Each menu item shows its letter in parentheses.
 Directory pins show their sessions in Pinned without assigning individual
 shortcut slots. Only a session with a saved Pi message can be individually
@@ -711,17 +713,33 @@ shows its message count and last activity. Show session paths reveals full
 paths in every group to distinguish otherwise identical sessions. A filtered
 or unavailable parent leaves its matching children at the top level.
 
+### Conversation tabs
+
+New chats and workspace sessions open in a new in-app tab. Opening a session from the tree replaces
+the current tab, unless that session is already open. Use **Open in new tab**
+in its context menu to keep the current tab. In the tab list, arrow keys move
+focus; Enter or Space selects the focused tab. Use **Close tab** for the active
+tab, or Delete on a focused tab. Closing a tab does not delete the session,
+stop its work, or discard its draft. Closing the active tab focuses its neighbor.
+
+Tabs are not restored across reloads, restarts, or backend changes. Goldfinch
+may restore the selected conversation as one fresh tab. A temporary disconnect
+does not clear open tabs.
+
 ### Keyboard shortcuts
 
-Open the Keyboard shortcuts dialog with its button or Ctrl+/, including while
-editing text. The main shortcuts are:
+Open the Keyboard shortcuts dialog from the Help menu or with Ctrl+/, including
+while editing text. The main shortcuts are:
 
 - Alt+Shift+N opens or closes Notifications; Alt+Shift+O opens Connections.
-- Ctrl+, opens Settings; Ctrl+K opens session search and focuses its field.
-- Alt+' switches between the session tree and the last focused message heading
-  or message editor.
-- Alt+; moves to the main actions toolbar.
-- Ctrl+1 through Ctrl+0 open individually pinned sessions.
+- Ctrl+, opens Settings; Ctrl+K expands Sessions and focuses its search field.
+- Alt+' expands the session tree and switches between it and the last focused
+  conversation control or message heading.
+- Alt+F9 or Alt+; moves to the main menu bar. Use the arrow keys to navigate
+  menus, and the letters shown in parentheses to activate menu items.
+- Ctrl+1 through Ctrl+0 select the first ten conversation tabs. Browsers may
+  intercept these shortcuts for browser tabs or zoom.
+- Ctrl+Shift+1 through Ctrl+Shift+0 open individually pinned sessions.
 - Alt+Shift+1 through Alt+Shift+0 open recent sessions in visit order,
   excluding the current session.
 - Ctrl+N in the desktop app, or Alt+N in a browser, chooses a working directory

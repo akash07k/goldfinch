@@ -284,7 +284,9 @@ afterthought. It is built for NVDA, JAWS and Narrator.
   level and context usage.
 - F9 repeats the latest announcement.
 - Alt+Ctrl+F9 repeats the latest announcement from any application.
-- Ctrl+K searches sessions, and Ctrl+1 through Ctrl+0 open pinned ones.
+- Ctrl+K searches sessions. Ctrl+1 through Ctrl+0 select conversation tabs;
+  Ctrl+Shift+1 through Ctrl+Shift+0 open pinned sessions. Browsers may reserve
+  Ctrl+number for their own tabs.
 - Shift+Escape stops the response.
 - Alt+Shift+G brings the desktop app forward from any other application.
 - Alt+Ctrl+X quits the desktop app completely while it is in the foreground.
@@ -380,8 +382,8 @@ Pi keeps sign-ins and sessions in `~\.pi\agent`.
 
 ## Updates and troubleshooting
 
-Press Alt+; to move to the main toolbar, then open **Updates** for desktop and
-connected backend update options. Portable release packages offer separate
+Press Alt+F9 or Alt+; to move to the main menu bar, then open **Tools** and
+**Updates** for desktop and connected backend update options. Portable release packages offer separate
 **Check for updates**, **Download update**, and **Install and restart** actions.
 Updates use public GitHub Releases without requiring a GitHub account. A package
 built from source uses manual replacement. Back up `data`, quit Goldfinch, and
