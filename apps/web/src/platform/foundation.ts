@@ -192,9 +192,13 @@ export function subscribeFoundation(
   };
 }
 
-export async function saveDebug(debug: boolean) {
+export async function saveDebug(debug: boolean, fullPayload = false) {
   return validateDebugActionResult(
-    await requestJson("/api/settings/debug", "Cannot save settings", postJson({ debug })),
+    await requestJson(
+      "/api/settings/debug",
+      "Cannot save settings",
+      postJson({ debug, fullPayload }),
+    ),
   );
 }
 

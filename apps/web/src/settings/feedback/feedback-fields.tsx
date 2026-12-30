@@ -96,6 +96,28 @@ export function FeedbackFields({
     themes !== undefined && value.soundTheme !== "" && !themes.includes(value.soundTheme);
   return (
     <FieldGroup>
+      <Field orientation="horizontal">
+        <input
+          id="sound-muted"
+          type="checkbox"
+          checked={value.soundMuted}
+          disabled={disabled}
+          onChange={(event) => onChange({ ...value, soundMuted: event.currentTarget.checked })}
+        />
+        <FieldLabel htmlFor="sound-muted">Mute sounds by default</FieldLabel>
+      </Field>
+      <Field orientation="horizontal">
+        <input
+          id="progress-speech-muted"
+          type="checkbox"
+          checked={value.progressSpeechMuted}
+          disabled={disabled}
+          onChange={(event) =>
+            onChange({ ...value, progressSpeechMuted: event.currentTarget.checked })
+          }
+        />
+        <FieldLabel htmlFor="progress-speech-muted">Mute progress speech by default</FieldLabel>
+      </Field>
       {(Object.keys(eventLabels) as Array<keyof typeof eventLabels>).map((event) => (
         <FieldSet key={event}>
           <FieldLegend variant="label">{eventLabels[event]}</FieldLegend>

@@ -130,9 +130,40 @@ it("validates all selected sections before saving and reports a native logging f
     expect(draft.reading.previewWordLimit).toBe("");
     expect(actions.logging).not.toHaveBeenCalled();
     await act(async () => draft.save(["logging"]));
-    expect(actions.logging).toHaveBeenCalledWith(true);
+    expect(actions.logging).toHaveBeenCalledWith(true, false);
     expect(draft.warning).toContain("native logging level");
     expect(draft.dirty).toEqual(["reading"]);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("requires a fresh payload opt-in after debug logging is turned off", async () => {
+  const actions: SettingsActions = {
+    accessibility: vi.fn(),
+    composer: vi.fn(),
+    storage: vi.fn(),
+    logging: vi.fn().mockResolvedValue("sent"),
+  };
+  let draft!: ReturnType<typeof useSettingsDraft>;
+  function Example() {
+    draft = useSettingsDraft(
+      { ...defaultSettings, logging: { debug: true, fullPayload: true } },
+      true,
+      actions,
+    );
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(<Example />));
+    await act(async () => draft.setLogging(false));
+    expect(draft.fullPayload).toBe(false);
+    await act(async () => draft.setLogging(true));
+    expect(draft.fullPayload).toBe(false);
+    expect(draft.dirty).toContain("logging");
+    await act(async () => draft.save(["logging"]));
+    expect(actions.logging).toHaveBeenCalledWith(true, false);
   } finally {
     await act(async () => root.unmount());
   }

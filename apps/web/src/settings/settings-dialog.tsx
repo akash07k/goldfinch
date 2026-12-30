@@ -547,8 +547,26 @@ export function SettingsDialog({
                   />
                   <FieldLabel htmlFor="settings-debug">Enable debug logging</FieldLabel>
                 </Field>
+                <Field orientation="horizontal">
+                  <input
+                    id="settings-full-payload"
+                    type="checkbox"
+                    aria-describedby="settings-full-payload-note"
+                    checked={draft.fullPayload}
+                    disabled={disabled || !draft.logging}
+                    onChange={(event) => draft.setFullPayload(event.currentTarget.checked)}
+                  />
+                  <FieldLabel htmlFor="settings-full-payload">
+                    Log full conversation event payloads
+                  </FieldLabel>
+                </Field>
               </FieldGroup>
               <p id="settings-debug-note">Debug logging is off by default.</p>
+              <p id="settings-full-payload-note">
+                Off by default. These local logs may contain conversation text, tool input and
+                output, errors, credentials, and paths. Review them before sharing. Logs rotate and
+                older entries are discarded.
+              </p>
               {saveButton("logging")}
               <Button
                 type="button"

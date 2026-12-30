@@ -43,7 +43,7 @@ export type SettingsActions = {
     questionContextExpanded?: boolean,
   ) => Promise<void>;
   storage: (roots: string[]) => Promise<void>;
-  logging: (debug: boolean) => Promise<DebugActionResult["nativeLogLevel"]>;
+  logging: (debug: boolean, fullPayload: boolean) => Promise<DebugActionResult["nativeLogLevel"]>;
   profile?: (profile: PiProfile) => Promise<void>;
 };
 
@@ -87,6 +87,7 @@ export function useSettingsDraft(
   const [questionContextExpanded, setQuestionContextExpanded] = useState<boolean | null>(null);
   const [storage, setStorage] = useState<string | null>(null);
   const [logging, setLogging] = useState<boolean | null>(null);
+  const [fullPayload, setFullPayload] = useState<boolean | null>(null);
   const [profile, setProfile] = useState<PiProfile | null>(null);
   const [storageError, setStorageError] = useState("");
   const [readingErrors, setReadingErrors] = useState<ReadingErrors>({});
@@ -108,6 +109,7 @@ export function useSettingsDraft(
     questionContextExpanded ?? settings?.composer?.questionContextExpanded ?? true;
   const storageValue = storage ?? settings?.sessionRoots?.join("\n") ?? "";
   const loggingValue = logging ?? settings?.logging.debug ?? false;
+  const fullPayloadValue = fullPayload ?? (loggingValue && (settings?.logging.fullPayload ?? false));
   const profileValue: PiProfile = profile ?? settings?.piProfile ?? { kind: "shared" };
   const dirty: SettingsSection[] = [];
   if (reading && JSON.stringify(reading) !== JSON.stringify(readingDraft(settings?.reading)))
@@ -126,7 +128,11 @@ export function useSettingsDraft(
     dirty.push("composer");
   if (storage !== null && storage !== (settings?.sessionRoots?.join("\n") ?? ""))
     dirty.push("storage");
-  if (logging !== null && logging !== (settings?.logging.debug ?? false)) dirty.push("logging");
+  if (
+    (logging !== null && logging !== (settings?.logging.debug ?? false)) ||
+    (fullPayload !== null && fullPayload !== (settings?.logging.fullPayload ?? false))
+  )
+    dirty.push("logging");
   if (profile && !samePiProfile(profile, settings?.piProfile ?? { kind: "shared" }))
     dirty.push("profile");
 
@@ -140,6 +146,7 @@ export function useSettingsDraft(
     setQuestionContextExpanded(null);
     setStorage(null);
     setLogging(null);
+    setFullPayload(null);
     setProfile(null);
     setStorageError("");
     setReadingErrors({});
@@ -228,8 +235,9 @@ export function useSettingsDraft(
             setStorage(null);
             break;
           case "logging":
-            nativeLoggingFailed = (await actions.logging(loggingValue)) === "failed";
+            nativeLoggingFailed = (await actions.logging(loggingValue, fullPayloadValue)) === "failed";
             setLogging(null);
+            setFullPayload(null);
             break;
           case "profile":
             if (!actions.profile) throw new Error("Pi profile settings are unavailable.");
@@ -297,7 +305,12 @@ export function useSettingsDraft(
     },
     storageError,
     logging: loggingValue,
-    setLogging,
+    setLogging(this: void, enabled: boolean) {
+      setLogging(enabled);
+      if (!enabled) setFullPayload(false);
+    },
+    fullPayload: fullPayloadValue,
+    setFullPayload,
     profile: profileValue,
     setProfile,
     readingErrors,

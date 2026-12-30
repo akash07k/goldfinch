@@ -48,6 +48,42 @@ function actions(): SettingsActions {
   };
 }
 
+it("keeps sensitive payload logging disabled until debug is enabled and warns before opt-in", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const save = actions();
+  try {
+    await act(async () =>
+      root.render(
+        <SettingsDialog
+          settings={defaultSettings}
+          available
+          desktopAvailable
+          actions={save}
+          openFile={vi.fn()}
+        />,
+      ),
+    );
+    await act(async () => button("Settings").click());
+    const debug = document.querySelector<HTMLInputElement>("#settings-debug")!;
+    const payload = document.querySelector<HTMLInputElement>("#settings-full-payload")!;
+    expect(payload.disabled).toBe(true);
+    expect(payload.checked).toBe(false);
+    expect(document.getElementById(payload.getAttribute("aria-describedby")!)?.textContent).toContain(
+      "credentials",
+    );
+    await act(async () => debug.click());
+    expect(payload.disabled).toBe(false);
+    await act(async () => payload.click());
+    await act(async () => button("Save logging").click());
+    expect(save.logging).toHaveBeenCalledWith(true, true);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 it("clears an invalid setting when it is returned to its saved value", async () => {
   const container = document.createElement("div");
   document.body.append(container);

@@ -412,7 +412,7 @@ describe("foundation communication", () => {
     expect(fetch).toHaveBeenCalledOnce();
     expect(fetch).toHaveBeenCalledWith(
       "/api/settings/debug",
-      expect.objectContaining({ method: "POST", body: '{"debug":true}' }),
+      expect.objectContaining({ method: "POST", body: '{"debug":true,"fullPayload":false}' }),
     );
   });
 
