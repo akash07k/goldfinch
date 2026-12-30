@@ -57,6 +57,7 @@ export function SessionTree({
   canOpen,
   canManage,
   onOpen,
+  onOpenInNewTab,
   onOpenHistory,
   onNewSession,
   onDeleted,
@@ -65,6 +66,9 @@ export function SessionTree({
   visits,
   toolbarActions,
   controlRef,
+  collapsible = false,
+  showPaths: externalShowPaths,
+  onShowPathsChange,
 }: {
   discovery: SessionDiscovery | undefined;
   currentFile?: string;
@@ -72,6 +76,7 @@ export function SessionTree({
   canOpen: boolean;
   canManage: boolean;
   onOpen: (cwd: string, sessionFile: string) => void;
+  onOpenInNewTab?: (cwd: string, sessionFile: string) => void;
   onOpenHistory?: (cwd: string, sessionFile: string) => void;
   onNewSession?: (cwd: string) => void;
   onDeleted?: (target: DeletionTarget, unsaved: boolean) => void;
@@ -79,15 +84,21 @@ export function SessionTree({
   onNavigation?: (action: NavigationAction) => Promise<NavigationPreferences>;
   visits?: SessionVisit[];
   toolbarActions?: ReactNode;
+  collapsible?: boolean;
+  showPaths?: boolean;
+  onShowPathsChange?: (show: boolean) => void;
   controlRef?: Ref<{
     search: () => boolean;
+    focus: () => boolean;
     rename: (cwd: string, sessionFile: string, value?: string) => boolean;
     delete: (target: DeletionTarget) => boolean;
   }>;
 }) {
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
-  const [showPaths, setShowPaths] = useState(false);
+  const [expanded, setExpanded] = useState(!collapsible);
+  const [localShowPaths, setLocalShowPaths] = useState(false);
+  const showPaths = externalShowPaths ?? localShowPaths;
   const [target, setTarget] = useState<{ cwd: string; sessionFile: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeletionTarget | null>(null);
   const [name, setName] = useState("");
@@ -102,6 +113,9 @@ export function SessionTree({
   const searchInput = useRef<HTMLInputElement>(null);
   const searchToggle = useRef<HTMLButtonElement>(null);
   const focusSearch = useRef(false);
+  const focusTree = useRef(false);
+  const disclosure = useRef<HTMLButtonElement>(null);
+  const contentsRef = useRef<HTMLDivElement>(null);
   const deletionFocus = useRef<DeletionFocus>(undefined);
   const pendingFocus = useRef<{ itemId: string; sessionFile: string }>(undefined);
   const pins = navigation?.pinnedSessions ?? noPins;
@@ -219,6 +233,7 @@ export function SessionTree({
   // The list is memoized, so it gets actions that never change and always call the latest handlers.
   const handlers: SessionListActions = {
     open: onOpen,
+    openInNewTab: (cwd, sessionFile) => onOpenInNewTab?.(cwd, sessionFile),
     openHistory: (cwd, sessionFile) => onOpenHistory?.(cwd, sessionFile),
     newSession: (cwd) => onNewSession?.(cwd),
     pinDirectory: (cwd, pinned) => void updatePins({ kind: "directory", cwd, pinned }, cwd),
@@ -239,6 +254,7 @@ export function SessionTree({
   });
   const [actions] = useState<SessionListActions>(() => ({
     open: (...args) => latest.current.open(...args),
+    openInNewTab: (...args) => latest.current.openInNewTab(...args),
     openHistory: (...args) => latest.current.openHistory(...args),
     newSession: (...args) => latest.current.newSession(...args),
     pinDirectory: (...args) => latest.current.pinDirectory(...args),
@@ -269,17 +285,32 @@ export function SessionTree({
     : "No sessions match the search.";
   const searchResult = useRef({ count, searchStatus });
   const openSearch = useCallback(() => {
-    if (searchOpen) searchInput.current?.focus();
+    if (searchOpen && expanded) searchInput.current?.focus();
     else {
       focusSearch.current = true;
       setSearchOpen(true);
+      setExpanded(true);
     }
-  }, [searchOpen]);
+  }, [expanded, searchOpen]);
 
   useImperativeHandle(controlRef, () => ({
     search() {
       if (!searchAvailable || modalOpen()) return false;
       openSearch();
+      return true;
+    },
+    focus() {
+      if (!snapshot && !otherOpen.length) return false;
+      const item =
+        tree.current?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]') ??
+        tree.current?.querySelector<HTMLElement>('[role="treeitem"]');
+      if (!item || (expanded && item.closest("[hidden]"))) return false;
+      if (expanded) {
+        item.focus();
+        return true;
+      }
+      focusTree.current = true;
+      setExpanded(true);
       return true;
     },
     rename(cwd, sessionFile, value) {
@@ -311,9 +342,17 @@ export function SessionTree({
           document.querySelector<HTMLElement>('section[aria-labelledby="conversation-title"]')
         )?.focus();
     }
-    if (searchOpen && focusSearch.current) {
+    if (expanded && searchOpen && focusSearch.current) {
       focusSearch.current = false;
       searchInput.current?.focus();
+    }
+    if (expanded && focusTree.current) {
+      focusTree.current = false;
+      const item =
+        tree.current?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]') ??
+        tree.current?.querySelector<HTMLElement>('[role="treeitem"]');
+      if (item) item.focus();
+      else announceForeground("The session tree is unavailable or empty.");
     }
   });
 
@@ -374,14 +413,16 @@ export function SessionTree({
       >
         {term && !searchOpen ? "Search (filter active)" : "Search"}
       </Toolbar.Button>
-      <Toolbar.Button
-        render={<Button type="button" />}
-        disabled={!snapshot && !otherOpen.length}
-        aria-pressed={showPaths}
-        onClick={() => setShowPaths((show) => !show)}
-      >
-        Show session paths
-      </Toolbar.Button>
+      {!onShowPathsChange && (
+        <Toolbar.Button
+          render={<Button type="button" />}
+          disabled={!snapshot && !otherOpen.length}
+          aria-pressed={showPaths}
+          onClick={() => setLocalShowPaths(!showPaths)}
+        >
+          Show session paths
+        </Toolbar.Button>
+      )}
     </Toolbar.Root>,
     <div
       key="tree"
@@ -449,6 +490,7 @@ export function SessionTree({
           pinSaving={pinSaving}
           showPaths={showPaths}
           hasHistory={Boolean(onOpenHistory)}
+          hasOpenInNewTab={Boolean(onOpenInNewTab)}
           hasNewSession={Boolean(onNewSession)}
           hasNavigation={Boolean(onNavigation)}
           actions={actions}
@@ -519,7 +561,25 @@ export function SessionTree({
   return (
     <section aria-labelledby="sessions-title">
       <h2 id="sessions-title">Sessions</h2>
-      {contents}
+      {collapsible && (
+        <Button
+          ref={disclosure}
+          id="sessions-disclosure"
+          type="button"
+          aria-expanded={expanded}
+          aria-controls="sessions-content"
+          onClick={() => {
+            if (expanded && contentsRef.current?.contains(document.activeElement))
+              disclosure.current?.focus();
+            setExpanded((current) => !current);
+          }}
+        >
+          {expanded ? "Collapse sessions" : "Expand sessions"}
+        </Button>
+      )}
+      <div id={collapsible ? "sessions-content" : undefined} ref={contentsRef} hidden={!expanded}>
+        {contents}
+      </div>
     </section>
   );
 }

@@ -6,6 +6,7 @@ import { modalOpen } from "../sessions/session-shortcuts";
 
 export type SessionTreeControl = {
   search: () => boolean;
+  focus: () => boolean;
   rename: (cwd: string, sessionFile: string, value?: string) => boolean;
   delete: (target: DeletionTarget) => boolean;
 };

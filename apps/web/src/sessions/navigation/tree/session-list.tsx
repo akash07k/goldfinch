@@ -17,6 +17,7 @@ type Session = Directory["sessions"][number];
 
 export type SessionListActions = {
   open: (cwd: string, sessionFile: string) => void;
+  openInNewTab: (cwd: string, sessionFile: string) => void;
   openHistory: (cwd: string, sessionFile: string) => void;
   newSession: (cwd: string) => void;
   pinDirectory: (cwd: string, pinned: boolean) => void;
@@ -41,6 +42,7 @@ export const SessionList = memo(function SessionList({
   pinSaving,
   showPaths,
   hasHistory,
+  hasOpenInNewTab,
   hasNewSession,
   hasNavigation,
   actions,
@@ -56,6 +58,7 @@ export const SessionList = memo(function SessionList({
   pinSaving: boolean;
   showPaths: boolean;
   hasHistory: boolean;
+  hasOpenInNewTab: boolean;
   hasNewSession: boolean;
   hasNavigation: boolean;
   actions: SessionListActions;
@@ -203,10 +206,17 @@ export const SessionList = memo(function SessionList({
     );
     if (!session) return undefined;
     const row = sessionRow(cwd, session, itemId);
-    if (!row.canManage && !(row.canOpen && row.openHistory)) return undefined;
+    if (!row.canManage && !(row.canOpen && (row.openHistory || hasOpenInNewTab))) return undefined;
     const { pinIndex, move } = row;
     const busy = !row.canManage || pinSaving;
     const items: TreeMenu["items"] = [];
+    if (hasOpenInNewTab)
+      items.push({
+        accelerator: "t",
+        text: "Open in new tab",
+        disabled: !row.canOpen,
+        run: () => actions.openInNewTab(cwd, session.path),
+      });
     if (row.openHistory)
       items.push({
         accelerator: "h",
