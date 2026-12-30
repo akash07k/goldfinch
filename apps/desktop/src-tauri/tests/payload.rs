@@ -6,7 +6,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use app_lib::payload::{check_runtime_version, inspect};
+use app_lib::payload::{check_runtime_version, inspect, package_info, package_info_from_resources};
 use deadlines::POSITIVE_WAIT;
 
 mod common;
@@ -148,6 +148,43 @@ fn inspects_the_packaged_paths_and_manifest() {
     assert_eq!(payload.pi_resources, fixture.path().join("pi"));
     assert_eq!(payload.app_version, "0.1.0");
     assert_eq!(payload.bun_version, "1.4.5");
+}
+
+#[test]
+fn reads_bundled_versions_and_reports_invalid_pi_metadata() {
+    let fixture = Fixture::new();
+    let payload = inspect(fixture.path(), fixture.path()).unwrap();
+    assert!(package_info(&payload).is_err());
+    fs::write(
+        fixture.path().join("pi").join("package.json"),
+        r#"{"version":"1.12.0"}"#,
+    )
+    .unwrap();
+    let info = package_info(&payload).unwrap();
+    assert_eq!(info.bun_version, "1.4.5");
+    assert_eq!(info.pi_version, "1.12.0");
+    fs::write(
+        fixture.path().join("pi").join("package.json"),
+        r#"{"version":"invalid version"}"#,
+    )
+    .unwrap();
+    assert!(package_info(&payload).is_err());
+}
+
+#[test]
+fn reads_bundled_versions_without_a_backend_payload() {
+    let fixture = Fixture::new();
+    fs::write(
+        fixture.path().join("pi").join("package.json"),
+        r#"{"version":"1.12.0"}"#,
+    )
+    .unwrap();
+    fs::remove_file(fixture.path().join("backend.exe")).unwrap();
+    let info = package_info_from_resources(fixture.path()).unwrap();
+    assert_eq!(info.bun_version, "1.4.5");
+    assert_eq!(info.pi_version, "1.12.0");
+    fixture.manifest("invalid JSON");
+    assert!(package_info_from_resources(fixture.path()).is_err());
 }
 
 #[test]

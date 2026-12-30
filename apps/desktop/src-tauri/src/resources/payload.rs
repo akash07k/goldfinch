@@ -23,6 +23,20 @@ struct Manifest {
     bun: String,
 }
 
+#[derive(Deserialize)]
+struct PiPackage {
+    version: String,
+}
+
+/// Versions from the installed backend bundle.
+#[derive(Clone, Debug)]
+pub struct PackageInfo {
+    /// Bundled Bun version.
+    pub bun_version: String,
+    /// Bundled Pi version.
+    pub pi_version: String,
+}
+
 /// Paths and versions from a validated bundled application payload.
 #[derive(Debug)]
 pub struct Payload {
@@ -34,6 +48,61 @@ pub struct Payload {
     pub app_version: String,
     /// Bun version declared by the manifest.
     pub bun_version: String,
+}
+
+/// Reads the bundled runtime versions for diagnostics.
+///
+/// # Errors
+///
+/// Returns an error when the Pi package metadata is unavailable or invalid.
+pub fn package_info(payload: &Payload) -> io::Result<PackageInfo> {
+    read_package_info(&payload.pi_resources, &payload.bun_version)
+}
+
+/// Reads bundled runtime versions without starting or validating the backend.
+///
+/// # Errors
+///
+/// Returns an error when the application or Pi metadata is unavailable or invalid.
+pub fn package_info_from_resources(resource_root: &Path) -> io::Result<PackageInfo> {
+    if !resource_root.is_absolute() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "The resource directory must be absolute",
+        ));
+    }
+    let manifest = read_manifest(resource_root)?;
+    read_package_info(&resource_root.join("pi"), &manifest.bun)
+}
+
+fn read_package_info(pi_resources: &Path, bun_version: &str) -> io::Result<PackageInfo> {
+    let path = pi_resources.join("package.json");
+    let contents = fs::read(&path).map_err(|error| {
+        io::Error::new(error.kind(), format!("Cannot read Pi metadata: {error}"))
+    })?;
+    let package: PiPackage = serde_json::from_slice(&contents).map_err(|error| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("Invalid Pi metadata: {error}"),
+        )
+    })?;
+    let valid_identity = |value: &str| {
+        !value.is_empty()
+            && value.len() <= 128
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"._+:-".contains(&byte))
+    };
+    if !valid_identity(&package.version) || !valid_identity(bun_version) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Invalid bundled runtime version",
+        ));
+    }
+    Ok(PackageInfo {
+        bun_version: bun_version.to_owned(),
+        pi_version: package.version,
+    })
 }
 
 /// Validates the payload manifest and required files under the given roots.
@@ -49,8 +118,29 @@ pub fn inspect(package_root: &Path, resource_root: &Path) -> io::Result<Payload>
             "The package and resource directories must be absolute",
         ));
     }
-    let app = resource_root.join("app");
-    let manifest_path = app.join("manifest.json");
+    let manifest = read_manifest(resource_root)?;
+    let pi_resources = resource_root.join("pi");
+    let backend = package_root.join("backend.exe");
+    for path in [
+        &backend,
+        &pi_resources.join("llama-provider.js"),
+        &package_root.join("photon").join("photon_rs_bg.wasm"),
+        &pi_resources.join("package.json"),
+        &pi_resources.join("theme").join("dark.json"),
+        &pi_resources.join("theme").join("light.json"),
+    ] {
+        require_file(path)?;
+    }
+    Ok(Payload {
+        backend,
+        pi_resources,
+        app_version: manifest.app,
+        bun_version: manifest.bun,
+    })
+}
+
+fn read_manifest(resource_root: &Path) -> io::Result<Manifest> {
+    let manifest_path = resource_root.join("app").join("manifest.json");
     let contents = fs::read(&manifest_path).map_err(|error| {
         io::Error::new(
             error.kind(),
@@ -80,24 +170,7 @@ pub fn inspect(package_root: &Path, resource_root: &Path) -> io::Result<Payload>
         ));
     }
 
-    let pi_resources = resource_root.join("pi");
-    let backend = package_root.join("backend.exe");
-    for path in [
-        &backend,
-        &pi_resources.join("llama-provider.js"),
-        &package_root.join("photon").join("photon_rs_bg.wasm"),
-        &pi_resources.join("package.json"),
-        &pi_resources.join("theme").join("dark.json"),
-        &pi_resources.join("theme").join("light.json"),
-    ] {
-        require_file(path)?;
-    }
-    Ok(Payload {
-        backend,
-        pi_resources,
-        app_version: manifest.app,
-        bun_version: manifest.bun,
-    })
+    Ok(manifest)
 }
 
 /// Checks the bundled Bun version against the manifest within `timeout`.
