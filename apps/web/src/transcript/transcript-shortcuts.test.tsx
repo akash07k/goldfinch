@@ -103,18 +103,14 @@ it("previews the selected message and returns to that identity after the orderin
   const messages = ["a", "b", "c", "d", "e"].map(message);
   const reading = { previewWordLimit: 2, transcriptLoadSize: 1 };
   try {
-    await act(async () =>
-      root.render(<Transcript messages={messages} loadSize={1} reading={reading} />),
-    );
+    await act(async () => root.render(<Transcript messages={messages} reading={reading} />));
     editor.focus();
     await act(async () => press(editor, "4"));
     expect(announceForeground).toHaveBeenLastCalledWith(
       "Assistant, 4 words. one two, 2 words remaining. Thinking included.",
     );
     await act(async () =>
-      root.render(
-        <Transcript messages={[...messages, message("new")]} loadSize={1} reading={reading} />,
-      ),
+      root.render(<Transcript messages={[...messages, message("new")]} reading={reading} />),
     );
     await act(async () => press(editor, "4"));
     await advance();
@@ -123,7 +119,7 @@ it("previews the selected message and returns to that identity after the orderin
       [...container.querySelectorAll<HTMLElement>("[data-message-id]")].map(
         (item) => item.dataset.messageId,
       ),
-    ).toEqual(["b", "c", "d", "e", "new"]);
+    ).toEqual(["a", "b", "c", "d", "e", "new"]);
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -139,9 +135,7 @@ it("cancels a pending jump when a newer preview or a focus change supersedes it"
   document.body.append(container, editor, other);
   const root = createRoot(container);
   try {
-    await act(async () =>
-      root.render(<Transcript messages={["a", "b", "c"].map(message)} loadSize={1} />),
-    );
+    await act(async () => root.render(<Transcript messages={["a", "b", "c"].map(message)} />));
     editor.focus();
     await act(async () => {
       press(editor, "3");
@@ -250,7 +244,7 @@ it.each(["removed", "dialog", "session"] as const)(
     let frameId = 0;
     let restoreFrames = () => {};
     try {
-      await act(async () => root.render(<Transcript key="one" messages={messages} loadSize={1} />));
+      await act(async () => root.render(<Transcript key="one" messages={messages} />));
       const request = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
         frames.set(++frameId, callback);
         return frameId;
@@ -274,7 +268,6 @@ it.each(["removed", "dialog", "session"] as const)(
             <Transcript
               key={scenario === "session" ? "two" : "one"}
               messages={scenario === "removed" ? messages.slice(1) : messages}
-              loadSize={1}
             />,
           ),
         );
@@ -470,7 +463,7 @@ it("navigates to the latest user and assistant headings and returns to the compo
   };
   try {
     await act(async () =>
-      root.render(<Transcript messages={[user, message("a"), message("b")]} loadSize={1} />),
+      root.render(<Transcript messages={[user, message("a"), message("b")]} />),
     );
     editor.focus();
     await act(async () => pressLetter(editor, "u"));
@@ -562,7 +555,7 @@ it("lets a newer explicit navigation command supersede a pending jump", async ()
   const user: TranscriptMessage = { id: "user", role: "user", parts: [] };
   try {
     await act(async () =>
-      root.render(<Transcript messages={[user, message("a"), message("b")]} loadSize={1} />),
+      root.render(<Transcript messages={[user, message("a"), message("b")]} />),
     );
     editor.focus();
     await act(async () => {
@@ -572,7 +565,9 @@ it("lets a newer explicit navigation command supersede a pending jump", async ()
 
     await advance();
     expect((document.activeElement as HTMLElement).dataset.messageHeading).toBe("b");
-    expect(container.querySelector('[data-message-id="user"]')).toBeNull();
+    expect(container.querySelector('[data-message-heading="user"]')).not.toBe(
+      document.activeElement,
+    );
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -591,9 +586,7 @@ it.each([
   document.body.append(container, editor);
   const root = createRoot(container);
   try {
-    await act(async () =>
-      root.render(<Transcript messages={["a", "b", "c"].map(message)} loadSize={1} />),
-    );
+    await act(async () => root.render(<Transcript messages={["a", "b", "c"].map(message)} />));
     editor.focus();
     await act(async () => {
       press(editor, "3");
@@ -608,7 +601,7 @@ it.each([
     });
     await advance();
     expect(document.activeElement).toBe(editor);
-    expect(container.querySelector('[data-message-id="a"]')).toBeNull();
+    expect(container.querySelector('[data-message-heading="a"]')).not.toBe(document.activeElement);
   } finally {
     await act(async () => root.unmount());
     container.remove();

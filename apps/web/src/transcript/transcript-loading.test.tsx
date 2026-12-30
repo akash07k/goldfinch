@@ -2,7 +2,6 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import { announceForeground } from "../feedback/foreground-announcement";
 import { Transcript } from "./transcript";
 import type { TranscriptMessage } from "./data/transcript-messages";
 
@@ -20,18 +19,27 @@ function messages(count: number, prefix = "message"): TranscriptMessage[] {
   }));
 }
 
-function ids(container: HTMLElement) {
-  return [...container.querySelectorAll<HTMLElement>("[data-message-id]")].map(
-    (element) => element.dataset.messageId,
-  );
-}
-
 it("keeps keyboard focus in the transcript after scrolling to the end", async () => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   try {
-    await act(async () => root.render(<Transcript messages={messages(2)} />));
+    await act(async () =>
+      root.render(
+        <Transcript
+          messages={messages(2)}
+          history={{
+            older: false,
+            newer: false,
+            latest: false,
+            loading: false,
+            onOlder: () => {},
+            onNewer: () => {},
+            onLatest: () => {},
+          }}
+        />,
+      ),
+    );
     const viewport = container.querySelector<HTMLElement>('[aria-label="Conversation transcript"]');
     const item = container.querySelector<HTMLElement>('[data-message-id="message-1"]');
     const button = container.querySelector<HTMLButtonElement>(
@@ -56,7 +64,7 @@ it("keeps keyboard focus in the transcript after scrolling to the end", async ()
     expect(scroll).toHaveBeenLastCalledWith({ top: 100, behavior: "smooth" });
     expect(document.activeElement).toBe(heading);
     const load = [...container.querySelectorAll("button")].find((item) =>
-      item.textContent?.includes("Load older messages"),
+      item.textContent?.includes("Older messages"),
     );
     if (!load) throw new Error("Missing history control");
     load.focus();
@@ -69,95 +77,7 @@ it("keeps keyboard focus in the transcript after scrolling to the end", async ()
   }
 });
 
-it("loads older messages in bounded batches without replacing loaded messages or moving focus", async () => {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  try {
-    await act(async () => root.render(<Transcript messages={messages(7)} loadSize={2} />));
-    expect(ids(container)).toEqual(["message-5", "message-6"]);
-    expect(container.textContent).toContain("heading navigation cover loaded messages only");
-    const existing = container.querySelector('[data-message-id="message-5"]');
-    const button = [...container.querySelectorAll("button")].find((item) =>
-      item.textContent?.includes("Load older messages"),
-    );
-    if (!button) throw new Error("Missing load control");
-    button.focus();
-    await act(async () => {
-      button.click();
-      button.click();
-    });
-    expect(ids(container)).toEqual(["message-3", "message-4", "message-5", "message-6"]);
-    expect(container.querySelector('[data-message-id="message-5"]')).toBe(existing);
-    expect(document.activeElement).toBe(button);
-    expect(announceForeground).not.toHaveBeenCalledWith("Loading older messages.");
-    expect(announceForeground).toHaveBeenCalledWith("Older messages loaded.");
-    await act(async () => button.click());
-    await act(async () => button.click());
-    expect(ids(container)).toEqual(messages(7).map((message) => message.id));
-    expect(button.getAttribute("aria-disabled")).toBe("true");
-    expect(document.activeElement).toBe(button);
-    expect(container.textContent).not.toContain("All newer messages are loaded.");
-    const newer = [...container.querySelectorAll("button")].find((item) =>
-      item.textContent?.includes("Load newer messages"),
-    );
-    expect(newer).toBeUndefined();
-  } finally {
-    await act(async () => root.unmount());
-    container.remove();
-  }
-});
-
-it("loads on approaching the older boundary and retains loaded messages across updates", async () => {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  const initial = messages(6);
-  try {
-    await act(async () => root.render(<Transcript messages={initial} loadSize={2} />));
-    const viewport = container.querySelector<HTMLElement>('[aria-label="Conversation transcript"]');
-    if (!viewport) throw new Error("Missing transcript viewport");
-    await act(async () => {
-      viewport.scrollTop = 500;
-      viewport.dispatchEvent(new Event("scroll"));
-      viewport.scrollTop = 100;
-      viewport.dispatchEvent(new Event("scroll"));
-    });
-    expect(ids(container)).toEqual(["message-2", "message-3", "message-4", "message-5"]);
-    await act(async () =>
-      root.render(<Transcript messages={[...initial, ...messages(1, "new")]} loadSize={1} />),
-    );
-    expect(ids(container)).toEqual(["message-2", "message-3", "message-4", "message-5", "new-0"]);
-  } finally {
-    await act(async () => root.unmount());
-    container.remove();
-  }
-});
-
-it("starts a fresh loaded range when the session changes", async () => {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  try {
-    await act(async () =>
-      root.render(<Transcript key="one" messages={messages(4)} loadSize={2} />),
-    );
-    const button = [...container.querySelectorAll("button")].find((item) =>
-      item.textContent?.includes("Load older messages"),
-    );
-    if (!button) throw new Error("Missing load control");
-    await act(async () => button.click());
-    await act(async () =>
-      root.render(<Transcript key="two" messages={messages(5, "other")} loadSize={2} />),
-    );
-    expect(ids(container)).toEqual(["other-3", "other-4"]);
-  } finally {
-    await act(async () => root.unmount());
-    container.remove();
-  }
-});
-
-it("identifies each action by its full-transcript message and part after loading history", async () => {
+it("identifies each action by its message and part on the current page", async () => {
   const all = messages(7);
   all[6] = {
     id: "assistant",
@@ -195,7 +115,7 @@ it("identifies each action by its full-transcript message and part after loading
   document.body.append(container);
   const root = createRoot(container);
   try {
-    await act(async () => root.render(<Transcript messages={all} loadSize={2} />));
+    await act(async () => root.render(<Transcript messages={all} />));
     const user = container.querySelector('[data-message-id="message-5"]');
     const assistant = container.querySelector('[data-message-id="assistant"]');
     if (!user || !assistant) throw new Error("Missing transcript rows");
@@ -238,9 +158,6 @@ it("identifies each action by its full-transcript message and part after loading
       "Copy code block at line 1 in assistant message 7, part 5",
       "Copy code block at line 5 in assistant message 7, part 5",
     ]);
-    const load = action(container, "Load older messages");
-    if (!load) throw new Error("Missing history control");
-    await act(async () => load.click());
     expect(action(assistant, "Copy assistant message")?.getAttribute("aria-label")).toBe(
       "Copy assistant message 7",
     );
@@ -259,7 +176,7 @@ it("identifies each action by its full-transcript message and part after loading
           }
         : message,
     );
-    await act(async () => root.render(<Transcript messages={finished} loadSize={2} />));
+    await act(async () => root.render(<Transcript messages={finished} />));
     expect(
       assistant.querySelector('[data-reasoning-trigger="think-1"]')?.getAttribute("aria-label"),
     ).toBe("Reasoning in assistant message 7, part 1");

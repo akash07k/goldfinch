@@ -15,7 +15,11 @@ import { createQuestionRelay as createRelay } from "./questions/question-relay";
 import { createQuestionRelayTools } from "./questions/question-relay-tools";
 import { restoreRecordedQuestions } from "./questions/question-recorded-history";
 import { createTranscript } from "./messaging/transcript";
-import { transcriptPage, transcriptPageAfter } from "./messaging/transcript-page";
+import {
+  transcriptPage,
+  transcriptPageAfter,
+  transcriptPageSize,
+} from "./messaging/transcript-page";
 import {
   assertRetainedHistory,
   hasConversationMessages,
@@ -55,6 +59,7 @@ export function createConversation(
   logger?: BackendLogger,
   autoRefresh: () => boolean = () => true,
   questions?: ReturnType<typeof createQuestionRequests>,
+  transcriptLimit: () => number = () => transcriptPageSize,
   chats?: ReturnType<typeof createChatWorkspaces>,
 ) {
   let current: Current | undefined;
@@ -183,11 +188,25 @@ export function createConversation(
 
   function snapshot(sessionId?: string) {
     if (sessionId === undefined)
-      return conversationSnapshot(current, retained, recalls, editorActions, isChat);
+      return conversationSnapshot(
+        current,
+        retained,
+        recalls,
+        editorActions,
+        transcriptLimit(),
+        isChat,
+      );
     const record =
       current?.manager.getSessionId() === sessionId ? current : retained.get(sessionId);
     if (!record) throw new Error("The conversation is no longer open.");
-    return conversationSnapshot(record, retained, recalls, editorActions, isChat);
+    return conversationSnapshot(
+      record,
+      retained,
+      recalls,
+      editorActions,
+      transcriptLimit(),
+      isChat,
+    );
   }
 
   function send(event: ConversationEvent) {

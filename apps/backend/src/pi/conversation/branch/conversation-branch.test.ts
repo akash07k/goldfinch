@@ -27,6 +27,7 @@ it("gives fresh chats a new workspace and keeps clone and fork files shared", as
     undefined,
     undefined,
     undefined,
+    undefined,
     chats,
   );
   try {

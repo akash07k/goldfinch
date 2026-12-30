@@ -151,6 +151,7 @@ export function createFoundationHandler(
           subscriber.enqueue({ name: "question-recovery-change", data: "{}" });
       },
     ),
+    () => getState().settings.reading?.transcriptLoadSize ?? 50,
     chats,
   );
   const views = createConversationViews(conversation, subscribers, canDeliverRemoteEvents);

@@ -190,6 +190,7 @@ export function KeyboardShortcuts({
             <li>Alt+A or Alt+U: move to the latest assistant or user message heading.</li>
             <li>Alt+R: open and move to the latest reasoning in the latest assistant response.</li>
             <li>Alt+Shift+C: copy only the latest message&apos;s text.</li>
+            <li>In the transcript, Alt+Page Up or Alt+Page Down moves between message pages.</li>
           </ul>
           <h3>Session history</h3>
           <ul>

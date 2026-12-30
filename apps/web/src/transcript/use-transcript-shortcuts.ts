@@ -1,12 +1,4 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type Dispatch,
-  type RefObject,
-  type SetStateAction,
-} from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { resolveReadingSettings, type ReadingSettings } from "contracts";
 import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
@@ -22,6 +14,24 @@ type PendingJump = {
   reasoningId?: string;
   focus: Element | null;
   loading: boolean;
+};
+
+function focusUnchanged(focus: Element | null) {
+  return (
+    document.activeElement === focus ||
+    (focus instanceof HTMLElement &&
+      !focus.isConnected &&
+      document.activeElement === document.body &&
+      document.hasFocus())
+  );
+}
+
+export type TranscriptLookupRequest =
+  | { kind: "slot"; slot: number }
+  | { kind: "role"; role: "user" | "assistant" };
+export type TranscriptLookupResult = {
+  message: TranscriptMessage;
+  reveal: (isCurrent: () => boolean) => Promise<boolean>;
 };
 
 function descriptor(message: TranscriptMessage, reading?: ReadingSettings) {
@@ -58,47 +68,137 @@ function descriptor(message: TranscriptMessage, reading?: ReadingSettings) {
 
 export function useTranscriptShortcuts({
   messages,
-  start,
-  firstId,
-  loadSize,
   reading,
   root,
-  setFirstId,
   onCopyError,
+  shortcutMessages = messages,
+  onLatest,
+  lookup,
 }: {
   messages: TranscriptMessage[];
-  start: number;
-  firstId?: string;
-  loadSize: number;
+  shortcutMessages?: TranscriptMessage[];
+  onLatest?: () => void;
+  lookup?: (request: TranscriptLookupRequest) => Promise<TranscriptLookupResult | undefined>;
   reading?: ReadingSettings;
   root: RefObject<HTMLDivElement | null>;
-  setFirstId: Dispatch<SetStateAction<string | undefined>>;
   onCopyError?: (message: string) => void;
 }) {
-  const latest = useRef({ messages, start, loadSize, reading });
+  const latest = useRef({ messages, shortcutMessages, reading, onLatest, lookup });
   useLayoutEffect(() => {
-    latest.current = { messages, start, loadSize, reading };
-  }, [messages, start, loadSize, reading]);
-  const previous = useRef<{ slot: number; messageId: string; time: number }>(undefined);
+    latest.current = { messages, shortcutMessages, reading, onLatest, lookup };
+  }, [messages, shortcutMessages, reading, onLatest, lookup]);
+  const previous = useRef<{
+    slot: number;
+    messageId: string;
+    time: number;
+    found?: TranscriptLookupResult;
+  }>(undefined);
+  const search = useRef<{ slot?: number; time: number; focus: Element | null; jump: boolean }>(
+    undefined,
+  );
   const pendingRef = useRef<PendingJump>(undefined);
   const [pending, setPending] = useState<PendingJump>();
 
   useEffect(() => {
     let active = true;
     function cancel() {
+      search.current = undefined;
       pendingRef.current = undefined;
       setPending(undefined);
     }
     function focusChanged(event: FocusEvent) {
+      if (search.current && event.target !== search.current.focus) search.current = undefined;
       if (pendingRef.current && event.target !== pendingRef.current.focus) cancel();
     }
+    async function jumpFound(found: TranscriptLookupResult, reasoningId?: string) {
+      const next = {
+        messageId: found.message.id,
+        reasoningId,
+        focus: document.activeElement,
+        loading: true,
+      };
+      pendingRef.current = next;
+      announceForeground("Loading older messages.");
+      const isCurrent = () =>
+        active && pendingRef.current === next && focusUnchanged(next.focus) && !modalOpen();
+      if ((await found.reveal(isCurrent)) && isCurrent()) setPending(next);
+      else if (pendingRef.current === next) pendingRef.current = undefined;
+    }
+    function searchHistory(request: TranscriptLookupRequest, reason = false) {
+      const lookup = latest.current.lookup;
+      if (!lookup) {
+        announceForeground(
+          request.kind === "slot"
+            ? "No message in that slot."
+            : `No ${request.role} message available.`,
+        );
+        return;
+      }
+      const job = {
+        slot: request.kind === "slot" ? request.slot : undefined,
+        time: performance.now(),
+        focus: document.activeElement,
+        jump: false,
+      };
+      search.current = job;
+      announceForeground("Searching older messages.");
+      void lookup(request).then(
+        (found) => {
+          if (!active || search.current !== job) return;
+          if (document.activeElement !== job.focus || modalOpen()) {
+            search.current = undefined;
+            return;
+          }
+          search.current = undefined;
+          if (!found) {
+            announceForeground(
+              request.kind === "slot"
+                ? "No message in that slot."
+                : `No ${request.role} message available.`,
+            );
+            return;
+          }
+          if (request.kind === "slot") {
+            if (job.jump) void jumpFound(found);
+            else {
+              previous.current = {
+                slot: request.slot,
+                messageId: found.message.id,
+                time: job.time,
+                found,
+              };
+              announceForeground(descriptor(found.message, latest.current.reading));
+            }
+            return;
+          }
+          const reasoning = reason
+            ? found.message.parts.findLast((part) => part.type === "thinking")
+            : undefined;
+          if (reason && !reasoning) {
+            announceForeground("No reasoning available in the latest assistant message.");
+            return;
+          }
+          void jumpFound(found, reasoning?.id);
+        },
+        (error: unknown) => {
+          if (!active || search.current !== job) return;
+          search.current = undefined;
+          announceForeground(
+            `Cannot search transcript: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        },
+      );
+    }
     function jump(message: TranscriptMessage, reasoningId?: string) {
-      const index = latest.current.messages.findIndex((item) => item.id === message.id);
-      const loading = index < latest.current.start;
-      const next = { messageId: message.id, reasoningId, focus: document.activeElement, loading };
+      const next = {
+        messageId: message.id,
+        reasoningId,
+        focus: document.activeElement,
+        loading: false,
+      };
       pendingRef.current = next;
       setPending(next);
-      if (loading) announceForeground("Loading older messages.");
+      latest.current.onLatest?.();
     }
     function onKeyDown(event: KeyboardEvent) {
       const actionScope =
@@ -133,7 +233,7 @@ export function useTranscriptShortcuts({
         event.preventDefault();
         previous.current = undefined;
         cancel();
-        const message = latest.current.messages.at(-1);
+        const message = latest.current.shortcutMessages.at(-1);
         if (!message) {
           announceForeground("No message available to copy.");
           return;
@@ -181,9 +281,9 @@ export function useTranscriptShortcuts({
           return;
         }
         const role = key === "u" ? "user" : "assistant";
-        const message = latest.current.messages.findLast((item) => item.role === role);
+        const message = latest.current.shortcutMessages.findLast((item) => item.role === role);
         if (!message) {
-          announceForeground(`No ${role} message available.`);
+          searchHistory({ kind: "role", role }, key === "r");
           return;
         }
         if (key === "r") {
@@ -200,13 +300,25 @@ export function useTranscriptShortcuts({
       }
       const slot = digit === "0" ? 9 : Number(digit) - 1;
       const now = performance.now();
+      if (
+        search.current?.slot === slot &&
+        now - search.current.time <=
+          resolveReadingSettings(latest.current.reading).doublePressIntervalMs
+      ) {
+        search.current.jump = true;
+        return;
+      }
       const last = previous.current;
       if (
         last?.slot === slot &&
         now - last.time <= resolveReadingSettings(latest.current.reading).doublePressIntervalMs
       ) {
         previous.current = undefined;
-        const message = latest.current.messages.find((item) => item.id === last.messageId);
+        if (last.found) {
+          void jumpFound(last.found);
+          return;
+        }
+        const message = latest.current.shortcutMessages.find((item) => item.id === last.messageId);
         if (!message) {
           cancel();
           announceForeground("The selected message is no longer available.");
@@ -216,10 +328,10 @@ export function useTranscriptShortcuts({
         return;
       }
       cancel();
-      const message = latest.current.messages.at(-1 - slot);
+      const message = latest.current.shortcutMessages.at(-1 - slot);
       if (!message) {
         previous.current = undefined;
-        announceForeground("No message in that slot.");
+        searchHistory({ kind: "slot", slot });
         return;
       }
       previous.current = { slot, messageId: message.id, time: now };
@@ -241,12 +353,12 @@ export function useTranscriptShortcuts({
     let revealFrame: number | undefined;
     const frame = window.requestAnimationFrame(() => {
       if (pendingRef.current !== pending) return;
-      if (document.activeElement !== pending.focus || modalOpen()) {
+      if (!focusUnchanged(pending.focus) || modalOpen()) {
         pendingRef.current = undefined;
         setPending(undefined);
         return;
       }
-      const { messages: current, start: currentStart, loadSize: size } = latest.current;
+      const { messages: current } = latest.current;
       const target = current.findIndex((message) => message.id === pending.messageId);
       if (target < 0) {
         pendingRef.current = undefined;
@@ -263,10 +375,6 @@ export function useTranscriptShortcuts({
         pendingRef.current = undefined;
         setPending(undefined);
         announceForeground("The selected reasoning is no longer available.");
-        return;
-      }
-      if (target < currentStart) {
-        setFirstId(current[Math.max(target, currentStart - size)]?.id);
         return;
       }
       const item = [
@@ -286,7 +394,7 @@ export function useTranscriptShortcuts({
       const targetElement = destination;
       function finishJump() {
         if (pendingRef.current !== jump) return;
-        if (document.activeElement !== jump.focus || modalOpen() || !targetElement.isConnected) {
+        if (!focusUnchanged(jump.focus) || modalOpen() || !targetElement.isConnected) {
           pendingRef.current = undefined;
           setPending(undefined);
           return;
@@ -331,5 +439,5 @@ export function useTranscriptShortcuts({
       if (revealFrame !== undefined) window.cancelAnimationFrame(revealFrame);
       if (refocusTimer !== undefined) clearTimeout(refocusTimer);
     };
-  }, [pending, firstId, root, setFirstId]);
+  }, [pending, root]);
 }

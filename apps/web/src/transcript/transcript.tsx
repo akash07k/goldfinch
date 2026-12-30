@@ -1,5 +1,5 @@
 import { memo, useCallback, useLayoutEffect, useRef, useState, type Ref } from "react";
-import { defaultReadingSettings, type ReadingSettings } from "contracts";
+import type { ReadingSettings } from "contracts";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import { CopyableCodeBlock } from "@/components/ui/code-block";
@@ -31,6 +31,7 @@ import { TranscriptUsage } from "./render/transcript-usage";
 import { closeDisclosureOnEscape } from "../disclosure-escape";
 import { messageTime } from "../message-time";
 import { useTranscriptShortcuts } from "./use-transcript-shortcuts";
+import type { TranscriptLookupRequest, TranscriptLookupResult } from "./use-transcript-shortcuts";
 import type { TranscriptMessage } from "./data/transcript-messages";
 import { QuestionHistory } from "../questions/question-history";
 import { readQuestionHistory } from "../questions/question-history-data";
@@ -459,30 +460,44 @@ export function Transcript({
   messages,
   hideThinkingBlock,
   headingLevels = "nested",
-  loadSize = defaultReadingSettings.transcriptLoadSize,
   reading,
   inlineQuestionsRef,
   hasInlineQuestions = false,
   onCopyError,
+  history,
+  shortcutMessages,
+  onShortcutLatest,
+  lookupShortcut,
 }: {
   messages: TranscriptMessage[];
   hideThinkingBlock?: boolean;
   headingLevels?: HeadingLevels;
-  loadSize?: number;
   reading?: ReadingSettings;
   inlineQuestionsRef?: Ref<HTMLDivElement>;
   hasInlineQuestions?: boolean;
   onCopyError?: (message: string) => void;
+  shortcutMessages?: TranscriptMessage[];
+  onShortcutLatest?: () => void;
+  lookupShortcut?: (
+    request: TranscriptLookupRequest,
+  ) => Promise<TranscriptLookupResult | undefined>;
+  history?: {
+    older: boolean;
+    newer: boolean;
+    latest: boolean;
+    loading: boolean;
+    pageKey?: string;
+    onOlder: () => void;
+    onNewer: () => void;
+    onLatest: () => void;
+  };
 }) {
-  const [firstId, setFirstId] = useState<string | undefined>(
-    () => messages[Math.max(0, messages.length - loadSize)]?.id,
-  );
-  const pending = useRef(false);
   const root = useRef<HTMLDivElement>(null);
-  const lastScrollTop = useRef(0);
-  const index = messages.findIndex((message) => message.id === firstId);
-  const start = index < 0 ? Math.max(0, messages.length - loadSize) : index;
-  if (index < 0 && messages.length > 0) setFirstId(messages[start]?.id);
+  const pageFocus = useRef<{
+    source: Element | null;
+    previous?: string;
+    direction: "older" | "newer";
+  }>(undefined);
 
   // The caller recreates this on every render, which would redraw every row.
   const latestCopyError = useRef(onCopyError);
@@ -494,64 +509,107 @@ export function Transcript({
 
   useTranscriptShortcuts({
     messages,
-    start,
-    firstId,
-    loadSize,
     reading,
     root,
-    setFirstId,
     onCopyError: reportCopyError,
+    shortcutMessages,
+    onLatest: onShortcutLatest,
+    lookup: lookupShortcut,
   });
   useLayoutEffect(() => {
-    if (pending.current) {
-      pending.current = false;
-      announceForeground("Older messages loaded.");
-    }
-  }, [firstId]);
+    const pending = pageFocus.current;
+    if (!pending || history?.loading) return;
+    pageFocus.current = undefined;
+    if (pending.previous === history?.pageKey) return;
+    const sourceRemoved =
+      pending.source instanceof HTMLElement &&
+      !pending.source.isConnected &&
+      document.activeElement === document.body &&
+      document.hasFocus();
+    if (document.activeElement !== pending.source && !sourceRemoved) return;
+    const headings = root.current?.querySelectorAll<HTMLElement>("[data-message-heading]");
+    const heading =
+      pending.direction === "older"
+        ? headings?.item((headings?.length ?? 0) - 1)
+        : headings?.item(0);
+    heading?.focus();
+  }, [history?.loading, history?.pageKey, messages]);
 
-  function loadOlder() {
-    if (pending.current) return;
-    if (start === 0) {
-      announceForeground("No older messages available.");
-      return;
-    }
-    pending.current = true;
-    setFirstId(messages[Math.max(0, start - loadSize)]?.id);
-  }
-
-  if (messages.length === 0 && !hasInlineQuestions) return null;
+  if (messages.length === 0 && !hasInlineQuestions && !history?.older && !history?.latest)
+    return null;
   return (
     <MessageScrollerProvider autoScroll>
       <MessageScroller className="h-96" ref={root}>
         <MessageScrollerViewport
           aria-label="Conversation transcript"
           tabIndex={-1}
-          onScroll={(event) => {
-            const top = event.currentTarget.scrollTop;
-            if (top < lastScrollTop.current && top <= 128 && start > 0) loadOlder();
-            lastScrollTop.current = top;
-          }}
-          onWheel={(event) => {
-            if (event.deltaY < 0 && event.currentTarget.scrollTop === 0 && start > 0) loadOlder();
+          onKeyDown={(event) => {
+            if (
+              !history ||
+              history.loading ||
+              !event.altKey ||
+              event.ctrlKey ||
+              event.metaKey ||
+              event.shiftKey ||
+              event.nativeEvent.isComposing ||
+              (event.key !== "PageUp" && event.key !== "PageDown")
+            )
+              return;
+            const older = event.key === "PageUp";
+            event.preventDefault();
+            if (!(older ? history.older : history.newer)) {
+              announceForeground(`No ${older ? "older" : "newer"} page available.`);
+              return;
+            }
+            pageFocus.current = {
+              source: document.activeElement,
+              previous: history.pageKey,
+              direction: older ? "older" : "newer",
+            };
+            (older ? history.onOlder : history.onNewer)();
           }}
         >
-          <div>
-            <p>
-              {start > 0
-                ? "Older messages are available. Find and heading navigation cover loaded messages only."
-                : "All older messages are loaded."}
-            </p>
-            <Button type="button" aria-disabled={start === 0} onClick={loadOlder}>
-              Load older messages
-            </Button>
-          </div>
+          {history && (
+            <div>
+              <p>Find and heading navigation cover the current page only.</p>
+              <Button
+                type="button"
+                aria-disabled={!history.older || history.loading}
+                aria-keyshortcuts="Alt+PageUp"
+                onClick={() => {
+                  if (history.older && !history.loading) history.onOlder();
+                }}
+              >
+                Older messages
+              </Button>
+              <Button
+                type="button"
+                aria-disabled={!history.newer || history.loading}
+                aria-keyshortcuts="Alt+PageDown"
+                onClick={() => {
+                  if (history.newer && !history.loading) history.onNewer();
+                }}
+              >
+                Newer messages
+              </Button>
+              <Button
+                type="button"
+                aria-disabled={!history.latest}
+                onClick={() => {
+                  if (history.latest) history.onLatest();
+                }}
+              >
+                Latest messages
+              </Button>
+            </div>
+          )}
           <MessageScrollerContent role="none" aria-live="off">
-            {messages.slice(start).map((message, index) => (
+            {messages.map((message, index) => (
               <MessageScrollerItem key={message.id} messageId={message.id}>
                 <TranscriptRow
                   message={message}
                   headingLevels={headingLevels}
-                  position={start + index + 1}
+                  position={index + 1}
                   hideThinkingBlock={hideThinkingBlock}
                   onCopyError={reportCopyError}
                 />

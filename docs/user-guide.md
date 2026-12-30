@@ -742,6 +742,7 @@ editing text. The main shortcuts are:
   see [Editing the latest message](#editing-the-latest-message).
 - Alt+A and Alt+U move to the latest assistant or user message heading;
   Alt+Shift+C copies only the latest message's text.
+- In the transcript, Alt+Page Up and Alt+Page Down move between message pages.
 - Alt+/ answers pending questions, and Alt+Enter toggles and saves the editor's
   send-key mode.
 - Alt+1 through Alt+0 preview the ten most recent messages, newest first.
@@ -1274,6 +1275,11 @@ every original input and attachment. If you navigate and resend manually,
 reattach what is needed and expect tools to run again.
 
 ### Activity and reasoning
+
+The transcript shows a page of messages at a time. Use **Older messages** and
+**Newer messages** to move between pages, or **Latest messages** to return to
+live output. A page stays in place when new output arrives. Browser Find and
+heading navigation cover the displayed page only.
 
 In the transcript, consecutive reasoning and tool entries are grouped under
 **Activity** when there are two or more. Response text and recorded questions

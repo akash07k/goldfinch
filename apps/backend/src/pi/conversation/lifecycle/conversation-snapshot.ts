@@ -5,12 +5,14 @@ import { conversationStatus } from "./conversation-status";
 import type { createEditorActions } from "../../extensions/editor-actions";
 import type { createQueueRecalls } from "../messaging/queue/queue-recall";
 import { quitSessionName, sessionBusy } from "./quit-session";
+import { transcriptPage, transcriptPageSize } from "../messaging/transcript-page";
 
 export function conversationSnapshot(
   current: ConversationRuntime | undefined,
   retained: Map<string, ConversationRuntime>,
   recalls: ReturnType<typeof createQueueRecalls>,
   editorActions: ReturnType<typeof createEditorActions>,
+  pageSize = transcriptPageSize,
   isChat?: (cwd: string) => boolean,
 ): ConversationState {
   const editorState = (id: string) => {
@@ -41,7 +43,9 @@ export function conversationSnapshot(
       ...(background.length ? { background } : {}),
     };
   const { manager, inputs, session, transcript, diagnostics, status, responseOutcome } = current;
-  const history = transcript?.snapshot();
+  const history = transcript?.page({ limit: pageSize });
+  const fallback = history ? undefined : transcriptPage(manager, { limit: pageSize });
+  const stream = transcript?.streaming();
   const pending = inputs.pending();
   const questions = current.questions?.pending() ?? [];
   return {
@@ -83,7 +87,7 @@ export function conversationSnapshot(
           }
         : {}),
       entries: [
-        ...(history?.entries ?? manager.getBranch().map((entry) => ({ id: entry.id, entry }))),
+        ...(history?.entries ?? fallback!.entries.map((entry) => ({ id: entry.id, entry }))),
         ...(current.pendingShellResults ?? []).map(({ id, command, result, ...options }) => ({
           id,
           entry: {
@@ -92,7 +96,17 @@ export function conversationSnapshot(
           },
         })),
       ],
-      streaming: history?.streaming,
+      streaming: stream,
+      transcriptWindow: {
+        limit: pageSize,
+        revision: current.historyRevision(),
+        ...((history?.anchor ?? fallback?.anchor) && {
+          anchor: history?.anchor ?? fallback?.anchor,
+        }),
+        ...((history?.before ?? fallback?.before) && {
+          before: history?.before ?? fallback?.before,
+        }),
+      },
     },
   };
 }
