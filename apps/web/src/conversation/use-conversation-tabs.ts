@@ -98,7 +98,7 @@ export function useConversationTabs({
     setTabs((current) => current.filter((entry) => sessionPathKey(entry.sessionFile) !== key));
   }
 
-  async function close(tab: ConversationTab) {
+  async function close(tab: ConversationTab, label: string) {
     const key = sessionPathKey(tab.sessionFile);
     const index = tabs.findIndex((entry) => sessionPathKey(entry.sessionFile) === key);
     if (index < 0) return;
@@ -110,6 +110,7 @@ export function useConversationTabs({
       )
         pendingFocus.current = (tabs[index + 1] ?? tabs[index - 1])?.sessionFile;
       removeDeleted(tab.sessionFile);
+      announceForeground(`Closed ${label} tab.`);
       return;
     }
     if (
@@ -126,6 +127,7 @@ export function useConversationTabs({
       if (await switchSession(adjacent)) {
         pendingFocus.current = adjacent.sessionFile;
         removeDeleted(tab.sessionFile);
+        announceForeground(`Closed ${label} tab.`);
       }
       return;
     }
@@ -147,6 +149,7 @@ export function useConversationTabs({
       closedLastTabRef.current = true;
       setTabs([]);
       document.getElementById("sessions-disclosure")?.focus();
+      announceForeground(`Closed ${label} tab.`);
     } catch (failure) {
       const message = failure instanceof Error ? failure.message : String(failure);
       toastForeground(`Cannot close the tab: ${message}`, "error");

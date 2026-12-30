@@ -76,7 +76,7 @@ it("restores the selected conversation and keeps its draft editable", async () =
   expect(container?.contains(sessions ?? null)).toBe(true);
   expect(container?.contains(conversation ?? null)).toBe(true);
   expect(sessions?.contains(conversation ?? null)).toBe(false);
-  expect(sessions?.querySelector('[role="toolbar"][aria-label="Session actions"]')).not.toBeNull();
+  expect(sessions?.querySelector('[role="toolbar"][aria-label="Session actions"]')).toBeNull();
   await vi.waitFor(() =>
     expect(openConversation).toHaveBeenCalledWith({
       cwd: selection.cwd,
@@ -140,11 +140,14 @@ it("opens the folder chosen on first use and reports an opening failure", async 
   vi.mocked(chooseWorkingDirectory).mockResolvedValue(selection.cwd);
   vi.mocked(openConversation).mockResolvedValue({ sessionId: "session" });
   await render();
-  await vi.waitFor(() => expect(document.body.textContent).toContain("New workspace session"));
-  const button = document.querySelector<HTMLButtonElement>("#new-session");
-  if (!button) throw new Error("Folder chooser not found");
-  expect(button.closest('[role="toolbar"]')?.getAttribute("aria-label")).toBe("Session actions");
-  await act(async () => button.click());
+  const start = async () => {
+    const disclosure = document.querySelector<HTMLButtonElement>("#sessions-disclosure");
+    if (!disclosure) throw new Error("Sessions disclosure not found");
+    await act(async () =>
+      disclosure.dispatchEvent(new KeyboardEvent("keydown", { key: "n", altKey: true, bubbles: true })),
+    );
+  };
+  await start();
   await chooseAndStart();
   expect(openConversation).toHaveBeenCalledWith({ cwd: selection.cwd });
   await act(async () => root?.unmount());
@@ -152,9 +155,7 @@ it("opens the folder chosen on first use and reports an opening failure", async 
   vi.mocked(loadConversationSelection).mockResolvedValue(null);
   vi.mocked(openConversation).mockRejectedValue(new Error("Open failed"));
   await render();
-  const retry = document.querySelector<HTMLButtonElement>("#new-session");
-  if (!retry) throw new Error("Folder chooser not found");
-  await act(async () => retry.click());
+  await start();
   await chooseAndStart();
   expect(container?.textContent).toContain("Open failed");
   expect(container?.querySelector('[role="alert"]')).toBeNull();
@@ -562,11 +563,6 @@ it("honors the configured shortcut, IME and busy-send behavior", async () => {
       .find((item) => item.textContent === "Send")
       ?.getAttribute("aria-keyshortcuts"),
   ).toBe("Control+Enter");
-  expect(
-    [...document.querySelectorAll("button")]
-      .find((item) => item.textContent === "New workspace session")
-      ?.getAttribute("aria-keyshortcuts"),
-  ).toBe("Alt+N");
   expect((await press(editor, {})).defaultPrevented).toBe(false);
   expect((await press(editor, { shiftKey: true })).defaultPrevented).toBe(false);
   expect((await press(editor, { ctrlKey: true, isComposing: true })).defaultPrevented).toBe(false);

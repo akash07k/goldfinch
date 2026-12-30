@@ -7,7 +7,7 @@ import {
   useState,
   type Ref,
 } from "react";
-import { Toolbar } from "@base-ui/react/toolbar";
+import { createPortal } from "react-dom";
 import type {
   ComposerSendKey,
   ComposerBusySend,
@@ -22,7 +22,7 @@ import type {
   SessionDiscovery,
 } from "contracts";
 import { Button } from "@/components/ui/button";
-import { ConversationTabs } from "./conversation-tabs";
+import { ConversationTabs, conversationTabLabel } from "./conversation-tabs";
 import { useConversationTabs } from "./use-conversation-tabs";
 import { loadConversationSelection, openConversation } from "./conversation";
 import { announceForeground } from "../feedback/foreground-announcement";
@@ -43,7 +43,6 @@ import {
 } from "../sessions/actions/handoff/session-handoff";
 import { useQuickSessionCommand } from "../sessions/actions/session-quick-commands";
 import { isQuitDraftPaused } from "../platform/quit-draft";
-import { hasDesktop } from "../platform/desktop-detection";
 import { ConversationDraft } from "../composer/conversation-draft";
 import { focusConversationWhenRemoved } from "../composer/focus-when-removed";
 import {
@@ -75,6 +74,7 @@ export type ConversationNavigationControl = {
   newSession: () => boolean;
   newChat: () => boolean;
   search: () => boolean;
+  closeCurrentTab: () => boolean;
 };
 export function ConversationView({
   session,
@@ -97,6 +97,7 @@ export function ConversationView({
   questionContextExpanded = true,
   onQuestionDialogChange,
   navigationControlRef,
+  sessionNavigationTarget,
   showSessionPaths,
   onShowSessionPathsChange,
   onEmptyChange,
@@ -121,6 +122,7 @@ export function ConversationView({
   onSessionControl?: SessionControlHandler;
   onProviderSetup?: () => void;
   navigationControlRef?: Ref<ConversationNavigationControl>;
+  sessionNavigationTarget?: HTMLElement | null;
   showSessionPaths?: boolean;
   onShowSessionPathsChange?: (show: boolean) => void;
   onEmptyChange?: (empty: boolean) => void;
@@ -355,6 +357,15 @@ export function ConversationView({
     search() {
       return treeControls.current?.search() ?? false;
     },
+    closeCurrentTab() {
+      const current = tabState.tabs.find(
+        (tab) =>
+          selection && sessionPathKey(tab.sessionFile) === sessionPathKey(selection.sessionFile),
+      );
+      if (!current) return false;
+      void tabState.close(current, conversationTabLabel(current, discovery));
+      return true;
+    },
   }));
 
   useSessionShortcuts({
@@ -440,29 +451,6 @@ export function ConversationView({
         navigation={navigation}
         onNavigation={onNavigation}
         visits={recent.visits}
-        toolbarActions={
-          <>
-            {(selection || (selection === null && !loading && !error)) && (
-              <Toolbar.Button
-                render={<Button id="new-session" type="button" />}
-                disabled={!canSwitch}
-                aria-keyshortcuts={canSwitch ? (hasDesktop() ? "Control+N" : "Alt+N") : undefined}
-                onClick={newSession.show}
-              >
-                New workspace session
-              </Toolbar.Button>
-            )}
-            {(selection || (selection === null && !loading && !error)) && (
-              <Toolbar.Button
-                render={<Button type="button" />}
-                disabled={!canSwitch}
-                onClick={() => void switchSession({ chat: true })}
-              >
-                New chat
-              </Toolbar.Button>
-            )}
-          </>
-        }
       />
       {recent.error && (
         <div>
@@ -481,7 +469,11 @@ export function ConversationView({
   );
   const visibleSession = restored && selection === null ? null : session;
   return [
-    sessionNavigation,
+    sessionNavigationTarget === undefined
+      ? sessionNavigation
+      : sessionNavigationTarget
+        ? createPortal(sessionNavigation, sessionNavigationTarget, "session-navigation")
+        : null,
     <ConversationTabs
       key="conversation"
       tabs={tabState.tabs}
@@ -489,7 +481,7 @@ export function ConversationView({
       discovery={discovery}
       canSwitch={Boolean(canSwitch)}
       onActivate={(tab) => void tabState.activate(tab)}
-      onClose={(tab) => void tabState.close(tab)}
+      onClose={(tab) => void tabState.close(tab, conversationTabLabel(tab, discovery))}
     >
       <section aria-labelledby="conversation-title" tabIndex={-1}>
         <p id="conversation-title">Conversation</p>

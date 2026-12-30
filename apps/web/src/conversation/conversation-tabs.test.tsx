@@ -5,6 +5,8 @@ import type { SessionDiscovery } from "contracts";
 import { createDraftRoot, type DraftTestRoot } from "../test-support/draft-root";
 import { ConversationView } from "./conversation-view";
 import { ConversationTabs } from "./conversation-tabs";
+import { announceForeground } from "../feedback/foreground-announcement";
+import { useGlobalShortcuts } from "../sessions/session-shortcuts";
 import { createRoot } from "react-dom/client";
 import {
   loadConversationSelection,
@@ -101,8 +103,10 @@ it("closes the active tab by selecting its neighbor without stopping either sess
   await act(async () => render({ ...session, sessionId: "2", sessionFile: paths[1]! }));
   vi.mocked(openConversation).mockClear();
   vi.mocked(loadConversationSelection).mockResolvedValue(selection);
-  const close = container!.querySelector<HTMLButtonElement>('[aria-label="Close Session 2 tab"]')!;
-  await act(async () => close.click());
+  const activeTab = container!.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')!;
+  await act(async () =>
+    activeTab.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })),
+  );
   expect(openConversation).toHaveBeenCalledWith({ cwd, sessionFile: paths[0] });
   expect(stopConversation).not.toHaveBeenCalled();
   const tabs = container!.querySelectorAll('[role="tab"]');
@@ -110,6 +114,7 @@ it("closes the active tab by selecting its neighbor without stopping either sess
   expect(tabs[0]?.textContent).toBe("Session 1");
   expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
   expect(document.activeElement).toBe(tabs[0]);
+  expect(announceForeground).toHaveBeenCalledWith("Closed Session 2 tab.");
 });
 
 it("closes a working final tab without stopping its session or losing its draft", async () => {
@@ -130,13 +135,173 @@ it("closes a working final tab without stopping its session or losing its draft"
     ),
   );
   expect(onEmptyChange).toHaveBeenLastCalledWith(false);
+  const tab = container!.querySelector<HTMLElement>('[role="tab"]')!;
   await act(async () =>
-    container!.querySelector<HTMLButtonElement>('[aria-label="Close Session 1 tab"]')!.click(),
+    tab.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })),
   );
   expect(onEmptyChange).toHaveBeenLastCalledWith(true);
   expect(container!.querySelector('[role="tab"]')).toBeNull();
   expect(stopConversation).not.toHaveBeenCalled();
   expect(root.store.load(selection.sessionFile)?.draft).toBe("draft");
+  expect(announceForeground).toHaveBeenCalledWith("Closed Session 1 tab.");
+});
+
+it("keeps the active tab and does not announce closure if switching fails", async () => {
+  vi.mocked(loadConversationSelection).mockResolvedValue(selection);
+  vi.mocked(loadSessionVisits).mockResolvedValue([]);
+  vi.mocked(openConversation).mockResolvedValue({ sessionId: "other" });
+  container = document.body.appendChild(document.createElement("div"));
+  root = createDraftRoot(container, [selection]);
+  const render = (activeSession = session) =>
+    root?.render(<ConversationView session={activeSession} connected discovery={discovery} />);
+  await act(async () => render());
+  await act(async () =>
+    container!.querySelector<HTMLButtonElement>("#sessions-disclosure")!.click(),
+  );
+  const item = document.getElementById(`session-${encodeURIComponent(paths[1]!)}`)!;
+  await act(async () =>
+    item.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+  );
+  const openNewTab = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (candidate) => candidate.textContent?.startsWith("Open in new tab"),
+  )!;
+  vi.mocked(loadConversationSelection).mockResolvedValue({ ...selection, sessionFile: paths[1]! });
+  await act(async () => openNewTab.click());
+  await act(async () => render({ ...session, sessionId: "2", sessionFile: paths[1]! }));
+  vi.mocked(announceForeground).mockClear();
+  vi.mocked(openConversation).mockRejectedValue(new Error("Switch failed"));
+  const activeTab = container!.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')!;
+  await act(async () =>
+    activeTab.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })),
+  );
+  expect(container!.querySelectorAll('[role="tab"]')).toHaveLength(2);
+  expect(announceForeground).not.toHaveBeenCalledWith("Closed Session 2 tab.");
+});
+
+it("offers context actions on the targeted tab without an extra focus stop", async () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const view = createRoot(host);
+  const close = vi.fn();
+  try {
+    await act(async () =>
+      view.render(
+        <ConversationTabs
+          tabs={paths.map((sessionFile) => ({ cwd, sessionFile }))}
+          selection={selection}
+          discovery={discovery}
+          canSwitch
+          onActivate={() => {}}
+          onClose={close}
+        >
+          Content
+        </ConversationTabs>,
+      ),
+    );
+    const tabs = host.querySelectorAll<HTMLElement>('[role="tab"]');
+    expect(tabs[1]?.getAttribute("aria-haspopup")).toBe("menu");
+    expect(host.querySelector('[aria-label^="Close Session"]')).toBeNull();
+    await act(async () => {
+      tabs[1]!.focus();
+      tabs[1]!.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "F10",
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((entry) =>
+      entry.textContent?.startsWith("Close tab"),
+    )!;
+    expect(item).toBeDefined();
+    await act(async () => item.click());
+    await vi.waitFor(() => expect(close).toHaveBeenCalledWith({ cwd, sessionFile: paths[1] }));
+  } finally {
+    await act(async () => view.unmount());
+    host.remove();
+  }
+});
+
+it("focuses the selected tab instead of the last-focused inactive tab with Alt+;", async () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const view = createRoot(host);
+  const activate = vi.fn();
+  function TabsWithShortcut() {
+    useGlobalShortcuts(true);
+    return (
+      <ConversationTabs
+        tabs={paths.map((sessionFile) => ({ cwd, sessionFile }))}
+        selection={selection}
+        discovery={discovery}
+        canSwitch
+        onActivate={activate}
+        onClose={() => {}}
+      >
+        Content
+      </ConversationTabs>
+    );
+  }
+  try {
+    await act(async () => view.render(<TabsWithShortcut />));
+    const [active, inactive] = host.querySelectorAll<HTMLElement>('[role="tab"]');
+    await act(async () => {
+      inactive!.focus();
+      inactive!.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: ";",
+          code: "Semicolon",
+          altKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(document.activeElement).toBe(active);
+    expect(active?.getAttribute("aria-selected")).toBe("true");
+    expect(activate).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => view.unmount());
+    host.remove();
+  }
+});
+
+it("opens the context menu on an inactive tab without activating it", async () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const view = createRoot(host);
+  const activate = vi.fn();
+  const close = vi.fn();
+  try {
+    await act(async () =>
+      view.render(
+        <ConversationTabs
+          tabs={paths.map((sessionFile) => ({ cwd, sessionFile }))}
+          selection={selection}
+          discovery={discovery}
+          canSwitch
+          onActivate={activate}
+          onClose={close}
+        >
+          Content
+        </ConversationTabs>,
+      ),
+    );
+    const inactive = host.querySelectorAll<HTMLElement>('[role="tab"]')[1]!;
+    await act(async () =>
+      inactive.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+    );
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((entry) =>
+      entry.textContent?.startsWith("Close tab"),
+    )!;
+    expect(item).toBeDefined();
+    await act(async () => item.click());
+    await vi.waitFor(() => expect(close).toHaveBeenCalledWith({ cwd, sessionFile: paths[1] }));
+    expect(activate).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => view.unmount());
+    host.remove();
+  }
 });
 
 it("replaces the active tab when a different session is opened from the tree", async () => {

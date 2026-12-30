@@ -2,7 +2,6 @@
 import { act } from "react";
 import { createDraftRoot as createRoot, type DraftTestRoot } from "../test-support/draft-root";
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import { unavailable } from "../test-support/unavailable";
 import type { NavigationPreferences, SessionDiscovery } from "contracts";
 import {
   loadConversationSelection,
@@ -237,10 +236,8 @@ it("keeps the active tab and draft if closing cannot save the draft", async () =
     );
     editor.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  const close = container!.querySelector<HTMLButtonElement>(
-    '[aria-label^="Close "][aria-label$=" tab"]',
-  )!;
-  await act(async () => close.click());
+  const tab = container!.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')!;
+  await press(tab, { key: "Delete" });
   expect(container!.querySelectorAll('[role="tab"]')).toHaveLength(1);
   expect(editor.value).toBe("unsaved edit");
   expect(toastForeground).toHaveBeenCalledWith(
@@ -254,13 +251,9 @@ it("keeps the conversation empty after closing the last tab and reconnecting", a
   setRemoteController("controller");
   try {
     const { onNavigation } = await setup();
-    await vi.waitFor(() =>
-      expect(container!.querySelector('[aria-label^="Close "][aria-label$=" tab"]')).not.toBeNull(),
-    );
-    const close = container!.querySelector<HTMLButtonElement>(
-      '[aria-label^="Close "][aria-label$=" tab"]',
-    )!;
-    await act(async () => close.click());
+    await vi.waitFor(() => expect(container!.querySelector('[role="tab"]')).not.toBeNull());
+    const tab = container!.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')!;
+    await press(tab, { key: "Delete" });
     expect(container!.querySelector('[role="tab"]')).toBeNull();
     expect(container!.querySelector("textarea")).toBeNull();
     expect(root!.store.load(selection.sessionFile)?.draft).toBe("draft");
@@ -586,9 +579,9 @@ it("opens the directory choice with Alt+N when no session is selected", async ()
   document.body.append(container);
   root = createRoot(container);
   await act(async () => root?.render(<ConversationView session={null} connected />));
-  const create = container.querySelector<HTMLButtonElement>("#new-session");
-  expect(unavailable(create)).toBe(false);
-  await press(create!, { key: "n", altKey: true });
+  const disclosure = container.querySelector<HTMLButtonElement>("#sessions-disclosure");
+  if (!disclosure) throw new Error("Missing Sessions disclosure");
+  await press(disclosure, { key: "n", altKey: true });
   expect(chooseWorkingDirectory).not.toHaveBeenCalled();
   const browse = [...document.querySelectorAll("button")].find(
     (button) => button.textContent === "Browse...",

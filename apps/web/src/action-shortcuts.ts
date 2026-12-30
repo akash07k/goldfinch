@@ -39,7 +39,8 @@ export function handleActionShortcut(event: KeyboardEvent, scope: Element) {
     event.ctrlKey ||
     event.metaKey ||
     event.shiftKey ||
-    !["b", "s", "c"].includes(event.key.toLowerCase()) ||
+    event.getModifierState("AltGraph") ||
+    !["b", "s", "c", "t", "d", "o", "e", "p", "h"].includes(event.key.toLowerCase()) ||
     !(event.target instanceof Element) ||
     event.target.closest('[role="menu"]')
   )

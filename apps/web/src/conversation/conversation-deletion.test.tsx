@@ -2,7 +2,6 @@
 import { act } from "react";
 import { createDraftRoot as createRoot } from "../test-support/draft-root";
 import { expect, it, vi } from "vite-plus/test";
-import { unavailable } from "../test-support/unavailable";
 import type { ConversationState, SessionDiscovery } from "contracts";
 import { loadConversationSelection, loadSessionVisits, openConversation } from "./conversation";
 import { ConversationView } from "./conversation-view";
@@ -129,9 +128,8 @@ it.each(["recycled", "canceled-or-aborted"] as const)(
       );
       if (outcome === "recycled") {
         expect(container.querySelector("textarea")).toBeNull();
-        const create = container.querySelector<HTMLButtonElement>("#new-session");
-        expect(unavailable(create)).toBe(false);
-        expect(document.activeElement).toBe(create);
+        const disclosure = container.querySelector<HTMLButtonElement>("#sessions-disclosure");
+        expect(document.activeElement).toBe(disclosure);
       } else {
         expect(container.querySelector("textarea")?.value).toBe("unsent text");
         expect(container.textContent).toContain("one.txt");

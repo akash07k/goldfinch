@@ -9,6 +9,7 @@ type Shortcut =
   | { kind: "pin" }
   | { kind: "new" }
   | { kind: "focus" }
+  | { kind: "focus-tabs" }
   | { kind: "toolbar" }
   | { kind: "tab" | "pinned" | "recent"; index: number };
 
@@ -57,11 +58,15 @@ export function useGlobalShortcuts(hasConversation: boolean) {
         !document.getElementById("conversation-title")
       )
         announceForeground("The session tree is unavailable or empty.");
-      // The menubar has one Tab stop: the menu last used in it.
       if (shortcut?.kind === "toolbar" && !event.repeat)
-        document
-          .querySelector<HTMLElement>('[role="menubar"][aria-label="Main actions"] [tabindex="0"]')
-          ?.focus();
+        document.getElementById("main-menu-disclosure")?.focus();
+      if (shortcut?.kind === "focus-tabs" && !event.repeat) {
+        const selected = document.querySelector<HTMLElement>(
+          '[role="tablist"][aria-label="Conversations"] [role="tab"][aria-selected="true"]',
+        );
+        if (selected) selected.focus();
+        else announceForeground("There is no active conversation tab.");
+      }
     }
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
@@ -121,8 +126,8 @@ export function sessionShortcutFor(event: KeyboardEvent): Shortcut | undefined {
   const index = digit === "0" ? 9 : digit === undefined ? undefined : Number(digit) - 1;
   if (event.altKey && !event.ctrlKey && !event.shiftKey) {
     if (event.key === "'" || event.code === "Quote") return { kind: "focus" };
-    if (event.key === ";" || event.code === "Semicolon" || event.key === "F9")
-      return { kind: "toolbar" };
+    if (event.key === ";" || event.code === "Semicolon") return { kind: "focus-tabs" };
+    if (event.key === "F9") return { kind: "toolbar" };
   }
   if (event.ctrlKey && !event.altKey && !event.shiftKey) {
     if (event.key.toLowerCase() === "p") return { kind: "pin" };
@@ -146,7 +151,13 @@ export function sessionShortcutFor(event: KeyboardEvent): Shortcut | undefined {
 
 export function preventShortcutDefault(event: KeyboardEvent) {
   const shortcut = sessionShortcutFor(event);
-  if ((shortcut?.kind === "focus" || shortcut?.kind === "toolbar") && modalOpen()) return;
+  if (
+    (shortcut?.kind === "focus" ||
+      shortcut?.kind === "toolbar" ||
+      shortcut?.kind === "focus-tabs") &&
+    modalOpen()
+  )
+    return;
   if (shortcut) event.preventDefault();
   return shortcut;
 }
@@ -184,8 +195,14 @@ export function useSessionShortcuts({
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       const shortcut = preventShortcutDefault(event);
-      // useGlobalShortcuts handles "toolbar", which also works with no conversation open.
-      if (!shortcut || shortcut.kind === "pin" || shortcut.kind === "toolbar") return;
+      // Global focus shortcuts also work without an open conversation.
+      if (
+        !shortcut ||
+        shortcut.kind === "pin" ||
+        shortcut.kind === "toolbar" ||
+        shortcut.kind === "focus-tabs"
+      )
+        return;
       if (event.repeat || modalOpen()) return;
       if (shortcut.kind === "focus") {
         const tree = document.querySelector<HTMLElement>('[role="tree"][aria-label="Sessions"]');

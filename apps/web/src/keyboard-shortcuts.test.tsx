@@ -122,7 +122,7 @@ it("blocks the browser task manager shortcut without consuming Stop", async () =
   }
 });
 
-it("moves to the menubar with Alt+; and Alt+F9 unless a dialog is open", async () => {
+it("focuses the selected conversation tab with Alt+; unless a dialog is open", async () => {
   vi.mocked(subscribeFoundation).mockReturnValue(() => {});
   const container = document.createElement("div");
   document.body.append(container);
@@ -140,12 +140,30 @@ it("moves to the menubar with Alt+; and Alt+F9 unless a dialog is open", async (
       await act(async () => (document.activeElement ?? document.body).dispatchEvent(event));
       return event;
     };
-    const toolbar = container.querySelector('[role="menubar"][aria-label="Main actions"]');
+    const tablist = document.createElement("div");
+    tablist.setAttribute("role", "tablist");
+    tablist.setAttribute("aria-label", "Conversations");
+    tablist.innerHTML =
+      '<button role="tab" aria-selected="false">Other</button><button role="tab" aria-selected="true">Active</button>';
+    container.append(tablist);
+    const [other, selected] = tablist.querySelectorAll("button");
+    other!.focus();
     expect((await press()).defaultPrevented).toBe(true);
-    expect(toolbar?.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(selected);
+    tablist.remove();
+    expect((await press()).defaultPrevented).toBe(true);
+    expect(announceForeground).toHaveBeenLastCalledWith("There is no active conversation tab.");
     expect((await press("F9")).defaultPrevented).toBe(true);
+    expect(document.activeElement?.id).toBe("main-menu-disclosure");
+    expect(document.activeElement?.getAttribute("aria-expanded")).toBe("false");
+    const menu = document.activeElement as HTMLButtonElement;
+    await act(async () => menu.click());
+    expect((await press("F9")).defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(menu);
+    expect(menu.getAttribute("aria-expanded")).toBe("true");
     await openMainMenuAction(container, "Help", "Keyboard shortcuts");
     expect((await press()).defaultPrevented).toBe(false);
+    expect((await press("F9")).defaultPrevented).toBe(false);
     expect(document.querySelector('[role="dialog"]')?.contains(document.activeElement)).toBe(true);
   } finally {
     await act(async () => root.unmount());

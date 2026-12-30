@@ -138,11 +138,13 @@ export function KeyboardShortcuts({
             <li>Alt+Shift+N: open or close notifications.</li>
             <li>Alt+Shift+O: open Connections.</li>
             <li>Ctrl+,: open Settings.</li>
+            <li>Alt+I: open App Info.</li>
             <li>
               Alt+': expand the session tree and switch between it and the last focused conversation
               control or message heading.
             </li>
-            <li>Alt+F9 or Alt+;: move to the main menu bar.</li>
+            <li>Alt+F9: move to the Menu button.</li>
+            <li>Alt+;: move to the active conversation tab.</li>
             <li>
               Alt+B: browse for files or folders in the active dialog or focused action section.
             </li>
@@ -181,6 +183,8 @@ export function KeyboardShortcuts({
           <h3>Announcements and notifications</h3>
           <ul>
             <li>F4: announce session activity and queue counts.</li>
+            <li>Alt+Shift+M: mute or unmute sounds for this run.</li>
+            <li>Alt+Ctrl+M: mute or unmute automatic progress speech for this run.</li>
             <li>Shift+F4: announce model, thinking, and context usage.</li>
             <li>F9: repeat the latest foreground announcement or notification.</li>
             <li>Press F4, Shift+F4, or F9 twice within one second to read its details.</li>
@@ -195,7 +199,10 @@ export function KeyboardShortcuts({
             <li>
               Alt+1 through Alt+0: preview a recent message; press again to move to its heading.
             </li>
-            <li>Alt+A or Alt+U: move to the latest assistant or user message heading.</li>
+            <li>
+              Alt+A: move to the latest assistant response; Alt+U: move to the latest user message.
+            </li>
+            <li>Alt+[ or Alt+]: move to the previous or next assistant response.</li>
             <li>Alt+R: open and move to the latest reasoning in the latest assistant response.</li>
             <li>Alt+Shift+C: copy only the latest message&apos;s text.</li>
             <li>In the transcript, Alt+Page Up or Alt+Page Down moves between message pages.</li>
