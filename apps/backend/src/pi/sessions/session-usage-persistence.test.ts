@@ -126,6 +126,18 @@ it("reports collisions and write failures without overwriting existing files", a
   expect(await readFile(blocked, "utf8")).toBe("not a directory");
 });
 
+it("refuses to write when Pi's persistence state is incompatible", async () => {
+  const { root, cwd } = await fixture();
+  const manager = SessionManager.create(cwd, join(root, "sessions"));
+  manager.appendUsage("first", "fixture", "worker", usage);
+  const file = manager.getSessionFile()!;
+  Object.defineProperty(manager, "flushed", { value: false, writable: false });
+  expect(() => persistSessionHistory(manager, false, "usage")).toThrow(
+    "Pi session persistence is unavailable or changed",
+  );
+  expect(existsSync(file)).toBe(false);
+});
+
 it("reports a usage persistence failure during conversation release", async () => {
   const { root, cwd, agentDir } = await fixture();
   new ProjectTrustStore(agentDir).set(cwd, true);

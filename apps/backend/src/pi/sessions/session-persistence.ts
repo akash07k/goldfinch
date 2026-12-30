@@ -19,6 +19,7 @@ export function persistSessionHistory(
   const label = `${kind} history`;
   const file = manager.getSessionFile();
   if (!file) throw new Error(`Cannot save ${label} without a session file.`);
+  // Pi does not expose a flush operation for usage-only or shell-only sessions.
   const flushed = Object.getOwnPropertyDescriptor(manager, "flushed");
   if (!flushed || typeof flushed.value !== "boolean" || !flushed.writable) {
     throw new Error(`Cannot save ${label}: Pi session persistence is unavailable or changed.`);
