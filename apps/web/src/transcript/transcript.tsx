@@ -2,7 +2,6 @@ import { memo, useCallback, useLayoutEffect, useRef, useState, type Ref } from "
 import type { ReadingSettings } from "contracts";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
-import { CopyableCodeBlock } from "@/components/ui/code-block";
 import { Message, MessageContent, MessageHeader } from "@/components/ui/message";
 import { toastFrontend } from "@/feedback/frontend-toast";
 import { toastForeground } from "@/feedback/foreground-toast";
@@ -26,64 +25,18 @@ import {
   TraceTitle,
 } from "@/components/ui/trace";
 import { TranscriptMarkdown } from "./render/transcript-markdown";
-import { SegmentedContent } from "./render/segmented-content";
 import { TranscriptUsage } from "./render/transcript-usage";
 import { closeDisclosureOnEscape } from "../disclosure-escape";
 import { messageTime } from "../message-time";
 import { useTranscriptShortcuts } from "./use-transcript-shortcuts";
 import type { TranscriptLookupRequest, TranscriptLookupResult } from "./use-transcript-shortcuts";
 import type { TranscriptMessage } from "./data/transcript-messages";
-import { QuestionHistory } from "../questions/question-history";
 import { readQuestionHistory } from "../questions/question-history-data";
+import { Shell, Tool, shellTruncationNotice } from "./transcript-tool";
 
 type Part = TranscriptMessage["parts"][number];
 type ThinkingPart = Extract<Part, { type: "thinking" | "text" }>;
-type ToolPart = Extract<Part, { type: "tool" }>;
-type ShellPart = Extract<Part, { type: "shell" }>;
 type HeadingLevels = "nested" | "authored";
-
-function shellTruncationNotice(part: ShellPart) {
-  if (!part.truncated) return "";
-  return [
-    "Output truncated.",
-    part.fullOutputPath ? `Full output: ${part.fullOutputPath}` : "",
-    part.fullOutputError ? `Cannot save full output: ${part.fullOutputError}` : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-}
-
-function Shell({ part, context }: { part: ShellPart; context: string }) {
-  const status = part.cancelled
-    ? "Canceled"
-    : part.exitCode === undefined
-      ? "Exit status unavailable"
-      : part.exitCode === 0
-        ? "Completed"
-        : `Failed with exit code ${part.exitCode}`;
-  return (
-    <>
-      <p>
-        {status}
-        {part.excludeFromContext ? " (excluded from model context)" : ""}.
-      </p>
-      <CopyableCodeBlock
-        size="sm"
-        wrap
-        value={part.command}
-        label={`Shell command in ${context}`}
-      />
-      {part.output && (
-        <SegmentedContent
-          value={part.output}
-          copyValue={[part.output, shellTruncationNotice(part)].filter(Boolean).join("\n")}
-          label={`${part.truncated ? "Truncated shell" : "Shell"} output in ${context}`}
-        />
-      )}
-      {part.truncated && <p>{shellTruncationNotice(part)}</p>}
-    </>
-  );
-}
 
 function Reasoning({
   part,
@@ -135,90 +88,6 @@ function Reasoning({
             messageLabel={`reasoning in ${label}`}
             underGeneratedHeading={underGeneratedHeading}
           />
-        </TraceCollapsibleContent>
-      </TraceCollapsible>
-    </Trace>
-  );
-}
-
-function Tool({
-  part,
-  context,
-  initialChoice,
-  onOpenChange,
-}: {
-  part: ToolPart;
-  context: string;
-  initialChoice?: boolean;
-  onOpenChange?: (open: boolean) => void;
-}) {
-  const [open, setOpen] = useState(initialChoice ?? false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  function changeOpen(value: boolean) {
-    setOpen(value);
-    onOpenChange?.(value);
-  }
-  const question = readQuestionHistory(
-    part.name,
-    part.arguments,
-    part.result,
-    part.outcome,
-    part.callId,
-  );
-  if (question) return <QuestionHistory {...question} />;
-  const label =
-    part.outcome === "running"
-      ? "Running"
-      : part.outcome === "success"
-        ? "Completed"
-        : part.outcome === "error"
-          ? "Failed"
-          : "Outcome unknown";
-  const args = part.arguments === undefined ? undefined : JSON.stringify(part.arguments, null, 2);
-  return (
-    <Trace data-activity-entry={part.id}>
-      <TraceCollapsible
-        open={open}
-        onOpenChange={changeOpen}
-        onKeyDown={(event) =>
-          closeDisclosureOnEscape(event, open, trigger.current, () => changeOpen(false))
-        }
-      >
-        <TraceCollapsibleTrigger ref={trigger} aria-label={`${label}: ${part.name} in ${context}`}>
-          <TraceLine
-            status={
-              part.outcome === "error"
-                ? "error"
-                : part.outcome === "running"
-                  ? "running"
-                  : undefined
-            }
-          >
-            <TraceTitle>
-              {label}: {part.name}
-            </TraceTitle>
-          </TraceLine>
-        </TraceCollapsibleTrigger>
-        <TraceCollapsibleContent role="region" aria-label={`${part.name} tool call in ${context}`}>
-          {args === undefined && part.result === undefined && (
-            <p>No tool input or output available.</p>
-          )}
-          {args !== undefined && (
-            <SegmentedContent
-              value={args}
-              title="Input"
-              label={`Tool input in ${context}`}
-              landmark={false}
-            />
-          )}
-          {part.result !== undefined && (
-            <SegmentedContent
-              value={part.result}
-              title="Output"
-              label={`Tool output in ${context}`}
-              landmark={false}
-            />
-          )}
         </TraceCollapsibleContent>
       </TraceCollapsible>
     </Trace>
