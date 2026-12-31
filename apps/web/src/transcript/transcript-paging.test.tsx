@@ -4,7 +4,11 @@ import { createRoot } from "react-dom/client";
 import type { ConversationState } from "contracts";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { SessionTranscript } from "./session-transcript";
-import { transcriptMessages, type TranscriptMessage } from "./data/transcript-messages";
+import {
+  keepUnchanged,
+  transcriptMessages,
+  type TranscriptMessage,
+} from "./data/transcript-messages";
 import { announceForeground } from "../feedback/foreground-announcement";
 
 const load = vi.hoisted(() => vi.fn());
@@ -214,8 +218,78 @@ it("keeps an older page stable during live updates and returns through newer pag
     expect(shown(container)).toEqual(["a"]);
     await act(async () => button(container, "Newer messages").click());
     expect(shown(container)).toEqual(["b", "c"]);
-    await act(async () => button(container, "Latest messages").click());
+    await act(async () => button(container, "Latest messages (updated)").click());
     expect(shown(container)).toEqual(["c", "d"]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("marks updated latest messages while viewing history and clears the marker on return", async () => {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const original = [message("b"), message("c")];
+  load
+    .mockResolvedValueOnce({ anchor: "c", entries: [entry("a")] })
+    .mockResolvedValueOnce({ anchor: "c", entries: [entry("a")] });
+  try {
+    await act(async () => root.render(render(session(), original)));
+    await act(async () => button(container, "Older messages").click());
+    await act(async () =>
+      root.render(render(session(), keepUnchanged(original, [message("b"), message("c")]))),
+    );
+    expect(container.textContent).not.toContain("Latest messages have changed.");
+    const updated = [original[0]!, { ...original[1]!, parts: [message("changed").parts[0]!] }];
+    await act(async () => root.render(render(session(), updated)));
+    expect(shown(container)).toEqual(["a"]);
+    expect(container.textContent).toContain("Latest messages have changed.");
+    await act(async () => button(container, "Latest messages (updated)").click());
+    expect(container.textContent).not.toContain("Latest messages have changed.");
+    await act(async () => button(container, "Older messages").click());
+    expect(container.textContent).not.toContain("Latest messages have changed.");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("marks updates that arrive while an older page is loading", async () => {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const original = [message("b"), message("c")];
+  let resolve!: (value: { anchor: string; entries: ReturnType<typeof entry>[] }) => void;
+  load.mockReturnValueOnce(new Promise((done) => (resolve = done)));
+  try {
+    await act(async () => root.render(render(session(), original)));
+    await act(async () => button(container, "Older messages").click());
+    await act(async () => root.render(render(session("d"), [original[1]!, message("d")])));
+    await act(async () => resolve({ anchor: "c", entries: [entry("a")] }));
+    expect(shown(container)).toEqual(["a"]);
+    expect(button(container, "Latest messages (updated)")).toBeTruthy();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("discards a pending update marker if loading the older page fails", async () => {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const original = [message("b"), message("c")];
+  const updated = [original[1]!, message("d")];
+  let reject!: (reason: Error) => void;
+  load
+    .mockReturnValueOnce(new Promise((_, fail) => (reject = fail)))
+    .mockResolvedValueOnce({ anchor: "d", entries: [entry("a")] });
+  try {
+    await act(async () => root.render(render(session(), original)));
+    await act(async () => button(container, "Older messages").click());
+    await act(async () => root.render(render(session("d"), updated)));
+    await act(async () => reject(new Error("Page unavailable")));
+    await act(async () => button(container, "Older messages").click());
+    expect(container.textContent).not.toContain("Latest messages have changed.");
+    expect(button(container, "Latest messages")).toBeTruthy();
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -409,7 +483,7 @@ it("does not evict the viewed page when newer snapshots arrive", async () => {
     await act(async () => root.render(render(session("d"), [message("c"), message("d")])));
     expect(shown(container)).toEqual(["b", "c"]);
     expect(container.textContent).toContain("Viewing earlier history");
-    await act(async () => button(container, "Latest messages").click());
+    await act(async () => button(container, "Latest messages (updated)").click());
     expect(shown(container)).toEqual(["c", "d"]);
   } finally {
     await act(async () => root.unmount());

@@ -1342,7 +1342,8 @@ reattach what is needed and expect tools to run again.
 The transcript shows a page of messages at a time. Use **Older messages** and
 **Newer messages** to move between pages, or **Latest messages** to return to
 live output. A page stays in place when new output arrives. Browser Find and
-heading navigation cover the displayed page only.
+heading navigation cover the displayed page only. When the latest messages
+change while you view an earlier page, **Latest messages** is marked updated.
 
 In the transcript, consecutive reasoning and tool entries within a response
 are grouped under **Activity** when there are two or more. Response boundaries,

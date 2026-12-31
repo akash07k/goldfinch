@@ -123,6 +123,7 @@ function PagedTranscript({
   const [page, setPage] = useState<Page>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [latestChanged, setLatestChanged] = useState(false);
   const request = useRef(0);
   const [previous, setPrevious] = useState<{
     messages: TranscriptMessage[];
@@ -135,7 +136,11 @@ function PagedTranscript({
     [],
   );
   if (previous.messages !== messages || previous.window !== session.transcriptWindow) {
+    const changed =
+      previous.messages.length !== messages.length ||
+      previous.messages.some((message, index) => message !== messages[index]);
     setPrevious({ messages, window: session.transcriptWindow });
+    if (changed && (page || loading)) setLatestChanged(true);
     if (
       !page &&
       !loading &&
@@ -150,6 +155,7 @@ function PagedTranscript({
         ends: [previous.window.anchor],
         messages: previous.messages,
       });
+      if (changed) setLatestChanged(true);
     }
   }
 
@@ -172,6 +178,7 @@ function PagedTranscript({
       return true;
     } catch (reason) {
       if (request.current !== id || !isCurrent()) return false;
+      if (!page) setLatestChanged(false);
       const message = reason instanceof Error ? reason.message : String(reason);
       setError(message);
       announceForeground(`Cannot load transcript page: ${message}`);
@@ -238,6 +245,7 @@ function PagedTranscript({
     request.current++;
     setLoading(false);
     setError("");
+    setLatestChanged(false);
     setPage(undefined);
     announceForeground("Showing latest messages.");
   }
@@ -281,7 +289,10 @@ function PagedTranscript({
   return (
     <>
       {page && (
-        <p>Viewing earlier history. Live output and later changes appear in the latest messages.</p>
+        <p>
+          Viewing earlier history. Live output and later changes appear in the latest messages.
+          {latestChanged && " Latest messages have changed."}
+        </p>
       )}
       {error && <p role="alert">Cannot load transcript page: {error}</p>}
       <Transcript
@@ -301,6 +312,7 @@ function PagedTranscript({
           older: Boolean(page ? page.before : session.transcriptWindow?.before),
           newer: Boolean(page),
           latest: Boolean(page),
+          latestChanged,
           loading,
           pageKey: page?.ends[page.ends.length - 1],
           onOlder: older,

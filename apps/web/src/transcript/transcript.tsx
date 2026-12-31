@@ -415,6 +415,7 @@ export function Transcript({
     older: boolean;
     newer: boolean;
     latest: boolean;
+    latestChanged?: boolean;
     loading: boolean;
     pageKey?: string;
     onOlder: () => void;
@@ -552,7 +553,7 @@ export function Transcript({
                   if (history.latest) history.onLatest();
                 }}
               >
-                Latest messages
+                Latest messages{history.latestChanged ? " (updated)" : ""}
               </Button>
             </div>
           )}
