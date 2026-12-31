@@ -14,8 +14,8 @@ import type {
   SessionDiscovery,
 } from "contracts";
 import { Button } from "@/components/ui/button";
-import { ConversationTabs, conversationTabLabel } from "./conversation-tabs";
-import { useConversationTabs } from "./use-conversation-tabs";
+import { ConversationTabs } from "./conversation-tabs";
+import { conversationTabLabel, useConversationTabs } from "./use-conversation-tabs";
 import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
 import { SessionInformation } from "../sessions/presentation/session-information";

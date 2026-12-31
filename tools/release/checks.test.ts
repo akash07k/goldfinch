@@ -117,7 +117,14 @@ it("keeps every CI group in a failure-sensitive platform gate", async () => {
         "runs-on": string;
         if?: string;
         needs?: string[];
-        steps: { if?: string; uses?: string; run?: string; env?: Record<string, string> }[];
+        steps: {
+          if?: string;
+          uses?: string;
+          run?: string;
+          env?: Record<string, string>;
+          with?: Record<string, string | number>;
+          "working-directory"?: string;
+        }[];
       }
     >;
   };
@@ -145,6 +152,7 @@ it("keeps every CI group in a failure-sensitive platform gate", async () => {
       "windows-web",
       "windows-backend",
       "windows-tools",
+      "windows-android",
       "windows-native",
     ],
     linux: ["linux-backend", "linux-standalone"],
@@ -157,6 +165,10 @@ it("keeps every CI group in a failure-sensitive platform gate", async () => {
     ],
     "windows-web": ["bun x --no-install vp test run"],
     "windows-backend": ["bun run --filter backend test"],
+    "windows-android": [
+      '& "$env:ANDROID_HOME\\cmdline-tools\\latest\\bin\\sdkmanager.bat" "platforms;android-37"',
+      ".\\gradlew.bat --no-daemon testDebugUnitTest assembleDebug lintDebug",
+    ],
     "windows-tools": [
       "bun x --no-install vp run --no-cache test:tools",
       "bun --no-install test tools\\portable\\feed.integration.test.ts",
@@ -200,18 +212,29 @@ it("keeps every CI group in a failure-sensitive platform gate", async () => {
         expect(job.steps.map((item) => item.run)).toContain(command);
       }
     }
-    for (const result of ["success", "failure", "cancelled", "skipped", "unknown"]) {
-      const jobs = Object.fromEntries(groups.map((group) => [group, { result: "success" }]));
-      jobs[groups[0]!] = { result };
-      const check = Bun.spawnSync(["node", "-e", script], {
-        env: { ...process.env, JOBS: JSON.stringify(jobs) },
-        stdout: "pipe",
-        stderr: "pipe",
-        windowsHide: true,
-      });
-      expect(check.exitCode).toBe(result === "success" ? 0 : 1);
+    for (const group of groups) {
+      for (const result of ["success", "failure", "cancelled", "skipped", "unknown"]) {
+        const jobs = Object.fromEntries(groups.map((name) => [name, { result: "success" }]));
+        jobs[group] = { result };
+        const check = Bun.spawnSync(["node", "-e", script], {
+          env: { ...process.env, JOBS: JSON.stringify(jobs) },
+          stdout: "pipe",
+          stderr: "pipe",
+          windowsHide: true,
+        });
+        expect(check.exitCode).toBe(result === "success" ? 0 : 1);
+      }
     }
   }
+  const android = workflow.jobs["windows-android"]!;
+  expect(android.steps.find((step) => step.uses === "actions/setup-java@v5")?.with).toEqual({
+    distribution: "temurin",
+    "java-version": 25,
+  });
+  expect(android.steps.find((step) => step.run === commands["windows-android"]![1])).toHaveProperty(
+    "working-directory",
+    "apps/android",
+  );
   const condition = (job: string, run: string) =>
     workflow.jobs[job]!.steps.find((step) => step.run?.trim() === run)?.if;
   const full =

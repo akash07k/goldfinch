@@ -564,8 +564,7 @@ export function createConversation(
       send(snapshot());
     },
     snapshot,
-    transcriptPage: (sessionId: string, anchor: string, end: string, limit: number, newer = false) =>
-      retainedTranscriptPage(retained, sessionId, anchor, end, limit, newer),
+    transcriptPage: retainedTranscriptPage.bind(undefined, retained),
     open,
     prompt,
     respond,

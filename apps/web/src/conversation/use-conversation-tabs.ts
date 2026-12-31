@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
-import type { ConversationSelection, OpenConversation } from "contracts";
+import type { ConversationSelection, OpenConversation, SessionDiscovery } from "contracts";
 import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
 import { isQuitDraftPaused } from "../platform/quit-draft";
@@ -7,6 +7,17 @@ import { isDeletionDraftPaused } from "../sessions/recovery/deletion-draft";
 import { sessionPathKey } from "../sessions/session-path";
 
 export type ConversationTab = { cwd: string; sessionFile: string };
+
+export function conversationTabLabel(tab: ConversationTab, discovery?: SessionDiscovery) {
+  const key = sessionPathKey(tab.sessionFile);
+  const match =
+    discovery?.type === "session-discovery"
+      ? discovery.directories
+          .flatMap((directory) => directory.sessions)
+          .find((entry) => sessionPathKey(entry.path) === key)
+      : undefined;
+  return match?.name || match?.firstMessage || tab.sessionFile.split(/[\\/]/).pop() || "Session";
+}
 
 export function useConversationTabs({
   selection,

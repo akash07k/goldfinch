@@ -74,14 +74,24 @@ export function useDesktopMute(
   currentProgress: () => ProgressMuteSnapshot,
   synchronizeProgress: (connection: string, revision: number) => void,
 ) {
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{
+    connection: string | null;
+    loaded: boolean;
+    message: string;
+  }>({
+    connection,
+    loaded,
+    message: "",
+  });
+  if (error.connection !== connection || error.loaded !== loaded) {
+    setError({ connection, loaded, message: connection && loaded ? "" : error.message });
+  }
   const binding = useRef<{ connection: string; tail: Promise<void>; revision: number }>(undefined);
 
   useEffect(() => {
     if (!connection || !loaded) return;
     const current = { connection, tail: Promise.resolve(), revision: 0 };
     binding.current = current;
-    setError("");
     return () => {
       if (binding.current === current) binding.current = undefined;
     };
@@ -91,13 +101,16 @@ export function useDesktopMute(
     const current = binding.current;
     if (!current) return;
     const core = window.__TAURI__?.core;
+    const revision = ++current.revision;
     if (!core) {
       const message = "Cannot update desktop feedback mute: desktop is unavailable.";
-      setError(message);
+      void Promise.resolve().then(() => {
+        if (binding.current !== current) return;
+        if (revision === current.revision) setError((error) => ({ ...error, message }));
+      });
       report(message);
       return;
     }
-    const revision = ++current.revision;
     const progressRevision = currentProgress().revision;
     current.tail = current.tail
       .then(async () => {
@@ -125,11 +138,12 @@ export function useDesktopMute(
         }
         for (const failure of failures) report(failure);
         if (revision === current.revision)
-          setError(
-            failures.length
+          setError((error) => ({
+            ...error,
+            message: failures.length
               ? "Desktop mute could not be synchronized. Mute controls show requested settings."
               : "",
-          );
+          }));
       })
       .catch((error: unknown) => {
         if (binding.current === current) {
@@ -137,9 +151,11 @@ export function useDesktopMute(
             `Cannot update desktop feedback mute: ${error instanceof Error ? error.message : String(error)}`,
           );
           if (revision === current.revision)
-            setError(
-              "Desktop mute could not be synchronized. Mute controls show requested settings.",
-            );
+            setError((error) => ({
+              ...error,
+              message:
+                "Desktop mute could not be synchronized. Mute controls show requested settings.",
+            }));
         }
       });
   }, [
@@ -152,5 +168,5 @@ export function useDesktopMute(
     synchronizeProgress,
   ]);
 
-  return error;
+  return error.message;
 }

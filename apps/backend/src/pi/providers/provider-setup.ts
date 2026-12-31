@@ -239,7 +239,10 @@ export function createProviderSetup(
       state.operation === "api_key" &&
       prompt.type === "secret" &&
       !(state.provider === "llama.cpp" && prompt.message === "API key (optional)");
-    state.prompt = { ...details, id, ...(required ? { required: true } : {}) };
+    state.prompt =
+      details.type === "select"
+        ? { type: details.type, message: details.message, options: details.options, id }
+        : { ...details, id, ...(required ? { required: true } : {}) };
     return new Promise((resolve, reject) => {
       function finish(value?: string) {
         if (pending?.id !== id) return;

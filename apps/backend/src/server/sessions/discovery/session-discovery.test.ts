@@ -79,8 +79,9 @@ it("bounds serialized first-message previews without changing stored history", a
         .find((item) => item.path === manager.getSessionFile());
       if (!session) throw new Error("Missing session");
       const preview = session.firstMessage;
-      expect(Buffer.byteLength(JSON.stringify({ firstMessage: preview }), "utf8"))
-        .toBeLessThanOrEqual(32 * 1024);
+      expect(
+        Buffer.byteLength(JSON.stringify({ firstMessage: preview }), "utf8"),
+      ).toBeLessThanOrEqual(32 * 1024);
       if (index < 2 || index === 4) {
         expect(preview.endsWith("...")).toBe(true);
         expect(prompt.startsWith(preview.slice(0, -3))).toBe(true);

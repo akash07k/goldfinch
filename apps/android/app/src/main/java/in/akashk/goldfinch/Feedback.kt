@@ -517,7 +517,7 @@ class ProgressBags(
                 bag[index] = bag[other].also { bag[other] = bag[index] }
             }
         }
-        return bag.removeLast()
+        return bag.removeAt(bag.lastIndex)
     }
 
     fun elapsed(minutes: Int, style: String): String {

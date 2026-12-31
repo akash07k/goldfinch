@@ -115,6 +115,60 @@ it("reports a failed native mute update until synchronization succeeds", async (
   }
 });
 
+it("clears a prior synchronization error when the same connection rebinds", async () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const pending: Array<() => void> = [];
+  let fail = true;
+  const invoke = vi.fn((command: string) => {
+    if (fail && command.endsWith("feedback_sound_muted")) return Promise.reject("unavailable");
+    if (fail) return Promise.resolve();
+    return new Promise<void>((resolve) => pending.push(resolve));
+  });
+  Object.defineProperty(window, "__TAURI__", { configurable: true, value: { core: { invoke } } });
+  const report = vi.fn();
+  let error = "";
+  function Example({ loaded }: { loaded: boolean }) {
+    error = useDesktopMute("1", loaded, false, false, report, currentProgress, synchronizeProgress);
+    return null;
+  }
+  try {
+    await act(async () => root.render(<Example loaded />));
+    expect(error).toContain("Mute controls show requested settings");
+    fail = false;
+    await act(async () => root.render(<Example loaded={false} />));
+    expect(error).toContain("Mute controls show requested settings");
+    await act(async () => root.render(<Example loaded />));
+    expect(error).toBe("");
+    expect(pending).toHaveLength(2);
+    await act(async () => pending.splice(0).forEach((resolve) => resolve()));
+    expect(error).toBe("");
+  } finally {
+    await act(async () => root.unmount());
+    Reflect.deleteProperty(window, "__TAURI__");
+    host.remove();
+  }
+});
+
+it("reports when desktop mute is unavailable", async () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const report = vi.fn();
+  let error = "";
+  function Example() {
+    error = useDesktopMute("1", true, false, false, report, currentProgress, synchronizeProgress);
+    return null;
+  }
+  try {
+    await act(async () => root.render(<Example />));
+    expect(error).toBe("Cannot update desktop feedback mute: desktop is unavailable.");
+    expect(report).toHaveBeenCalledWith(error);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 it("only synchronizes the progress revision applied to the current connection", async () => {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);

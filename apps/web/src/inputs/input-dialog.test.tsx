@@ -134,9 +134,7 @@ it("handles later without answering and ignores modified or disabled trust short
   }
   expect(respondToInput).not.toHaveBeenCalled();
   await act(async () =>
-    dialog.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "h", altKey: true, bubbles: true }),
-    ),
+    dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "h", altKey: true, bubbles: true })),
   );
   expect(handleLater).toHaveBeenCalledOnce();
 });

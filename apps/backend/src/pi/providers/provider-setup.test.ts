@@ -560,6 +560,7 @@ it("handles an expired manual-code prompt and continues the same OAuth login", a
             type: "select",
             message: "Account",
             options: [{ id: "one", label: "Account one" }],
+            default: "one",
           });
           if (answer !== "one") throw new Error("Wrong account");
           return {
@@ -588,6 +589,14 @@ it("handles an expired manual-code prompt and continues the same OAuth login", a
     return prompt?.id !== first.id ? prompt : undefined;
   });
   expect(second.type).toBe("select");
+  expect(
+    validateProviderSetupState({ providers: f.setup.providers(), flow: f.setup.snapshot() }).flow
+      ?.prompt,
+  ).toMatchObject({
+    type: "select",
+    message: "Account",
+    options: [{ id: "one", label: "Account one" }],
+  });
   expect(() => f.setup.respond(id, first.id, "late")).toThrow(/no longer pending/i);
   expect(() => f.setup.respond(id, second.id, "unknown")).toThrow(/not available/i);
   f.setup.respond(id, second.id, "one");

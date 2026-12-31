@@ -30,9 +30,9 @@ import { closeDisclosureOnEscape } from "../disclosure-escape";
 import { messageTime } from "../message-time";
 import { useTranscriptShortcuts } from "./use-transcript-shortcuts";
 import type { TranscriptLookupRequest, TranscriptLookupResult } from "./use-transcript-shortcuts";
-import type { TranscriptMessage } from "./data/transcript-messages";
+import { shellTruncationNotice, type TranscriptMessage } from "./data/transcript-messages";
 import { readQuestionHistory } from "../questions/question-history-data";
-import { Shell, Tool, shellTruncationNotice } from "./transcript-tool";
+import { Shell, Tool } from "./transcript-tool";
 
 type Part = TranscriptMessage["parts"][number];
 type ThinkingPart = Extract<Part, { type: "thinking" | "text" }>;
@@ -96,6 +96,16 @@ function Reasoning({
 
 type IndexedPart = { part: Part; index: number };
 type ActivityMemory = { choices: Map<string, boolean>; groups: Map<string, boolean> };
+
+function segmentGroups(message: TranscriptMessage) {
+  let offset = 0;
+  return message.segments
+    ? message.segments.map((segment) => {
+        const indexed = segment.parts.map((part) => ({ part, index: offset++ }));
+        return { segment, indexed };
+      })
+    : [{ segment: undefined, indexed: message.parts.map((part, index) => ({ part, index })) }];
+}
 
 function isActivity(part: Part) {
   return (
@@ -246,13 +256,7 @@ const TranscriptRow = memo(function TranscriptRow({
     ].find((element) => element.dataset.activityEntry === saved.id);
     entry?.querySelectorAll<HTMLElement>("button, a[href], [tabindex]")[saved.index]?.focus();
   });
-  let offset = 0;
-  const groups = message.segments
-    ? message.segments.map((segment) => {
-        const indexed = segment.parts.map((part) => ({ part, index: offset++ }));
-        return { segment, indexed };
-      })
-    : [{ segment: undefined, indexed: message.parts.map((part, index) => ({ part, index })) }];
+  const groups = segmentGroups(message);
   function renderParts(indexed: IndexedPart[], underGeneratedHeading: boolean) {
     const runs: IndexedPart[][] = [];
     for (const entry of indexed) {

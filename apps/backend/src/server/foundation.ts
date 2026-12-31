@@ -294,15 +294,9 @@ export function createFoundationHandler(
   const reportStateError = (error: Error) => reportError(error, "state-publish");
 
   app.route("/api/settings", debugSettingsRoute(updateDebug, publishState, reportStateError));
-  app.route(
-    "/api/settings",
-    composerSettingsRoute(updateComposer, publishState, reportStateError),
-  );
+  app.route("/api/settings", composerSettingsRoute(updateComposer, publishState, reportStateError));
   if (profile)
-    app.route(
-      "/api/settings/pi-profile",
-      piProfileRoute(profile, publishState, reportStateError),
-    );
+    app.route("/api/settings/pi-profile", piProfileRoute(profile, publishState, reportStateError));
   app.route("/api/providers", providerSetupRoute(providerSetup, conversation.assertAdmission));
   app.route("/api/settings", systemPromptRoute(conversation, undefined, views.get));
   app.route("/api/settings", providerDefaultsRoute(providerSetup, conversation, views.get));
@@ -333,14 +327,9 @@ export function createFoundationHandler(
 
   app.route(
     "/api/settings",
-    sessionRootsRoute(
-      updateRoots,
-      publishState,
-      reportStateError,
-      () => {
-        void discovery.refresh();
-      },
-    ),
+    sessionRootsRoute(updateRoots, publishState, reportStateError, () => {
+      void discovery.refresh();
+    }),
   );
   app.route(
     "/api/settings",
@@ -354,12 +343,7 @@ export function createFoundationHandler(
   );
   app.route(
     "/api/settings",
-    navigationRoute(
-      () => getState().settings,
-      updateNavigation,
-      publishState,
-      reportStateError,
-    ),
+    navigationRoute(() => getState().settings, updateNavigation, publishState, reportStateError),
   );
 
   async function completeDeleted(token: string) {

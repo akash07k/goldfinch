@@ -410,7 +410,7 @@ export function useTranscriptShortcuts({
       window.removeEventListener("keydown", onKeyDown, true);
       document.removeEventListener("focusin", focusChanged, true);
     };
-  }, [onCopyError]);
+  }, [onCopyError, root]);
 
   useEffect(() => {
     if (!pending) return;

@@ -70,9 +70,9 @@ it("keeps sensitive payload logging disabled until debug is enabled and warns be
     const payload = document.querySelector<HTMLInputElement>("#settings-full-payload")!;
     expect(payload.disabled).toBe(true);
     expect(payload.checked).toBe(false);
-    expect(document.getElementById(payload.getAttribute("aria-describedby")!)?.textContent).toContain(
-      "credentials",
-    );
+    expect(
+      document.getElementById(payload.getAttribute("aria-describedby")!)?.textContent,
+    ).toContain("credentials");
     await act(async () => debug.click());
     expect(payload.disabled).toBe(false);
     await act(async () => payload.click());

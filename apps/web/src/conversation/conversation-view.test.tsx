@@ -144,7 +144,9 @@ it("opens the folder chosen on first use and reports an opening failure", async 
     const disclosure = document.querySelector<HTMLButtonElement>("#sessions-disclosure");
     if (!disclosure) throw new Error("Sessions disclosure not found");
     await act(async () =>
-      disclosure.dispatchEvent(new KeyboardEvent("keydown", { key: "n", altKey: true, bubbles: true })),
+      disclosure.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "n", altKey: true, bubbles: true }),
+      ),
     );
   };
   await start();

@@ -289,7 +289,7 @@ export const SessionList = memo(function SessionList({
                 canManage={directoryRow.canManage}
                 hasMenu={Boolean(
                   (directoryRow.canManage && directoryRow.pin) ||
-                    (canOpen && directoryRow.newSession),
+                  (canOpen && directoryRow.newSession),
                 )}
                 pinSaving={pinSaving}
                 onPin={directoryRow.pin}
@@ -361,7 +361,7 @@ export const SessionList = memo(function SessionList({
                                   canManage={row.canManage}
                                   hasMenu={Boolean(
                                     row.canManage ||
-                                      (row.canOpen && (row.openHistory || hasOpenInNewTab)),
+                                    (row.canOpen && (row.openHistory || hasOpenInNewTab)),
                                   )}
                                   pinSaving={pinSaving}
                                   pinIndex={row.pinIndex}

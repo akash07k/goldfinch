@@ -109,7 +109,8 @@ export function useSettingsDraft(
     questionContextExpanded ?? settings?.composer?.questionContextExpanded ?? true;
   const storageValue = storage ?? settings?.sessionRoots?.join("\n") ?? "";
   const loggingValue = logging ?? settings?.logging.debug ?? false;
-  const fullPayloadValue = fullPayload ?? (loggingValue && (settings?.logging.fullPayload ?? false));
+  const fullPayloadValue =
+    fullPayload ?? (loggingValue && (settings?.logging.fullPayload ?? false));
   const profileValue: PiProfile = profile ?? settings?.piProfile ?? { kind: "shared" };
   const dirty: SettingsSection[] = [];
   if (reading && JSON.stringify(reading) !== JSON.stringify(readingDraft(settings?.reading)))
@@ -235,7 +236,8 @@ export function useSettingsDraft(
             setStorage(null);
             break;
           case "logging":
-            nativeLoggingFailed = (await actions.logging(loggingValue, fullPayloadValue)) === "failed";
+            nativeLoggingFailed =
+              (await actions.logging(loggingValue, fullPayloadValue)) === "failed";
             setLogging(null);
             setFullPayload(null);
             break;

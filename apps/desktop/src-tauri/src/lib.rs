@@ -1,6 +1,6 @@
 //! Native desktop application and its supporting lifecycle, backend, and feedback components.
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 #[path = "../tests/common/temp.rs"]
 mod test_temp;
 

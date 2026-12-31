@@ -45,6 +45,17 @@ export type TranscriptMessage = {
   segments?: TranscriptSegment[];
 };
 
+export function shellTruncationNotice(part: ShellPart) {
+  if (!part.truncated) return "";
+  return [
+    "Output truncated.",
+    part.fullOutputPath ? `Full output: ${part.fullOutputPath}` : "",
+    part.fullOutputError ? `Cannot save full output: ${part.fullOutputError}` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 function segment(message: TranscriptMessage, sourceId: string) {
   const segments = (message.segments ??= []);
   const previous = segments.at(-1);

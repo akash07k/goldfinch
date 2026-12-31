@@ -400,30 +400,32 @@ export function SessionTree({
   }, [searchAvailable, query]);
 
   const contents = [
-    !collapsible && <Toolbar.Root key="toolbar" aria-label="Session actions" className="flex flex-wrap gap-1">
-      {toolbarActions}
-      <Toolbar.Button
-        render={<Button type="button" />}
-        ref={searchToggle}
-        disabled={!searchAvailable}
-        aria-controls="session-search"
-        aria-expanded={searchOpen}
-        aria-keyshortcuts="Control+K"
-        onClick={() => setSearchOpen((open) => !open)}
-      >
-        {term && !searchOpen ? "Search (filter active)" : "Search"}
-      </Toolbar.Button>
-      {!onShowPathsChange && (
+    !collapsible && (
+      <Toolbar.Root key="toolbar" aria-label="Session actions" className="flex flex-wrap gap-1">
+        {toolbarActions}
         <Toolbar.Button
           render={<Button type="button" />}
-          disabled={!snapshot && !otherOpen.length}
-          aria-pressed={showPaths}
-          onClick={() => setLocalShowPaths(!showPaths)}
+          ref={searchToggle}
+          disabled={!searchAvailable}
+          aria-controls="session-search"
+          aria-expanded={searchOpen}
+          aria-keyshortcuts="Control+K"
+          onClick={() => setSearchOpen((open) => !open)}
         >
-          Show session paths
+          {term && !searchOpen ? "Search (filter active)" : "Search"}
         </Toolbar.Button>
-      )}
-    </Toolbar.Root>,
+        {!onShowPathsChange && (
+          <Toolbar.Button
+            render={<Button type="button" />}
+            disabled={!snapshot && !otherOpen.length}
+            aria-pressed={showPaths}
+            onClick={() => setLocalShowPaths(!showPaths)}
+          >
+            Show session paths
+          </Toolbar.Button>
+        )}
+      </Toolbar.Root>
+    ),
     <div
       key="tree"
       ref={tree}

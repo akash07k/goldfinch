@@ -5,18 +5,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cancelIgnoredEscape } from "../escape-key";
 import { activateMenuAccelerator } from "../sessions/navigation/tree/session-menu";
 import { sessionPathKey } from "../sessions/session-path";
-import type { ConversationTab } from "./use-conversation-tabs";
-
-export function conversationTabLabel(tab: ConversationTab, discovery?: SessionDiscovery) {
-  const key = sessionPathKey(tab.sessionFile);
-  const match =
-    discovery?.type === "session-discovery"
-      ? discovery.directories
-          .flatMap((directory) => directory.sessions)
-          .find((entry) => sessionPathKey(entry.path) === key)
-      : undefined;
-  return match?.name || match?.firstMessage || tab.sessionFile.split(/[\\/]/).pop() || "Session";
-}
+import { conversationTabLabel, type ConversationTab } from "./use-conversation-tabs";
 
 export function ConversationTabs({
   tabs,

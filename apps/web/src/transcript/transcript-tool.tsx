@@ -11,23 +11,12 @@ import {
 import { closeDisclosureOnEscape } from "../disclosure-escape";
 import { QuestionHistory } from "../questions/question-history";
 import { readQuestionHistory } from "../questions/question-history-data";
-import type { TranscriptMessage } from "./data/transcript-messages";
+import { shellTruncationNotice, type TranscriptMessage } from "./data/transcript-messages";
 import { SegmentedContent } from "./render/segmented-content";
 
 type Part = TranscriptMessage["parts"][number];
 type ToolPart = Extract<Part, { type: "tool" }>;
 type ShellPart = Extract<Part, { type: "shell" }>;
-
-export function shellTruncationNotice(part: ShellPart) {
-  if (!part.truncated) return "";
-  return [
-    "Output truncated.",
-    part.fullOutputPath ? `Full output: ${part.fullOutputPath}` : "",
-    part.fullOutputError ? `Cannot save full output: ${part.fullOutputError}` : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-}
 
 export function Shell({ part, context }: { part: ShellPart; context: string }) {
   const status = part.cancelled

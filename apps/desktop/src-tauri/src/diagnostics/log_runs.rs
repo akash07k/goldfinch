@@ -482,12 +482,9 @@ impl LogRun {
 }
 
 #[cfg(test)]
-#[path = "../../tests/common/temp.rs"]
-mod test_temp;
-
-#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_temp;
 
     #[test]
     fn existing_run_name_is_not_overwritten() {

@@ -600,7 +600,10 @@ describe("foundation events", () => {
       });
       expect(calls).toBe(1);
       const optedIn = await postDebug(handler, '{"debug":true,"fullPayload":true}');
-      expect((await optedIn.json()).settings.logging).toEqual({ debug: true, fullPayload: true });
+      expect(await optedIn.json()).toHaveProperty("settings.logging", {
+        debug: true,
+        fullPayload: true,
+      });
     } finally {
       await handler.close();
     }

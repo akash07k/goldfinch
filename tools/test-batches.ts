@@ -21,6 +21,7 @@ export const suites = {
         join("tools", "test-batches.test.ts"),
         join("tools", "portable", "stage.test.ts"),
         join("tools", "portable", "compile.test.ts"),
+        join("tools", "portable", "diagnostics-map.test.ts"),
         join("tools", "portable", "workspace.test.ts"),
         join("tools", "portable", "feed.test.ts"),
         join("tools", "standalone", "stage.test.ts"),
