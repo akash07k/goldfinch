@@ -107,6 +107,19 @@ long build path, set `CARGO_TARGET_DIR` to a shorter absolute directory and
 rerun the command in the same shell. Portable and local release builds use
 that target directory as well.
 
+## Android app
+
+The Android build needs Bun, a Java 17 JDK, and the Android SDK platform 37.
+From the repository root, build and test the debug app on Windows with:
+
+```powershell
+cd apps\android
+.\gradlew.bat --no-daemon testDebugUnitTest assembleDebug lintDebug
+```
+
+The debug APK is written under `app\build\outputs\apk\debug`. The Gradle
+wrapper downloads its configured distribution and dependencies when needed.
+
 ## Standalone build
 
 To build on each target operating system, use Bun 1.5.0 and a Node.js

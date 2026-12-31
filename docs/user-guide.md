@@ -9,6 +9,33 @@ catalog. To add or change a provider, see
 remote backend, skip to
 [Conversations and sessions](#conversations-and-sessions).
 
+## Android app
+
+The Android app requires Android 16 or newer and a running Goldfinch backend.
+Enter its reachable HTTP or HTTPS address and select **Connect**. On Android
+17, allow local-network access when prompted if the backend is on your local
+network. Workspace paths refer to the backend machine; folder-free chats are
+not available in the Android app.
+
+The backend has no Goldfinch authentication, and HTTP is unencrypted. Anyone
+who can reach it can access its data and run tools as the backend user. Use a
+trusted network or an appropriately protected connection.
+
+Use **Sessions** to open or create a conversation. Open a message to read its
+full text; use **Older messages**, **Newer messages**, and **Latest messages**
+to navigate transcript history. Copy actions cover the selected loaded
+response. Use **Steer**, **Follow-up**, **Stop**, and the pending message
+controls while a response is running. Respond to supported inputs, including
+project trust, from **Open requests**; use the web frontend for unsupported
+requests.
+
+**Notifications** shows pending inputs and shared history inside the app; it
+does not deliver Android system notifications while the app is absent.
+**App Info** provides a copyable diagnostic summary. Drafts are stored on the
+device per backend and conversation, not synchronized with the backend. If a
+send might have succeeded, review the refreshed conversation before deciding
+whether to send again.
+
 ## Remote backends
 
 Goldfinch can run a standalone backend on Windows or Linux. The Windows desktop

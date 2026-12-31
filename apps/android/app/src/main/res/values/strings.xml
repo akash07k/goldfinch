@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Goldfinch</string>
+    <string name="audio_feedback_attribution">Audio feedback</string>
+</resources>
