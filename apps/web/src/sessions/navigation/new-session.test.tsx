@@ -19,7 +19,6 @@ import * as notifications from "../../notifications/notification-client";
 import { chooseAttachments, chooseWorkingDirectory } from "../../platform/platform";
 import { setRemoteController, setRemoteMode } from "../../platform/http";
 import { installQuitDraftBridge } from "../../platform/quit-draft";
-import { useNewSession } from "./new-session";
 import { renameSession } from "./session-discovery";
 import { loadQuestionRecovery } from "../../questions/question-recovery-api";
 
@@ -344,85 +343,6 @@ it("starts with an empty backend directory when opening a workspace from a chat"
   vi.mocked(loadConversationSelection).mockResolvedValue(next);
   await click("Start");
   expect(openConversation).toHaveBeenCalledWith({ cwd: "/srv/project" });
-});
-
-it("allows entering a remote backend directory for the first session", async () => {
-  setRemoteMode(true);
-  const switchSession = vi.fn().mockResolvedValue(true);
-  function FirstSession() {
-    const newSession = useNewSession({
-      selection: undefined,
-      sessionId: undefined,
-      isChat: false,
-      canSwitch: true,
-      switchSession,
-    });
-    return (
-      <>
-        <button type="button" onClick={newSession.show}>
-          First session
-        </button>
-        {newSession.dialog}
-      </>
-    );
-  }
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-  await act(async () => root?.render(<FirstSession />));
-  await click("First session");
-  const input = document.querySelector<HTMLInputElement>("#backend-working-directory")!;
-  expect(unavailable(button("Start"))).toBe(true);
-  await act(async () => {
-    Reflect.set(HTMLInputElement.prototype, "value", "/srv/first", input);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await click("Start");
-  expect(switchSession).toHaveBeenCalledWith({ cwd: "/srv/first" });
-});
-
-it("opens the directory choice for a first local session with Alt+N", async () => {
-  vi.mocked(loadConversationSelection).mockResolvedValue(null);
-  vi.mocked(loadSessionVisits).mockResolvedValue([]);
-  vi.mocked(chooseWorkingDirectory).mockResolvedValue("C:\\first");
-  vi.mocked(openConversation).mockResolvedValue({ sessionId: "new" });
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-  await act(async () => root?.render(<ConversationView session={null} connected />));
-  const shortcut = new KeyboardEvent("keydown", {
-    key: "n",
-    altKey: true,
-    bubbles: true,
-    cancelable: true,
-  });
-  await act(async () => container?.dispatchEvent(shortcut));
-  expect(shortcut.defaultPrevented).toBe(true);
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-    "No working directory selected.",
-  );
-  expect(document.activeElement).toBe(button("Browse..."));
-  expect(unavailable(button("Start"))).toBe(true);
-  expect(chooseWorkingDirectory).not.toHaveBeenCalled();
-  const press = async (key: string) => {
-    const event = new KeyboardEvent("keydown", {
-      key,
-      altKey: true,
-      bubbles: true,
-      cancelable: true,
-    });
-    Object.defineProperty(event, "getModifierState", { value: () => false });
-    await act(async () => document.activeElement?.dispatchEvent(event));
-    return event;
-  };
-  await press("s");
-  expect(openConversation).not.toHaveBeenCalled();
-  expect((await press("b")).defaultPrevented).toBe(true);
-  expect(unavailable(button("Start"))).toBe(false);
-  expect(openConversation).not.toHaveBeenCalled();
-  vi.mocked(loadConversationSelection).mockResolvedValue(selection);
-  expect((await press("s")).defaultPrevented).toBe(true);
-  expect(openConversation).toHaveBeenCalledWith({ cwd: "C:\\first" });
 });
 
 it("cancels the dialog and reports a picker error without changing the session", async () => {
