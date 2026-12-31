@@ -3,8 +3,6 @@ import { stat } from "node:fs/promises";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import {
   createConversationAnnouncements,
-  validateDebugAction,
-  validateDebugActionResult,
   validateConversationEvent,
   validateFoundationStateEvent,
   validateOpenConversation,
@@ -39,6 +37,7 @@ import { navigationRoute } from "./sessions/navigation/navigation-route";
 import { inspectQuitDrafts } from "./sessions/drafts/quit-drafts";
 import { accessibilitySettingsRoute } from "./settings/accessibility-settings-route";
 import { composerSettingsRoute } from "./settings/composer-settings-route";
+import { debugSettingsRoute } from "./settings/debug-settings-route";
 import { piProfileRoute, type PiProfileControl } from "./settings/pi-profile-route";
 import { createProviderSetupService } from "./providers/provider-setup-service";
 import { automaticRefreshRoute } from "./providers/automatic-refresh-route";
@@ -292,46 +291,17 @@ export function createFoundationHandler(
     for (const subscriber of subscribers) subscriber.enqueue(event);
   }
 
-  app.post("/api/settings/debug", async (context) => {
-    let debug: boolean;
-    let fullPayload: boolean;
-    try {
-      const action = validateDebugAction(await context.req.json());
-      debug = action.debug;
-      fullPayload = action.fullPayload ?? false;
-      if (fullPayload && !debug) throw new Error("Full payload requires debug logging.");
-    } catch {
-      return context.json(
-        { error: { code: "invalid-request", message: "Invalid debug preference" } },
-        400,
-      );
-    }
-    let result: DebugActionResult;
-    try {
-      result = await updateDebug(debug, fullPayload);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Cannot save settings";
-      return context.json({ error: { code: "settings-save-failed", message } }, 500);
-    }
-    result = validateDebugActionResult(result);
-    try {
-      publishState();
-    } catch (error) {
-      reportError(error instanceof Error ? error : new Error(String(error)), "state-publish");
-    }
-    return context.json(result);
-  });
+  const reportStateError = (error: Error) => reportError(error, "state-publish");
 
+  app.route("/api/settings", debugSettingsRoute(updateDebug, publishState, reportStateError));
   app.route(
     "/api/settings",
-    composerSettingsRoute(updateComposer, publishState, (error) =>
-      reportError(error, "state-publish"),
-    ),
+    composerSettingsRoute(updateComposer, publishState, reportStateError),
   );
   if (profile)
     app.route(
       "/api/settings/pi-profile",
-      piProfileRoute(profile, publishState, (error) => reportError(error, "state-publish")),
+      piProfileRoute(profile, publishState, reportStateError),
     );
   app.route("/api/providers", providerSetupRoute(providerSetup, conversation.assertAdmission));
   app.route("/api/settings", systemPromptRoute(conversation, undefined, views.get));
@@ -357,7 +327,7 @@ export function createFoundationHandler(
       updateAutomaticRefresh,
       conversation.cancelAutomaticRefresh,
       publishState,
-      (error) => reportError(error, "state-publish"),
+      reportStateError,
     ),
   );
 
@@ -366,7 +336,7 @@ export function createFoundationHandler(
     sessionRootsRoute(
       updateRoots,
       publishState,
-      (error) => reportError(error, "state-publish"),
+      reportStateError,
       () => {
         void discovery.refresh();
       },
@@ -378,7 +348,7 @@ export function createFoundationHandler(
       dataRoot,
       updateAccessibility,
       publishState,
-      (error) => reportError(error, "state-publish"),
+      reportStateError,
       bundledSounds,
     ),
   );
@@ -388,7 +358,7 @@ export function createFoundationHandler(
       () => getState().settings,
       updateNavigation,
       publishState,
-      (error) => reportError(error, "state-publish"),
+      reportStateError,
     ),
   );
 
