@@ -211,10 +211,14 @@ it("navigates through Pi hooks, reports the actual leaf, and rejects stale targe
     });
     expect(manager.getLeafEntry()).toMatchObject({ type: "custom", customType: "history-test" });
     expect(manager.getEntry(assistant)).toBeDefined();
-    expect(conversation.snapshot().session?.entries.at(-1)?.entry).toMatchObject({
-      type: "custom",
-      customType: "history-test",
-    });
+    const snapshot = conversation.snapshot().session;
+    expect(snapshot?.transcriptWindow?.anchor ?? null).toBe(result.leafId);
+    expect(snapshot?.entries).not.toContainEqual(
+      expect.objectContaining({ entry: expect.objectContaining({ type: "custom" }) }),
+    );
+    expect(conversation.history(sessionId).entries).toContainEqual(
+      expect.objectContaining({ id: result.leafId, label: "Extension entry: history-test" }),
+    );
     expect(events.length).toBeGreaterThan(0);
     expect((await request({ sessionId, targetId: first })).status).toBe(400);
   } finally {

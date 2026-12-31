@@ -33,6 +33,7 @@ describe.skipIf(process.platform !== "win32")("backend process", () => {
       const root = await mkdtemp(join(testTempRoot(), "goldfinch-process-test-"));
       const runDirectory = join(root, "logs");
       await mkdir(runDirectory);
+      await mkdir(join(root, "agent"));
       const entry = join(root, "entry.ts");
       await writeFile(
         entry,
