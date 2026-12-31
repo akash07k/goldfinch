@@ -166,7 +166,7 @@ it("keeps every CI group in a failure-sensitive platform gate", async () => {
     "windows-web": ["bun x --no-install vp test run"],
     "windows-backend": ["bun run --filter backend test"],
     "windows-android": [
-      '& "$env:ANDROID_HOME\\cmdline-tools\\latest\\bin\\sdkmanager.bat" "platforms;android-37"',
+      '& "$env:ANDROID_HOME\\cmdline-tools\\latest\\bin\\sdkmanager.bat" "platforms;android-37.0"',
       ".\\gradlew.bat --no-daemon testDebugUnitTest assembleDebug lintDebug",
     ],
     "windows-tools": [
