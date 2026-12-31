@@ -28,7 +28,6 @@ import { SessionStorageEditor } from "./storage/session-storage-editor";
 import { modalOpen } from "../sessions/session-shortcuts";
 import { FeedbackFields } from "./feedback/feedback-fields";
 import { ReadingFields } from "./reading/reading-fields";
-import { loadSoundThemes } from "./settings-api";
 import { ProviderSettings } from "./providers/provider-settings";
 import { PiSettingsDialog } from "./pi/pi-settings-dialog";
 import { PiProfileFields } from "./pi/pi-profile-fields";
@@ -40,6 +39,7 @@ import { isRemoteMode } from "../platform/http";
 import { LocalNetworkSettings } from "./local-network/local-network-settings";
 import type { useLocalNetwork } from "./local-network/use-local-network";
 import { useConfirmationFocus } from "./use-confirmation-focus";
+import { useSoundThemes } from "./use-sound-themes";
 
 export function SettingsDialog({
   settings,
@@ -71,8 +71,6 @@ export function SettingsDialog({
   const [open, setOpen] = useState(false);
   const [focusSection, setFocusSection] = useState<"logging">();
   const [confirming, setConfirming] = useState(false);
-  const [themes, setThemes] = useState<string[]>();
-  const [themeError, setThemeError] = useState("");
   const [fileError, setFileError] = useState("");
   const confirmationTitle = useId();
   const confirmationDescription = useId();
@@ -140,29 +138,7 @@ export function SettingsDialog({
     },
   }));
 
-  useEffect(() => {
-    if (!available) return;
-    let active = true;
-    void loadSoundThemes().then(
-      (result) => {
-        if (active) {
-          setThemes(result);
-          setThemeError("");
-        }
-      },
-      (error: unknown) => {
-        if (active) {
-          const message = error instanceof Error ? error.message : "Cannot discover sound themes.";
-          setThemes(undefined);
-          setThemeError(message);
-          toastForeground(`Sound themes: ${message}`, "error");
-        }
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [available]);
+  const { themes, themeError } = useSoundThemes(available);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
