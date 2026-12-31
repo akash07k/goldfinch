@@ -103,8 +103,19 @@ const EMBEDDED_PROOF_SCRIPT: &str = r##"(async () => {
                                             .find(item => item.textContent === label);
                                         const enabled = item => item && !item.disabled
                                             && item.getAttribute("aria-disabled") !== "true";
-                                        await waitFor(() => enabled(button("Settings")), "Settings action is unavailable");
-                                        button("Settings").click();
+                                        const disclosure = document.getElementById("main-menu-disclosure");
+                                        await waitFor(() => enabled(disclosure), "Main menu is unavailable");
+                                        if (disclosure.getAttribute("aria-expanded") === "false") disclosure.click();
+                                        await waitFor(() => disclosure.getAttribute("aria-expanded") === "true",
+                                            "Main menu did not expand");
+                                        const tools = () => [...document.querySelectorAll('[role="menubar"] button')]
+                                            .find(item => item.textContent === "Tools");
+                                        await waitFor(() => enabled(tools()), "Tools menu is unavailable");
+                                        tools().click();
+                                        const settings = () => [...document.querySelectorAll('[role="menuitem"]')]
+                                            .find(item => item.textContent === "Settings (S)");
+                                        await waitFor(() => enabled(settings()), "Settings action is unavailable");
+                                        settings().click();
                                         await waitFor(() => enabled(button("Open logs")), "Desktop actions are unavailable");
                                         const checkbox = document.querySelector("#settings-debug");
                                         const save = button("Save logging");
