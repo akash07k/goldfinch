@@ -302,39 +302,6 @@ it("shows configured providers in Settings and manages the selected provider", a
   }
 });
 
-it("defaults question presentation to dialog and saves an inline preference", async () => {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  const handlers = actions();
-  try {
-    await act(async () =>
-      root.render(
-        <SettingsDialog
-          settings={defaultSettings}
-          available
-          desktopAvailable
-          actions={handlers}
-          openFile={vi.fn()}
-        />,
-      ),
-    );
-    await act(async () => button("Settings").click());
-    const select = document.querySelector<HTMLSelectElement>("#settings-question-presentation");
-    if (!select) throw new Error("Missing question presentation control");
-    expect(select.value).toBe("modal");
-    await act(async () => {
-      select.value = "inline";
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    await act(async () => button("Save all").click());
-    expect(handlers.composer).toHaveBeenCalledWith("enter", undefined, "inline");
-  } finally {
-    await act(async () => root.unmount());
-    container.remove();
-  }
-});
-
 it("opens from Ctrl+, and returns focus, while respecting other modals", async () => {
   const container = document.createElement("div");
   const input = document.createElement("input");

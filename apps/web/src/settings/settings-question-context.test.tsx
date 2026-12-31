@@ -27,20 +27,25 @@ vi.mock("../platform/platform", () => ({
 }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-it("saves the selected question context default", async () => {
-  const actions: SettingsActions = {
+function createActions(): SettingsActions {
+  return {
     accessibility: vi.fn().mockResolvedValue(undefined),
     composer: vi.fn().mockResolvedValue(undefined),
     storage: vi.fn().mockResolvedValue(undefined),
     logging: vi.fn().mockResolvedValue("sent"),
   };
-  const button = (name: string) => {
-    const found = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
-      (item) => item.textContent === name,
-    );
-    if (!found) throw new Error(`Missing button: ${name}`);
-    return found;
-  };
+}
+
+function button(name: string) {
+  const found = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (item) => item.textContent === name,
+  );
+  if (!found) throw new Error(`Missing button: ${name}`);
+  return found;
+}
+
+it("saves the selected question context default", async () => {
+  const actions = createActions();
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   try {
@@ -65,6 +70,39 @@ it("saves the selected question context default", async () => {
     });
     await act(async () => button("Save composer").click());
     expect(actions.composer).toHaveBeenCalledWith("enter", undefined, undefined, undefined, false);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("defaults question presentation to dialog and saves an inline preference", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const handlers = createActions();
+  try {
+    await act(async () =>
+      root.render(
+        <SettingsDialog
+          settings={defaultSettings}
+          available
+          desktopAvailable
+          actions={handlers}
+          openFile={vi.fn()}
+        />,
+      ),
+    );
+    await act(async () => button("Settings").click());
+    const select = document.querySelector<HTMLSelectElement>("#settings-question-presentation");
+    if (!select) throw new Error("Missing question presentation control");
+    expect(select.value).toBe("modal");
+    await act(async () => {
+      select.value = "inline";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => button("Save all").click());
+    expect(handlers.composer).toHaveBeenCalledWith("enter", undefined, "inline");
   } finally {
     await act(async () => root.unmount());
     container.remove();
