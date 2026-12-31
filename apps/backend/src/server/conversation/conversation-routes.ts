@@ -15,8 +15,6 @@ import {
   validateSessionTrustRequest,
   validateSessionModelScopeRequest,
   validateThinkingSelection,
-  validateTranscriptPageRequest,
-  validateTranscriptPageResult,
 } from "contracts";
 import { Hono } from "hono";
 import type { createConversation } from "../../pi/conversation/conversation";
@@ -24,6 +22,7 @@ import { isErrorCode } from "../../storage/atomic-file";
 import { withEditorOrigin } from "../../pi/extensions/editor-origin";
 import { historyRoutes } from "./history-routes";
 import { questionRoutes } from "./question-routes";
+import { transcriptRoutes } from "./transcript-routes";
 
 export function conversationRoutes(
   conversation: ReturnType<typeof createConversation>,
@@ -43,38 +42,7 @@ export function conversationRoutes(
   });
 
   app.route("/", questionRoutes(conversation, reportError));
-
-  app.post("/transcript-page", async (context) => {
-    let request: ReturnType<typeof validateTranscriptPageRequest>;
-    try {
-      request = validateTranscriptPageRequest(await context.req.json());
-    } catch {
-      return context.json(
-        { error: { code: "invalid-request", message: "Invalid transcript page" } },
-        400,
-      );
-    }
-    try {
-      return context.json(
-        validateTranscriptPageResult(
-          conversation.transcriptPage(
-            request.sessionId,
-            request.anchor,
-            request.end,
-            request.limit,
-            request.direction === "newer",
-          ),
-        ),
-      );
-    } catch (error) {
-      const failure = error instanceof Error ? error : new Error(String(error));
-      reportError(failure);
-      return context.json(
-        { error: { code: "transcript-page-failed", message: failure.message } },
-        409,
-      );
-    }
-  });
+  app.route("/", transcriptRoutes(conversation, reportError));
 
   app.post("/input", async (context) => {
     let response: ReturnType<typeof validateInputResponse>;
