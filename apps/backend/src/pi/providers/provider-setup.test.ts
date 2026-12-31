@@ -70,6 +70,23 @@ it("offers Pi's Google AI Ultra sign-in", async () => {
   }
 });
 
+it("keeps the state valid when Pi marks a default sign-in option", async () => {
+  const f = await setup();
+  try {
+    const id = f.setup.login("anthropic", "oauth");
+    const prompt = await waitFor(() => f.setup.snapshot()?.prompt);
+    expect(prompt.type).toBe("select");
+    const state = {
+      providers: f.setup.providers(),
+      flow: f.setup.snapshot(),
+    };
+    expect(() => validateProviderSetupState(state)).not.toThrow();
+    expect((await f.setup.cancelAndWait(id)).status).toBe("canceled");
+  } finally {
+    await f.setup.close();
+  }
+});
+
 it("cancels a pending login and rejects stale answers", async () => {
   const f = await setup();
   const id = f.setup.login("anthropic", "api_key");

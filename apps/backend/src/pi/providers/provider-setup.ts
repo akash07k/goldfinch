@@ -232,7 +232,10 @@ export function createProviderSetup(
     if (!state || pending) throw new Error("Provider setup cannot accept another prompt.");
     const combined = prompt.signal ? AbortSignal.any([signal, prompt.signal]) : signal;
     combined.throwIfAborted();
+    // Pi's `default` on a select prompt is an optional hint that the state contract doesn't
+    // carry. Forwarding it makes every provider state read fail validation.
     const { signal: _signal, ...details } = prompt;
+    if ("default" in details) delete details.default;
     const id = randomUUID();
     // Pi prompts do not carry required metadata; its bundled llama.cpp key is optional.
     const required =
