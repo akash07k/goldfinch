@@ -411,6 +411,7 @@ it("opens the directory choice for a first local session with Alt+N", async () =
       bubbles: true,
       cancelable: true,
     });
+    Object.defineProperty(event, "getModifierState", { value: () => false });
     await act(async () => document.activeElement?.dispatchEvent(event));
     return event;
   };
