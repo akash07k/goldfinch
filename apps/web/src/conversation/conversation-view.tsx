@@ -1,12 +1,4 @@
-import {
-  Fragment,
-  useCallback,
-  useImperativeHandle,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type Ref,
-} from "react";
+import { Fragment, useCallback, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import type {
   ComposerSendKey,
@@ -24,7 +16,6 @@ import type {
 import { Button } from "@/components/ui/button";
 import { ConversationTabs, conversationTabLabel } from "./conversation-tabs";
 import { useConversationTabs } from "./use-conversation-tabs";
-import { loadConversationSelection, openConversation } from "./conversation";
 import { announceForeground } from "../feedback/foreground-announcement";
 import { toastForeground } from "../feedback/foreground-toast";
 import { SessionInformation } from "../sessions/presentation/session-information";
@@ -42,7 +33,6 @@ import {
   type SessionHandoffControl,
 } from "../sessions/actions/handoff/session-handoff";
 import { useQuickSessionCommand } from "../sessions/actions/session-quick-commands";
-import { isQuitDraftPaused } from "../platform/quit-draft";
 import { ConversationDraft } from "../composer/conversation-draft";
 import { focusConversationWhenRemoved } from "../composer/focus-when-removed";
 import {
@@ -52,13 +42,12 @@ import {
 } from "./conversation-startup-recovery";
 import { useConversationRestore } from "./conversation-restore";
 import { useConversationSelection } from "./use-conversation-selection";
-import { switchBlocked, useSwitchDraft } from "./use-switch-draft";
+import { useSwitchDraft } from "./use-switch-draft";
 import { useUnsentDraft } from "./use-unsent-draft";
-import { isDeletionDraftPaused } from "../sessions/recovery/deletion-draft";
 import { useNewSession } from "../sessions/navigation/new-session";
 import { SessionTree } from "../sessions/navigation/tree/session-tree";
 import type { SessionControlHandler } from "../platform/desktop-commands";
-import { openedSessionMessage, useSessionShortcuts } from "@/sessions/session-shortcuts";
+import { useSessionShortcuts } from "@/sessions/session-shortcuts";
 import { sessionPathKey } from "../sessions/session-path";
 import { navigationCommand, type SessionTreeControl } from "./conversation-navigation-command";
 import { StopControl } from "./stop-control";
@@ -68,6 +57,7 @@ import { InputRequests } from "../inputs/input-requests";
 import { QuestionRecovery } from "../questions/question-recovery";
 import { useSessionVisits } from "../sessions/navigation/use-session-visits";
 import type { TranscriptMessage } from "../transcript/data/transcript-messages";
+import { switchConversation, useConversationFocus } from "./conversation-switch";
 
 type Session = ConversationState["session"];
 export type ConversationNavigationControl = {
@@ -134,6 +124,7 @@ export function ConversationView({
   const closedLastTab = useRef(false);
   const keepEmptyOnReconnect = useCallback(() => closedLastTab.current, []);
   const quickSessionCommand = useQuickSessionCommand();
+  const switchDraft = useSwitchDraft();
   const {
     flushDraft,
     flushTargetDraft,
@@ -142,7 +133,7 @@ export function ConversationView({
     registerSwitchDraft,
     setSwitchPaused,
     settleDraft,
-  } = useSwitchDraft();
+  } = switchDraft;
   const selectionState = useConversationSelection(
     connected,
     setUsable,
@@ -186,8 +177,6 @@ export function ConversationView({
   const sessionHandoff = useRef<SessionHandoffControl>(null);
   const switchGeneration = useRef(0);
   const treeControls = useRef<SessionTreeControl>(null);
-  const focusAfterSwitch = useRef(false);
-  const switchAnnouncement = useRef<string>(undefined);
   const historyRequestId = useRef(0);
   const recent = useSessionVisits(connected && usable, selection?.sessionFile);
   const { unsent, setUnsent, unsentError, retryUnsent } = useUnsentDraft(
@@ -196,31 +185,11 @@ export function ConversationView({
     session?.sessionId,
   );
 
-  useLayoutEffect(() => {
-    if (!switching && focusAfterSwitch.current) {
-      focusAfterSwitch.current = false;
-      if (!document.querySelector('[data-slot="dialog-content"][data-open]'))
-        document.getElementById("conversation-draft")?.focus();
-      if (switchAnnouncement.current) {
-        announceForeground(switchAnnouncement.current);
-        switchAnnouncement.current = undefined;
-      }
-    }
-  }, [selection?.sessionFile, switching]);
-
-  useLayoutEffect(() => {
-    if (usable && connected && !switching && session?.status === "ready")
-      focusStartupComposer?.(session.inputs.length > 0);
-  }, [
-    usable,
-    connected,
-    switching,
+  const { focusAfterSwitch, switchAnnouncement } = useConversationFocus(
     selection?.sessionFile,
-    session?.sessionFile,
-    session?.status,
-    session?.inputs.length,
-    focusStartupComposer,
-  ]);
+    switching,
+    { usable, connected, session, focusStartupComposer },
+  );
 
   function retry() {
     setLoading(true);
@@ -237,83 +206,28 @@ export function ConversationView({
     copyDraftFrom?: string,
     openInNewTab = false,
   ) {
-    const targetFile = "sessionFile" in target ? target.sessionFile : undefined;
-    if (targetFile && isDeletionDraftPaused(targetFile)) {
-      if (!ownerReports) announceForeground("This session is being prepared for deletion.");
-      return false;
-    }
-    if (isQuitDraftPaused()) {
-      if (!ownerReports) announceForeground("Quit requested. Session switching is unavailable.");
-      return false;
-    }
-    if (isSwitchPaused()) {
-      if (!ownerReports) announceForeground("Wait for the session switch to finish.");
-      return false;
-    }
-    switchGeneration.current++;
-    newSession.invalidate();
-    setSwitchPaused(true);
-    setHistoryRequest(undefined);
-    setSwitching(true);
-    setError("");
-    let attempted = false;
-    let flushing = true;
-    try {
-      await flushDraft();
-      await flushTargetDraft(targetFile);
-      flushing = false;
-      if (!mounted.current) return false;
-      if (targetFile && isDeletionDraftPaused(targetFile))
-        throw new Error("This session is being prepared for deletion.");
-      if (isQuitDraftPaused()) throw new Error("Quit was requested before the session switched.");
-      setUsable(false);
-      attempted = true;
-      const opened = await openConversation(target);
-      const saved = await loadConversationSelection();
-      if (!saved) throw new Error("The opened conversation has no saved selection.");
-      if (!mounted.current) return false;
-      focusAfterSwitch.current = true;
-      if (
-        announce &&
-        targetFile &&
-        sessionPathKey(targetFile) === sessionPathKey(saved.sessionFile)
-      )
-        switchAnnouncement.current = openedSessionMessage(discovery, saved.sessionFile);
-      const preparedFile = await prepareReplacement(saved, copyDraftFrom, Boolean(copyDraftFrom));
-      if (!mounted.current) return false;
-      select(saved, preparedFile);
-      tabState.switched(saved, target, openInNewTab);
-      setUnsent(null);
-      setUsable(true);
-      if (openHistory) {
-        if (!targetFile || sessionPathKey(targetFile) !== sessionPathKey(saved.sessionFile))
-          throw new Error("The requested session was not selected; history was not opened.");
-        setHistoryRequest({ sessionId: opened.sessionId, key: ++historyRequestId.current });
-      }
-      return true;
-    } catch (failure) {
-      if (!mounted.current) return false;
-      let message = failure instanceof Error ? failure.message : "Cannot switch the conversation.";
-      if (attempted) {
-        try {
-          const saved = await loadConversationSelection();
-          if (!saved) throw new Error("The selected conversation is unavailable.");
-          if (!mounted.current) return false;
-          select(saved);
-          setUsable(true);
-        } catch (reloadFailure) {
-          const detail =
-            reloadFailure instanceof Error ? reloadFailure.message : String(reloadFailure);
-          message = `${message} Cannot reload the selection: ${detail}`;
-        }
-      }
-      setError(message);
-      if (!ownerReports) toastForeground(flushing ? switchBlocked : message, "error");
-      return false;
-    } finally {
-      setSwitchPaused(false);
-      if (mounted.current) setSwitching(false);
-    }
+    return switchConversation(
+      { target, announce, openHistory, ownerReports, copyDraftFrom, openInNewTab },
+      {
+        discovery,
+        mounted,
+        switchGeneration,
+        focusAfterSwitch,
+        switchAnnouncement,
+        historyRequestId,
+        switchDraft,
+        setHistoryRequest,
+        setSwitching,
+        setError,
+        setUsable,
+        prepareReplacement,
+        select,
+        setUnsent,
+        invalidate: () => newSession.invalidate(),
+        switched: (saved, openedTarget, inNewTab) =>
+          tabState.switched(saved, openedTarget, inNewTab),
+      },
+    );
   }
 
   const canSwitch = connected && usable && !switching && (Boolean(session) || !selection);
