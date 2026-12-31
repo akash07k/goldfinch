@@ -415,11 +415,14 @@ it("keeps edits on canceled close and discards only after confirmation", async (
       "Discard unsaved settings?",
       "Unsaved changes will be lost.",
     ]);
-    await act(async () =>
-      document.activeElement?.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "c", altKey: true, bubbles: true, cancelable: true }),
-      ),
-    );
+    const cancelShortcut = new KeyboardEvent("keydown", {
+      key: "c",
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(cancelShortcut, "getModifierState", { value: () => false });
+    await act(async () => document.activeElement?.dispatchEvent(cancelShortcut));
     expect(document.activeElement).toBe(button("Close"));
     expect(document.querySelector<HTMLInputElement>("#settings-debug")?.checked).toBe(true);
     await act(async () => button("Close").click());
