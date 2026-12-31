@@ -29,6 +29,31 @@ export function sessionQueued(record: ConversationRuntime, pendingRecall: boolea
   );
 }
 
+export function quitSessions(
+  records: Iterable<ConversationRuntime>,
+  hasPendingRecall: (sessionId: string) => boolean,
+) {
+  const queued = (record: ConversationRuntime) =>
+    sessionQueued(record, hasPendingRecall(record.manager.getSessionId()));
+  return [...records]
+    .filter(
+      (record) =>
+        sessionBusy(record) ||
+        record.modelChanges.size > 0 ||
+        record.operations.size > 0 ||
+        queued(record),
+    )
+    .map((record) => {
+      const name = quitSessionName(record.manager);
+      return {
+        sessionId: record.manager.getSessionId(),
+        cwd: record.manager.getCwd(),
+        ...(name ? { name } : {}),
+        ...(queued(record) ? { queued: true } : {}),
+      };
+    });
+}
+
 export function quitSessionName(manager: SessionManager) {
   let name = manager.getSessionName();
   if (!name) {
