@@ -103,6 +103,7 @@ type Page = Pick<TranscriptPageResult, "anchor" | "before"> & {
   limit: number;
   ends: string[];
   messages: TranscriptMessage[];
+  forwardBoundary?: { firstEntryId: string; before?: string };
 };
 
 function PagedTranscript({
@@ -164,6 +165,7 @@ function PagedTranscript({
     end: string,
     limit: number,
     ends: string[],
+    forwardBoundary?: Page["forwardBoundary"],
     isCurrent: () => boolean = () => true,
   ) {
     const id = ++request.current;
@@ -171,9 +173,24 @@ function PagedTranscript({
     setError("");
     try {
       const next = await loadTranscriptPage({ sessionId: session.sessionId, anchor, end, limit });
-      const rendered = transcriptMessages({ sessionId: session.sessionId, entries: next.entries });
       if (request.current !== id || !isCurrent()) return false;
-      setPage({ anchor: next.anchor, before: next.before, limit, ends, messages: rendered });
+      const restore = ends.length === 1 ? forwardBoundary : undefined;
+      const start = restore
+        ? next.entries.findIndex((entry) => entry.id === restore.firstEntryId)
+        : 0;
+      if (start < 0) throw new Error("Transcript history changed. Return to the latest messages.");
+      const rendered = transcriptMessages({
+        sessionId: session.sessionId,
+        entries: next.entries.slice(start),
+      });
+      setPage({
+        anchor: next.anchor,
+        before: restore ? restore.before : next.before,
+        limit,
+        ends,
+        messages: rendered,
+        forwardBoundary,
+      });
       announceForeground("Transcript page loaded.");
       return true;
     } catch (reason) {
@@ -190,7 +207,13 @@ function PagedTranscript({
   function older() {
     if (loading) return;
     if (page?.before) {
-      void showPage(page.anchor, page.before, page.limit, [...page.ends, page.before]);
+      void showPage(
+        page.anchor,
+        page.before,
+        page.limit,
+        [...page.ends, page.before],
+        page.forwardBoundary,
+      );
     } else if (!page && session.transcriptWindow?.anchor && session.transcriptWindow.before) {
       const { anchor, before, limit } = session.transcriptWindow;
       void showPage(anchor, before, limit, [anchor, before]);
@@ -203,7 +226,7 @@ function PagedTranscript({
       return;
     }
     const ends = page.ends.slice(0, -1);
-    void showPage(page.anchor, ends[ends.length - 1]!, page.limit, ends);
+    void showPage(page.anchor, ends[ends.length - 1]!, page.limit, ends, page.forwardBoundary);
   }
   async function showNewer(current: Page) {
     const id = ++request.current;
@@ -230,6 +253,7 @@ function PagedTranscript({
         limit: current.limit,
         ends: [next.end],
         messages: rendered,
+        forwardBoundary: { firstEntryId: next.entries[0]!.id, before: next.before },
       });
       announceForeground("Transcript page loaded.");
     } catch (reason) {
@@ -279,7 +303,7 @@ function PagedTranscript({
         const path = [...ends];
         return {
           message,
-          reveal: (isCurrent) => showPage(anchor, currentEnd, limit, path, isCurrent),
+          reveal: (isCurrent) => showPage(anchor, currentEnd, limit, path, undefined, isCurrent),
         };
       }
       if (needle.kind === "slot") slot -= candidates.length;

@@ -41,6 +41,7 @@ export const suites = {
           "files",
           "fixture-process",
           "local-build",
+          "local-linux",
           "local",
         ),
       ],

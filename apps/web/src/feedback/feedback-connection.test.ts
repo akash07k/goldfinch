@@ -52,6 +52,21 @@ function fixture() {
 
 afterEach(() => vi.unstubAllGlobals());
 
+it("returns Local feedback to native while the frontend is viewing Remote", async () => {
+  const { invoke, notify, offer, report } = fixture();
+  const close = connectFeedback(report, undefined, undefined, undefined, () => false);
+  offer({ foregroundMessage: "Response finished." });
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(3));
+  expect(notify).not.toHaveBeenCalled();
+  expect(invoke).toHaveBeenLastCalledWith("plugin:desktop|feedback_acknowledge", {
+    connection: "2",
+    delivery: "9007199254740993",
+    delivered: false,
+    shortened: false,
+  });
+  close();
+});
+
 it("routes app-wide provider feedback to a single foreground toast", async () => {
   const { invoke, notify, offer, report } = fixture();
   const close = connectFeedback(report);

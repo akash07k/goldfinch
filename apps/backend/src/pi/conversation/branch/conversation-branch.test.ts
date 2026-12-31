@@ -1,6 +1,6 @@
 import { afterEach, expect, it, spyOn } from "bun:test";
 import { rejects } from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import * as Pi from "@earendil-works/pi-coding-agent";
 import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
@@ -53,6 +53,46 @@ it("gives fresh chats a new workspace and keeps clone and fork files shared", as
         expect(await Bun.file(join(result.cwd, "shared.txt")).text()).toBe("keep");
       }
     }
+  } finally {
+    await conversation.close();
+  }
+});
+
+it("resolves fresh chat storage for the new workspace instead of reusing the source", async () => {
+  const { root, agentDir } = await fixture();
+  const chats = createChatWorkspaces(root);
+  const cwd = await chats.create();
+  await mkdir(join(cwd, ".pi"));
+  new ProjectTrustStore(agentDir).set(cwd, true);
+  await writeFile(
+    join(agentDir, "settings.json"),
+    JSON.stringify({ sessionDir: "global-sessions" }),
+  );
+  await writeFile(
+    join(cwd, ".pi", "settings.json"),
+    JSON.stringify({ sessionDir: "source-sessions" }),
+  );
+  const source = SessionManager.create(cwd, configuredSessionDirectory(cwd));
+  source.appendMessage({ role: "user", content: "source", timestamp: Date.now() });
+  const conversation = createConversation(
+    () => {},
+    () => {},
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    chats,
+  );
+  try {
+    expect(await conversation.open(source)).toBe(true);
+    const result = await conversation.startBranch(
+      { sessionId: source.getSessionId(), kind: "fresh" },
+      prepare,
+    );
+    if (result.status !== "created") throw new Error("Fresh chat was unexpectedly canceled");
+    expect(result.cwd).not.toBe(cwd);
+    expect(dirname(result.sessionFile)).toBe(join(result.cwd, "global-sessions"));
+    expect(source.getCustomSessionDir()).toBe(join(cwd, "source-sessions"));
   } finally {
     await conversation.close();
   }

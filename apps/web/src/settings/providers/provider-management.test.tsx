@@ -221,6 +221,83 @@ it.each([
   }
 });
 
+it("keeps a pending provider response and its error visible after an outside press", async () => {
+  const state: ProviderSetupState = {
+    providers: [{ id: "local", name: "Local", status: { configured: false }, methods: [] }],
+    flow: {
+      id: "flow",
+      provider: "local",
+      operation: "api_key",
+      status: "working",
+      prompt: { type: "secret", id: "prompt", message: "API key" },
+      notices: [],
+    },
+  };
+  let rejectResponse!: (error: Error) => void;
+  const response = new Promise<never>((_, reject) => {
+    rejectResponse = reject;
+  });
+  vi.mocked(loadProviderSetup).mockImplementation(async () => structuredClone(state));
+  vi.mocked(sendProviderAction).mockImplementation(async (action) =>
+    action.type === "respond" ? response : "complete",
+  );
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const button = (text: string) => {
+    const found = [...document.querySelectorAll("button")].find(
+      (item) => item.textContent === text,
+    );
+    if (!found) throw new Error(`Missing ${text}`);
+    return found;
+  };
+  try {
+    await act(async () => root.render(<ProviderSetupDialog />));
+    await act(async () => button("Provider management").click());
+    const input = document.querySelector<HTMLInputElement>("#provider-answer");
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+    if (!input || !descriptor?.set) throw new Error("Missing provider prompt");
+    await act(async () => {
+      descriptor.set?.call(input, "fixture-secret");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("Continue").click());
+    expect(sendProviderAction).toHaveBeenCalledWith({
+      type: "respond",
+      id: "flow",
+      promptId: "prompt",
+      value: "fixture-secret",
+    });
+    const backdrop = document.querySelector<HTMLElement>('[data-slot="dialog-overlay"]');
+    if (!backdrop) throw new Error("Missing dialog backdrop");
+    const pressOutside = () =>
+      act(async () => {
+        backdrop.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+        backdrop.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0 }));
+        backdrop.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
+      });
+    await pressOutside();
+    expect(document.querySelector('[role="dialog"]')).toBeTruthy();
+    expect(document.body.textContent).toContain("Wait for the provider operation to finish.");
+    await act(async () => rejectResponse(new Error("Fixture provider request failed.")));
+    expect(document.body.textContent).toContain(
+      "The provider action could not be completed. Check its current status.",
+    );
+    expect(document.querySelector<HTMLInputElement>("#provider-answer")?.value).toBe(
+      "fixture-secret",
+    );
+    await pressOutside();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(sendProviderAction).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "cancel" }),
+    );
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.clearAllMocks();
+  }
+});
+
 it("shows configured providers, manages stored authentication, and offers the full catalog", async () => {
   const state: ProviderSetupState = {
     providers: [

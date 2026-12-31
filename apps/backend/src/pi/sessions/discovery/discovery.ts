@@ -66,13 +66,17 @@ export async function discoverSessions(options: {
   const directories: DirectorySessions[] = [];
   const groups = new Map<string, DirectorySessions>();
   const visitedDirectories = new Set<string>();
+  const visitedChildren = new Set<string>();
   const visitedFiles = new Set<string>();
   const roots = new Map<string, string>([[pathKey(options.defaultRoot), options.defaultRoot]]);
 
   async function scan(directory: string, includeChildren = false) {
-    roots.set(pathKey(directory), directory);
-    if (visitedDirectories.has(pathKey(directory))) return;
-    visitedDirectories.add(pathKey(directory));
+    const key = pathKey(directory);
+    roots.set(key, directory);
+    const visited = visitedDirectories.has(key);
+    if (visited && (!includeChildren || visitedChildren.has(key))) return;
+    visitedDirectories.add(key);
+    if (includeChildren) visitedChildren.add(key);
     let entries: Dirent[];
     try {
       entries = await readdir(directory, { withFileTypes: true });
@@ -86,9 +90,12 @@ export async function discoverSessions(options: {
     }
 
     const listed = new Map(
-      (await SessionManager.listAll(directory)).map((session) => [pathKey(session.path), session]),
+      (visited ? [] : await SessionManager.listAll(directory)).map((session) => [
+        pathKey(session.path),
+        session,
+      ]),
     );
-    for (const entry of entries.filter((entry) => entry.name.endsWith(".jsonl"))) {
+    for (const entry of visited ? [] : entries.filter((entry) => entry.name.endsWith(".jsonl"))) {
       const path = resolve(directory, entry.name);
       if (visitedFiles.has(pathKey(path))) continue;
       visitedFiles.add(pathKey(path));

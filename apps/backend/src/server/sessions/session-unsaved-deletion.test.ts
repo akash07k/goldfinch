@@ -100,6 +100,10 @@ it("does not discard a session when a history file appears during shutdown", asy
       token: prepared.token,
     });
     expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({
+      error: { code: "deletion-operation-failed" },
+    });
+    expect(app.conversation.deletionStatus(prepared.token).status).toBe("ready");
     expect(await readFile(identity.sessionFile, "utf8")).toBe(history);
     expect(app.conversation.hasRetained(identity.sessionId)).toBe(true);
     expect((await post("deletion", { action: "dismiss", token: prepared.token })).status).toBe(200);

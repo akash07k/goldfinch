@@ -14,7 +14,7 @@ export function sendWasRejected(failure: unknown) {
   return (
     failure instanceof UploadPreparationError ||
     (failure instanceof HttpError &&
-      ((failure.status === 409 && failure.code === "prompt-rejected") ||
+      ((failure.status === 409 && failure.code === "controller-expired") ||
         (failure.status === 400 && failure.code === "invalid-request")))
   );
 }

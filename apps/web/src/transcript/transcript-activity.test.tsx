@@ -232,6 +232,7 @@ it("preserves activity choices and focus when a completed question splits a grou
       read.click();
       read.focus();
     });
+
     const answered = {
       ...question,
       outcome: "success" as const,
@@ -256,3 +257,70 @@ it("preserves activity choices and focus when a completed question splits a grou
     container.remove();
   }
 });
+
+it.each(["question", "details", "outside"] as const)(
+  "restores a completed question's focus only when focus was on it: %s",
+  async (focus) => {
+    const container = document.body.appendChild(document.createElement("div"));
+    const outside = document.body.appendChild(document.createElement("button"));
+    const root = createRoot(container);
+    const question = {
+      id: "question",
+      type: "tool",
+      callId: "question",
+      name: "ask_user",
+      arguments: {
+        message: "Choose",
+        fields: [{ key: "confirm", kind: "boolean", title: "Yes?" }],
+      },
+      outcome: "running",
+    } as const;
+    try {
+      await act(async () => root.render(<Transcript messages={message([question])} />));
+      const trigger = container.querySelector<HTMLButtonElement>(
+        '[aria-label^="Running: ask_user"]',
+      );
+      if (!trigger) throw new Error("Missing running question");
+      if (focus === "details") {
+        await act(async () => trigger.click());
+        const copy = container.querySelector<HTMLButtonElement>(
+          '[data-slot="code-block-copy-button"]',
+        );
+        if (!copy) throw new Error("Missing tool input copy action");
+        await act(async () => copy.focus());
+      } else {
+        await act(async () => {
+          trigger.focus();
+          if (focus === "outside") outside.focus();
+        });
+      }
+      await act(async () =>
+        root.render(
+          <Transcript
+            messages={message([
+              {
+                ...question,
+                outcome: "success",
+                result: JSON.stringify({
+                  requestId: "request",
+                  toolCallId: "question",
+                  response: {
+                    outcome: "answered",
+                    answers: { confirm: { kind: "value", value: true } },
+                  },
+                }),
+              },
+            ])}
+          />,
+        ),
+      );
+      const heading = container.querySelector<HTMLElement>('[aria-label="Recorded questions"] h3');
+      expect(heading).not.toBeNull();
+      expect(document.activeElement).toBe(focus === "outside" ? outside : heading);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      outside.remove();
+    }
+  },
+);

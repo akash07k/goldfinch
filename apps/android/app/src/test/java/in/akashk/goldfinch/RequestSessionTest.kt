@@ -94,6 +94,30 @@ class RequestSessionTest {
     }
 
     @Test
+    fun `an uncertain question submission can be forgotten without retrying`() = runBlocking {
+        val persistence = FakeQuestionPersistence()
+        var sends = 0
+        val owner = ConversationOwner("http://backend", "s")
+        val question = request("""{"id":"q","method":"question-form"}""")
+        val key = RequestKey(question.method, question.id)
+        val session = RequestSession(owner, this, { _, _ -> }, persistence, sendQuestion = {
+            sends++
+            throw IOException("connection lost")
+        })
+        session.observe(listOf(question))
+        session.answerQuestion(key, Json.parseToJsonElement("""{"outcome":"declined"}""").jsonObject)
+        withTimeout(1_000) { session.state.first { it.requests[key]?.retry == true } }
+        session.dismiss(key)
+        assertTrue(session.state.value.requests.isEmpty())
+        val restored = RequestSession(owner, this, { _, _ -> }, persistence, sendQuestion = {
+            sends++
+            QuestionResult.Accepted
+        })
+        assertTrue(restored.state.value.requests.isEmpty())
+        assertEquals(1, sends)
+    }
+
+    @Test
     fun `durable save failure blocks the initial question send`() = runBlocking {
         val persistence = FakeQuestionPersistence(writeFailure = true)
         var sends = 0
@@ -166,6 +190,24 @@ class RequestSessionTest {
             session.answerInput(RequestKey(select.method, select.id), null)
         }
         assertEquals(0, sends)
+    }
+
+    @Test
+    fun `expired controller does not mark a pending input submitted`() = runBlocking {
+        val session = RequestSession(
+            ConversationOwner("http://backend", "s"),
+            this,
+            { _, _ -> throw BackendException("Connection expired.", 409, "controller-expired") },
+            { QuestionResult.Accepted },
+        )
+        val input = request("""{"id":"i","method":"input"}""")
+        val key = RequestKey(input.method, input.id)
+        session.observe(listOf(input))
+        session.answerInput(key, "answer")
+        withTimeout(1_000) { session.state.first { it.requests[key]?.notice != null } }
+        val work = session.state.value.requests.getValue(key)
+        assertEquals(false, work.inputSubmitted)
+        assertEquals("Connection expired.", work.notice)
     }
 
     @Test

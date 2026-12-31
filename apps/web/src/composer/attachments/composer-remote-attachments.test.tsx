@@ -244,6 +244,10 @@ it("reports an accepted send accurately when its controller changes", async () =
     new HttpError("Rejected", 409, "prompt-rejected"),
   );
   await click("Send");
-  expect(container?.textContent).toContain("Cannot send: Rejected");
+  expect(sendConversation).toHaveBeenCalledOnce();
   expect(container?.textContent).toContain("The backend accepted the previous send.");
+  await click("I reviewed the conversation");
+  await click("Send");
+  expect(container?.textContent).toContain("Cannot send: Rejected");
+  expect(container?.textContent).toContain("A previous send could not be confirmed.");
 });

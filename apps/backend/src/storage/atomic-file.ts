@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { open, readFile, rename, unlink } from "node:fs/promises";
+import { open, readFile, rename, stat, unlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
 export function isErrorCode(error: unknown, code: string): boolean {
@@ -28,10 +28,21 @@ export async function replaceFile(
   options?: { sync?: boolean; beforeReplace?: () => Promise<void> },
 ): Promise<void> {
   const temporary = join(dirname(path), `.${basename(path)}-${randomUUID()}.tmp`);
-  const file = await open(temporary, "wx");
+  const file = await open(temporary, "wx", 0o600);
   try {
     try {
       await file.writeFile(contents);
+      if (options?.beforeReplace) await options.beforeReplace();
+      if (process.platform !== "win32") {
+        let mode: number;
+        try {
+          mode = (await stat(path)).mode & 0o777;
+        } catch (error) {
+          if (!isErrorCode(error, "ENOENT")) throw error;
+          mode = 0o666 & ~process.umask();
+        }
+        await file.chmod(mode);
+      }
       if (options?.sync) await file.sync();
     } catch (error) {
       try {
@@ -39,13 +50,12 @@ export async function replaceFile(
       } catch (closeError) {
         throw new AggregateError(
           [error, closeError],
-          `Cannot write temporary file: ${String(error)}; cannot close it: ${String(closeError)}`,
+          `Cannot prepare temporary file: ${String(error)}; cannot close it: ${String(closeError)}`,
         );
       }
       throw error;
     }
     await file.close();
-    if (options?.beforeReplace) await options.beforeReplace();
     await rename(temporary, path);
   } catch (error) {
     try {

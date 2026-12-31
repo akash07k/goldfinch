@@ -65,37 +65,40 @@ it("reports an unsent-draft lookup failure and allows retry", async () => {
   }
 });
 
-it("lets the frontend start another conversation without discarding a missing session draft", async () => {
-  const saved = {
-    cwd: "C:\\project",
-    sessionFile: "C:\\missing.jsonl",
-    persistence: "persisted" as const,
-    draft: "Keep this draft",
-  };
-  vi.mocked(loadConversationSelection).mockResolvedValue(null);
-  vi.mocked(loadSessionVisits).mockResolvedValue([]);
-  vi.mocked(openConversation).mockRejectedValue(new Error("Session history is missing"));
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  root.store.save(saved);
-  root.store.saveSelection(saved);
-  try {
-    await act(async () => root.render(<ConversationView session={null} connected />));
-    expect(container.textContent).toContain("Session history is missing");
-    expect(container.textContent).toContain("Review saved local drafts");
-    await act(async () => button("Start a different conversation").click());
-    expect(root.store.load(saved.sessionFile)?.draft).toBe(saved.draft);
-    expect(root.store.loadSelection()).toBeNull();
-    expect(openConversation).toHaveBeenCalledTimes(1);
-    expect(container.textContent).not.toContain("Session history is missing");
-    await openNewWorkspaceSession(container);
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-      "New workspace session",
-    );
-  } finally {
-    await act(async () => root.unmount());
-    container.remove();
-    vi.resetAllMocks();
-  }
-});
+it.each(["persisted", "unpersisted"] as const)(
+  "lets the frontend start another conversation without discarding a missing %s session draft",
+  async (persistence) => {
+    const saved = {
+      cwd: "C:\\project",
+      sessionFile: "C:\\missing.jsonl",
+      persistence,
+      draft: "Keep this draft",
+    };
+    vi.mocked(loadConversationSelection).mockResolvedValue(null);
+    vi.mocked(loadSessionVisits).mockResolvedValue([]);
+    vi.mocked(openConversation).mockRejectedValue(new Error("Session history is missing"));
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    root.store.save(saved);
+    root.store.saveSelection(saved);
+    try {
+      await act(async () => root.render(<ConversationView session={null} connected />));
+      expect(container.textContent).toContain("Session history is missing");
+      expect(container.textContent).toContain("Review saved local drafts");
+      await act(async () => button("Start a different conversation").click());
+      expect(root.store.load(saved.sessionFile)?.draft).toBe(saved.draft);
+      expect(root.store.loadSelection()).toBeNull();
+      expect(openConversation).toHaveBeenCalledTimes(1);
+      expect(container.textContent).not.toContain("Session history is missing");
+      await openNewWorkspaceSession(container);
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+        "New workspace session",
+      );
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      vi.resetAllMocks();
+    }
+  },
+);

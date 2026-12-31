@@ -125,11 +125,7 @@ function App() {
     connection: typingConnection,
     error: feedbackError,
     retry: retryFeedback,
-  } = useDesktopFeedback(
-    isRemoteMode() ? "unavailable" : desktop,
-    selectedSessionId,
-    mute.currentProgress,
-  );
+  } = useDesktopFeedback(desktop, selectedSessionId, mute.currentProgress);
   const muteSyncError = useDesktopMute(
     typingConnection,
     Boolean(state),
@@ -139,7 +135,7 @@ function App() {
     mute.currentProgress,
     mute.synchronizeProgress,
   );
-  useFeedbackMuteShortcuts(mute);
+  useFeedbackMuteShortcuts(mute, hasDesktop() ? Boolean(typingConnection) : undefined);
   const sessionControls = useRef<SessionControls>(null);
   const settingsControl = useRef<{ open: (section?: "logging") => boolean }>(null);
   const hotkeysControl = useRef<{ open: () => boolean }>(null);
@@ -530,7 +526,7 @@ function App() {
         session={activeSession ?? null}
         connected={connection === "connected"}
         feedback={state?.settings.feedback}
-        typingConnection={typingConnection}
+        typingConnection={isRemoteMode() ? null : typingConnection}
         reportTyping={reportTyping}
         remoteSoundPlayer={!hasDesktop() || isRemoteMode() ? remoteSounds.player : undefined}
         remoteSoundRevision={remoteSounds.revision}
@@ -565,12 +561,17 @@ function App() {
             : "Background speech is unavailable in this browser."}
         </p>
       )}
-      {desktop === "available" && !isRemoteMode() && (
-        <FeedbackConnectionStatus
-          connected={Boolean(typingConnection)}
-          error={feedbackError || muteSyncError}
-          onRetry={retryFeedback}
-        />
+      {desktop === "available" && (
+        <>
+          {isRemoteMode() && (feedbackError || muteSyncError || !typingConnection) && (
+            <p>Local desktop feedback:</p>
+          )}
+          <FeedbackConnectionStatus
+            connected={Boolean(typingConnection)}
+            error={feedbackError || muteSyncError}
+            onRetry={retryFeedback}
+          />
+        </>
       )}
       {historyError && <p>{historyError}</p>}
       {typingError && <p>{typingError}</p>}

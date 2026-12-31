@@ -93,6 +93,11 @@ data class ConversationMessage(
     val segments: List<MessageSegment> = emptyList(),
 )
 
+internal fun detailErrors(message: ConversationMessage, segment: MessageSegment?): List<String> =
+    if (message.role == MessageRole.Assistant && message.segments.isNotEmpty())
+        segment?.errors.orEmpty()
+    else message.errors
+
 internal fun copyMessageText(text: String, copy: (String) -> Unit): Boolean {
     if (text.isBlank()) return false
     copy(text)

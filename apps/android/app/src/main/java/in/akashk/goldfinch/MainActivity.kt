@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -54,6 +55,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
+private val processFeedbackMute = RuntimeFeedbackMute()
+
 class MainActivity : ComponentActivity() {
     private val scope = MainScope()
     private val client = OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS).build()
@@ -65,9 +68,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val preferences = getSharedPreferences("connection", MODE_PRIVATE)
+        val connections = ConnectionPreferences(preferences)
         val reportFeedbackError: (String) -> Unit = { error ->
             feedbackDisplay.update {
-                FeedbackDisplay(feedbackSequence.incrementAndGet(), it.message, error)
+                it.copy(errorSequence = feedbackSequence.incrementAndGet(), error = error)
             }
         }
         feedbackAudio = FeedbackAudio(
@@ -75,8 +79,8 @@ class MainActivity : ComponentActivity() {
             SoundPlayer(
                 applicationContext,
                 endpoint = { connection.state.value.takeIf { it.connected }?.endpoint },
-                load = { sessionId, theme, cue ->
-                    connection.loadSound(sessionId, theme, cue)
+                load = { theme, cue ->
+                    connection.loadSound(theme, cue)
                 },
                 report = reportFeedbackError,
             ),
@@ -88,27 +92,18 @@ class MainActivity : ComponentActivity() {
             announce = { message ->
                 feedbackDisplay.update { FeedbackDisplay(feedbackSequence.incrementAndGet(), message, "") }
             },
+            announceProgress = { message, sessionId, activity ->
+                feedbackDisplay.update {
+                    it.withProgress(feedbackSequence.incrementAndGet(), message, sessionId, activity, connection.state.value)
+                }
+            },
             report = reportFeedbackError,
+            runtimeMute = processFeedbackMute,
         )
         connection = BackendConnection(scope, client, initialSelectionWarning = preferences.getBoolean("selectionWarning", false),
-            saveSelectionWarning = { preferences.edit().putBoolean("selectionWarning", it).apply() }, onSelected = { selected ->
-            preferences.edit().putString("cwd", selected.cwd)
-                .putString("sessionFile", selected.sessionFile)
-                .putString("sessionId", selected.sessionId).apply()
-        }, onFeedback = feedbackAudio::event)
-        val storedTarget = {
-            preferences.getString("cwd", null)?.let { cwd ->
-                val sessionFile = preferences.getString("sessionFile", null)
-                val sessionId = preferences.getString("sessionId", null)
-                if (sessionFile != null || sessionId != null) {
-                    ConversationTarget(cwd, sessionFile, sessionId)
-                } else {
-                    null
-                }
-            }
-        }
-        val initialEndpoint = preferences.getString("endpoint", "").orEmpty()
-        val initialTarget = storedTarget()
+            saveSelectionWarning = { preferences.edit().putBoolean("selectionWarning", it).apply() },
+            onSelected = connections::selected, onConnected = connections::connected, onFeedback = feedbackAudio::event)
+        val initialEndpoint = connections.endpoint
         setContent {
             MaterialTheme {
                 var address by remember { mutableStateOf(initialEndpoint) }
@@ -119,17 +114,11 @@ class MainActivity : ComponentActivity() {
                 val connect = {
                     try {
                         val endpoint = BackendApi(address, client).endpoint
-                        val target = if (endpoint == preferences.getString("endpoint", null)) {
-                            storedTarget()
-                        } else {
-                            preferences.edit().remove("cwd").remove("sessionFile").remove("sessionId").apply()
-                            null
-                        }
+                        val target = connections.target(endpoint)
                         if (endpoint != connection.state.value.endpoint) {
                             feedbackAudio.resetBackend()
                             feedbackDisplay.value = FeedbackDisplay()
                         }
-                        preferences.edit().putString("endpoint", endpoint).apply()
                         addressError = null
                         connection.connect(endpoint, target)
                     } catch (error: IllegalArgumentException) {
@@ -159,6 +148,7 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(state.connected, state.feedback) {
                     if (state.connected) feedbackAudio.reconcile(state.feedback)
                 }
+                LaunchedEffect(state) { feedbackDisplay.update { it.currentFor(state) } }
                 Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                     SelectionWarning(state.selectionWarning, Modifier.padding(horizontal = 16.dp))
                     ConnectionScreen(
@@ -171,7 +161,7 @@ class MainActivity : ComponentActivity() {
                         onOpen = connection::open,
                         connection = connection,
                         feedbackAudio = feedbackAudio,
-                        feedbackDisplay = feedback,
+                        feedbackDisplay = feedback.currentFor(state),
                         announce = { message ->
                             scope.launch { delay(150); feedbackDisplay.update {
                                 FeedbackDisplay(feedbackSequence.incrementAndGet(), message, "")
@@ -275,12 +265,14 @@ private fun ConnectionScreen(
 ) {
     var cwd by remember { mutableStateOf("") }
     var showSessions by remember { mutableStateOf(false) }
+    var showDraftRecovery by remember { mutableStateOf(false) }
     var requestOwner by remember { mutableStateOf<ConversationOwner?>(null) }
     var showNotifications by remember { mutableStateOf(false) }
     var notificationWasOpen by remember { mutableStateOf(false) }
     var requestedRequest by remember { mutableStateOf<Pair<ConversationOwner, RequestKey>?>(null) }
     var notificationNavigationError by remember { mutableStateOf<String?>(null) }
     val notificationFocus = remember { FocusRequester() }
+    if (showDraftRecovery) DraftRecoveryDialog { showDraftRecovery = false }
     val notifications by connection.notifications.collectAsState()
     val delivery by connection.notificationDeliveryState.collectAsState()
     val notificationLabel =
@@ -305,6 +297,7 @@ private fun ConnectionScreen(
             notificationNavigationError = null
             requestedRequest = ConversationOwner(connectedEndpoint, item.sessionId) to pendingRequestKey(item)
             requestOwner = requestedRequest?.first
+            showSessions = false
             showNotifications = false
         } else if (item.sessionFile != null) {
             notificationNavigationError = null
@@ -505,92 +498,99 @@ private fun ConnectionScreen(
         return
     }
 
-    Column(
+    LazyColumn(
         Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text("Goldfinch", style = MaterialTheme.typography.headlineSmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(
-                enabled = state.connected,
-                onClick = openNotifications,
-                modifier = Modifier.focusRequester(notificationFocus),
-            ) {
-                Text(notificationLabel)
-            }
-            AppInfoButton(state, feedbackAudio.mute.collectAsState().value)
-        }
-        OutlinedTextField(
-            value = address,
-            onValueChange = onAddressChange,
-            label = { Text("Backend address") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            isError = addressError != null,
-        )
-        Button(onClick = onConnect) { Text("Connect") }
-        Text(
-            state.status,
-            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        )
-        addressError?.let {
-            Text(
-                it,
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-        permissionWarning?.let {
-            Text(
-                it,
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-        state.error?.let {
-            Text(
-                it,
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-        OutlinedTextField(
-            value = cwd,
-            onValueChange = { cwd = it },
-            label = { Text("Backend working directory") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Button(enabled = state.connected && cwd.isNotBlank(), onClick = {
-            requestedRequest = null
-            requestOwner = null
-            showSessions = false
-            onOpen(ConversationTarget(cwd))
-        }) { Text("New session") }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            state.directories.forEach { directory ->
-                item {
-                    Row {
-                        Text(directory.cwd, modifier = Modifier.weight(1f))
-                        TextButton(enabled = state.connected, onClick = {
-                            requestedRequest = null
-                            requestOwner = null
-                            showSessions = false
-                            onOpen(ConversationTarget(directory.cwd))
-                        }) { Text("New") }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Goldfinch", style = MaterialTheme.typography.headlineSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        enabled = state.connected,
+                        onClick = openNotifications,
+                        modifier = Modifier.focusRequester(notificationFocus),
+                    ) {
+                        Text(notificationLabel)
                     }
+                    AppInfoButton(state, feedbackAudio.mute.collectAsState().value)
                 }
-
-                items(directory.sessions, key = { it.path }) { session ->
-                    TextButton(enabled = state.connected, onClick = {
+                OutlinedTextField(
+                    value = address,
+                    onValueChange = onAddressChange,
+                    label = { Text("Backend address") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    isError = addressError != null,
+                )
+                Button(onClick = onConnect) { Text("Connect") }
+                if (showSessions && sessionId != null) {
+                    TextButton(onClick = { showSessions = false }) { Text("Return to conversation") }
+                }
+                TextButton(onClick = { showDraftRecovery = true }) { Text("Saved local drafts") }
+                Text(
+                    state.status,
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                addressError?.let {
+                    Text(
+                        it,
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                permissionWarning?.let {
+                    Text(
+                        it,
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                listOfNotNull(state.error, state.discoveryError).forEach {
+                    Text(
+                        it,
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                OutlinedTextField(
+                    value = cwd,
+                    onValueChange = { cwd = it },
+                    label = { Text("Backend working directory") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(enabled = state.connected && cwd.isNotBlank(), onClick = {
+                    requestedRequest = null
+                    requestOwner = null
+                    showSessions = false
+                    onOpen(ConversationTarget(cwd))
+                }) { Text("New session") }
+            }
+        }
+        state.directories.forEach { directory ->
+            item {
+                Row {
+                    Text(directory.cwd, modifier = Modifier.weight(1f))
+                    TextButton(enabled = state.connected, modifier = Modifier.semantics {
+                        contentDescription = "New session in ${directory.cwd}"
+                    }, onClick = {
                         requestedRequest = null
                         requestOwner = null
                         showSessions = false
-                        onOpen(ConversationTarget(session.cwd, session.path))
-                    }) { Text(session.title) }
+                        onOpen(ConversationTarget(directory.cwd))
+                    }) { Text("New") }
                 }
             }
 
+            items(directory.sessions, key = { it.path }) { session ->
+                TextButton(enabled = state.connected, onClick = {
+                    requestedRequest = null
+                    requestOwner = null
+                    showSessions = false
+                    onOpen(ConversationTarget(session.cwd, session.path))
+                }) { Text(session.title) }
+            }
         }
     }
     if (showNotifications) {

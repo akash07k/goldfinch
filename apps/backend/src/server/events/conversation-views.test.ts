@@ -40,6 +40,60 @@ it("sends a correlated selected snapshot only to its active controller", () => {
   expect(views.has("expired")).toBe(false);
 });
 
+it("keeps background requests visible when no conversation is selected", () => {
+  const base = createConversation(
+    () => {},
+    () => {},
+  );
+  const state = {
+    type: "conversation-state" as const,
+    session: null,
+    background: [
+      {
+        sessionId: "retained",
+        cwd: "project",
+        status: "ready" as const,
+        idle: false,
+        waiting: true,
+        inputs: [
+          {
+            sessionId: "retained",
+            id: "input",
+            method: "confirm" as const,
+            title: "Confirm",
+            message: "?",
+          },
+        ],
+        questions: [
+          {
+            sessionId: "retained",
+            id: "question",
+            toolCallId: "tool",
+            method: "question-form" as const,
+            form: { message: "Choose", requestedSchema: { fieldOrder: [], properties: {} } },
+          },
+        ],
+        diagnostics: [],
+      },
+    ],
+  };
+  const conversation = {
+    ...base,
+    snapshot: (id?: string | null) => (id === null ? state : base.snapshot(id)),
+  };
+  const views = createConversationViews(conversation, new Set());
+  const subscriber = {
+    controller: "frontend",
+    discovery: false,
+    enqueue: () => {},
+    finishWith: () => {},
+    stop: () => {},
+    finished: Promise.resolve(),
+  };
+  expect(views.snapshot(subscriber)).toEqual(state);
+  expect(views.project(subscriber, { type: "conversation-state", session: null })).toEqual(state);
+});
+
 it("projects a known background interruption without private tool results", () => {
   const conversation = createConversation(
     () => {},

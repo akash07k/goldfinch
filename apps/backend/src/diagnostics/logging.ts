@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { getRotatingFileSink } from "@logtape/file";
 import {
@@ -56,7 +57,9 @@ export async function startBackendLogging(
   });
   let payloadFile: typeof file;
   try {
-    payloadFile = getRotatingFileSink(join(runDirectory, "payload.log"), {
+    const payloadDirectory =
+      process.platform === "linux" ? await mkdtemp(join(runDirectory, "payload-")) : runDirectory;
+    payloadFile = getRotatingFileSink(join(payloadDirectory, "payload.log"), {
       formatter: jsonLinesFormatter,
       maxSize: maxPayloadFileSize,
       bufferSize: 0,

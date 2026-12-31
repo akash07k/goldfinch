@@ -84,12 +84,6 @@ data class FeedbackEvent(
     val soundTheme: String,
 )
 
-data class FeedbackDisplay(
-    val sequence: Int = 0,
-    val message: String = "",
-    val error: String = "",
-)
-
 data class NotificationState(
     val history: List<Notification> = emptyList(),
     val historyFresh: Boolean = false,
@@ -103,6 +97,19 @@ data class NotificationState(
     val error: String = "",
     val backendError: String = "",
 )
+
+internal fun feedbackCue(kind: FeedbackKind) = when (kind) {
+    FeedbackKind.Submission -> SoundCue.Submission
+    FeedbackKind.Thinking -> SoundCue.Thinking
+    FeedbackKind.ToolStart -> SoundCue.ToolStart
+    FeedbackKind.ToolFinish -> SoundCue.ToolFinish
+    FeedbackKind.ToolInterrupted -> SoundCue.ToolInterrupted
+    FeedbackKind.Queue -> SoundCue.Queue
+    FeedbackKind.Completion -> SoundCue.Completion
+    FeedbackKind.Stopped -> SoundCue.Stopped
+    FeedbackKind.Error -> SoundCue.Error
+    FeedbackKind.Input -> SoundCue.Input
+}
 
 private data class NotificationConnection(val endpoint: String, val controller: String)
 

@@ -71,6 +71,21 @@ it("removes the staging file and preserves the original when rename fails", asyn
   expect(await fs.readdir(root)).toEqual(["settings.json"]);
 });
 
+it("preserves the original if the before-replace check fails", async () => {
+  const { root, target } = await targetFile();
+  const failure = new Error("Target changed");
+  await rejects(
+    replaceFile(target, "replacement", {
+      async beforeReplace() {
+        throw failure;
+      },
+    }),
+    (error) => error === failure,
+  );
+  expect(await fs.readFile(target, "utf8")).toBe("original");
+  expect(await fs.readdir(root)).toEqual(["settings.json"]);
+});
+
 it("preserves write and close failures while removing the staging file", async () => {
   const { root, target } = await targetFile();
   const failure = new Error("Write failed");
@@ -143,3 +158,76 @@ it("does not remove a staging path it could not create", async () => {
   expect(await fs.readFile(target, "utf8")).toBe("original");
   expect(await fs.readdir(root)).toEqual(["settings.json"]);
 });
+
+it.skipIf(process.platform !== "linux")(
+  "preserves the current mode when replacing a file",
+  async () => {
+    const { root, target } = await targetFile();
+    const previous = process.umask(0);
+    try {
+      await fs.chmod(target, 0o600);
+      await replaceFile(target, "replacement", {
+        async beforeReplace() {
+          const staging = (await fs.readdir(root)).find((name) => name.endsWith(".tmp"));
+          if (!staging) throw new Error("Missing staging file");
+          expect((await fs.stat(join(root, staging))).mode & 0o777).toBe(0o600);
+          await fs.chmod(target, 0o400);
+        },
+      });
+      expect((await fs.stat(target)).mode & 0o777).toBe(0o400);
+      expect(await fs.readFile(target, "utf8")).toBe("replacement");
+    } finally {
+      process.umask(previous);
+    }
+  },
+);
+
+it.skipIf(process.platform !== "linux")("uses the umask for a new replacement target", async () => {
+  const { root, target } = await targetFile();
+  await fs.unlink(target);
+  const previous = process.umask(0o027);
+  try {
+    await replaceFile(target, "new");
+    expect((await fs.stat(target)).mode & 0o777).toBe(0o640);
+    expect(await fs.readdir(root)).toEqual(["settings.json"]);
+  } finally {
+    process.umask(previous);
+  }
+});
+
+it.skipIf(process.platform === "win32")(
+  "preserves the original and removes staging when applying its mode fails",
+  async () => {
+    const { root, target } = await targetFile();
+    const failure = new Error("Cannot apply mode");
+    const open = fs.open;
+    const spy = spyOn(fs, "open").mockImplementation(async (path, flags, mode) => {
+      const file = await open(path, flags, mode);
+      spyOn(file, "chmod").mockRejectedValue(failure);
+      return file;
+    });
+    try {
+      await rejects(replaceFile(target, "replacement"), (error) => error === failure);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await fs.readFile(target, "utf8")).toBe("original");
+    expect(await fs.readdir(root)).toEqual(["settings.json"]);
+  },
+);
+
+it.skipIf(process.platform === "win32")(
+  "preserves the original when reading its mode fails",
+  async () => {
+    const { root, target } = await targetFile();
+    const failure = Object.assign(new Error("Cannot read mode"), { code: "EACCES" });
+    const stat = spyOn(fs, "stat").mockRejectedValue(failure);
+    try {
+      await rejects(replaceFile(target, "replacement"), (error) => error === failure);
+    } finally {
+      stat.mockRestore();
+    }
+    expect(await fs.readFile(target, "utf8")).toBe("original");
+    expect(await fs.readdir(root)).toEqual(["settings.json"]);
+  },
+);

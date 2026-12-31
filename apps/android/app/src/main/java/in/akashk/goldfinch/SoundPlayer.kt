@@ -3,9 +3,9 @@ package `in`.akashk.goldfinch
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.SoundPool
-import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -63,14 +63,6 @@ internal class SoundCache(
     fun clear() = sounds.clear()
 }
 
-data class FeedbackMuteState(
-    val loaded: Boolean = false,
-    val soundMuted: Boolean = false,
-    val progressSpeechMuted: Boolean = false,
-    val soundSource: String = "persisted",
-    val progressSpeechSource: String = "persisted",
-)
-
 class PlayingSound(val durationMs: Long, cancel: () -> Unit) : AutoCloseable {
     private val cancelled = AtomicBoolean()
     private val cancel = cancel
@@ -92,7 +84,7 @@ interface CuePlayer : AutoCloseable {
 class SoundPlayer(
     context: Context,
     endpoint: () -> String?,
-    private val load: suspend (String, String, String) -> SoundPayload,
+    private val load: suspend (String, String) -> SoundPayload,
     private val report: (String) -> Unit = {},
 ) : CuePlayer {
     private val context = context.applicationContext
@@ -130,7 +122,7 @@ class SoundPlayer(
         cue: SoundCue,
         register: (PlayingSound) -> Boolean,
     ): PlayingSound = withContext(Dispatchers.IO) {
-        val sound = loadSound(sessionId, theme, cue)
+        val sound = loadSound(theme, cue)
         if (closed) throw CancellationException("Sound player closed.")
         val stream = pool.play(sound.id, 1f, 1f, 1, 0, 1f)
         if (stream == 0) throw IllegalStateException("Cannot play sound.")
@@ -151,10 +143,10 @@ class SoundPlayer(
         loaded.clear()
     }
 
-    private suspend fun loadSound(sessionId: String, theme: String, cue: SoundCue): LoadedSound {
+    private suspend fun loadSound(theme: String, cue: SoundCue): LoadedSound {
         return loaded.load(theme, cue) {
             val payload = try {
-                withContext(Dispatchers.IO) { load(sessionId, theme, cueBackendName(cue)) }
+                withContext(Dispatchers.IO) { load(theme, cueBackendName(cue)) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -208,6 +200,8 @@ class FeedbackAudio(
     private val dispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Main,
     private val now: () -> Long = System::currentTimeMillis,
     private val periodicDelay: suspend (Long) -> Unit = { delay(it) },
+    private val runtimeMute: RuntimeFeedbackMute = RuntimeFeedbackMute(),
+    private val announceProgress: (String, String, String) -> Unit = { message, _, _ -> announce(message) },
 ) {
     private var generation: Job? = null
     private var periodic: Job? = null
@@ -229,43 +223,32 @@ class FeedbackAudio(
     private val eventJobs = mutableSetOf<Job>()
     private var persistedSoundMuted = false
     private var persistedProgressSpeechMuted = false
-    private var soundOverride: Boolean? = null
-    private var progressOverride: Boolean? = null
     private var soundEpoch = 0
     private var progressEpoch = 0
     private var backendEpoch = 0
+    private var toolCueEpoch = 0
     private val mutableMute = MutableStateFlow(FeedbackMuteState())
     val mute = mutableMute.asStateFlow()
+    private val muteObserver = scope.launch(dispatcher) {
+        runtimeMute.overrides.collect { refreshMute() }
+    }
 
     fun settings(settings: FeedbackSettings) {
         persistedSoundMuted = settings.soundMuted
         persistedProgressSpeechMuted = settings.progressSpeechMuted
-        mutableMute.value = FeedbackMuteState(
-            loaded = true,
-            soundMuted = soundOverride ?: persistedSoundMuted,
-            progressSpeechMuted = progressOverride ?: persistedProgressSpeechMuted,
-            soundSource = if (soundOverride == null) "persisted" else "runtime",
-            progressSpeechSource =
-                if (progressOverride == null) "persisted" else "runtime",
-        )
+        refreshMute(loaded = true, invalidate = false)
         updateGeneration()
         updatePeriodic()
     }
 
     fun toggleSoundMute() {
-        soundOverride = !(soundOverride ?: persistedSoundMuted)
-        soundEpoch++
-        activeEvent?.close()
-        activeEvent = null
-        refreshMute()
-        updateGeneration()
+        runtimeMute.sound(!mutableMute.value.soundMuted)
+        refreshMute(loaded = true)
     }
 
     fun toggleProgressSpeechMute() {
-        progressOverride = !(progressOverride ?: persistedProgressSpeechMuted)
-        progressEpoch++
-        refreshMute()
-        updatePeriodic()
+        runtimeMute.progressSpeech(!mutableMute.value.progressSpeechMuted)
+        refreshMute(loaded = true)
     }
 
     fun reconcile(settings: FeedbackSettings) {
@@ -273,31 +256,55 @@ class FeedbackAudio(
     }
 
     fun saved(previous: FeedbackSettings, saved: FeedbackSettings) {
-        if (previous.soundMuted != saved.soundMuted) soundOverride = null
-        if (previous.progressSpeechMuted != saved.progressSpeechMuted) progressOverride = null
-        this.settings(saved)
+        persistedSoundMuted = saved.soundMuted
+        persistedProgressSpeechMuted = saved.progressSpeechMuted
+        runtimeMute.saved(previous, saved)
+        settings(saved)
     }
 
-    private fun refreshMute() {
+    private fun refreshMute(loaded: Boolean = mutableMute.value.loaded, invalidate: Boolean = true) {
+        val previous = mutableMute.value
+        val overrides = runtimeMute.overrides.value
         mutableMute.value = FeedbackMuteState(
-            loaded = true,
-            soundMuted = soundOverride ?: persistedSoundMuted,
-            progressSpeechMuted = progressOverride ?: persistedProgressSpeechMuted,
-            soundSource = if (soundOverride == null) "persisted" else "runtime",
+            loaded = loaded,
+            soundMuted = overrides.sound ?: persistedSoundMuted,
+            progressSpeechMuted = overrides.progressSpeech ?: persistedProgressSpeechMuted,
+            soundSource = if (overrides.sound == null) "persisted" else "runtime",
             progressSpeechSource =
-                if (progressOverride == null) "persisted" else "runtime",
+                if (overrides.progressSpeech == null) "persisted" else "runtime",
         )
+        if (previous.soundMuted != mutableMute.value.soundMuted) {
+            if (invalidate) {
+                soundEpoch++
+                activeEvent?.close()
+                activeEvent = null
+            }
+            updateGeneration()
+        }
+        if (previous.progressSpeechMuted != mutableMute.value.progressSpeechMuted) {
+            if (invalidate) progressEpoch++
+            updatePeriodic()
+        }
     }
 
     fun event(event: FeedbackEvent) {
-        if (event.kind in setOf(FeedbackKind.Completion, FeedbackKind.Stopped, FeedbackKind.Input)) {
+        if (
+            event.sessionId == generationSessionId &&
+            event.kind in setOf(FeedbackKind.Completion, FeedbackKind.Stopped, FeedbackKind.Input)
+        ) {
             cancelGeneration()
         }
         if (!event.channel.sound && !event.channel.speech) return
+        if (event.kind == FeedbackKind.Input || event.kind == FeedbackKind.Completion) toolCueEpoch++
+        val capturedToolCueEpoch = toolCueEpoch
         val capturedBackendEpoch = backendEpoch
         val job = scope.launch(dispatcher) {
             events.withLock {
                 if (capturedBackendEpoch != backendEpoch) return@withLock
+                if (capturedToolCueEpoch != toolCueEpoch &&
+                    !event.channel.speech &&
+                    event.kind in setOf(FeedbackKind.ToolStart, FeedbackKind.ToolFinish)
+                ) return@withLock
                 val soundMuted = mutableMute.value.soundMuted
                 val progressState = mutableMute.value.progressSpeechMuted
                 val capturedProgressEpoch = progressEpoch
@@ -312,7 +319,7 @@ class FeedbackAudio(
                         val playback = player.play(
                             event.sessionId,
                             event.soundTheme,
-                            cue(event.kind),
+                            feedbackCue(event.kind),
                         ) { started ->
                             if (capturedSoundEpoch != soundEpoch || mutableMute.value.soundMuted) {
                                 false
@@ -514,7 +521,8 @@ class FeedbackAudio(
                 (progressSettings.periodicIntervalSeconds.coerceAtLeast(0.1) * 1_000.0).toLong()
             while (true) {
                 periodicDelay(intervalMs)
-                if (!foreground || !progressActive || progressSessionId == null) return@launch
+                if (!foreground || !progressActive) return@launch
+                val sessionId = progressSessionId ?: return@launch
                 if (mutableMute.value.progressSpeechMuted) return@launch
                 val activity = progressActivity
                 val workingMessage = progressWorkingMessage?.takeIf(String::isNotBlank)
@@ -532,12 +540,17 @@ class FeedbackAudio(
                 } else {
                     if (activity == "waiting") "Waiting for input." else "Session $activity."
                 }
-                events.withLock { announce(message) }
+                events.withLock {
+                    if (foreground && progressActive && progressSessionId == sessionId &&
+                        progressActivity == activity && !mutableMute.value.progressSpeechMuted
+                    ) announceProgress(message, sessionId, activity)
+                }
             }
         }
     }
 
     fun close() {
+        muteObserver.cancel()
         eventJobs.toList().forEach(Job::cancel)
         activeEvent?.close()
         generation?.cancel()
@@ -546,19 +559,6 @@ class FeedbackAudio(
         periodic = null
         player.close()
     }
-}
-
-private fun cue(kind: FeedbackKind) = when (kind) {
-    FeedbackKind.Submission -> SoundCue.Submission
-    FeedbackKind.Thinking -> SoundCue.Thinking
-    FeedbackKind.ToolStart -> SoundCue.ToolStart
-    FeedbackKind.ToolFinish -> SoundCue.ToolFinish
-    FeedbackKind.ToolInterrupted -> SoundCue.ToolInterrupted
-    FeedbackKind.Queue -> SoundCue.Queue
-    FeedbackKind.Completion -> SoundCue.Completion
-    FeedbackKind.Stopped -> SoundCue.Stopped
-    FeedbackKind.Error -> SoundCue.Error
-    FeedbackKind.Input -> SoundCue.Input
 }
 
 private fun cueBackendName(cue: SoundCue) = when (cue) {

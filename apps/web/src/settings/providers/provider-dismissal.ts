@@ -31,7 +31,7 @@ export function useProviderDismissal({
   }, [flow]);
 
   return (reason: "escape" | "close" | "other") => {
-    if (reason !== "other" && pending.current) {
+    if (pending.current) {
       reportPending();
       return;
     }
@@ -46,7 +46,7 @@ export function useProviderDismissal({
       return;
     }
     async function dismiss() {
-      if (reason !== "other" && pending.current) {
+      if (pending.current) {
         reportPending();
         return false;
       }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.focusable
@@ -61,11 +62,9 @@ import java.time.format.FormatStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 internal fun pendingRequestKey(item: PendingNotification) =
@@ -110,6 +109,12 @@ internal fun NotificationSheet(
     val historyListState = rememberLazyListState()
     val history = state.history.asReversed(); var clearing by remember { mutableStateOf(false) }
     var actionError by remember { mutableStateOf<String?>(null) }; var confirmClear by remember { mutableStateOf(false) }
+    var clearError by remember { mutableStateOf<String?>(null) }
+    fun dismissClear() {
+        confirmClear = false
+        if (clearError != null) actionError = clearError
+        clearError = null
+    }
     var focusAfterClear by remember { mutableStateOf<String?>(null) }; var focusHeadingAfterClear by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true); LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(focusHeadingAfterClear) {
@@ -280,15 +285,23 @@ internal fun NotificationSheet(
             }
             if (confirmClear) {
                 AlertDialog(
-                    onDismissRequest = { if (!clearing) confirmClear = false },
+                    onDismissRequest = { if (!clearing) dismissClear() },
                     title = { Text("Clear shared notification history?") },
-                    text = { Text("This clears notification history for everyone connected to this backend. Pending inputs are not cleared.") },
+                    text = {
+                        Column {
+                            Text("This clears notification history for everyone connected to this backend. Pending inputs are not cleared.")
+                            clearError?.let {
+                                Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    },
                     confirmButton = {
                         TextButton(
                             enabled = connected && state.historyFresh && !clearing,
                             onClick = {
                                 clearing = true
                                 actionError = null
+                                clearError = null
                                 scope.launch {
                                     try {
                                         onClear()
@@ -297,7 +310,7 @@ internal fun NotificationSheet(
                                     } catch (error: CancellationException) {
                                         throw error
                                     } catch (error: Exception) {
-                                        actionError = clearNotificationError(error)
+                                        clearError = clearNotificationError(error)
                                     } finally {
                                         clearing = false
                                     }
@@ -307,7 +320,7 @@ internal fun NotificationSheet(
                             Text("Clear shared history")
                         }
                     },
-                    dismissButton = { TextButton(enabled = !clearing, onClick = { confirmClear = false }) { Text("Cancel") } },
+                    dismissButton = { TextButton(enabled = !clearing, onClick = ::dismissClear) { Text("Cancel") } },
                 )
             }
         }
@@ -321,7 +334,10 @@ fun RequestScreen(
     connected: Boolean,
     feedbackDisplay: FeedbackDisplay,
     transcriptAnnouncement: FeedbackDisplay = FeedbackDisplay(),
+    countdownAnnouncement: FeedbackDisplay = FeedbackDisplay(),
     initialRequestKey: RequestKey? = null,
+    questionContextExpanded: Boolean = true,
+    inputCountdown: Boolean = true,
     onBack: () -> Unit,
 ) {
     val requests = requestState.requests
@@ -333,6 +349,7 @@ fun RequestScreen(
         TextButton(onClick = onBack) { Text("Back to conversation") }
         FeedbackLive(feedbackDisplay)
         FeedbackLive(transcriptAnnouncement)
+        FeedbackLive(countdownAnnouncement)
         Text("Requests", style = MaterialTheme.typography.headlineSmall)
         RequestSummary(requestState)
         requestState.persistenceError?.let {
@@ -359,7 +376,7 @@ fun RequestScreen(
                 TextButton(onClick = { selected = null; error = null }) { Text("Other requests") }
                 val request = work.request
                 Text(requestLabel(request), style = MaterialTheme.typography.titleLarge)
-                val expires = (request.details["expiresAt"] as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull
+                val expires = requestExpiresAt(request)
                 var now by remember(expires) { mutableLongStateOf(System.currentTimeMillis()) }
                 LaunchedEffect(expires) {
                     if (expires != null) while (true) {
@@ -367,16 +384,16 @@ fun RequestScreen(
                         delay(1_000)
                     }
                 }
-                if (expires != null) Text("Time remaining: ${((expires - now).coerceAtLeast(0) + 999) / 1000} seconds")
+                requestCountdownText(expires, now, inputCountdown)?.let { Text(it) }
                 val enabled = connected && !work.working && !work.inputSubmitted && work.attempt == null &&
-                    (expires == null || expires > now)
+                    !requestExpired(expires, now)
                 if (!connected) {
                     Text(
                         "Reconnect before answering.",
                         Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
-                if (expires != null && expires <= now) Text("This request has expired.")
+                if (requestExpired(expires, now)) Text("This request has expired.")
                 when {
                     request.method == "select" -> {
                         val options = try {
@@ -391,7 +408,7 @@ fun RequestScreen(
                                 options.forEachIndexed { index, option ->
                                     val selected = work.selectedOption == index
                                     Row(
-                                        Modifier.fillMaxWidth().selectable(
+                                        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
                                             selected = selected,
                                             enabled = enabled,
                                             role = Role.RadioButton,
@@ -495,37 +512,7 @@ fun RequestScreen(
                         }
                     }
                     request.method == "question-form" -> {
-                        val form = remember(request.details) {
-                            try {
-                                QuestionForm.parse(request.details.getValue("form") as JsonObject)
-                                    .also { it.initialDraft() }
-                            } catch (failure: IllegalArgumentException) {
-                                null
-                            } catch (failure: NoSuchElementException) {
-                                null
-                            } catch (failure: ClassCastException) {
-                                null
-                            }
-                        }
-                        if (form != null) {
-                            Text(form.message)
-                            form.context?.let { Text(it) }
-                            val draft = work.draft ?: form.initialDraft()
-                            QuestionFields(form, draft, enabled) { name, entry ->
-                                session.setDraft(key, draft + (name to entry))
-                                error = null
-                            }
-                            Button(enabled = enabled, onClick = {
-                                try {
-                                    session.answerQuestion(key, form.response(draft))
-                                    error = null
-                                } catch (failure: IllegalArgumentException) {
-                                    error = failure.message
-                                }
-                            }) { Text("Submit answers") }
-                            TextButton(enabled = enabled, onClick = { confirmation = "declined" }) { Text("Decline question") }
-                            TextButton(enabled = enabled, onClick = { confirmation = "cancelled" }) { Text("Cancel question") }
-                        } else Text("This question form could not be displayed. Use the web frontend.")
+                        QuestionRequest(work, session, key, enabled, questionContextExpanded, error, { error = it }, { confirmation = it })
                     }
                     request.method == "editor" || (request.method == "input" && "mcpAuthorizationUrl" !in request.details) -> {
                         val initial = (request.details["prefill"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull.orEmpty()
@@ -544,10 +531,11 @@ fun RequestScreen(
                     }
                     else -> Text("Handle this request in the web frontend. It will not be answered here.")
                 }
-                error?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error) }
+                if (request.method != "question-form") error?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error) }
                 work.notice?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
                 if (work.retry) {
                     Button(enabled = connected && !work.working, onClick = { session.retryQuestion(key) }) { Text("Retry same submission") }
+                    TextButton(enabled = !work.working, onClick = { confirmation = "forget-submission" }) { Text("Forget saved submission") }
                 } else if (work.attempt != null && !work.working && work.notice != null) {
                     TextButton(onClick = { session.dismiss(key); selected = null }) { Text("Done") }
                 }
@@ -559,16 +547,23 @@ fun RequestScreen(
     if (action != null && key != null) {
         AlertDialog(
             onDismissRequest = { confirmation = null },
-            title = { Text(if (action == "declined") "Decline question?" else "Cancel request?") },
-            text = { Text("This sends a response and ends the request.") },
+            title = { Text(if (action == "forget-submission") "Forget saved submission?" else if (action == "declined") "Decline question?" else "Cancel request?") },
+            text = {
+                Text(if (action == "forget-submission")
+                    "This removes the local retry record. It does not cancel the response or establish whether it was received."
+                else "This sends a response and ends the request.")
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirmation = null
-                    if (action == "input-cancel" || action == "select-cancel") session.cancelRequest(key)
+                    if (action == "forget-submission") {
+                        session.dismiss(key)
+                        selected = null
+                    } else if (action == "input-cancel" || action == "select-cancel") session.cancelRequest(key)
                     else session.answerQuestion(key, buildJsonObject { put("outcome", action) })
                 }) { Text("Confirm") }
             },
-            dismissButton = { TextButton(onClick = { confirmation = null }) { Text("Keep request") } },
+            dismissButton = { TextButton(onClick = { confirmation = null }) { Text(if (action == "forget-submission") "Keep submission" else "Keep request") } },
         )
     }
 }

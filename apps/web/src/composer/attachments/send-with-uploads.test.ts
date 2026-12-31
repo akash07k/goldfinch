@@ -43,19 +43,32 @@ it("cleans completed uploads when a prompt is definitely rejected", async () => 
     .mockResolvedValueOnce({ path: "/backend/uploads/notes.txt" })
     .mockResolvedValueOnce({ ok: true });
   vi.mocked(sendConversation).mockRejectedValueOnce(
-    new HttpError("Prompt rejected", 409, "prompt-rejected"),
+    new HttpError("Controller expired", 409, "controller-expired"),
   );
   await expect(
     sendWithUploads({ sessionId: "session", text: "hello" }, [
       { type: "upload", file: new File(["x"], "notes.txt") },
     ]),
-  ).rejects.toThrow("Prompt rejected");
+  ).rejects.toThrow("Controller expired");
   expect(vi.mocked(requestJson).mock.calls[1]?.[0]).toBe("/api/uploads/discard");
 });
 
 it("keeps uploaded files when send admission is uncertain", async () => {
   vi.mocked(requestJson).mockResolvedValueOnce({ path: "/backend/uploads/notes.txt" });
   vi.mocked(sendConversation).mockRejectedValueOnce(new Error("Connection lost"));
+  await expect(
+    sendWithUploads({ sessionId: "session", text: "hello" }, [
+      { type: "upload", file: new File(["x"], "notes.txt") },
+    ]),
+  ).rejects.toThrow("Uploaded files were kept on the backend");
+  expect(requestJson).toHaveBeenCalledOnce();
+});
+
+it("keeps uploaded files when prompt rejection may follow side effects", async () => {
+  vi.mocked(requestJson).mockResolvedValueOnce({ path: "/backend/uploads/notes.txt" });
+  vi.mocked(sendConversation).mockRejectedValueOnce(
+    new HttpError("Command failed", 409, "prompt-rejected"),
+  );
   await expect(
     sendWithUploads({ sessionId: "session", text: "hello" }, [
       { type: "upload", file: new File(["x"], "notes.txt") },
@@ -103,7 +116,7 @@ it("reports malformed cleanup confirmation after a rejected prompt", async () =>
     .mockResolvedValueOnce({ path: "/backend/uploads/notes.txt" })
     .mockResolvedValueOnce({});
   vi.mocked(sendConversation).mockRejectedValueOnce(
-    new HttpError("Prompt rejected", 409, "prompt-rejected"),
+    new HttpError("Controller expired", 409, "controller-expired"),
   );
   await expect(
     sendWithUploads({ sessionId: "session", text: "hello" }, [
@@ -144,7 +157,7 @@ it("does not clean rejected-prompt uploads under a replacement controller", asyn
   await vi.waitFor(() => expect(sendConversation).toHaveBeenCalledOnce());
   setRemoteController(undefined);
   setRemoteController("second");
-  reject(new HttpError("Prompt rejected", 409, "prompt-rejected"));
+  reject(new HttpError("Controller expired", 409, "controller-expired"));
   await expect(pending).rejects.toThrow(/notes\.txt.*kept on the backend/);
   expect(requestJson).toHaveBeenCalledOnce();
 });

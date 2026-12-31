@@ -37,7 +37,8 @@ class BackendConnection(
     private val client: OkHttpClient,
     initialSelectionWarning: Boolean = false,
     saveSelectionWarning: (Boolean) -> Unit = {},
-    private val onSelected: (ConversationTarget) -> Unit = {},
+    private val onSelected: (String, ConversationTarget) -> Unit = { _, _ -> },
+    private val onConnected: (String) -> Unit = {},
     private val onFeedback: (FeedbackEvent) -> Unit = {},
 ) {
     private val mutableState = MutableStateFlow(ConnectionState(selectionWarning = if (initialSelectionWarning) SELECTION_UNCERTAIN else null))
@@ -48,9 +49,11 @@ class BackendConnection(
     @Volatile private var lease: String? = null
     private var saved: ConversationTarget? = null
     @Volatile private var opening = false
+    private var refreshAfterOpen: ConversationOwner? = null
     private val selectionRequests = AtomicLong()
     private val transcriptPages = TranscriptPages(scope, mutableState, { api }, { lease }, { opening })
     private var restorePending = false
+    private var latestDiscovery: Discovery? = null
     private val feedback = FeedbackTracker(onFeedback)
     private var feedbackEndpoint: String? = null
     private val notificationDelivery = NotificationDelivery(
@@ -87,7 +90,9 @@ class BackendConnection(
         notificationStore.setConnected(backend.endpoint, null)
         api = backend
         saved = previous
+        refreshAfterOpen = null
         restorePending = previous?.sessionFile != null
+        latestDiscovery = null
         lease = null
         mutableState.update { current ->
             ConnectionState(
@@ -150,16 +155,26 @@ class BackendConnection(
             } catch (error: Exception) {
                 if (lease == currentLease && api === currentApi) {
                     mutableState.update {
+                        val rejected = error is BackendException && error.definitelyNotStarted()
+                        val awaiting = it.awaitingSelectionId == selectionId
                         it.copy(
                             error = error.message ?: "Cannot open the conversation.",
-                            selectionWarning = if (it.awaitingSelectionId == selectionId)
+                            awaitingSelectionId = if (awaiting && rejected) null else it.awaitingSelectionId,
+                            awaitingUserSelection = if (awaiting && rejected) false else it.awaitingUserSelection,
+                            selectionWarning = if (awaiting && !rejected)
                                 SELECTION_UNCERTAIN else it.selectionWarning,
-                            sessionStatus = if (it.awaitingSelectionId == selectionId) "Selection uncertain" else it.sessionStatus,
+                            sessionStatus = if (!awaiting) it.sessionStatus
+                                else if (rejected) "Selection not started" else "Selection uncertain",
                         )
                     }
+                    warningStore.sync(state)
                 }
             } finally {
                 opening = false
+                val refreshOwner = refreshAfterOpen.also { refreshAfterOpen = null }
+                if (refreshOwner != null && api === currentApi && lease == currentLease &&
+                    state.value.awaitingSelectionId == null && !state.value.conversationSynced) refresh(refreshOwner)
+                latestDiscovery?.let(::restoreFrom)
             }
         }
     }
@@ -168,6 +183,7 @@ class BackendConnection(
         connection?.cancel()
         lease = null
         api = null
+        refreshAfterOpen = null
         mutableState.update {
             it.withInterruptedSelection().copy(connected = false, conversationSynced = false, awaitingSelectionId = null, awaitingUserSelection = false, conversation = it.conversation?.copy(loadingOlder = false, olderRequestId = null))
         }
@@ -190,7 +206,13 @@ class BackendConnection(
 
     fun refresh(owner: ConversationOwner) {
         val backend = api ?: return
-        if (backend.endpoint != owner.endpoint || state.value.sessionId != owner.sessionId || !state.value.connected) return
+        val current = state.value
+        if (backend.endpoint != owner.endpoint || current.sessionId != owner.sessionId || !current.connected) return
+        if (opening) {
+            refreshAfterOpen = owner
+            return
+        }
+        if (current.awaitingSelectionId != null) return
         val old = connection
         old?.cancel()
         lease = null
@@ -267,16 +289,17 @@ class BackendConnection(
         return action(owner) { backend, controller -> backend.respondQuestion(controller, submission) }
     }
 
-    suspend fun loadSound(sessionId: String, theme: String, cue: String): SoundPayload {
+    suspend fun loadSound(theme: String, cue: String): SoundPayload {
         val backend = api
         val controller = lease
-        check(
-            backend != null && controller != null && state.value.connected &&
-                state.value.sessionId == sessionId,
-        ) {
-            "The conversation is not connected."
+        check(backend != null && controller != null && state.value.connected) {
+            "The backend is not connected."
         }
-        return withContext(Dispatchers.IO) { backend.sound(controller, theme, cue) }
+        val sound = withContext(Dispatchers.IO) { backend.sound(controller, theme, cue) }
+        check(api === backend && lease == controller && state.value.connected) {
+            "The backend connection changed while loading a sound."
+        }
+        return sound
     }
 
     private suspend fun <T> action(owner: ConversationOwner, request: (BackendApi, String) -> T): T {
@@ -319,6 +342,7 @@ class BackendConnection(
                 controller = withContext(Dispatchers.IO) { backend.claimController() }
                 lease = controller
                 restorePending = saved?.sessionFile != null
+                latestDiscovery = null
                 coroutineScope {
                     launch(Dispatchers.IO) {
                         while (isActive) {
@@ -346,25 +370,28 @@ class BackendConnection(
                                         connected = true,
                                         error = if (it.conversation == null || it.conversationSynced) null else it.error,
                                         feedback = feedback.settings(),
+                                        questionContextExpanded = settings.questionContextExpanded(),
                                         backendIdentity = identity,
                                     )
                                 }
+                                if (api === backend && lease == controller) onConnected(backend.endpoint)
                                 notificationDelivery.setConnected(backend.endpoint)
                                 notificationStore.setConnected(backend.endpoint, controller)
                             }
                             "session-discovery" -> {
                                 val discovery = withContext(Dispatchers.Default) { parseDiscovery(data) }
+                                latestDiscovery = discovery
                                 mutableState.update {
                                     it.copy(
                                         directories = discovery.directories,
-                                        error = discovery.errors.takeIf(List<String>::isNotEmpty)?.joinToString("\n"),
+                                        discoveryError = discovery.errors.takeIf(List<String>::isNotEmpty)?.joinToString("\n"),
                                     )
                                 }
                                 restoreFrom(discovery)
                             }
                             "conversation-state" -> {
                                 val parsed = withContext(Dispatchers.Default) { Json.parseToJsonElement(data).jsonObject }
-                                if (updateSession(parsed)) feedback.receive(parsed)
+                                if (updateSession(parsed, backend.endpoint)) feedback.receive(parsed)
                                 else feedback.receiveUnselected(parsed)
                             }
                             "conversation-event", "conversation-feedback" -> {
@@ -422,7 +449,7 @@ class BackendConnection(
     }
 
     private fun restoreFrom(discovery: Discovery) {
-        if (!restorePending) return
+        if (!restorePending || opening || !state.value.connected || lease == null) return
         if (state.value.sessionId != null) {
             restorePending = false
             return
@@ -471,7 +498,7 @@ class BackendConnection(
         notificationStore.refresh(history = true)
     }
 
-    private suspend fun updateSession(event: JsonObject): Boolean {
+    private suspend fun updateSession(event: JsonObject, endpoint: String): Boolean {
         require(event["type"]?.jsonPrimitive?.content == "conversation-state")
         val selectionId = (event["selectionId"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
         val value = event["session"] ?: throw IllegalArgumentException("Invalid conversation state.")
@@ -532,7 +559,7 @@ class BackendConnection(
                     continuity = marker.continuity + if (!it.conversationSynced || ownerChanged) 1 else 0,
                     owner = owner,
                 ),
-                error = if (!it.conversationSynced) null else it.error,
+                error = if (!it.conversationSynced && it.sessionStatus != "Selection not started") null else it.error,
                 conversation = ConversationState(
                     transcript,
                     idle,
@@ -550,8 +577,11 @@ class BackendConnection(
                     sessionName = sessionName,
                     sessionNames = sessionNames,
                     loadingOlder = previous?.loadingOlder == true && !revisionChanged,
-                    olderError = if (revisionChanged && (previous.historyPage != null || previous.loadingOlder))
-                        "Transcript history changed. Showing the latest messages." else previous?.olderError,
+                    olderError = if (revisionChanged) {
+                        if (previous.historyPage != null || previous.loadingOlder)
+                            "Transcript history changed. Showing the latest messages."
+                        else null
+                    } else previous?.olderError,
                     olderRequestId = previous?.olderRequestId?.takeUnless { revisionChanged },
                     historyPage = previous?.historyPage?.takeUnless { revisionChanged },
                 ),
@@ -561,7 +591,7 @@ class BackendConnection(
         if (!accepted || updated.sessionId != id || updated.conversation?.transcript?.sessionId != id) return false
         if (!cwd.isNullOrBlank()) {
             saved = ConversationTarget(cwd, path?.takeIf(String::isNotBlank), id)
-            onSelected(saved!!)
+            onSelected(endpoint, saved!!)
         }
         return true
     }

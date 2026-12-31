@@ -55,6 +55,7 @@ function requestAction(options: RequestInit) {
 afterEach(async () => {
   await cleanup?.();
   cleanup = undefined;
+  sessionStorage.removeItem("goldfinch.session-deletion-cleanup");
   delete window.__TAURI__;
   setRemoteMode(false);
   setRemoteController(undefined);
@@ -188,7 +189,9 @@ it("keeps the draft and releases the reservation if an unsaved session gains his
     const action = requestAction(options);
     if (action === "discard-unsaved")
       return new Response(
-        JSON.stringify({ error: { code: "changed", message: "History appeared" } }),
+        JSON.stringify({
+          error: { code: "deletion-operation-failed", message: "History appeared" },
+        }),
         {
           status: 422,
         },
@@ -225,6 +228,47 @@ it("keeps the draft and releases the reservation if an unsaved session gains his
     "dismiss",
   ]);
 });
+
+it.each(["connection loss", "unrecognized rejection"])(
+  "keeps an uncertain unsaved deletion after %s until it is reviewed",
+  async (failure) => {
+    const { container, fetch } = await setup(true);
+    fetch.mockImplementation(async (_url: string, options: RequestInit) => {
+      const action = requestAction(options);
+      if (action === "discard-unsaved") {
+        if (failure === "connection loss") throw new TypeError("Connection lost");
+        return new Response(JSON.stringify({ error: { code: "other", message: "Failed" } }), {
+          status: 422,
+        });
+      }
+      return new Response(
+        JSON.stringify(
+          action === "prepare"
+            ? { token: "prepared", unsaved: true }
+            : action === "status"
+              ? { status: "ready" }
+              : { ok: true },
+        ),
+      );
+    });
+    await command(container);
+    const form = document.querySelector('[role="dialog"] form');
+    if (!form) throw new Error("Missing confirmation form");
+    await act(async () =>
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    );
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "The deletion outcome may be uncertain",
+    );
+    expect(container.querySelector("textarea")).not.toBeNull();
+    expect(fetch.mock.calls.map(([, options]) => requestAction(options))).toEqual([
+      "prepare",
+      "status",
+      "discard-unsaved",
+      "status",
+    ]);
+  },
+);
 
 it("preserves the remote deletion restriction and rejects arguments", async () => {
   const { container, fetch } = await setup(false, true);

@@ -16,6 +16,7 @@ data class ConnectionState(
     val status: String = "Disconnected",
     val connected: Boolean = false,
     val error: String? = null,
+    val discoveryError: String? = null,
     val selectionWarning: String? = null,
     val endpoint: String? = null,
     val directories: List<SessionDirectory> = emptyList(),
@@ -27,6 +28,7 @@ data class ConnectionState(
     val conversationSynced: Boolean = false,
     val transcriptActivity: TranscriptActivityMarker = TranscriptActivityMarker(),
     val feedback: FeedbackSettings = FeedbackSettings(),
+    val questionContextExpanded: Boolean = true,
     val backendIdentity: BackendIdentity = BackendIdentity(),
 )
 
@@ -51,6 +53,16 @@ internal fun JsonObject.backendIdentity(): BackendIdentity {
     val arch = (runtime["arch"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
     val bunVersion = (runtime["bunVersion"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
     return BackendIdentity(appVersion, os, arch, bunVersion, listOf(os, arch, bunVersion).any(String?::isNullOrBlank))
+}
+
+internal fun JsonObject.questionContextExpanded(): Boolean {
+    val composer = this["composer"] ?: return true
+    require(composer is JsonObject) { "Invalid composer settings." }
+    val expanded = composer["questionContextExpanded"] ?: return true
+    require(expanded is JsonPrimitive && !expanded.isString && expanded.booleanOrNull != null) {
+        "Invalid question context preference."
+    }
+    return requireNotNull(expanded.booleanOrNull)
 }
 
 data class ConversationState(
@@ -119,6 +131,8 @@ internal class TranscriptPresentation {
     private var lastTranscript: Transcript? = null
     private var lastResult: Result<ProjectedTranscript>? = null
     private var continuity = 0L
+    private var pageEstablished = false
+    private var lastPage: HistoryPage? = null
 
     fun present(state: ConnectionState): PresentedTranscript {
         val nextOwner = state.endpoint to state.sessionId
@@ -129,6 +143,8 @@ internal class TranscriptPresentation {
             established = false
             lastTranscript = null
             lastResult = null
+            pageEstablished = false
+            lastPage = null
         }
         val conversation = state.conversation
         val transcript = conversation?.displayedTranscript
@@ -160,14 +176,21 @@ internal class TranscriptPresentation {
         ) {
             tracker.update(projected.settled + listOfNotNull(projected.live))
         } else emptyList()
+        val pageAnnouncement = if (ready && pageEstablished && continuity == state.transcriptActivity.continuity &&
+            lastPage !== conversation?.historyPage && conversation?.olderError == null
+        ) {
+            if (conversation?.historyPage == null) "Showing latest messages." else "Transcript page loaded."
+        } else null
         if (ready) {
             established = true
+            pageEstablished = true
+            lastPage = conversation?.historyPage
             firstEntry = first
             lastSettled = projected.settled
             lastLiveId = projected.live?.id
             continuity = state.transcriptActivity.continuity
         }
-        return PresentedTranscript(state, result, announcements)
+        return PresentedTranscript(state, result, listOfNotNull(pageAnnouncement) + announcements)
     }
 }
 

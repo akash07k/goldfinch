@@ -147,7 +147,7 @@ jobs:
         working-directory: tools/standalone
         run: bun --no-install test --timeout=30000 compile.test.ts
       - name: Run Linux release fixture tests
-        run: bun --no-install test --timeout=30000 tools/release/fixture-process.test.ts
+        run: bun --no-install test --timeout=30000 tools/release/fixture-process.test.ts tools/release/local-linux.test.ts
 
   windows:
     needs: [windows-project, windows-web, windows-backend, windows-tools, windows-android, windows-native]

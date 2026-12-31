@@ -63,6 +63,34 @@ class QuestionForm(val message: String, val fields: List<QuestionField>, val con
         field.key to QuestionDraft(answer)
     }
 
+    fun submittedDraft(submission: JsonObject): Map<String, QuestionDraft> {
+        require(submission["outcome"] == JsonPrimitive("answered")) { "The submission has no answers." }
+        val answers = submission["answers"] as? JsonObject
+            ?: throw IllegalArgumentException("Invalid submitted answers.")
+        require(answers.keys == fields.map { it.key }.toSet()) { "Invalid submitted answers." }
+        val draft = fields.associate { field ->
+            val entry = answers[field.key] as? JsonObject
+                ?: throw IllegalArgumentException("Invalid submitted answer.")
+            val answer = when (entry["kind"]?.string()) {
+                "skipped" -> QuestionAnswer.Skipped
+                "selected" -> QuestionAnswer.Selected(entry.getValue("value").string())
+                "custom" -> QuestionAnswer.Custom(entry.getValue("text").string())
+                "value" -> QuestionAnswer.Value(
+                    entry["value"] as? JsonPrimitive ?: throw IllegalArgumentException("Invalid submitted answer."),
+                )
+                "multi" -> QuestionAnswer.Multi(
+                    (entry["values"] as? JsonArray
+                        ?: throw IllegalArgumentException("Invalid submitted answer.")).map { it.string() },
+                    entry["custom"]?.string(),
+                )
+                else -> throw IllegalArgumentException("Invalid submitted answer.")
+            }
+            field.key to QuestionDraft(answer, entry["comment"]?.string())
+        }
+        require(response(draft) == submission) { "Invalid submitted answers." }
+        return draft
+    }
+
     fun response(draft: Map<String, QuestionDraft>): JsonObject {
         require(draft.keys == fields.map { it.key }.toSet()) { "Question draft is incomplete." }
         return buildJsonObject {

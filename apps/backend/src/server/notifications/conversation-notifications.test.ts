@@ -1,6 +1,75 @@
 import { expect, it } from "bun:test";
-import type { ConversationState, NotificationDraft } from "contracts";
-import { createConversationNotifications } from "./conversation-notifications";
+import {
+  validatePendingNotifications,
+  type ConversationState,
+  type NotificationDraft,
+} from "contracts";
+import {
+  createConversationNotifications,
+  pendingNotifications,
+} from "./conversation-notifications";
+
+it("includes foreground and background question forms in pending notifications", () => {
+  const question = {
+    method: "question-form" as const,
+    id: "question",
+    sessionId: "background",
+    toolCallId: "tool",
+    form: { message: "Choose an option", requestedSchema: { fieldOrder: [], properties: {} } },
+  };
+  const state: ConversationState = {
+    type: "conversation-state",
+    session: {
+      sessionId: "foreground",
+      cwd: "foreground-directory",
+      status: "ready",
+      idle: false,
+      inputs: [
+        { sessionId: "foreground", id: "input", method: "confirm", title: "Confirm", message: "?" },
+      ],
+      questions: [{ ...question, id: "foreground-question", sessionId: "foreground" }],
+      diagnostics: [],
+      entries: [],
+    },
+    background: [
+      {
+        sessionId: "background",
+        cwd: "background-directory",
+        sessionFile: "background-file",
+        status: "ready",
+        idle: false,
+        waiting: true,
+        inputs: [],
+        questions: [question],
+        diagnostics: [],
+      },
+    ],
+  };
+  expect(validatePendingNotifications(pendingNotifications(state))).toEqual([
+    {
+      id: "input",
+      sessionId: "foreground",
+      title: "Confirm",
+      method: "confirm",
+      cwd: "foreground-directory",
+    },
+    {
+      id: "foreground-question",
+      sessionId: "foreground",
+      title: "Choose an option",
+      method: "question",
+      cwd: "foreground-directory",
+    },
+    {
+      id: "question",
+      sessionId: "background",
+      title: "Choose an option",
+      method: "question",
+      cwd: "background-directory",
+      sessionFile: "background-file",
+    },
+  ]);
+});
 
 it("records backend inputs, outcomes, diagnostics, and notices once without client preferences", () => {
   const entries: NotificationDraft[] = [];

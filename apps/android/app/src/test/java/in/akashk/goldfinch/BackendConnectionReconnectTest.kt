@@ -204,6 +204,7 @@ data: {"type":"session-discovery","directories":[{"cwd":"/refreshed","sessions":
             withTimeout(10_000) { connection.state.first { it.sessionStatus == "Selection uncertain" } }
             val refreshed = withTimeout(10_000) { connection.state.first { it.directories.any { it.cwd == "/refreshed" } } }
             assertEquals(SELECTION_UNCERTAIN, refreshed.selectionWarning)
+            assertEquals("open failed", refreshed.error)
         } finally {
             connection.disconnect()
             withTimeout(10_000) { released.await() }
@@ -334,8 +335,8 @@ data: {"type":"conversation-state","session":null}
         }
         server.start()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val connection = BackendConnection(scope, OkHttpClient(), onSelected = {
-            if (it.sessionId == "two") selected.complete(it)
+        val connection = BackendConnection(scope, OkHttpClient(), onSelected = { _, target ->
+            if (target.sessionId == "two") selected.complete(target)
         })
         try {
             connection.connect(server.url("/").toString(), null)

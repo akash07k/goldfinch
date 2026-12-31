@@ -199,6 +199,7 @@ it("retains attachments on failure and removes only accepted items after a later
   await click("Send");
   expect(container?.textContent).toContain("one.txt");
   expect(container?.textContent).toContain("Cannot read attachment");
+  await click("I reviewed the conversation");
   let finish!: () => void;
   vi.mocked(sendConversation).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
   await click("Send");

@@ -73,6 +73,14 @@ class DraftEditor(
                 fail("The message may have been sent. Review the conversation before sending again.")
                 return true
             } catch (error: BackendException) {
+                if (error.definitelyNotStarted()) {
+                    if (save(
+                            draft.copy(uncertainSend = false),
+                            "The message was not sent, but its draft could not be saved. Review it before sending again.",
+                        )
+                    ) fail("The message was not sent: ${error.message}")
+                    return error.code == "controller-expired" || state.value.draft?.uncertainSend == true
+                }
                 fail("The message may have been sent. Review the conversation before sending again: ${error.message}")
                 return true
             } catch (error: IllegalArgumentException) {

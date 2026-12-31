@@ -459,7 +459,7 @@ it("settles an originating send during Quit after switching sessions", async () 
     await act(async () =>
       window.dispatchEvent(new CustomEvent("goldfinch:settle-quit", { detail: "settle" })),
     );
-    await vi.waitFor(() => expect(reply).toHaveBeenCalledWith("settle", null, []));
+    await vi.waitFor(() => expect(reply).toHaveBeenCalledWith("settle", expect.any(String), []));
     expect(stopConversation).toHaveBeenCalledWith("saved");
     expect(root!.store.load(saved.sessionFile)?.draft).toBe(saved.draft);
   } finally {
@@ -493,7 +493,7 @@ it("settles a pending preflight only after Quit is confirmed and keeps its rejec
   let reject!: (error: Error) => void;
   vi.mocked(sendConversation).mockReturnValue(new Promise<void>((_, fail) => (reject = fail)));
   vi.mocked(stopConversation).mockImplementation(async () => {
-    reject(new HttpError("Prompt stopped before it was sent.", 409, "prompt-rejected"));
+    reject(new HttpError("Prompt stopped", 409, "prompt-rejected"));
   });
   const reply = vi.fn().mockResolvedValue(undefined);
   const dispose = installQuitDraftBridge(reply);
@@ -510,7 +510,7 @@ it("settles a pending preflight only after Quit is confirmed and keeps its rejec
       window.dispatchEvent(new CustomEvent("goldfinch:settle-quit", { detail: "settle" })),
     );
     expect(stopConversation).toHaveBeenCalledWith("saved");
-    expect(reply).toHaveBeenCalledWith("settle", null, []);
+    expect(reply).toHaveBeenCalledWith("settle", expect.stringContaining("send needs review"), []);
     expect(editor.value).toBe(saved.draft);
     expect(root!.store.load(saved.sessionFile)?.draft).toBe(saved.draft);
   } finally {

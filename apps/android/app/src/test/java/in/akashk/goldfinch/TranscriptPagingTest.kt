@@ -19,10 +19,16 @@ import kotlinx.serialization.json.jsonObject
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import okhttp3.mockwebserver.Dispatcher
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.asResponseBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okio.Pipe
+import okio.buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -31,6 +37,35 @@ class TranscriptPagingTest {
     private fun entry(id: String) = TranscriptEntry(
         id, Json.parseToJsonElement("""{"type":"message","message":{"role":"user","content":"$id"}}""").jsonObject,
     )
+
+    @Test
+    fun `page changes announce completion without announcing the initial page or loading`() {
+        val live = Transcript("one", listOf(entry("b")), null, revision = "r", anchor = "b", before = "a", pageLimit = 1)
+        val conversation = ConversationState(live, true, canSend = true, steering = emptyList(),
+            followUp = emptyList(), recalls = emptyList())
+        val state = ConnectionState(endpoint = "endpoint", sessionId = "one", connected = true,
+            conversationSynced = true, conversation = conversation)
+        val older = HistoryPage(live.copy(entries = listOf(entry("a"))), "b", null, listOf("b", "a"), 1)
+        val presenter = TranscriptPresentation()
+        assertEquals(emptyList<String>(), presenter.present(state).announcements)
+        assertEquals(emptyList<String>(), presenter.present(state.copy(
+            conversation = conversation.copy(loadingOlder = true),
+        )).announcements)
+        assertEquals(listOf("Transcript page loaded."), presenter.present(state.copy(
+            conversation = conversation.copy(historyPage = older),
+        )).announcements)
+        val another = older.copy(transcript = live.copy(entries = listOf(entry("z"))))
+        assertEquals(listOf("Transcript page loaded."), presenter.present(state.copy(
+            conversation = conversation.copy(historyPage = another),
+        )).announcements)
+        assertEquals(listOf("Showing latest messages."), presenter.present(state).announcements)
+        assertEquals(emptyList<String>(), presenter.present(state).announcements)
+
+        presenter.present(state.copy(conversation = conversation.copy(historyPage = older)))
+        assertEquals(emptyList<String>(), presenter.present(state.copy(
+            conversation = conversation.copy(olderError = "Transcript history changed."),
+        )).announcements)
+    }
 
     @Test
     fun `older and newer pages stay separate from live updates and latest restores live transcript`() = runBlocking {
@@ -200,6 +235,58 @@ class TranscriptPagingTest {
     }
 
     @Test
+    fun `a new history revision clears a failed older page error on the live page`() = runBlocking {
+        val released = CompletableDeferred<Unit>()
+        val events = Pipe(8192)
+        val sink = events.sink.buffer()
+        fun snapshot(revision: String) = "event: conversation-state\ndata: " +
+            """{"type":"conversation-state","session":{"sessionId":"one","status":"ready","idle":true,"transcriptWindow":{"revision":"$revision","anchor":"d","before":"c","limit":1},"entries":[{"id":"d","entry":{"type":"message"}}]}}""" + "\n\n"
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/controller" -> json("""{"id":"lease"}""")
+                request.path == "/api/conversation/transcript-page" ->
+                    json("""{"error":{"message":"Old page failed"}}""", 409)
+                request.path == "/api/controller/release" -> {
+                    released.complete(Unit)
+                    json("""{"ok":true}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            if (chain.request().url.encodedPath == "/api/events") {
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                    .code(200).message("OK")
+                    .body(events.source.buffer().asResponseBody("text/event-stream".toMediaType()))
+                    .build()
+            } else chain.proceed(chain.request())
+        }.build()
+        val connection = BackendConnection(scope, client)
+        try {
+            val endpoint = server.url("/").toString().trimEnd('/')
+            connection.connect(endpoint, null)
+            sink.writeUtf8("event: foundation-state\ndata: " +
+                """{"type":"foundation-state","appVersion":"1","settings":{}}""" + "\n\n" + snapshot("r1")).flush()
+            withTimeout(10_000) { connection.state.first { it.conversation?.transcript?.revision == "r1" } }
+            connection.loadOlder(ConversationOwner(endpoint, "one"))
+            withTimeout(10_000) { connection.state.first { it.conversation?.olderError == "Old page failed" } }
+            sink.writeUtf8(snapshot("r2")).flush()
+            val changed = withTimeout(10_000) { connection.state.first { it.conversation?.transcript?.revision == "r2" } }
+            assertNull(changed.conversation!!.historyPage)
+            assertNull(changed.conversation.olderError)
+        } finally {
+            connection.disconnect()
+            sink.close()
+            withTimeout(10_000) { released.await() }
+            scope.cancel()
+            server.shutdown()
+        }
+    }
+
+    @Test
     fun `newer pages catch up after the live snapshot advances`() = runBlocking {
         val server = MockWebServer()
         server.start()
@@ -239,6 +326,59 @@ class TranscriptPagingTest {
             pages.newer(owner)
             withTimeout(10_000) { state.first { it.conversation?.historyPage == null && !it.conversation!!.loadingOlder } }
             assertEquals(listOf("f"), state.value.conversation!!.displayedTranscript.entries.map { it.id })
+        } finally {
+            scope.cancel()
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `returning to a partial forward page does not repeat the preceding page`(): Unit = runBlocking {
+        val server = MockWebServer()
+        server.start()
+        val endpoint = server.url("/").toString().trimEnd('/')
+        val live = Transcript("one", listOf(entry("c"), entry("d")), null, revision = "r", anchor = "d",
+            hasOlder = true, before = "b", pageLimit = 2)
+        val state = MutableStateFlow(ConnectionState(
+            endpoint = endpoint, sessionId = "one", connected = true, conversationSynced = true,
+            conversation = ConversationState(live, true, canSend = true, steering = emptyList(),
+                followUp = emptyList(), recalls = emptyList()),
+        ))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val backend = BackendApi(endpoint, OkHttpClient())
+        val pages = TranscriptPages(scope, state, { backend }, { "lease" }, { false })
+        val owner = ConversationOwner(endpoint, "one")
+        fun page(anchor: String, before: String?, end: String?, vararg ids: String): MockResponse =
+            json("""{"anchor":"$anchor"${before?.let { ""","before":"$it"""" } ?: ""}${end?.let { ""","end":"$it"""" } ?: ""},"entries":[${ids.joinToString { """{"id":"$it","entry":{"type":"message"}}""" }}]}""")
+        suspend fun awaitPage(vararg ids: String) = withTimeout(10_000) {
+            state.first { it.conversation?.historyPage?.transcript?.entries?.map { entry -> entry.id } == ids.toList() }
+        }
+        try {
+            server.enqueue(page("d", null, null, "a", "b"))
+            pages.older(owner)
+            awaitPage("a", "b")
+            server.enqueue(page("d", "b", null, "c", "d"))
+            pages.newer(owner)
+            awaitPage("c", "d")
+            state.update { it.copy(conversation = it.conversation!!.copy(
+                transcript = live.copy(anchor = "e", entries = listOf(entry("d"), entry("e"))),
+            )) }
+            server.enqueue(page("e", "d", "e", "e"))
+            pages.newer(owner)
+            awaitPage("e")
+            server.enqueue(page("e", "b", null, "c", "d"))
+            pages.older(owner)
+            awaitPage("c", "d")
+            server.enqueue(page("e", "b", null, "c", "d"))
+            pages.newer(owner)
+            withTimeout(10_000) {
+                state.first { it.conversation?.olderError == "Transcript history changed. Return to the latest messages." }
+            }
+            assertEquals(listOf("c", "d"), state.value.conversation!!.displayedTranscript.entries.map { it.id })
+            server.enqueue(page("e", "c", null, "d", "e"))
+            pages.newer(owner)
+            awaitPage("e")
+            assertEquals("d", state.value.conversation!!.historyPage!!.before)
         } finally {
             scope.cancel()
             server.shutdown()

@@ -9,8 +9,8 @@ import {
 
 export function pendingNotifications(state: ConversationState) {
   return [...(state.session ? [state.session] : []), ...(state.background ?? [])].flatMap(
-    (session) =>
-      session.inputs.map(({ id, sessionId, title, method }) => ({
+    (session) => [
+      ...session.inputs.map(({ id, sessionId, title, method }) => ({
         id,
         sessionId,
         title,
@@ -18,6 +18,15 @@ export function pendingNotifications(state: ConversationState) {
         cwd: session.cwd,
         ...(session.sessionFile && { sessionFile: session.sessionFile }),
       })),
+      ...(session.questions ?? []).map(({ id, sessionId, form }) => ({
+        id,
+        sessionId,
+        title: form.message,
+        method: "question" as const,
+        cwd: session.cwd,
+        ...(session.sessionFile && { sessionFile: session.sessionFile }),
+      })),
+    ],
   );
 }
 

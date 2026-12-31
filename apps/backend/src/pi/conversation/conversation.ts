@@ -164,10 +164,10 @@ export function createConversation(
     editorActions.cancelShutdown();
   }
 
-  function snapshot(sessionId?: string) {
-    if (sessionId === undefined)
+  function snapshot(sessionId?: string | null) {
+    if (sessionId == null)
       return conversationSnapshot(
-        current,
+        sessionId === null ? undefined : current,
         retained,
         recalls,
         editorActions,

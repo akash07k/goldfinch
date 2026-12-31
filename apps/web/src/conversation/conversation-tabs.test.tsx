@@ -3,9 +3,12 @@ import { act } from "react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { SessionDiscovery } from "contracts";
 import { createDraftRoot, type DraftTestRoot } from "../test-support/draft-root";
+import { openNewWorkspaceSession } from "../test-support/new-session";
 import { ConversationView } from "./conversation-view";
 import { ConversationTabs } from "./conversation-tabs";
 import { announceForeground } from "../feedback/foreground-announcement";
+import { toastForeground } from "../feedback/foreground-toast";
+import { setRemoteController, setRemoteMode } from "../platform/http";
 import { useGlobalShortcuts } from "../sessions/session-shortcuts";
 import { createRoot } from "react-dom/client";
 import {
@@ -76,6 +79,7 @@ afterEach(async () => {
   container?.remove();
   root = undefined;
   container = undefined;
+  setRemoteMode(false);
   vi.resetAllMocks();
 });
 
@@ -144,6 +148,54 @@ it("closes a working final tab without stopping its session or losing its draft"
   expect(stopConversation).not.toHaveBeenCalled();
   expect(root.store.load(selection.sessionFile)?.draft).toBe("draft");
   expect(announceForeground).toHaveBeenCalledWith("Closed Session 1 tab.");
+});
+
+it("keeps an empty view and preserves the workspace path after a failed switch", async () => {
+  setRemoteMode(true);
+  setRemoteController("controller");
+  vi.mocked(loadConversationSelection).mockResolvedValue(selection);
+  vi.mocked(loadSessionVisits).mockResolvedValue([]);
+  vi.mocked(openConversation).mockRejectedValue(new Error("Cannot open workspace"));
+  container = document.body.appendChild(document.createElement("div"));
+  root = createDraftRoot(container, [selection]);
+  const onEmptyChange = vi.fn();
+  await act(async () =>
+    root?.render(
+      <ConversationView
+        session={session}
+        connected
+        discovery={discovery}
+        onEmptyChange={onEmptyChange}
+      />,
+    ),
+  );
+  const tab = container.querySelector<HTMLElement>('[role="tab"]')!;
+  await act(async () =>
+    tab.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })),
+  );
+  await openNewWorkspaceSession(container);
+  const input = document.querySelector<HTMLInputElement>("#backend-working-directory")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+      input,
+      "/incorrect/path",
+    );
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const start = [...document.querySelectorAll("button")].find(
+    (item) => item.textContent === "Start",
+  )!;
+  await act(async () => start.click());
+  expect(openConversation).toHaveBeenCalledWith({ cwd: "/incorrect/path" });
+  expect(toastForeground).toHaveBeenCalledWith("Cannot open workspace", "error");
+  expect(onEmptyChange).toHaveBeenLastCalledWith(true);
+  expect(container.querySelector('[role="tab"]')).toBeNull();
+  expect(container.querySelector("#conversation-draft")).toBeNull();
+
+  await openNewWorkspaceSession(container);
+  expect(document.querySelector<HTMLInputElement>("#backend-working-directory")?.value).toBe(
+    "/incorrect/path",
+  );
 });
 
 it("keeps the active tab and does not announce closure if switching fails", async () => {

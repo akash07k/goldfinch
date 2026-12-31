@@ -243,3 +243,130 @@ it("keeps a focused streamed code control when content grows beyond the segment 
     container.remove();
   }
 });
+
+it.each(["streaming", "finished"] as const)(
+  "copies a complete long nested code block after it grows: %s",
+  async (state) => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    const prefix = "> ```js\n> same\n> ```\n>\n> ```js\n> same\n> ";
+    const body = "x".repeat(12050);
+    try {
+      await act(async () => root.render(<TranscriptMarkdown text={prefix} streaming />));
+      const buttons = container.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="code-block-copy-button"]',
+      );
+      expect(buttons).toHaveLength(2);
+      const original = buttons[1]!;
+      original.focus();
+      await act(async () =>
+        root.render(<TranscriptMarkdown text={`${prefix}${body}\n> end\n> \`\`\``} streaming />),
+      );
+      expect(document.activeElement).toBe(original);
+      if (state === "finished") {
+        await act(async () =>
+          root.render(
+            <TranscriptMarkdown text={`${prefix}${body}\n> end\n> \`\`\``} streaming={false} />,
+          ),
+        );
+      }
+      const current = container.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="code-block-copy-button"]',
+      )[1];
+      if (!current) throw new Error("Missing second code copy button");
+      await act(async () => current.click());
+      expect(writeText).toHaveBeenCalledOnce();
+      expect(writeText.mock.calls[0]?.[0] === `same\n${body}\nend\n`).toBe(true);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+it("copies long streamed blocks using the renderer's normalized line endings", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const prefix = "```text\r\n";
+  const body = "x".repeat(12050);
+  try {
+    await act(async () => root.render(<TranscriptMarkdown text={prefix} streaming />));
+    await act(async () =>
+      root.render(<TranscriptMarkdown text={`${prefix}${body}\r\nend\r\n\`\`\``} streaming />),
+    );
+    const copy = container.querySelector<HTMLButtonElement>('[data-slot="code-block-copy-button"]');
+    if (!copy) throw new Error("Missing code copy button");
+    await act(async () => copy.click());
+    expect(writeText).toHaveBeenCalledOnce();
+    const copied: unknown = writeText.mock.calls[0]?.[0];
+    if (typeof copied !== "string") throw new Error("Missing copied code");
+    expect(copied.slice(-5)).toBe("\nend\n");
+    expect(copied === `${body}\nend\n`).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("copies the currently available text of an unfinished long code block", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const prefix = "```js\n";
+  const body = "x".repeat(12050);
+  try {
+    await act(async () => root.render(<TranscriptMarkdown text={prefix} streaming />));
+    await act(async () => root.render(<TranscriptMarkdown text={`${prefix}${body}`} streaming />));
+    const copy = container.querySelector<HTMLButtonElement>('[data-slot="code-block-copy-button"]');
+    if (!copy) throw new Error("Missing code copy button");
+    await act(async () => copy.click());
+    expect(writeText).toHaveBeenCalledOnce();
+    expect(writeText.mock.calls[0]?.[0] === `${body}\n`).toBe(true);
+    await act(async () =>
+      root.render(<TranscriptMarkdown text={`${prefix}${body}tail`} streaming />),
+    );
+    await act(async () => copy.click());
+    expect(writeText.mock.calls[1]?.[0] === `${body}tail\n`).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("copies each streamed block from its own message after both grow", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const content = (body: string) => (
+    <>
+      <TranscriptMarkdown text={`\`\`\`\n${body}`} streaming messageLabel="first" />
+      <TranscriptMarkdown text={`\`\`\`\nother ${body}`} streaming messageLabel="second" />
+    </>
+  );
+  const body = "x".repeat(12050);
+  try {
+    await act(async () => root.render(content("start")));
+    await act(async () => root.render(content(body)));
+    const buttons = container.querySelectorAll<HTMLButtonElement>(
+      '[data-slot="code-block-copy-button"]',
+    );
+    expect(buttons).toHaveLength(2);
+    await act(async () => buttons[0]!.click());
+    await act(async () => buttons[1]!.click());
+    expect(writeText.mock.calls[0]?.[0] === `${body}\n`).toBe(true);
+    expect(writeText.mock.calls[1]?.[0] === `other ${body}\n`).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});

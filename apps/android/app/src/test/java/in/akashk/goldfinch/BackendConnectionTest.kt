@@ -521,8 +521,21 @@ class BackendConnectionTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/controller" -> json("""{"id":"lease"}""")
-                request.path!!.startsWith("/api/events?") ->
-                    stream("""{"type":"session-discovery","directories":[],"errors":[]}""", keepOpen = true)
+                request.path!!.startsWith("/api/events?") -> stream(
+                    """{"type":"session-discovery","directories":[],"errors":[]}""",
+                    keepOpen = true,
+                    extraEvents = ":" + " ".repeat(8_192) + """
+
+event: session-discovery
+data: {"type":"session-discovery","directories":[],"errors":[{"message":"Discovery failed."}]}
+
+""" + ":" + " ".repeat(8_192) + """
+
+event: session-discovery
+data: {"type":"session-discovery","directories":[{"cwd":"/refreshed","sessions":[]}],"errors":[]}
+
+""",
+                )
                 request.path == "/api/conversation/open" -> {
                     opens.incrementAndGet()
                     json("""{"sessionId":"one"}""", 202)
@@ -544,6 +557,15 @@ class BackendConnectionTest {
             }
             assertEquals(null, state.sessionId)
             assertEquals(0, opens.get())
+            val discoveryFailed = withTimeout(10_000) {
+                connection.state.first { it.discoveryError == "Discovery failed." }
+            }
+            assertEquals("The previous session is unavailable.", discoveryFailed.error)
+            val refreshed = withTimeout(10_000) {
+                connection.state.first { it.directories.any { directory -> directory.cwd == "/refreshed" } }
+            }
+            assertEquals(null, refreshed.discoveryError)
+            assertEquals("The previous session is unavailable.", refreshed.error)
         } finally {
             connection.disconnect()
             withTimeout(10_000) { released.await() }
@@ -583,7 +605,7 @@ class BackendConnectionTest {
         }
         server.start()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val connection = BackendConnection(scope, OkHttpClient(), onSelected = selected::complete)
+        val connection = BackendConnection(scope, OkHttpClient(), onSelected = { _, target -> selected.complete(target) })
         try {
             connection.connect(server.url("/").toString(), ConversationTarget("/project", sessionId = "one"))
             assertEquals("one", withTimeout(10_000) { events.await() }.requestUrl!!.queryParameter("session"))

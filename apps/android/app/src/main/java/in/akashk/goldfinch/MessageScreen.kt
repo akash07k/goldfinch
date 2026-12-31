@@ -47,6 +47,7 @@ fun MessageScreen(
     error: String? = null,
     initialSegmentId: String? = null,
     transcriptAnnouncement: FeedbackDisplay = FeedbackDisplay(),
+    countdownAnnouncement: FeedbackDisplay = FeedbackDisplay(),
     onBack: () -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
@@ -78,12 +79,14 @@ fun MessageScreen(
         TextButton(onClick = onBack) { Text("Back to conversation") }
         FeedbackLive(feedbackDisplay)
         FeedbackLive(transcriptAnnouncement)
+        FeedbackLive(countdownAnnouncement)
         Text(completion, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         RequestSummary(requestState)
         error?.let {
             Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
         }
-        message.errors.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
+        detailErrors(message, message.segments.getOrNull(activeSegment))
+            .forEach { Text(it, color = MaterialTheme.colorScheme.error) }
         Text(
             if (message.role == MessageRole.User) "You" else "Assistant",
             style = MaterialTheme.typography.headlineSmall,

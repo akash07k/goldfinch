@@ -44,6 +44,7 @@ export function useNewSession({
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState("");
   const version = useRef(0);
+  const attemptedCwd = useRef<string>(undefined);
   const pendingPicker = useRef(false);
   const start = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
@@ -91,7 +92,7 @@ export function useNewSession({
     if (!canSwitch) return;
     setError("");
     setChoice({
-      cwd: isChat ? "" : (selection?.cwd ?? ""),
+      cwd: attemptedCwd.current ?? (isChat ? "" : (selection?.cwd ?? "")),
       version: version.current,
       origin: selection ? sessionPathKey(selection.sessionFile) : undefined,
       sessionId,
@@ -156,8 +157,11 @@ export function useNewSession({
       return;
     }
     const cwd = choice.cwd;
+    attemptedCwd.current = cwd;
     setChoice(null);
-    void switchSession({ cwd });
+    void switchSession({ cwd }).then((succeeded) => {
+      if (succeeded && attemptedCwd.current === cwd) attemptedCwd.current = undefined;
+    });
   }
 
   const dialog = (

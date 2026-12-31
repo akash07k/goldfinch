@@ -72,6 +72,7 @@ async function setup(snapshot: SessionDiscovery = discovery) {
       await act(async () => root.unmount());
       container.remove();
       delete window.__TAURI__;
+      sessionStorage.removeItem("goldfinch.session-deletion-cleanup");
       vi.unstubAllGlobals();
       vi.clearAllMocks();
     },
@@ -129,7 +130,6 @@ it("defaults to recycling, blocks duplicate submissions and reports the native r
     expect(document.activeElement).toBe(dialog().querySelector("[data-slot=dialog-title]"));
     const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
     await act(async () => recycle?.dispatchEvent(enter));
-    // Preventing the default is what stops the browser's implicit form submission.
     expect(enter.defaultPrevented).toBe(true);
     await submit();
     await submit();
@@ -181,7 +181,7 @@ it("cancels without deleting and requires fresh confirmation after a native erro
     await submit();
     expect(dialog().textContent).toContain("Restart before deleting this session.");
     expect(unavailable(button(dialog(), "Delete session"))).toBe(true);
-    expect(document.activeElement).toBe(button(dialog(), "Cancel"));
+    expect(document.activeElement).toBe(button(dialog(), "Close"));
   } finally {
     await cleanup();
   }
@@ -331,7 +331,7 @@ it("keeps a pending deletion error visible when discovery disconnects", async ()
     await act(async () => reject("Deletion failed while disconnected."));
     expect(dialog().textContent).toContain("Deletion failed while disconnected.");
     expect(unavailable(button(dialog(), "Delete session"))).toBe(true);
-    expect(unavailable(button(dialog(), "Cancel"))).toBe(false);
+    expect(unavailable(button(dialog(), "Close"))).toBe(false);
   } finally {
     await cleanup();
   }

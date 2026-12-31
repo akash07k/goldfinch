@@ -2,9 +2,14 @@ import { afterEach, expect, it } from "bun:test";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
-import { defaultSettings, validateSelectionResponse, validateSessionVisits } from "contracts";
+import {
+  defaultSettings,
+  validateSelectionResponse,
+  validateSessionDiscovery,
+  validateSessionVisits,
+} from "contracts";
 import { cleanupFixtures, fixture } from "../../../pi/test-fixture";
-import { waitFor } from "../../../test-support/wait";
+import { waitFor, within } from "../../../test-support/wait";
 import { createFoundationHandler } from "../../foundation";
 
 afterEach(cleanupFixtures);
@@ -107,6 +112,7 @@ it("keeps the selection and reports a failed visit-history write", async () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ cwd, sessionFile }),
     });
+
     expect(response.status).toBe(422);
     expect(await response.text()).toContain("The session is open");
     const selection = validateSelectionResponse(
@@ -115,6 +121,50 @@ it("keeps the selection and reports a failed visit-history write", async () => {
     expect(selection?.sessionFile).toBe(sessionFile);
     expect(errors.some((error) => error.message.includes("Invalid session visits"))).toBe(true);
   } finally {
+    await app.close();
+  }
+});
+
+it("reports invalid visits without hiding sessions in other roots", async () => {
+  const { root, cwd } = await fixture(false);
+  const session = SessionManager.create(cwd);
+  session.appendMessage({ role: "user", content: "history", timestamp: Date.now() });
+  const file = join(root, "session-visits.toml");
+  await writeFile(file, "invalid = [");
+  const errors: Error[] = [];
+  const app = handler(root, errors);
+  const reader = (
+    await app.app.request("http://127.0.0.1:1234/api/events?discovery=1")
+  ).body!.getReader();
+  try {
+    const snapshot = await within(
+      (async () => {
+        let buffer = "";
+        const decoder = new TextDecoder();
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) throw new Error("Discovery stream ended unexpectedly");
+          buffer += decoder.decode(value, { stream: true });
+          const match = /event: session-discovery\ndata: ([^\n]+)/.exec(buffer);
+          if (match) return validateSessionDiscovery(JSON.parse(match[1]!));
+        }
+      })(),
+      "discovery with invalid visits",
+    );
+    if (snapshot.type !== "session-discovery") throw new Error("Missing session discovery");
+    expect(
+      snapshot.directories.flatMap((group) => group.sessions.map((entry) => entry.path)),
+    ).toContain(session.getSessionFile()!);
+    expect(snapshot.errors).toContainEqual(
+      expect.objectContaining({
+        path: file,
+        message: expect.stringContaining("recent session visits"),
+      }),
+    );
+    expect(errors.some((error) => error.message.includes("Invalid session visits"))).toBe(true);
+    expect(await Bun.file(file).text()).toBe("invalid = [");
+  } finally {
+    await reader.cancel();
     await app.close();
   }
 });

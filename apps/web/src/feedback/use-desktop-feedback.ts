@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type RefObject } from "react";
 import { connectFeedback } from "./feedback-connection";
+import { isRemoteMode } from "../platform/http";
 import { useDeferredErrorToast } from "./use-deferred-error-toast";
 import type { ProgressMuteSnapshot } from "./use-feedback-mute";
 
@@ -41,6 +42,7 @@ export function useDesktopFeedback(
             },
             () => selectedSessionId.current,
             progressState,
+            () => !isRemoteMode(),
           );
       })
       .catch((failure: unknown) => {

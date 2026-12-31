@@ -4,7 +4,11 @@ import {
   type SessionStartEvent,
 } from "@earendil-works/pi-coding-agent";
 import { branchSession } from "./branch-session";
-import { assertRetainedHistory, hasConversationMessages } from "../../sessions/manager";
+import {
+  assertRetainedHistory,
+  configuredSessionDirectory,
+  hasConversationMessages,
+} from "../../sessions/manager";
 import { trackRuntimeOperation, type ConversationRuntime } from "../lifecycle/conversation-runtime";
 import { settleConversation } from "../lifecycle/conversation-settle";
 import { sessionBusy, sessionQueued } from "../lifecycle/quit-session";
@@ -136,49 +140,62 @@ export function conversationBranch(
           if (!initialSelection)
             throw new Error("The source model is unavailable. Choose a model first.");
           const previousSessionFile = record.manager.getSessionFile();
-          const branch =
-            request.kind === "fresh"
-              ? {
-                  manager: SessionManager.create(
-                    chats?.isChat(record.manager.getCwd())
-                      ? await chats.create()
-                      : record.manager.getCwd(),
-                    record.manager.getCustomSessionDir(),
-                  ),
-                  selectedText: undefined,
-                }
-              : branchSession(record.manager, targetId!, request.kind === "fork" ? "before" : "at");
-          if (locked) {
-            record.navigating = false;
-            locked = false;
-            publish();
+          let branch: ReturnType<typeof branchSession>;
+          if (request.kind === "fresh") {
+            const chatWorkspaces = chats?.isChat(record.manager.getCwd()) ? chats : undefined;
+            const cwd = chatWorkspaces ? await chatWorkspaces.create() : record.manager.getCwd();
+            const sessionDir = chatWorkspaces
+              ? configuredSessionDirectory(cwd)
+              : record.manager.getCustomSessionDir();
+            branch = { manager: SessionManager.create(cwd, sessionDir), selectedText: undefined };
+          } else {
+            branch = branchSession(
+              record.manager,
+              targetId!,
+              request.kind === "fork" ? "before" : "at",
+            );
           }
-          const started = await open(
-            branch.manager,
-            {
-              type: "session_start",
-              reason: request.kind === "fresh" ? "new" : "fork",
-              previousSessionFile,
-            },
-            {
-              background: true,
-              initialSelection,
-              prepareDestination: async () => {
-                if (request.kind === "fresh" && request.name)
-                  branch.manager.appendSessionInfo(request.name);
-                await prepareDestination(branch.manager, branch.selectedText);
+          try {
+            if (locked) {
+              record.navigating = false;
+              locked = false;
+              publish();
+            }
+            const started = await open(
+              branch.manager,
+              {
+                type: "session_start",
+                reason: request.kind === "fresh" ? "new" : "fork",
+                previousSessionFile,
               },
-            },
-          );
-          if (!started) return { status: "cancelled" as const };
-          valid();
-          return {
-            status: "created" as const,
-            sessionId: branch.manager.getSessionId(),
-            sessionFile: branch.manager.getSessionFile()!,
-            cwd: branch.manager.getCwd(),
-            ...(branch.selectedText !== undefined ? { selectedText: branch.selectedText } : {}),
-          };
+              {
+                background: true,
+                initialSelection,
+                prepareDestination: async () => {
+                  if (request.kind === "fresh" && request.name)
+                    branch.manager.appendSessionInfo(request.name);
+                  await prepareDestination(branch.manager, branch.selectedText);
+                },
+              },
+            );
+            if (!started) throw new Error("Session startup was canceled.");
+            valid();
+            return {
+              status: "created" as const,
+              sessionId: branch.manager.getSessionId(),
+              sessionFile: branch.manager.getSessionFile()!,
+              cwd: branch.manager.getCwd(),
+              ...(branch.selectedText !== undefined ? { selectedText: branch.selectedText } : {}),
+            };
+          } catch (error) {
+            const detail = error instanceof Error ? error.message : String(error);
+            const path = branch.manager.getSessionFile();
+            const draft = request.kind === "fork" ? " Fork text may not have been restored." : "";
+            throw new Error(
+              `${detail} A destination may already exist${path ? ` at ${path}` : ""}; it may not be ready to use.${draft}`,
+              { cause: error },
+            );
+          }
         } finally {
           if (locked) {
             record.navigating = false;

@@ -372,12 +372,17 @@ class TranscriptMessagesTest {
     fun `response failures do not change original Markdown`() {
         val transcript = Transcript(
             "one",
-            listOf(entry("response", """{"role":"assistant","content":[{"type":"text","text":"**Partial**"}],"stopReason":"error","errorMessage":"Network error"}""")),
+            listOf(
+                entry("response", """{"role":"assistant","content":[{"type":"text","text":"**Partial**"}],"stopReason":"error","errorMessage":"Network error"}"""),
+                entry("success", """{"role":"assistant","content":[{"type":"text","text":"Done"}]}"""),
+            ),
             null,
         )
         val message = conversationMessages(transcript).single()
-        assertEquals("**Partial**", message.markdown)
+        assertEquals("**Partial**\n\nDone", message.markdown)
         assertEquals(listOf("Response attempt failed: Network error"), message.errors)
+        assertEquals(listOf("Response attempt failed: Network error"), detailErrors(message, message.segments[0]))
+        assertTrue(detailErrors(message, message.segments[1]).isEmpty())
     }
 
     @Test

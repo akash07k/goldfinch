@@ -29,6 +29,7 @@ fun QuestionFields(
     form: QuestionForm,
     draft: Map<String, QuestionDraft>,
     enabled: Boolean,
+    contextExpanded: Boolean,
     onChange: (String, QuestionDraft) -> Unit,
 ) {
     for (field in form.fields) {
@@ -56,7 +57,7 @@ fun QuestionFields(
                 style = MaterialTheme.typography.titleMedium,
             )
             field.description?.let { Text(it) }
-            field.context?.let { Text(it) }
+            field.context?.let { QuestionContext(it, "context for ${field.title}", contextExpanded) }
             if (field.type == "string" && field.options == null) {
                 OutlinedTextField(
                     value = (answer as? QuestionAnswer.Value)?.value?.takeIf { it.isString }?.content.orEmpty(),

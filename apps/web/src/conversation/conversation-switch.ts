@@ -42,6 +42,7 @@ type SwitchContext = {
   ) => Promise<string | undefined>;
   select: (saved: ConversationSelection | null, replacedFile?: string) => void;
   setUnsent: (value: null) => void;
+  keepEmpty: () => boolean;
   invalidate: () => void;
   switched: (saved: ConversationSelection, target: OpenConversation, openInNewTab: boolean) => void;
 };
@@ -108,6 +109,7 @@ export async function switchConversation(
     prepareReplacement,
     select,
     setUnsent,
+    keepEmpty,
     invalidate,
     switched,
   } = context;
@@ -165,7 +167,9 @@ export async function switchConversation(
   } catch (failure) {
     if (!mounted.current) return false;
     let message = failure instanceof Error ? failure.message : "Cannot switch the conversation.";
-    if (attempted) {
+    if (attempted && keepEmpty()) {
+      setUsable(true);
+    } else if (attempted) {
       try {
         const saved = await loadConversationSelection();
         if (!saved) throw new Error("The selected conversation is unavailable.");

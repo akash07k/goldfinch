@@ -611,7 +611,7 @@ export function conversationRoutes(
     }
     void pending.then(
       () => {
-        if (!accepted) finish("Prompt stopped before it was sent.");
+        if (!accepted) finish("Stopped prompt may be in the conversation. Check before retrying.");
       },
       (error: unknown) => {
         const failure = error instanceof Error ? error : new Error(String(error));

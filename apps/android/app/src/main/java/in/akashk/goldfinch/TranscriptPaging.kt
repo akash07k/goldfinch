@@ -9,12 +9,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+data class ForwardPageBoundary(val firstEntryId: String, val before: String?)
+
 data class HistoryPage(
     val transcript: Transcript,
     val anchor: String,
     val before: String?,
     val ends: List<String>,
     val limit: Int,
+    val forwardBoundary: ForwardPageBoundary? = null,
 )
 
 internal class TranscriptPages(
@@ -88,12 +91,23 @@ internal class TranscriptPages(
                             val nextEnds = if (forward) listOf(requireNotNull(result.end) {
                                 "The transcript page is missing its cursor."
                             }) else ends
+                            val boundary = if (forward)
+                                ForwardPageBoundary(result.entries.first().id, result.before)
+                            else page?.forwardBoundary
+                            val restore = boundary?.takeIf { newer && !forward && ends.size == 1 }
+                            val start = restore?.let { boundary ->
+                                result.entries.indexOfFirst { it.id == boundary.firstEntryId }.also {
+                                    require(it >= 0) { "Transcript history changed. Return to the latest messages." }
+                                }
+                            } ?: 0
+                            val before = if (restore != null) restore.before else result.before
                             HistoryPage(
                                 transcript = latest.transcript.copy(
-                                    entries = result.entries, streaming = null, tools = emptyMap(),
-                                    anchor = result.anchor, before = result.before, hasOlder = result.before != null,
+                                    entries = result.entries.drop(start), streaming = null, tools = emptyMap(),
+                                    anchor = result.anchor, before = before, hasOlder = before != null,
                                 ),
-                                anchor = result.anchor, before = result.before, ends = nextEnds, limit = limit,
+                                anchor = result.anchor, before = before, ends = nextEnds, limit = limit,
+                                forwardBoundary = boundary,
                             )
                         }
                         value.copy(conversation = latest.copy(

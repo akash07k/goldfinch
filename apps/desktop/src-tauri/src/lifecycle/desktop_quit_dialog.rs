@@ -183,7 +183,7 @@ fn confirm(app: &AppHandle, title: &str, message: &str) -> io::Result<bool> {
 pub fn confirm_unresponsive_quit(app: &AppHandle) -> io::Result<bool> {
     confirm_force_quit(
         app,
-        "The backend did not answer the Quit check. Force quitting may lose unsaved data and active work. It may also interrupt extension cleanup, other backend work and pending credential writes.\n\nForce quit Goldfinch? Choose Cancel to keep it open.",
+        "The backend did not answer the Quit check. Force quitting may lose unsaved data and active work. It may also interrupt extension cleanup, other backend work and pending credential writes.",
     )
 }
 
@@ -195,7 +195,7 @@ pub fn confirm_unresponsive_quit(app: &AppHandle) -> io::Result<bool> {
 pub fn confirm_unresponsive_settlement(app: &AppHandle) -> io::Result<bool> {
     confirm_force_quit(
         app,
-        "The pending send or draft check did not finish. Force quitting may lose unsaved data and active work. It may also interrupt extension cleanup, other backend work and pending credential writes.\n\nForce quit Goldfinch? Choose Cancel to keep it open.",
+        "The pending send or draft check did not finish. Force quitting may lose unsaved data and active work. It may also interrupt extension cleanup, other backend work and pending credential writes.",
     )
 }
 
@@ -207,17 +207,31 @@ pub fn confirm_unresponsive_settlement(app: &AppHandle) -> io::Result<bool> {
 pub fn confirm_stalled_shutdown_force(app: &AppHandle) -> io::Result<bool> {
     confirm_force_quit(
         app,
-        "The backend has not exited. Force quitting may lose unsaved data and active work, and may interrupt extension cleanup, other backend work and pending credential writes. This is not a clean shutdown.\n\nForce quit Goldfinch? Choose Cancel to keep it open.",
+        "The backend has not exited. Force quitting may lose unsaved data and active work, and may interrupt extension cleanup, other backend work and pending credential writes. This is not a clean shutdown.",
     )
 }
 
 fn confirm_force_quit(app: &AppHandle, message: &str) -> io::Result<bool> {
-    confirm(app, "Force quit Goldfinch?", message)
+    confirm(app, "Force quit Goldfinch?", &force_quit_message(message))
+}
+
+fn force_quit_message(message: &str) -> String {
+    format!(
+        "{message}\n\nIf an update installation is pending, Force Quit cancels it. You can try installing the update again.\n\nForce quit Goldfinch? Choose Cancel to keep it open."
+    )
 }
 
 #[cfg(test)]
 mod attachment_quit_tests {
     use super::*;
+
+    #[test]
+    fn force_quit_warns_that_pending_update_installation_is_canceled() {
+        let message = force_quit_message("The backend did not answer.");
+        assert!(message.contains("The backend did not answer."));
+        assert!(message.contains("If an update installation is pending, Force Quit cancels it."));
+        assert!(message.contains("Choose Cancel to keep it open."));
+    }
 
     #[test]
     fn warns_about_pending_and_late_questions() {

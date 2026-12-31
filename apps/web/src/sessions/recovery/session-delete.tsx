@@ -12,10 +12,13 @@ import {
 import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { DeletionDraftSaveFailure, pauseDeletionDraft } from "./deletion-draft";
 import { SessionDeletionRecovery } from "./session-deletion-recovery";
+import { RemoteSessionDeleteDialog } from "./remote-session-delete-dialog";
 import { useSessionDeletionRecovery } from "./session-deletion-recovery-store";
 import {
+  canDismissDeletion,
   clearRecovery,
   dismissReservation,
+  isDefiniteUnsavedRejection,
   releaseDecision,
   type Attempt,
   type Phase,
@@ -74,6 +77,7 @@ function SessionDeleteDialog({
   const [canRetryCleanup, setCanRetryCleanup] = useState(false);
   const [canCheckCleanup, setCanCheckCleanup] = useState(false);
   const remote = isRemoteMode();
+  const clearRecoveryRecord = recovery.clear;
   const current = useRef<Attempt>(undefined);
   const title = useRef<HTMLHeadingElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
@@ -115,7 +119,11 @@ function SessionDeleteDialog({
       attempt.draft?.release();
       void (async () => {
         try {
-          if (!attempt.executing) await dismissReservation(attempt);
+          if (!attempt.executing) {
+            const token = attempt.token;
+            await dismissReservation(attempt);
+            clearRecovery(attempt, clearRecoveryRecord, token);
+          }
         } catch (failure) {
           toastForeground(
             `Cannot confirm session deletion was dismissed: ${detail(failure)}`,
@@ -131,7 +139,7 @@ function SessionDeleteDialog({
         }
       })();
     };
-  }, [target, remote]);
+  }, [target, remote, clearRecoveryRecord]);
 
   useLayoutEffect(() => {
     if (target && !remote && error && phase === "error") cancel.current?.focus();
@@ -185,7 +193,9 @@ function SessionDeleteDialog({
     setPhase("canceling");
     try {
       if (attempt.token) {
+        const token = attempt.token;
         await dismissReservation(attempt);
+        clearRecovery(attempt, recovery.clear, token);
         toastForeground(
           "Deletion dismissed. The session may have stopped; reopen it after shutdown finishes.",
           "info",
@@ -240,9 +250,26 @@ function SessionDeleteDialog({
       const prepared = await prepareSessionDeletion(identity);
       attempt.token = prepared.token;
       attempt.unsaved = prepared.unsaved;
+      try {
+        recovery.save(attempt.target, prepared.token, prepared.unsaved);
+        attempt.recoverySaved = true;
+      } catch (failure) {
+        if (!attempt.cancelled) throw failure;
+        try {
+          await dismissReservation(attempt);
+        } catch (dismissFailure) {
+          toastForeground(
+            `Cannot confirm reservation dismissal: ${detail(dismissFailure)}`,
+            "error",
+          );
+        }
+        toastForeground(`Cannot save deletion recovery: ${detail(failure)}`, "error");
+        return;
+      }
       if (attempt.cancelled) {
         try {
           await dismissReservation(attempt);
+          clearRecovery(attempt, recovery.clear, prepared.token);
         } catch (failure) {
           toastForeground(
             `Cannot confirm session deletion was dismissed: ${detail(failure)}`,
@@ -263,8 +290,7 @@ function SessionDeleteDialog({
         await new Promise<void>((resolve) => window.setTimeout(resolve, 250));
         if (attempt.cancelled) return;
       }
-      recovery.save(attempt.target, prepared.token, prepared.unsaved);
-      attempt.recoverySaved = true;
+      recovery.markExecuting(prepared.token);
       attempt.executing = true;
       setPhase("deleting");
       let outcome: "recycled" | "permanently-deleted" | "discarded" | "canceled-or-aborted";
@@ -321,9 +347,10 @@ function SessionDeleteDialog({
           if (status.status === "cleanup-failed") {
             attempt.deleted = true;
             setCanRetryCleanup(true);
-          } else if (status.status === "ready") {
+          } else if (status.status === "ready" && isDefiniteUnsavedRejection(attempt, failure)) {
             attempt.executing = false;
           } else if (
+            status.status === "ready" ||
             status.status === "cleaning" ||
             status.status === "executing" ||
             attempt.deleted
@@ -417,33 +444,10 @@ function SessionDeleteDialog({
   }
 
   if (remote) {
-    return (
-      <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
-        <DialogContent initialFocus={cancel} finalFocus={finalFocus} showCloseButton={false}>
-          <DialogHeader>
-            <DialogTitle>Remote session deletion unavailable</DialogTitle>
-            <DialogDescription>
-              Goldfinch cannot delete this session on the backend. No file was deleted. Stop the
-              backend before managing its session files manually.
-            </DialogDescription>
-          </DialogHeader>
-          <p>Backend session file: {target?.sessionFile}</p>
-          <DialogFooter>
-            <Button ref={cancel} type="button" onClick={onClose}>
-              Close
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    );
+    return <RemoteSessionDeleteDialog target={target} onClose={onClose} finalFocus={finalFocus} />;
   }
 
-  const canCancel =
-    phase === "acquiring" ||
-    phase === "confirm" ||
-    phase === "checking" ||
-    phase === "shutdown" ||
-    phase === "error";
+  const canCancel = canDismissDeletion(phase);
   return (
     <Dialog
       open={target !== null}

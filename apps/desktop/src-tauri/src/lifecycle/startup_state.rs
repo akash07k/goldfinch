@@ -173,8 +173,10 @@ impl StartupState {
         ) {
             return Err(io::Error::other("No backend attempt can be stopped"));
         }
-        let preserve_action =
-            matches!(self.lifecycle, Lifecycle::ShutdownTimedOut) && self.action_after_shutdown;
+        let preserve_action = matches!(
+            self.lifecycle,
+            Lifecycle::ShutdownTimedOut | Lifecycle::ShutdownFailedWhileActive
+        ) && self.action_after_shutdown;
         self.start_stopping();
         self.action_after_shutdown = preserve_action;
         Ok(preserve_action)
@@ -247,7 +249,6 @@ impl StartupState {
         ) {
             return false;
         }
-        self.action_after_shutdown = false;
         self.lifecycle = Lifecycle::ShutdownFailedWhileActive;
         self.message = Some(message);
         true

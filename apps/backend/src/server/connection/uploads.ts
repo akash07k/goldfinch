@@ -34,7 +34,7 @@ export function createUploads(dataRoot: string) {
 
   async function initialize() {
     try {
-      await mkdir(root, { recursive: true });
+      await mkdir(root, { recursive: true, mode: 0o700 });
       for (const entry of await readdir(root, { withFileTypes: true })) {
         if (!entry.isDirectory() || !uploadIdPattern.test(entry.name)) continue;
         const directory = join(root, entry.name);
@@ -54,9 +54,9 @@ export function createUploads(dataRoot: string) {
       const directory = join(root, id);
       const partial = join(directory, ".partial");
       const destination = join(directory, storedName(name));
-      await mkdir(directory);
+      await mkdir(directory, { mode: 0o700 });
       try {
-        const file = await open(partial, "wx");
+        const file = await open(partial, "wx", 0o600);
         try {
           if (body) {
             const reader = body.getReader();

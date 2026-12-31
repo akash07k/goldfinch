@@ -1,9 +1,10 @@
-import { afterEach, expect, it } from "bun:test";
+import { afterEach, expect, it, spyOn } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
 import { defaultSettings, validateSessionBranchResult } from "contracts";
 import { loadSelection, saveSelection } from "../../../pi/legacy-selection-test-fixture";
+import * as piSession from "../../../pi/sessions/session";
 import { cleanupFixtures, fixture } from "../../../pi/test-fixture";
 import { waitFor } from "../../../test-support/wait";
 import { createFoundationHandler } from "../../foundation";
@@ -83,6 +84,23 @@ it("returns fork text without saving it on the backend or changing the source", 
     expect((await loadSelection(root))?.draft).toBe("Source draft");
     expect(errors).toHaveLength(1);
     expect(errors[0]?.message).toContain("History changed");
+    let destinationFile: string | undefined;
+    const start = spyOn(piSession, "startPiSession").mockImplementation(async (options) => {
+      destinationFile = options.sessionManager.getSessionFile();
+      return undefined;
+    });
+    try {
+      const canceled = await post("branch", request);
+      expect(canceled.status).toBe(409);
+      const failure = (await canceled.json()) as { error: { message: string } };
+      if (!destinationFile) throw new Error("Missing destination path");
+      expect(failure.error.message).toContain("startup was canceled");
+      expect(failure.error.message).toContain(destinationFile);
+      expect(failure.error.message).toContain("Fork text may not have been restored");
+      expect(app.conversation.snapshot().session?.sessionId).toBe(source.getSessionId());
+    } finally {
+      start.mockRestore();
+    }
   } finally {
     await app.close();
   }

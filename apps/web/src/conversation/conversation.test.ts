@@ -221,17 +221,20 @@ it("reports server errors and rejects malformed success responses", async () => 
 it("retains the response code and status for a confirmed prompt rejection", async () => {
   vi.stubGlobal(
     "fetch",
-    vi
-      .fn()
-      .mockResolvedValue(
-        Response.json(
-          { error: { code: "prompt-rejected", message: "Prompt stopped before it was sent." } },
-          { status: 409 },
-        ),
+    vi.fn().mockResolvedValue(
+      Response.json(
+        {
+          error: {
+            code: "prompt-rejected",
+            message: "Stopped prompt may be in the conversation. Check before retrying.",
+          },
+        },
+        { status: 409 },
       ),
+    ),
   );
   await expect(sendConversation({ sessionId: "session", text: "hello" })).rejects.toMatchObject({
-    message: "Prompt stopped before it was sent.",
+    message: "Stopped prompt may be in the conversation. Check before retrying.",
     status: 409,
     code: "prompt-rejected",
   } satisfies Partial<HttpError>);

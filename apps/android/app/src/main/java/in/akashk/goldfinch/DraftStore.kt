@@ -17,9 +17,39 @@ data class StoredDraft(
     val appliedRecalls: Set<String> = emptySet(),
 )
 
+data class RecoveryDraft(val owner: ConversationOwner, val draft: StoredDraft)
+data class DraftRecoveryList(val drafts: List<RecoveryDraft>, val invalidCount: Int)
+
 class DraftStore(private val preferences: SharedPreferences) {
     fun read(endpoint: String, sessionId: String): StoredDraft {
         val saved = preferences.getString(key(endpoint, sessionId), null) ?: return StoredDraft()
+        return parseDraft(saved)
+    }
+
+    fun recoveryList(): DraftRecoveryList {
+        val drafts = mutableListOf<RecoveryDraft>()
+        var invalidCount = 0
+        preferences.all.forEach { (key, saved) ->
+            try {
+                val parts = Json.parseToJsonElement(key) as? JsonArray
+                    ?: throw IllegalArgumentException("Invalid draft owner.")
+                require(parts.size == 2) { "Invalid draft owner." }
+                val values = parts.map {
+                    (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.contentOrNull
+                        ?.takeIf(String::isNotBlank) ?: throw IllegalArgumentException("Invalid draft owner.")
+                }
+                val draft = parseDraft(saved as? String ?: throw IllegalArgumentException("Invalid saved draft."))
+                if (draft.text.isNotBlank()) {
+                    drafts.add(RecoveryDraft(ConversationOwner(values[0], values[1]), draft))
+                }
+            } catch (_: IllegalArgumentException) {
+                invalidCount++
+            }
+        }
+        return DraftRecoveryList(drafts.sortedWith(compareBy({ it.owner.endpoint }, { it.owner.sessionId })), invalidCount)
+    }
+
+    private fun parseDraft(saved: String): StoredDraft {
         val value = Json.parseToJsonElement(saved) as? JsonObject
             ?: throw IllegalArgumentException("Invalid saved draft.")
         val text = value.string("text")

@@ -30,9 +30,9 @@ frontend. Its network listener is not authenticated by Goldfinch.
 
 ### Frontend
 
-The React interface running in the desktop WebView or a browser. A frontend
-owns its local backend/session selection, draft storage, and presentation
-state.
+The React interface running in the desktop WebView or a browser, or the native
+Android app. A frontend owns its local backend/session selection, draft storage,
+and presentation state.
 
 ### Pi runtime
 

@@ -26,6 +26,8 @@ const STAGES: &[&str] = &[
     "submitting pending input",
     "waiting for released draft",
     "completing quit",
+    "reviewing uncertain send",
+    "quitting after review",
     "starting controlled fixture",
     "waiting for controlled fixture",
 ];
@@ -138,11 +140,54 @@ const pending = setInterval(() => {
                 Some(IDCANCEL),
                 deadline,
             );
+            finish_quit_after_review(&handle, &window, &wait_hash, deadline);
         });
         return;
     }
 
     run_preflight_cases();
+}
+
+fn finish_quit_after_review(
+    handle: &AppHandle,
+    window: &tauri::WebviewWindow,
+    wait_hash: &impl Fn(&str),
+    deadline: Instant,
+) {
+    report_stage("reviewing uncertain send");
+    dialog::choose("The previous send needs review", IDOK, None, deadline);
+    window
+        .eval(
+            r#"
+let acknowledged = false;
+const review = setInterval(() => {
+  const editor = document.querySelector("textarea");
+  const button = [...document.querySelectorAll("button")]
+    .find(item => item.textContent === "I reviewed the conversation");
+  if (acknowledged && !button) {
+    clearInterval(review);
+    location.hash = "reviewed";
+    return;
+  }
+  if (!editor || editor.readOnly || !button || button.disabled) return;
+  const drafts = Object.keys(localStorage).filter(key => key.startsWith("goldfinch:draft:"));
+  if (editor.value !== "pending draft" ||
+      !drafts.some(key => JSON.parse(localStorage.getItem(key)).draft === "pending draft")) {
+    clearInterval(review);
+    location.hash = "draft-lost";
+    return;
+  }
+  acknowledged = true;
+  button.click();
+}, 25);
+"#,
+        )
+        .expect("install uncertain-send review script");
+    wait_hash("reviewed");
+    report_stage("quitting after review");
+    bootstrap::request_quit(handle.clone(), handle.state())
+        .expect("retry Quit after reviewing the uncertain send");
+    confirm_drafts(deadline);
 }
 
 fn confirm_drafts(deadline: Instant) {
@@ -167,16 +212,43 @@ window.__TAURI__ = {{
       : originalInvoke(command, ...args),
   }},
 }};
+let menuExpanded = false;
+let sessionOpened = false;
+let newOpened = false;
 let opened = false;
 let browsed = false;
 let started = false;
 let entered = false;
 const enabled = item => item && !item.disabled && item.getAttribute("aria-disabled") !== "true";
 const ready = setInterval(() => {{
-  const newSession = [...document.querySelectorAll("button")].find(b => b.textContent === "New session");
-  if (!opened && enabled(newSession)) {{
+  const disclosure = document.getElementById("main-menu-disclosure");
+  const conversationReady = document.getElementById("conversation-title") &&
+    !document.getElementById("session-connection-recovery");
+  if (!menuExpanded && conversationReady && enabled(disclosure)) {{
+    if (disclosure.getAttribute("aria-expanded") !== "true") disclosure.click();
+    menuExpanded = true;
+  }}
+  if (sessionOpened && !opened && !document.querySelector('[role="menu"]')) {{
+    sessionOpened = false;
+    newOpened = false;
+  }}
+  const session = [...document.querySelectorAll('[role="menubar"] button')]
+    .find(b => b.textContent === "Session" && !b.closest("[hidden]"));
+  if (menuExpanded && !sessionOpened && enabled(session)) {{
+    sessionOpened = true;
+    session.click();
+  }}
+  const newMenu = [...document.querySelectorAll('[role^="menuitem"]')]
+    .find(item => item.textContent === "New (N)");
+  if (sessionOpened && !newOpened && enabled(newMenu)) {{
+    newOpened = true;
+    newMenu.click();
+  }}
+  const workspace = [...document.querySelectorAll('[role^="menuitem"]')]
+    .find(item => item.textContent === "Workspace session (W)");
+  if (newOpened && !opened && enabled(workspace)) {{
     opened = true;
-    newSession.click();
+    workspace.click();
   }}
   const dialog = document.querySelector('[role="dialog"]');
   const browse = [...(dialog?.querySelectorAll("button") ?? [])].find(b => b.textContent === "Browse...");
@@ -190,14 +262,16 @@ const ready = setInterval(() => {{
     start.click();
   }}
   const editor = document.querySelector("textarea");
-  if (editor && !editor.readOnly && !entered) {{
+  if (started && editor && !editor.readOnly && !entered) {{
     entered = true;
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(editor, "pending draft");
     editor.dispatchEvent(new Event("input", {{ bubbles: true }}));
   }}
   const button = [...document.querySelectorAll("button")].find(b => b.textContent === "Send");
   if (!editor || editor.readOnly || editor.value !== "pending draft" || !enabled(button)) {{
-    location.hash = "waiting-" + encodeURIComponent(document.body.textContent.slice(0, 1000));
+    location.hash = "waiting-" + [
+      menuExpanded, sessionOpened, newOpened, opened, browsed, started, entered,
+    ].join("-") + "-" + encodeURIComponent(document.body.textContent.slice(0, 1000));
     return;
   }}
   clearInterval(ready);

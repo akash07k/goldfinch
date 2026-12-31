@@ -1,4 +1,5 @@
 use super::*;
+use std::path::PathBuf;
 
 fn runtime(owner: &str) -> DesktopRuntime {
     DesktopRuntime::new(owner.into(), Arc::new(Mutex::new(None)))
@@ -23,6 +24,33 @@ fn runtime_info_resolves_bundled_versions_without_starting_backend() {
         .runtime_info(|| Err("unexpected second resolution".into()))
         .unwrap();
     assert_eq!(cached.unwrap().unwrap().pi_version, "1.12.0");
+}
+
+#[test]
+fn native_logging_registration_does_not_hold_startup_resources() {
+    let runtime = runtime("logging-registration-test");
+    runtime.resources.lock().unwrap().run = Some(LogRun {
+        id: "run".into(),
+        directory: PathBuf::from("logs"),
+        prune_warning: None,
+    });
+    assert!(
+        runtime
+            .register_native_logging(|_| Err(io::Error::other("registration failed")))
+            .is_err()
+    );
+    assert!(runtime.resources.lock().unwrap().debug.is_none());
+    runtime
+        .register_native_logging(|directory| {
+            assert_eq!(directory, Path::new("logs"));
+            assert!(runtime.resources.try_lock().is_ok());
+            Ok(Arc::new(AtomicBool::new(false)))
+        })
+        .unwrap();
+    assert!(runtime.resources.lock().unwrap().debug.is_some());
+    runtime
+        .register_native_logging(|_| Err(io::Error::other("unexpected second registration")))
+        .unwrap();
 }
 
 #[test]
@@ -101,48 +129,84 @@ fn retry_after_shutdown_timeout_preserves_pending_update() {
 }
 
 #[test]
-fn failed_canceled_and_forced_shutdowns_do_not_preserve_pending_update() {
-    for outcome in ["failed", "cancel", "force"] {
-        let (_fixture, update) = crate::updates::tests::prepared_update_fixture();
-        let runtime = runtime("update-retry-test");
-        let (sender, _receiver) = mpsc::channel();
-        *runtime.shutdown.lock().unwrap() = Some(sender);
-        {
-            let mut state = runtime.state.lock().unwrap();
-            state.begin().unwrap();
-            state.ready("http://127.0.0.1:1234".into()).unwrap();
-        }
+fn retry_after_shutdown_failure_preserves_pending_update() {
+    let (_fixture, update) = crate::updates::tests::prepared_update_fixture();
+    let runtime = runtime("update-failure-retry-test");
+    let (sender, receiver) = mpsc::channel();
+    *runtime.shutdown.lock().unwrap() = Some(sender);
+    {
+        let mut state = runtime.state.lock().unwrap();
+        state.begin().unwrap();
+        state.ready("http://127.0.0.1:1234".into()).unwrap();
+    }
 
-        runtime.request_update_shutdown(update).unwrap();
-        {
-            let mut state = runtime.state.lock().unwrap();
-            assert!(state.shutdown_timed_out(Duration::ZERO));
-            if outcome == "failed" {
-                assert!(state.shutdown_failed("Shutdown failed.".into()));
-            }
-        }
+    runtime.request_update_shutdown(update).unwrap();
+    assert!(matches!(receiver.try_recv(), Ok(RuntimeCommand::Shutdown)));
+    for _ in 0..2 {
+        assert!(
+            runtime
+                .state
+                .lock()
+                .unwrap()
+                .shutdown_failed("Shutdown failed.".into())
+        );
         runtime.request_shutdown().unwrap();
-        if outcome != "failed" {
-            assert!(
-                runtime
-                    .state
-                    .lock()
-                    .unwrap()
-                    .shutdown_timed_out(Duration::ZERO)
-            );
+        assert!(matches!(receiver.try_recv(), Ok(RuntimeCommand::Shutdown)));
+        assert!(matches!(
+            *runtime.pending_action.lock().unwrap(),
+            Some(AfterShutdown::Update(_))
+        ));
+    }
+    let mut state = runtime.state.lock().unwrap();
+    state.finish_shutdown();
+    assert!(state.take_action_after_shutdown());
+}
+
+#[test]
+fn canceled_and_forced_shutdowns_do_not_preserve_pending_update() {
+    for outcome in ["cancel", "force"] {
+        for (failure, retry) in [(false, false), (true, false), (false, true), (true, true)] {
+            let (_fixture, update) = crate::updates::tests::prepared_update_fixture();
+            let runtime = runtime("update-retry-test");
+            let (sender, _receiver) = mpsc::channel();
+            *runtime.shutdown.lock().unwrap() = Some(sender);
+            {
+                let mut state = runtime.state.lock().unwrap();
+                state.begin().unwrap();
+                state.ready("http://127.0.0.1:1234".into()).unwrap();
+            }
+
+            runtime.request_update_shutdown(update).unwrap();
+            {
+                let mut state = runtime.state.lock().unwrap();
+                assert!(state.shutdown_timed_out(Duration::ZERO));
+                if failure {
+                    assert!(state.shutdown_failed("Shutdown failed.".into()));
+                }
+            }
+            if retry {
+                runtime.request_shutdown().unwrap();
+                assert!(
+                    runtime
+                        .state
+                        .lock()
+                        .unwrap()
+                        .shutdown_timed_out(Duration::ZERO)
+                );
+            }
             if outcome == "cancel" {
                 runtime.cancel_shutdown().unwrap();
             } else {
                 runtime.force_failed_shutdown().unwrap();
             }
+            assert!(
+                runtime.pending_action.lock().unwrap().is_none(),
+                "{outcome}"
+            );
+            let mut state = runtime.state.lock().unwrap();
+            state.finish_shutdown();
+            assert!(!state.take_action_after_shutdown(), "{outcome}");
         }
-        assert!(
-            runtime.pending_action.lock().unwrap().is_none(),
-            "{outcome}"
-        );
-        let mut state = runtime.state.lock().unwrap();
-        state.finish_shutdown();
-        assert!(!state.take_action_after_shutdown(), "{outcome}");
     }
 }
 

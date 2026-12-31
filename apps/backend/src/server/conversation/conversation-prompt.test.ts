@@ -494,7 +494,7 @@ it("acknowledges a prompt only after preflight and rejects invalid or busy reque
   }
 });
 
-it("rejects a prompt stopped before preflight acceptance", async () => {
+it("reports an uncertain outcome when a prompt is stopped during preflight", async () => {
   const { root, cwd, agentDir } = await fixture();
   new ProjectTrustStore(agentDir).set(cwd, true);
   await writeFile(
@@ -516,7 +516,12 @@ it("rejects a prompt stopped before preflight acceptance", async () => {
     expect((await post("stop", { sessionId: session.sessionId })).status).toBe(200);
     const response = await pending;
     expect(response.status).toBe(409);
-    expect(await response.text()).toContain("stopped");
+    expect(await response.json()).toEqual({
+      error: {
+        code: "prompt-rejected",
+        message: "Stopped prompt may be in the conversation. Check before retrying.",
+      },
+    });
     expect(errors).toEqual([]);
   } finally {
     await handler.close();

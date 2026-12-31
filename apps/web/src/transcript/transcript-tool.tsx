@@ -74,7 +74,7 @@ export function Tool({
     part.outcome,
     part.callId,
   );
-  if (question) return <QuestionHistory {...question} />;
+  if (question) return <QuestionHistory {...question} activityId={part.id} />;
   const label =
     part.outcome === "running"
       ? "Running"

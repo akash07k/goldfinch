@@ -21,6 +21,67 @@ import org.junit.Test
 
 class FeedbackTest {
     @Test
+    fun `selected progress clears on switch and input expiry without clearing errors`() {
+        val request = PendingRequest("input", "input", Json.parseToJsonElement("{}").jsonObject)
+        val conversation = ConversationState(
+            Transcript("one", emptyList(), null),
+            idle = false,
+            activity = "waiting",
+            canSend = false,
+            steering = emptyList(),
+            followUp = emptyList(),
+            recalls = emptyList(),
+            requests = listOf(request),
+        )
+        val state = ConnectionState(
+            connected = true,
+            endpoint = "backend",
+            sessionId = "one",
+            sessionStatus = "ready",
+            conversationSynced = true,
+            conversation = conversation,
+        )
+        val feedback = FeedbackDisplay(
+            sequence = 1,
+            message = "Waiting for input.",
+            error = "Cannot play sound.",
+            progress = FeedbackProgress(ConversationOwner("backend", "one"), "waiting"),
+        )
+        assertEquals(feedback, feedback.currentFor(state))
+        val switched = feedback.currentFor(state.copy(sessionId = "two"))
+        assertEquals("", switched.message)
+        assertEquals("Cannot play sound.", switched.error)
+        assertEquals(switched, switched.currentFor(state))
+        assertEquals("", feedback.currentFor(state.copy(conversation = conversation.copy(requests = emptyList()))).message)
+        assertEquals("", feedback.currentFor(state.copy(conversation = conversation.copy(activity = "streaming"))).message)
+        assertEquals("", feedback.currentFor(state.copy(endpoint = "other")).message)
+
+        val actionable = FeedbackDisplay(2, "Input requested in another conversation.", "Cannot play sound.")
+        assertEquals(actionable, actionable.currentFor(state.copy(sessionId = "two")))
+        assertEquals(actionable, actionable.withProgress(3, "Old progress.", "two", "waiting", state))
+        val updated = actionable.withProgress(3, "Waiting for input.", "one", "waiting", state)
+        assertEquals("Waiting for input.", updated.message)
+        assertEquals("Cannot play sound.", updated.error)
+        assertEquals(actionable.errorSequence, updated.errorSequence)
+    }
+
+    @Test
+    fun `streaming progress is not current while waiting or idle`() {
+        val conversation = ConversationState(
+            Transcript("one", emptyList(), null), false, "streaming",
+            canSend = false, steering = emptyList(), followUp = emptyList(), recalls = emptyList(),
+        )
+        val state = ConnectionState(
+            connected = true, endpoint = "backend", sessionId = "one", sessionStatus = "ready",
+            conversationSynced = true, conversation = conversation,
+        )
+        val feedback = FeedbackDisplay(1, "Working.", progress = FeedbackProgress(ConversationOwner("backend", "one"), "streaming"))
+        assertEquals(feedback, feedback.currentFor(state))
+        assertEquals("", feedback.currentFor(state.copy(conversation = conversation.copy(activity = "waiting"))).message)
+        assertEquals("", feedback.currentFor(state.copy(conversation = conversation.copy(idle = true))).message)
+    }
+
+    @Test
     fun `notification delivery queues by backend and reports terminal outcomes`() = runBlocking {
         val sent = mutableListOf<String>()
         val scope = CoroutineScope(Dispatchers.Unconfined)

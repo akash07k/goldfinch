@@ -35,15 +35,24 @@ fn reports_invalid_settings_and_preserves_the_file() {
 
 #[test]
 fn timed_out_shutdown_keeps_the_child_until_retry_cancel_or_force() {
-    for action in ["retry", "cancel", "force", "late", "update-retry"] {
+    for action in [
+        "retry",
+        "cancel",
+        "force",
+        "late",
+        "update-retry",
+        "update-retry-failed-exit",
+    ] {
+        let failed_exit = action == "update-retry-failed-exit";
         let (root, _owner, mut launch) = fixture();
         let backend = root.join("fixture.ts");
         let release = root.join("release");
         fs::write(
             &backend,
             format!(
-                "while (!(await Bun.file({:?}).exists())) await Bun.sleep(10);",
-                release.to_str().unwrap()
+                "while (!(await Bun.file({:?}).exists())) await Bun.sleep(10); process.exitCode = {};",
+                release.to_str().unwrap(),
+                u8::from(failed_exit)
             ),
         )
         .unwrap();
@@ -53,7 +62,7 @@ fn timed_out_shutdown_keeps_the_child_until_retry_cancel_or_force() {
         {
             let mut state = state.lock().unwrap();
             state.begin().unwrap();
-            if action == "update-retry" {
+            if action.starts_with("update-retry") {
                 state.ready("http://127.0.0.1:1234".into()).unwrap();
                 state.stopping_for_update().unwrap();
             } else {
@@ -86,7 +95,10 @@ fn timed_out_shutdown_keeps_the_child_until_retry_cancel_or_force() {
         if action == "cancel" {
             state.lock().unwrap().cancel_shutdown().unwrap();
         } else if action != "late" {
-            state.lock().unwrap().stopping().unwrap();
+            let mut current = state.lock().unwrap();
+            assert!(!failed_exit || current.shutdown_failed("Shutdown failed.".into()));
+            current.stopping().unwrap();
+            drop(current);
             shutdown
                 .send(if action == "force" {
                     RuntimeCommand::ForceQuit
@@ -95,7 +107,6 @@ fn timed_out_shutdown_keeps_the_child_until_retry_cancel_or_force() {
                 })
                 .unwrap();
         }
-
         if action == "force" {
             let deadline = Instant::now() + POSITIVE_WAIT;
             while !worker.is_finished() && Instant::now() < deadline {
@@ -112,7 +123,7 @@ fn timed_out_shutdown_keeps_the_child_until_retry_cancel_or_force() {
         }
         worker.join().unwrap().unwrap();
         let snapshot = state.lock().unwrap().snapshot();
-        if action == "cancel" {
+        if matches!(action, "cancel" | "update-retry-failed-exit") {
             assert_eq!(snapshot.phase, StartupPhase::Error);
             assert!(snapshot.retry_allowed);
         } else {

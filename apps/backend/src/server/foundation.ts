@@ -1,4 +1,4 @@
-import { isAbsolute } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { stat } from "node:fs/promises";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import {
@@ -127,7 +127,24 @@ export function createFoundationHandler(
   const chats = createChatWorkspaces(dataRoot);
   const discovery = createSessionDiscovery(
     () => getState().settings,
-    async () => conversation.retainedCwds(),
+    async () => {
+      const cwds = conversation.retainedCwds();
+      try {
+        return { cwds: [...cwds, ...(await visits.load()).map((visit) => visit.cwd)], errors: [] };
+      } catch (error) {
+        reportError(error instanceof Error ? error : new Error(String(error)), "session-visits");
+        return {
+          cwds,
+          errors: [
+            {
+              path: join(dataRoot, "session-visits.toml"),
+              kind: "storage-root" as const,
+              message: "Cannot read recent session visits. Some sessions may be missing.",
+            },
+          ],
+        };
+      }
+    },
     () => conversation.retainedConflicts(),
     (error) => reportError(error, "session-discovery"),
     (data) => {

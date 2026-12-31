@@ -146,6 +146,7 @@ class BackendApiTest {
         )
         val error = assertThrows(BackendException::class.java) { api.heartbeat("lease") }
         assertEquals(409, error.status)
+        assertEquals("expired", error.code)
         assertEquals("Connection expired.", error.message)
     }
 

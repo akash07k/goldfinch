@@ -223,6 +223,7 @@ export function ConversationView({
         prepareReplacement,
         select,
         setUnsent,
+        keepEmpty: keepEmptyOnReconnect,
         invalidate: () => newSession.invalidate(),
         switched: (saved, openedTarget, inNewTab) =>
           tabState.switched(saved, openedTarget, inNewTab),

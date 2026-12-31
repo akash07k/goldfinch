@@ -52,10 +52,11 @@ it("announces connection loss once until restored without live status regions", 
   }
 });
 
-it("identifies unavailable remote background speech instead of claiming native feedback is connecting", async () => {
+it("distinguishes remote background speech from local desktop feedback", async () => {
   setRemoteMode(true);
   vi.mocked(hasDesktop).mockReturnValue(true);
   vi.mocked(desktopAction).mockResolvedValue();
+  vi.mocked(connectFeedback).mockReturnValue(() => {});
   vi.mocked(subscribeFoundation).mockReturnValue(() => {});
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
@@ -64,11 +65,17 @@ it("identifies unavailable remote background speech instead of claiming native f
     expect(container.textContent).toContain(
       "Background speech for the remote backend is unavailable.",
     );
-    expect(container.textContent).not.toContain("Connecting desktop feedback");
-    expect(connectFeedback).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Local desktop feedback:");
+    expect(container.textContent).toContain("Connecting desktop feedback");
+    expect(connectFeedback).toHaveBeenCalledOnce();
+    expect(vi.mocked(connectFeedback).mock.calls[0]?.[4]?.()).toBe(false);
+    vi.mocked(connectFeedback).mockClear();
     vi.mocked(hasDesktop).mockReturnValue(false);
+    vi.mocked(desktopAction).mockRejectedValue(new Error("unavailable"));
     await act(async () => root.render(<App key="browser" />));
     expect(container.textContent).toContain("Background speech is unavailable in this browser.");
+    expect(container.textContent).not.toContain("Local desktop feedback:");
+    expect(connectFeedback).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
     container.remove();

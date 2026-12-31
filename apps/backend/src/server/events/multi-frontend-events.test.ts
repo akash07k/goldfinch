@@ -30,6 +30,12 @@ async function next(reader: Pick<ReadableStreamDefaultReader<Uint8Array>, "read"
   if (!name || !data) throw new Error("Invalid event");
   return { name, data };
 }
+function expectBackgroundOnly(data: string, ids: string[]) {
+  const snapshot = validateConversationEvent(JSON.parse(data));
+  if (snapshot.type !== "conversation-state") throw new Error("Missing conversation state");
+  expect(snapshot.session).toBeNull();
+  expect(snapshot.background?.map((session) => session.sessionId).sort()).toEqual(ids.sort());
+}
 async function untilReady(
   reader: Pick<ReadableStreamDefaultReader<Uint8Array>, "read">,
   expected: string,
@@ -221,10 +227,7 @@ it("keeps each frontend's conversation snapshots on its own selection", async ()
     ).body!.getReader();
     expect((await next(fresh)).name).toBe("foundation-state");
     const freshState = await next(fresh);
-    expect(validateConversationEvent(JSON.parse(freshState.data))).toEqual({
-      type: "conversation-state",
-      session: null,
-    });
+    expectBackgroundOnly(freshState.data, [first.getSessionId(), second.getSessionId()]);
     await fresh.cancel();
     const missing = (
       await handler.app.request(
@@ -233,10 +236,7 @@ it("keeps each frontend's conversation snapshots on its own selection", async ()
     ).body!.getReader();
     expect((await next(missing)).name).toBe("foundation-state");
     const empty = await next(missing);
-    expect(validateConversationEvent(JSON.parse(empty.data))).toEqual({
-      type: "conversation-state",
-      session: null,
-    });
+    expectBackgroundOnly(empty.data, [first.getSessionId(), second.getSessionId()]);
     await missing.cancel();
     await readerB.cancel();
   } finally {

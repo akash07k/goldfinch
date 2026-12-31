@@ -20,6 +20,18 @@ class QuestionFormTest {
     }
 
     @Test
+    fun `question context default follows the shared composer preference`() {
+        fun settings(text: String) = Json.parseToJsonElement(text).jsonObject.questionContextExpanded()
+        assertEquals(true, settings("""{}"""))
+        assertEquals(true, settings("""{"composer":{}}"""))
+        assertEquals(false, settings("""{"composer":{"questionContextExpanded":false}}"""))
+        assertEquals(true, settings("""{"composer":{"questionContextExpanded":true}}"""))
+        assertThrows(IllegalArgumentException::class.java) {
+            settings("""{"composer":{"questionContextExpanded":"false"}}""")
+        }
+    }
+
+    @Test
     fun `defaults skips and explicit empty values remain distinct`() {
         val form = form(
             """{"message":"Questions","requestedSchema":{"fieldOrder":["text","choice","many"],"properties":{"text":{"type":"string"},"choice":{"type":"string","enum":["a","b"],"default":"b"},"many":{"type":"array","items":{"type":"string","enum":["x"]},"default":[]}}}}""",
@@ -74,5 +86,35 @@ class QuestionFormTest {
             """{"outcome":"answered","answers":{"many":{"kind":"multi","values":["legacy","a"],"custom":"extra"}}}""",
             form.response(draft).toString(),
         )
+    }
+
+    @Test
+    fun `saved answers restore the submitted values instead of form defaults`() {
+        val form = form(
+            """{"message":"Questions","requestedSchema":{"fieldOrder":["text","choice","many","count","flag","skip"],"properties":{"text":{"type":"string","default":"default"},"choice":{"type":"string","enum":["a"],"allowComment":true},"many":{"type":"array","items":{"type":"string","enum":["x","y"]}},"count":{"type":"integer"},"flag":{"type":"boolean"},"skip":{"type":"string"}}}}""",
+        )
+        val saved = Json.parseToJsonElement(
+            """{"outcome":"answered","answers":{"text":{"kind":"value","value":""},"choice":{"kind":"custom","text":"other","comment":"note"},"many":{"kind":"multi","values":["x"],"custom":"extra"},"count":{"kind":"value","value":3},"flag":{"kind":"value","value":false},"skip":{"kind":"skipped"}}}""",
+        ).jsonObject
+        val restored = form.submittedDraft(saved)
+        assertEquals(QuestionAnswer.Value(JsonPrimitive("")), restored.getValue("text").answer)
+        assertEquals(QuestionAnswer.Custom("other"), restored.getValue("choice").answer)
+        assertEquals("note", restored.getValue("choice").comment)
+        assertEquals(QuestionAnswer.Multi(listOf("x"), "extra"), restored.getValue("many").answer)
+        assertEquals(QuestionAnswer.Value(JsonPrimitive(3)), restored.getValue("count").answer)
+        assertEquals(QuestionAnswer.Value(JsonPrimitive(false)), restored.getValue("flag").answer)
+        assertEquals(QuestionAnswer.Skipped, restored.getValue("skip").answer)
+        assertEquals(saved, form.response(restored))
+    }
+
+    @Test
+    fun `invalid saved answers do not become form defaults`() {
+        val form = form(
+            """{"message":"Questions","requestedSchema":{"fieldOrder":["answer"],"properties":{"answer":{"type":"string","default":"default"}}}}""",
+        )
+        val malformed = Json.parseToJsonElement(
+            """{"outcome":"answered","answers":{"answer":{"kind":"value","value":false}}}""",
+        ).jsonObject
+        assertThrows(IllegalArgumentException::class.java) { form.submittedDraft(malformed) }
     }
 }

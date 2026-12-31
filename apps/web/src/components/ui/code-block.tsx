@@ -88,7 +88,7 @@ function CodeBlockCopyButton({
   className,
   onClick,
   ...props
-}: React.ComponentProps<typeof Button> & { value: string }) {
+}: Omit<React.ComponentProps<typeof Button>, "value"> & { value: string | (() => string) }) {
   const [copied, setCopied] = React.useState(false);
   const [copyError, setCopyError] = React.useState("");
 
@@ -115,7 +115,7 @@ function CodeBlockCopyButton({
           setCopyError("");
           setCopied(false);
           try {
-            if (!(await writeClipboardText(value))) return;
+            if (!(await writeClipboardText(typeof value === "function" ? value() : value))) return;
             setCopied(true);
           } catch (error) {
             setCopied(false);
@@ -146,7 +146,7 @@ function CopyableCodeBlock({
   landmark = true,
 }: {
   value: string;
-  copyValue?: string;
+  copyValue?: string | (() => string);
   size?: "default" | "sm";
   wrap?: boolean;
   lineNumbers?: boolean;

@@ -190,10 +190,7 @@ class RequestSession(
                 update(key) {
                     it.copy(
                         working = false,
-                        inputSubmitted = error.status == 409,
-                        notice = if (error.status == 409)
-                            "The request is no longer pending. ${error.message.orEmpty()}".trim()
-                        else error.message ?: "Cannot submit the response.",
+                        notice = error.message ?: "Cannot submit the response.",
                     )
                 }
             } catch (error: IllegalStateException) {

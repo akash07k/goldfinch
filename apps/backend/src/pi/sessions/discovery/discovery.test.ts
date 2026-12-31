@@ -77,6 +77,25 @@ describe("session discovery", () => {
     expect(group.yesterday).toEqual([]);
   });
 
+  it("scans children of a custom root already visited as a default-root child", async () => {
+    const { cwd, agentDir } = await fixture(false);
+    const defaultRoot = join(agentDir, "sessions");
+    const customRoot = join(defaultRoot, "shared");
+    const direct = SessionManager.create(cwd, customRoot);
+    const nested = SessionManager.create(cwd, join(customRoot, "nested"));
+    direct.appendMessage({ role: "user", content: "direct", timestamp: Date.now() });
+    nested.appendMessage({ role: "user", content: "nested", timestamp: Date.now() });
+    const result = await discoverSessions({
+      defaultRoot,
+      customRoots: [customRoot, customRoot],
+      now: new Date(),
+    });
+    expect(result.errors).toEqual([]);
+    expect(result.directories[0]?.sessions.map((session) => session.path).sort()).toEqual(
+      [direct.getSessionFile()!, nested.getSessionFile()!].sort(),
+    );
+  });
+
   it("uses nonoverlapping calendar cutoffs and refreshes changed sessions", async () => {
     const { root, cwd, agentDir } = await fixture(false);
     const custom = join(root, "sessions");

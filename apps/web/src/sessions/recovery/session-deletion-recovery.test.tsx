@@ -32,6 +32,177 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 afterEach(() => sessionStorage.removeItem("goldfinch.session-deletion-cleanup"));
 
+it("keeps an uncertain recycle outcome until the user acknowledges it", async () => {
+  const target = {
+    cwd: "C:\\project",
+    sessionFile: "C:\\session.jsonl",
+    sessionId: "one",
+    label: "One",
+  };
+  vi.mocked(prepareSessionDeletion)
+    .mockReset()
+    .mockResolvedValue({ token: "prepared", unsaved: false });
+  vi.mocked(sessionDeletionStatus).mockReset().mockResolvedValue({ status: "ready" });
+  vi.mocked(recycleSession).mockReset().mockRejectedValue(new Error("Response lost"));
+  vi.mocked(dismissSessionDeletion).mockReset().mockResolvedValue({ ok: true });
+  const deleted = vi.fn();
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const render = (open: boolean) =>
+    root.render(
+      <SessionDelete
+        target={open ? target : null}
+        canManage
+        onClose={() => render(false)}
+        onDeleted={deleted}
+      />,
+    );
+  const button = (text: string) => {
+    const found = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+      (element) => element.textContent === text,
+    );
+    if (!found) throw new Error(`Missing button: ${text}`);
+    return found;
+  };
+  try {
+    await act(async () => render(true));
+    const form = document.querySelector<HTMLFormElement>('[role="dialog"] form');
+    if (!form) throw new Error("Missing deletion form");
+    await act(async () =>
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    );
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("uncertain");
+    expect(deleted).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem("goldfinch.session-deletion-cleanup")).not.toBeNull();
+    await act(async () => button("Close").click());
+    await act(async () => button("Review session deletion cleanup").click());
+    await act(async () => button("Check cleanup").click());
+    await act(async () => button("Dismiss deletion").click());
+    expect(sessionStorage.getItem("goldfinch.session-deletion-cleanup")).not.toBeNull();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("still uncertain");
+    await act(async () => button("Forget recovery").click());
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("does not confirm");
+    await act(async () => button("Confirm forget").click());
+    expect(sessionStorage.getItem("goldfinch.session-deletion-cleanup")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.mocked(sessionDeletionStatus).mockReset();
+    vi.mocked(recycleSession).mockReset();
+    vi.mocked(dismissSessionDeletion).mockReset();
+    vi.clearAllMocks();
+  }
+});
+
+it("keeps an uncertain outcome when the deletion reservation no longer exists", async () => {
+  sessionStorage.setItem(
+    "goldfinch.session-deletion-cleanup",
+    JSON.stringify({
+      endpoint: new URL("/api/conversation/deletion", location.href).href,
+      token: "prepared",
+      executionStarted: true,
+      target: {
+        cwd: "C:\\project",
+        sessionFile: "C:\\session.jsonl",
+        sessionId: "one",
+        label: "One",
+      },
+      unsaved: false,
+    }),
+  );
+  vi.mocked(sessionDeletionStatus).mockRejectedValueOnce(new Error("Invalid session deletion."));
+  const deleted = vi.fn();
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const button = (text: string) => {
+    const found = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+      (element) => element.textContent === text,
+    );
+    if (!found) throw new Error(`Missing button: ${text}`);
+    return found;
+  };
+  try {
+    await act(async () =>
+      root.render(<SessionDelete target={null} canManage onClose={vi.fn()} onDeleted={deleted} />),
+    );
+    await act(async () => button("Review session deletion cleanup").click());
+    await act(async () => button("Check cleanup").click());
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "Cannot confirm session deletion cleanup",
+    );
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "The deletion outcome remains uncertain. Check the session before forgetting this recovery.",
+    );
+    expect(sessionStorage.getItem("goldfinch.session-deletion-cleanup")).not.toBeNull();
+    expect(deleted).not.toHaveBeenCalled();
+    await act(async () => button("Forget recovery").click());
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("does not confirm");
+    await act(async () => button("Confirm forget").click());
+    expect(sessionStorage.getItem("goldfinch.session-deletion-cleanup")).toBeNull();
+    expect(deletePreparedSession).not.toHaveBeenCalled();
+    expect(dismissSessionDeletion).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.clearAllMocks();
+  }
+});
+
+it("preserves recovery when dismissal during shutdown cannot be confirmed", async () => {
+  const target = {
+    cwd: "C:\\project",
+    sessionFile: "C:\\session.jsonl",
+    sessionId: "one",
+    label: "One",
+  };
+  vi.mocked(prepareSessionDeletion).mockResolvedValueOnce({ token: "prepared", unsaved: false });
+  vi.mocked(sessionDeletionStatus).mockResolvedValueOnce({ status: "pending" });
+  vi.mocked(dismissSessionDeletion).mockRejectedValueOnce(new Error("Response lost"));
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const render = (open: boolean) =>
+    root.render(
+      <SessionDelete
+        target={open ? target : null}
+        canManage
+        onClose={() => render(false)}
+        onDeleted={vi.fn()}
+      />,
+    );
+  const button = (text: string) => {
+    const found = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+      (element) => element.textContent === text,
+    );
+    if (!found) throw new Error(`Missing button: ${text}`);
+    return found;
+  };
+  try {
+    await act(async () => render(true));
+    const form = document.querySelector<HTMLFormElement>('[role="dialog"] form');
+    if (!form) throw new Error("Missing deletion form");
+    await act(async () =>
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    );
+    await act(async () => button("Dismiss").click());
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "Cannot confirm dismissal",
+    );
+    expect(sessionStorage.getItem("goldfinch.session-deletion-cleanup")).not.toBeNull();
+    await act(async () => button("Cancel").click());
+    expect(button("Review session deletion cleanup")).toBeTruthy();
+    vi.mocked(sessionDeletionStatus).mockResolvedValueOnce({ status: "pending" });
+    vi.mocked(dismissSessionDeletion).mockResolvedValueOnce({ ok: true });
+    await act(async () => button("Review session deletion cleanup").click());
+    await act(async () => button("Check cleanup").click());
+    await act(async () => button("Dismiss deletion").click());
+    expect(sessionStorage.getItem("goldfinch.session-deletion-cleanup")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.clearAllMocks();
+  }
+});
+
 it("recovers failed cleanup after the dialog closes and the frontend reloads", async () => {
   const target = {
     cwd: "C:\\project",
@@ -122,7 +293,6 @@ it("does not delete if its recovery record cannot be saved", async () => {
     label: "One",
   };
   vi.mocked(prepareSessionDeletion).mockResolvedValueOnce({ token: "prepared", unsaved: false });
-  vi.mocked(sessionDeletionStatus).mockResolvedValueOnce({ status: "ready" });
   vi.mocked(dismissSessionDeletion).mockResolvedValueOnce({ ok: true });
   const storage = sessionStorage;
   vi.stubGlobal("sessionStorage", {
@@ -354,6 +524,7 @@ it("can dismiss a saved reservation when deletion has not started", async () => 
     JSON.stringify({
       endpoint: new URL("/api/conversation/deletion", location.href).href,
       token: "prepared",
+      executionStarted: false,
       target: {
         cwd: "C:\\project",
         sessionFile: "C:\\session.jsonl",
@@ -363,7 +534,9 @@ it("can dismiss a saved reservation when deletion has not started", async () => 
       unsaved: false,
     }),
   );
-  vi.mocked(sessionDeletionStatus).mockResolvedValueOnce({ status: "ready" });
+  vi.mocked(sessionDeletionStatus)
+    .mockRejectedValueOnce(new Error("Connection lost"))
+    .mockResolvedValueOnce({ status: "ready" });
   vi.mocked(dismissSessionDeletion).mockResolvedValueOnce({ ok: true });
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
@@ -379,6 +552,11 @@ it("can dismiss a saved reservation when deletion has not started", async () => 
       root.render(<SessionDelete target={null} canManage onClose={vi.fn()} onDeleted={vi.fn()} />),
     );
     await act(async () => button("Review session deletion cleanup").click());
+    await act(async () => button("Check cleanup").click());
+    expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain(
+      "deletion outcome remains uncertain",
+    );
+    expect(sessionStorage.getItem("goldfinch.session-deletion-cleanup")).not.toBeNull();
     await act(async () => button("Check cleanup").click());
     await act(async () => button("Dismiss deletion").click());
     expect(dismissSessionDeletion).toHaveBeenCalledWith("prepared");

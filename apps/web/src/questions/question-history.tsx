@@ -2,10 +2,16 @@ import { questionFormEntries, questionFormOptions } from "contracts";
 import { questionAnswerText } from "./question-answer-text";
 import type { QuestionHistoryData } from "./question-history-data";
 
-export function QuestionHistory({ form, response }: QuestionHistoryData) {
+export function QuestionHistory({
+  form,
+  response,
+  activityId,
+}: QuestionHistoryData & { activityId: string }) {
   return (
-    <section aria-label="Recorded questions">
-      <h3>{form.message}</h3>
+    <section aria-label="Recorded questions" data-activity-entry={activityId}>
+      <h3 tabIndex={-1} data-question-history-heading>
+        {form.message}
+      </h3>
       {response.outcome !== "answered" && <p>Outcome: {response.outcome}</p>}
       {questionFormEntries(form).map(([name, field]) => {
         const answer = response.outcome === "answered" ? response.answers[name] : undefined;

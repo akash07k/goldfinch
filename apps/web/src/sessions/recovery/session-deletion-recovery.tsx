@@ -96,14 +96,24 @@ export function SessionDeletionRecovery({
         setError(`Session deletion cleanup failed: ${status.message}`);
       } else if (status.status === "cleaning" || status.status === "executing") {
         setError("The deletion or cleanup is still in progress. Check again shortly.");
-      } else if (status.status === "ready") {
+      } else if (status.status === "ready" || status.status === "pending") {
         setDismiss(true);
-        setError("Deletion has not started. You can dismiss the deletion reservation.");
+        setError(
+          status.status === "pending"
+            ? "Session shutdown is pending. You can dismiss the deletion reservation."
+            : record.executionStarted === false
+              ? "Deletion has not started. You can dismiss the deletion reservation."
+              : "The reservation is ready, but the deletion outcome is uncertain. You can dismiss the reservation.",
+        );
       } else {
         setError("Cleanup could not be confirmed. Check the session before taking further action.");
       }
     } catch (failure) {
-      setError(`Cannot confirm session deletion cleanup: ${recoveryError(failure)}`);
+      const uncertainty =
+        record.executionStarted === false ? "" : " The deletion outcome remains uncertain.";
+      setError(
+        `Cannot confirm session deletion cleanup (${recoveryError(failure)}).${uncertainty} Check the session before forgetting this recovery.`,
+      );
     } finally {
       setBusy(false);
     }
@@ -120,8 +130,14 @@ export function SessionDeletionRecovery({
       await dismissSessionDeletion(record.token);
       if (!owns() || record.endpoint !== recoveryEndpoint())
         throw new Error("The backend connection changed while dismissing deletion.");
-      clearAndClose(() => recovery.clear(record.token));
-      toastForeground("Session deletion dismissed. No deletion was started.", "info");
+      if (record.executionStarted === false) {
+        clearAndClose(() => recovery.clear(record.token));
+        toastForeground("Session deletion dismissed. No deletion was started.", "info");
+      } else {
+        setError(
+          "The reservation was dismissed, but the deletion outcome is still uncertain. Check the session before forgetting this recovery.",
+        );
+      }
     } catch (failure) {
       setError(`Cannot confirm dismissal of session deletion: ${recoveryError(failure)}`);
     } finally {
@@ -194,7 +210,8 @@ export function SessionDeletionRecovery({
           </p>
           {forget && (
             <p id={forgetWarning}>
-              Forgetting removes the recovery record. It does not confirm that cleanup finished.
+              Forgetting removes the recovery record. It does not confirm whether the session was
+              deleted or cleanup finished. A deletion guard may remain until the backend restarts.
             </p>
           )}
           <DialogFooter>

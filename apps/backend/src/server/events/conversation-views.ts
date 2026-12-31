@@ -12,7 +12,7 @@ export function createConversationViews(
   function snapshot(subscriber: Subscriber) {
     const id = views.get(subscriber.controller);
     if (!id || (!conversation.hasRetained(id) && conversation.snapshot().session?.sessionId !== id))
-      return { type: "conversation-state" as const, session: null };
+      return conversation.snapshot(null);
     return conversation.snapshot(id);
   }
 

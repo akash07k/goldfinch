@@ -28,8 +28,39 @@ class DraftStoreTest {
         }
     }
 
-    private fun preferences(commitResult: Boolean = true): SharedPreferences {
-        val values = mutableMapOf<String, String>()
+    @Test
+    fun `recovery lists nonempty drafts across backends without changing them`() {
+        val values = mutableMapOf(
+            "invalid" to "invalid",
+            """["https://one","broken"]""" to "{invalid",
+        )
+        val store = DraftStore(preferences(values = values))
+        val orphan = StoredDraft("never sent")
+        val uncertain = StoredDraft("may have been sent", uncertainSend = true)
+        store.write("https://one", "missing", orphan)
+        store.write("https://two", "other", uncertain)
+        store.write("https://one", "empty", StoredDraft())
+
+        assertEquals(
+            DraftRecoveryList(
+                listOf(
+                    RecoveryDraft(ConversationOwner("https://one", "missing"), orphan),
+                    RecoveryDraft(ConversationOwner("https://two", "other"), uncertain),
+                ),
+                invalidCount = 2,
+            ),
+            store.recoveryList(),
+        )
+        assertEquals(orphan, store.read("https://one", "missing"))
+        assertEquals(uncertain, store.read("https://two", "other"))
+        assertEquals("invalid", values["invalid"])
+        assertEquals("{invalid", values["""["https://one","broken"]"""])
+    }
+
+    private fun preferences(
+        commitResult: Boolean = true,
+        values: MutableMap<String, String> = mutableMapOf(),
+    ): SharedPreferences {
         var pending: Pair<String, String>? = null
         val editor = Proxy.newProxyInstance(
             SharedPreferences.Editor::class.java.classLoader,
@@ -47,6 +78,7 @@ class DraftStoreTest {
         ) { _, method, args ->
             when (method.name) {
                 "edit" -> editor
+                "getAll" -> values.toMap()
                 "getString" -> values[args!![0] as String] ?: args[1]
                 else -> throw UnsupportedOperationException(method.name)
             }

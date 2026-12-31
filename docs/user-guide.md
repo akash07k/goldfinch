@@ -1,9 +1,9 @@
 # User guide
 
-Goldfinch is a full-featured, accessibility-focused desktop interface for AI
-agents and harnesses. It currently supports Pi, with plans to support others.
+Goldfinch provides desktop and Android interfaces for AI agents and harnesses.
+It currently supports Pi, with plans to support others.
 
-The first conversation uses existing Pi configuration and its shared model
+The first conversation uses the selected backend Pi profile and its model
 catalog. To add or change a provider, see
 [Providers and settings](#providers-and-settings). If you are not setting up a
 remote backend, skip to
@@ -34,7 +34,18 @@ does not deliver Android system notifications while the app is absent.
 **App Info** provides a copyable diagnostic summary. Drafts are stored on the
 device per backend and conversation, not synchronized with the backend. If a
 send might have succeeded, review the refreshed conversation before deciding
-whether to send again.
+whether to send again. If a session is unavailable, open **Sessions**, then
+**Saved local drafts** to copy saved text into another conversation. The list
+includes drafts for other backends and does not determine whether text was
+already sent.
+
+Before submission, question attempts, including their context and answers, are
+saved in app-private device preferences so an uncertain submission can be
+retried with the same answer. Use **Done** to dismiss a result, or **Retry same
+submission** to check an uncertain outcome. **Forget saved submission**
+removes the local record without resolving the outcome. The app excludes these
+preferences from Android backup and device transfer; an unfinished,
+unsubmitted question draft is not restored.
 
 ## Remote backends
 
@@ -135,8 +146,9 @@ prevents startup, as does failure to create a missing config even when
 
 Goldfinch backend settings, uploads, and logs use the selected data directory.
 The backend prints the log folder for the current run when it starts.
-Pi uses its existing configuration and credentials on the backend machine,
-separately from that directory. Existing data in another directory is not
+By default Pi uses its shared configuration and credentials on the backend
+machine, separately from that directory. A Goldfinch-managed Pi profile is
+stored in the data directory instead. Existing data in another directory is not
 moved; use `--data-dir` to keep using it. Stop the backend explicitly with
 Ctrl+C or a supported termination signal; shutdown may interrupt active work.
 The backend cannot inspect drafts stored on frontend devices.
@@ -322,10 +334,11 @@ Restarting alone does not establish that the earlier processes have stopped.
 ## Providers and settings
 
 Pi is built in, so you don't need to install it. Configure a Pi model before
-opening a conversation. Goldfinch uses Pi's existing configuration,
-credentials, resources, extensions, trust decisions, and session history. By
-default these are under `~\.pi\agent`; `PI_CODING_AGENT_DIR` can select another
-agent directory. Changes can affect both Goldfinch and Pi CLI.
+opening a conversation. By default, Goldfinch uses Pi's shared configuration,
+credentials, resources, extensions, trust decisions, and session history under
+`~\.pi\agent`. You can select a different backend Pi profile, and
+`PI_CODING_AGENT_DIR` overrides that selection. Changes to a shared profile can
+affect both Goldfinch and Pi CLI.
 
 By default the agent runs commands with Bash, which Windows does not include.
 Install [Git for Windows](https://git-scm.com/download/win) to provide it. To
@@ -535,6 +548,8 @@ The **Backend Pi profile** selects the shared Pi profile, a Goldfinch-managed
 profile, or an existing absolute directory on the backend machine. A saved
 choice takes effect when the backend restarts, for all chats and workspace
 sessions. `PI_CODING_AGENT_DIR`, when set, overrides the saved choice.
+The managed profile lives in `pi-profile` under the backend data directory;
+changing or deleting that data directory affects the profile stored there.
 Goldfinch does not copy credentials, settings, packages, or sessions between
 profiles. Sign-in and trust can differ. Separately configured session roots
 remain in use and can show sessions from other profiles; the old profile's
@@ -904,6 +919,11 @@ releases them for deletion or after `/fresh`, and are reused on revisit.
 Detected external changes are reported; a restart may be needed before
 reopening a retained session safely.
 
+The desktop and browser interface does not offer session deletion while
+connected to a remote backend. This is a client limitation, not an access
+control: the backend API can delete sessions for a reachable client with a
+controller lease. Protect the backend connection accordingly.
+
 Deletion requires confirmation and defaults to the Recycle Bin. If Windows
 cannot recycle a file, it may ask separately for confirmation of permanent
 deletion; cancel preserves the file. Deletion stops the session's observed
@@ -1047,8 +1067,8 @@ exact match. An unambiguous model ID can also select directly.
 `/thinking` opens the thinking control; `/thinking <level>` selects an available
 level, case-insensitively. An invalid level leaves the command in the draft and
 reports available levels.
-`/delete` opens the confirmation to delete only the current session. Remote
-session deletion is unavailable.
+`/delete` opens the confirmation to delete only the current session. The
+desktop and browser interface does not offer deletion on a remote backend.
 
 #### Session commands
 
@@ -1255,6 +1275,8 @@ when settlement begins, including writes from a session released for
 deletion, and reports errors Pi exposes. Settlement does not prove that every
 write succeeded and does not include writes started later. Force quit can
 interrupt this wait and is not a clean shutdown.
+Force quit also cancels a pending desktop update installation; you can try
+installing it again.
 If the backend does not answer the Quit check or its cancellation remains
 pending, the warning offers either keeping Goldfinch open or force quitting.
 If failed backend cleanup does not finish, Quit also offers a separate force
@@ -1537,7 +1559,9 @@ them; Goldfinch does not transmit logs automatically.
 **Log full conversation event payloads** is a separate opt-in that requires
 debug logging. It records published conversation events in a separate
 `payload.log`, which can contain conversation text, tool input and output,
-error details, credentials, and paths. It does not record every provider
+error details, credentials, and paths. On Linux, new payload logs are in a
+private `payload-*` subdirectory of the run's log directory; existing logs are
+not moved. It does not record every provider
 request or response. The log rotates and discards older entries. Disabling
 debug logging also disables payload logging; existing logs remain until
 removed or rotated out. Review logs before sharing them.

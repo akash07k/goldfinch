@@ -1,12 +1,17 @@
 import { afterEach, expect, it, spyOn } from "bun:test";
 import { rejects } from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type AgentSession, ProjectTrustStore } from "@earendil-works/pi-coding-agent";
+import {
+  type AgentSession,
+  ProjectTrustStore,
+  SessionManager,
+} from "@earendil-works/pi-coding-agent";
 import { createConversation } from "../conversation";
 import * as piSession from "../../sessions/session";
 import { cleanupFixtures, fixture, loadFaux } from "../../test-fixture";
 import { waitFor } from "../../../test-support/wait";
+import { conversationRoutes } from "../../../server/conversation/conversation-routes";
 
 afterEach(cleanupFixtures);
 
@@ -27,8 +32,10 @@ async function setup(
   compact = false,
   response?: ProviderStream,
   customProvider = false,
+  persist = false,
 ) {
-  const { cwd, agentDir, manager } = await fixture();
+  const { root, cwd, agentDir, manager: memory } = await fixture();
+  const manager = persist ? SessionManager.create(cwd, join(root, "sessions")) : memory;
   new ProjectTrustStore(agentDir).set(cwd, true);
   const providerName = customProvider ? "fixture-provider" : "anthropic";
   const modelName = customProvider ? "fixture-model" : "claude-sonnet-4-6";
@@ -255,6 +262,66 @@ it("does not acknowledge a prompt stopped during preflight", async () => {
     expect(f.calls()).toBe(0);
   } finally {
     await f.close();
+  }
+});
+
+it("records a prompt stopped during a delayed input hook without calling the model", async () => {
+  const arrived = deferred();
+  const release = deferred();
+  const { fauxProvider, fauxAssistantMessage } = await loadFaux();
+  const provider = fauxProvider();
+  provider.setResponses([fauxAssistantMessage("Follow-up answer")]);
+  const contexts: Parameters<ProviderStream>[1][] = [];
+  Reflect.set(globalThis, "__goldfinchPreflight", {
+    arrived: arrived.resolve,
+    wait: release.promise,
+  });
+  const f = await setup(
+    `export default (pi) => pi.on("input", async () => {
+      globalThis.__goldfinchPreflight.arrived();
+      await globalThis.__goldfinchPreflight.wait;
+      return { action: "continue" };
+    });`,
+    false,
+    (model, context, options) => {
+      contexts.push(context);
+      return provider.provider.streamSimple(model, context, options);
+    },
+    false,
+    true,
+  );
+  try {
+    const sessionId = f.manager.getSessionId();
+    const routes = conversationRoutes(f.conversation, (error) => f.errors.push(error));
+    const prompting = routes.request("/prompt", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sessionId, text: "stopped prompt" }),
+    });
+    await arrived.promise;
+    const stopping = f.conversation.stop(sessionId);
+    release.resolve();
+    const [, response] = await Promise.all([stopping, prompting]);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: {
+        code: "prompt-rejected",
+        message: "Stopped prompt may be in the conversation. Check before retrying.",
+      },
+    });
+    expect(f.calls()).toBe(0);
+    const messages = f.manager
+      .getBranch()
+      .filter((entry) => entry.type === "message" && entry.message.role === "user");
+    expect(messages).toHaveLength(1);
+    expect(await readFile(f.manager.getSessionFile()!, "utf8")).toContain("stopped prompt");
+    await f.conversation.prompt(sessionId, "follow-up");
+    expect(f.calls()).toBe(1);
+    expect(JSON.stringify(contexts[0]?.messages)).toContain("stopped prompt");
+  } finally {
+    release.resolve();
+    await f.close();
+    Reflect.deleteProperty(globalThis, "__goldfinchPreflight");
   }
 });
 

@@ -28,7 +28,11 @@ import okio.BufferedSink
 import java.util.ArrayDeque
 import java.util.Base64
 
-class BackendException(message: String, val status: Int) : Exception(message)
+class BackendException(message: String, val status: Int, val code: String? = null) : Exception(message) {
+    fun definitelyNotStarted(): Boolean =
+        (status == 409 && code == "controller-expired") ||
+            (status == 400 && code == "invalid-request")
+}
 
 data class ConversationTarget(
     val cwd: String,
@@ -431,7 +435,7 @@ class BackendApi(endpoint: String, private val client: OkHttpClient) {
                     "This backend does not support accessibility settings. Update the backend."
                 else -> throw error
             }
-            throw BackendException(message, error.status)
+            throw BackendException(message, error.status, error.code)
         }
     }
 
@@ -519,7 +523,9 @@ class BackendApi(endpoint: String, private val client: OkHttpClient) {
             val error = (value as? JsonObject)?.get("error") as? JsonObject
             val message = (error?.get("message") as? JsonPrimitive)
                 ?.takeIf { it.isString }?.contentOrNull
-            throw BackendException(message ?: "Backend request failed (HTTP $code).", code)
+            val errorCode = (error?.get("code") as? JsonPrimitive)
+                ?.takeIf { it.isString }?.contentOrNull
+            throw BackendException(message ?: "Backend request failed (HTTP $code).", code, errorCode)
         }
         return value
     }

@@ -16,6 +16,7 @@ import { startBackendRuntime } from "../runtime/startup";
 import { loadSettings } from "../settings/settings";
 import * as atomicFile from "../storage/atomic-file";
 import { testTempRoot } from "../test-support/temp";
+import { payloadDirectory } from "../test-support/logging";
 import { waitFor } from "../test-support/wait";
 import { startBackendLogging } from "./logging";
 
@@ -301,7 +302,7 @@ describe("backend diagnostics", () => {
     logging.logger.payload("event", { text: "after debug restored" });
     await logging.close();
     expect(errors).toEqual([]);
-    const payload = await readFile(join(directory, "payload.log"), "utf8");
+    const payload = await readFile(join(await payloadDirectory(directory), "payload.log"), "utf8");
     expect(payload).toContain("opted-in content");
     expect(payload).not.toContain("before opt-in");
     expect(payload).not.toContain("after debug disabled");
@@ -362,7 +363,7 @@ describe("backend diagnostics", () => {
         return response.status === 202;
       }, "the conversation to accept a prompt");
       const contents = await waitFor(async () => {
-        const text = await readFile(join(root, "payload.log"), "utf8");
+        const text = await readFile(join(await payloadDirectory(root), "payload.log"), "utf8");
         return text.includes("persisted logging prompt") && text;
       }, "persisted logging to record a conversation event");
       expect(contents).toContain("persisted logging prompt");
@@ -385,7 +386,9 @@ describe("backend diagnostics", () => {
     await logging.close();
     expect(errors).toHaveLength(1);
     expect(errors[0]?.message).toContain("serialize");
-    expect(await readFile(join(directory, "payload.log"), "utf8")).not.toContain("private");
+    expect(
+      await readFile(join(await payloadDirectory(directory), "payload.log"), "utf8"),
+    ).not.toContain("private");
   });
 
   it("chunks large payloads and bounds retained payload files", async () => {
@@ -399,15 +402,16 @@ describe("backend diagnostics", () => {
     for (let index = 0; index < 5; index++) logging.logger.payload("event", { index, value });
     await logging.close();
     expect(errors).toEqual([]);
-    const files = (await readdir(directory)).filter((name) => name.startsWith("payload.log"));
+    const payloadRoot = await payloadDirectory(directory);
+    const files = (await readdir(payloadRoot)).filter((name) => name.startsWith("payload.log"));
     expect(files.length).toBeGreaterThan(1);
     expect(files.length).toBeLessThanOrEqual(4);
     for (const file of files) {
-      expect((await Bun.file(join(directory, file)).arrayBuffer()).byteLength).toBeLessThanOrEqual(
-        8 * 1024 * 1024,
-      );
+      expect(
+        (await Bun.file(join(payloadRoot, file)).arrayBuffer()).byteLength,
+      ).toBeLessThanOrEqual(8 * 1024 * 1024);
     }
-    const records = (await readFile(join(directory, "payload.log"), "utf8"))
+    const records = (await readFile(join(payloadRoot, "payload.log"), "utf8"))
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line));
@@ -425,7 +429,7 @@ describe("backend diagnostics", () => {
     logging.logger.payload("event", { text });
     await logging.close();
     expect(errors).toEqual([]);
-    const chunks = (await readFile(join(directory, "payload.log"), "utf8"))
+    const chunks = (await readFile(join(await payloadDirectory(directory), "payload.log"), "utf8"))
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line).properties);

@@ -254,7 +254,8 @@ const TranscriptRow = memo(function TranscriptRow({
     const entry = [
       ...(content.current?.querySelectorAll<HTMLElement>("[data-activity-entry]") ?? []),
     ].find((element) => element.dataset.activityEntry === saved.id);
-    entry?.querySelectorAll<HTMLElement>("button, a[href], [tabindex]")[saved.index]?.focus();
+    const target = entry?.querySelectorAll<HTMLElement>("button, a[href], [tabindex]")[saved.index];
+    (target ?? entry?.querySelector<HTMLElement>("[data-question-history-heading]"))?.focus();
   });
   const groups = segmentGroups(message);
   function renderParts(indexed: IndexedPart[], underGeneratedHeading: boolean) {

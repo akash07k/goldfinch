@@ -6,7 +6,10 @@ import { watchSessionDiscovery } from "../../../pi/sessions/discovery/discovery-
 
 export function createSessionDiscovery(
   getSettings: () => Settings,
-  getKnownCwds: () => Promise<string[]>,
+  getKnownCwds: () => Promise<{
+    cwds: string[];
+    errors: Awaited<ReturnType<typeof discoverSessions>>["errors"];
+  }>,
   retainedConflicts: () => { path: string; kind: "external-change"; message: string }[],
   reportError: (error: Error) => void,
   broadcast: (data: string) => void,
@@ -25,15 +28,16 @@ export function createSessionDiscovery(
       watcher = watchSessionDiscovery(
         async () => {
           const agentDir = getAgentDir();
-          const knownCwds = await getKnownCwds();
-          return discoverSessions({
+          const known = await getKnownCwds();
+          const snapshot = await discoverSessions({
             agentDir,
             defaultRoot: join(agentDir, "sessions"),
             customRoots: getSettings().sessionRoots ?? [],
-            knownCwds,
+            knownCwds: known.cwds,
             environmentSessionDir: process.env.PI_CODING_AGENT_SESSION_DIR,
             now: new Date(),
           });
+          return { ...snapshot, errors: [...snapshot.errors, ...known.errors] };
         },
         (snapshot) => {
           publish({

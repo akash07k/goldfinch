@@ -4,6 +4,7 @@ import { toastForeground } from "../../feedback/foreground-toast";
 import type { pauseDeletionDraft } from "./deletion-draft";
 import type { DeletionTarget } from "./session-delete";
 import { errorText } from "../../error-text";
+import { HttpError } from "../../platform/http";
 
 export type Phase =
   | "acquiring"
@@ -40,6 +41,25 @@ export function releaseDecision(attempt: Attempt) {
   return (attempt.release ??= attempt.decision.then((id) => endDeletionDecision(id)));
 }
 
+export function isDefiniteUnsavedRejection(attempt: Attempt, failure: unknown) {
+  return (
+    attempt.unsaved &&
+    failure instanceof HttpError &&
+    failure.status === 422 &&
+    failure.code === "deletion-operation-failed"
+  );
+}
+
+export function canDismissDeletion(phase: Phase) {
+  return (
+    phase === "acquiring" ||
+    phase === "confirm" ||
+    phase === "checking" ||
+    phase === "shutdown" ||
+    phase === "error"
+  );
+}
+
 export function dismissReservation(attempt: Attempt) {
   const token = attempt.token;
   if (!token) return Promise.resolve();
@@ -48,10 +68,14 @@ export function dismissReservation(attempt: Attempt) {
   }));
 }
 
-export function clearRecovery(attempt: Attempt, clear: (token: string) => void) {
-  if (!attempt.recoverySaved || !attempt.token) return;
+export function clearRecovery(
+  attempt: Attempt,
+  clear: (token: string) => void,
+  token = attempt.token,
+) {
+  if (!attempt.recoverySaved || !token) return;
   try {
-    clear(attempt.token);
+    clear(token);
     attempt.recoverySaved = false;
   } catch (failure) {
     toastForeground(`Cannot remove the deletion recovery record: ${errorText(failure)}`, "error");

@@ -3,7 +3,7 @@ import { modalOpen } from "../sessions/session-shortcuts";
 import { announceForeground } from "./foreground-announcement";
 import type { FeedbackMuteState } from "./use-feedback-mute";
 
-export function useFeedbackMuteShortcuts(mute: FeedbackMuteState) {
+export function useFeedbackMuteShortcuts(mute: FeedbackMuteState, nativeConnected?: boolean) {
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (
@@ -25,15 +25,29 @@ export function useFeedbackMuteShortcuts(mute: FeedbackMuteState) {
         announceForeground("Mute controls are unavailable until settings load.");
       } else if (sounds) {
         mute.toggleSounds();
-        announceForeground(mute.soundMuted ? "Sounds unmuted." : "Sounds muted.");
+        announceForeground(
+          nativeConnected === undefined
+            ? mute.soundMuted
+              ? "Sounds unmuted."
+              : "Sounds muted."
+            : `Sound ${mute.soundMuted ? "unmute" : "mute"} requested.${
+                nativeConnected ? "" : " Reconnect desktop feedback to apply it locally."
+              }`,
+        );
       } else {
         mute.toggleProgressSpeech();
         announceForeground(
-          mute.progressSpeechMuted ? "Progress speech unmuted." : "Progress speech muted.",
+          nativeConnected === undefined
+            ? mute.progressSpeechMuted
+              ? "Progress speech unmuted."
+              : "Progress speech muted."
+            : `Progress speech ${mute.progressSpeechMuted ? "unmute" : "mute"} requested.${
+                nativeConnected ? "" : " Reconnect desktop feedback to apply it locally."
+              }`,
         );
       }
     }
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [mute]);
+  }, [mute, nativeConnected]);
 }

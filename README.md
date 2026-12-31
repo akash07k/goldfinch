@@ -93,10 +93,11 @@ packages. Pi does the agent's work, and Goldfinch is how you drive it.
 
 You don't need to install Pi. Goldfinch includes it.
 
-Already use Pi? That's fine too. Goldfinch picks up your providers, sign-ins,
-extensions, skills, trust choices and sessions, and you can keep using Pi in the
-terminal. Changes in one show up in the other. Extensions that draw their own
-terminal screens may not work in Goldfinch.
+Already use Pi? That's fine too. By default, Goldfinch uses your shared Pi
+profile, including providers, sign-ins, extensions, skills, trust choices and
+sessions. You can also select another backend profile. Changes to a shared
+profile can affect Pi in the terminal. Extensions that draw their own terminal
+screens may not work in Goldfinch.
 
 For the agent to run commands, install
 [Git for Windows](https://git-scm.com/download/win), which provides Bash. To use
@@ -230,8 +231,10 @@ others. See the [roadmap](ROADMAP.md).
 
 The desktop app is for Windows only. The backend also runs on Linux, and you can
 connect to a Windows or Linux backend from a desktop Chromium browser. See
-[remote access](#remote-access). There is no phone app yet. An Android app is
-first on the [roadmap](ROADMAP.md).
+[remote access](#remote-access). An Android app for Android 16 or newer is
+available in the source tree and connects to a running backend. See the
+[Android guide](docs/user-guide.md#android-app) and
+[build instructions](docs/development.md#android-app).
 
 ### How do I remove Goldfinch?
 
@@ -241,6 +244,10 @@ Some data stays behind, mainly in these two folders:
 - `%LOCALAPPDATA%\dev.goldfinch.desktop` holds the window's browser data.
 - `~\.pi\agent` holds your Pi sign-ins and sessions. It is shared with Pi, so
   delete it only if you no longer need them in either.
+
+If you selected a Goldfinch-managed Pi profile, it is stored in the backend's
+data directory and may be removed with that directory. Check it before
+deleting the directory.
 
 Pi files in your project folders and models downloaded by your model server can
 remain too.
@@ -253,7 +260,8 @@ remain too.
 - Sign in to providers, pick models and change settings inside the app.
 - Manage MCP servers, Pi packages and local llama.cpp models.
 - Revisit, branch and export any session.
-- Connect from another computer through the desktop app or a browser.
+- Connect from another computer through the desktop app or a browser, or use
+  the source-built Android app.
 
 ## Accessibility
 
@@ -395,8 +403,7 @@ described in the [user guide](docs/user-guide.md#settings-and-diagnostics).
 
 ## Roadmap
 
-An Android app comes first. See the [roadmap](ROADMAP.md) for what else is
-planned.
+See the [roadmap](ROADMAP.md) for what is planned.
 
 ## Feedback
 

@@ -9,6 +9,7 @@ import { createFoundationHandler } from "../../foundation";
 import { startFoundationListener } from "../../listener";
 import { createSessionDiscovery } from "./session-discovery";
 import { createChatWorkspaces } from "../../../pi/sessions/chat-workspace";
+import { createSessionVisits } from "../../../pi/sessions/discovery/session-visits";
 
 afterEach(cleanupFixtures);
 
@@ -61,7 +62,7 @@ it("bounds serialized first-message previews without changing stored history", a
   const errors: Error[] = [];
   const discovery = createSessionDiscovery(
     () => ({ ...defaultSettings, sessionRoots: [sessionRoot] }),
-    async () => [],
+    async () => ({ cwds: [], errors: [] }),
     () => [],
     (error) => errors.push(error),
     (value) => published.push(value),
@@ -107,7 +108,7 @@ it("labels saved chat workspaces in discovery", async () => {
   const errors: Error[] = [];
   const discovery = createSessionDiscovery(
     () => defaultSettings,
-    async () => [],
+    async () => ({ cwds: [], errors: [] }),
     () => [],
     (error) => errors.push(error),
     (data) => {
@@ -129,6 +130,45 @@ it("labels saved chat workspaces in discovery", async () => {
     expect(errors).toEqual([]);
   } finally {
     await discovery.close();
+  }
+});
+
+it("discovers project-configured sessions from persisted visits after restart", async () => {
+  const { root, cwd } = await fixture(false);
+  const sessionRoot = join(root, "project-sessions");
+  await writeFile(join(cwd, ".pi", "settings.json"), JSON.stringify({ sessionDir: sessionRoot }));
+  const session = SessionManager.create(cwd, sessionRoot);
+  session.appendMessage({ role: "user", content: "visited", timestamp: Date.now() });
+  const sessionFile = session.getSessionFile()!;
+  await createSessionVisits(root).record({ cwd, sessionFile });
+  const errors: Error[] = [];
+  const unused = async () => {
+    throw new Error("Unexpected settings action");
+  };
+  const handler = createFoundationHandler(
+    () => ({ type: "foundation-state", appVersion: "1", settings: defaultSettings }),
+    () => "http://127.0.0.1:1234",
+    (error) => errors.push(error),
+    unused,
+    root,
+    unused,
+    unused,
+    unused,
+    unused,
+  );
+  const reader = (
+    await handler.app.request("http://127.0.0.1:1234/api/events?discovery=1")
+  ).body!.getReader();
+  try {
+    const snapshot = await beforeTimeout(events(reader)());
+    if (snapshot.type !== "session-discovery") throw new Error("Missing session discovery");
+    expect(
+      snapshot.directories.flatMap((group) => group.sessions.map((item) => item.path)),
+    ).toContain(sessionFile);
+    expect(errors).toEqual([]);
+  } finally {
+    await reader.cancel();
+    await handler.close();
   }
 });
 
@@ -395,7 +435,7 @@ it("reports a failed discovery scan and recovers after a refresh", async () => {
     () => defaultSettings,
     async () => {
       if (fail) throw new Error("Cannot determine working directory");
-      return [];
+      return { cwds: [], errors: [] };
     },
     () => [],
     (error) => errors.push(error),

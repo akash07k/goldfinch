@@ -8,6 +8,7 @@ import { createConversation } from "../pi/conversation/conversation";
 import * as piSession from "../pi/sessions/session";
 import { cleanupFixtures, fixture, loadFaux } from "../pi/test-fixture";
 import { startBackendLogging } from "./logging";
+import { payloadDirectory } from "../test-support/logging";
 import { within } from "../test-support/wait";
 
 afterEach(async () => {
@@ -109,7 +110,7 @@ it.each([true, false])("logs content-free outcomes with debug=%s", async (debug)
   expect(log).not.toContain("private");
   expect(log).not.toContain(cwd);
   expect(log).not.toContain(agentDir);
-  const payload = await readFile(join(directory, "payload.log"), "utf8");
+  const payload = await readFile(join(await payloadDirectory(directory), "payload.log"), "utf8");
   if (debug) expect(payload).toContain("private first prompt");
   else expect(payload).not.toContain("private");
 });

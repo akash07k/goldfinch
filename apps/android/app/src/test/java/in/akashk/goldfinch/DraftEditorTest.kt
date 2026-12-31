@@ -75,6 +75,52 @@ class DraftEditorTest {
     }
 
     @Test
+    fun `only definite pre-handler failures clear send uncertainty`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val cases = listOf(
+                Triple(409, "controller-expired", false),
+                Triple(400, "invalid-request", false),
+                Triple(409, "prompt-rejected", true),
+                Triple(409, null, true),
+            )
+            for ((status, code, uncertain) in cases) {
+                val store = DraftStore(FakePreferences().value)
+                val editor = DraftEditor(store, "backend", "one", scope)
+                editor.ready()
+                editor.edit("Keep me")
+                editor.saved("Keep me")
+                editor.send(SendMode.Steer) { _, _ -> throw BackendException("Rejected", status, code) }
+                assertEquals(StoredDraft("Keep me", uncertain), store.read("backend", "one"))
+                assertTrue(editor.state.value.error!!.contains(if (uncertain) "may have been sent" else "not sent"))
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `failed save after definite rejection retains review state`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val preferences = FakePreferences()
+        val store = DraftStore(preferences.value)
+        try {
+            val editor = DraftEditor(store, "backend", "one", scope)
+            editor.ready()
+            editor.edit("Keep me")
+            editor.saved("Keep me")
+            assertTrue(editor.send(SendMode.Steer) { _, _ ->
+                preferences.succeed.set(false)
+                throw BackendException("Expired", 409, "controller-expired")
+            })
+            assertEquals(StoredDraft("Keep me", true), editor.state.value.draft)
+            assertTrue(editor.state.value.error!!.contains("could not be saved"))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `failed save prevents sending`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val preferences = FakePreferences()

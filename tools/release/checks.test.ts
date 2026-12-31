@@ -184,7 +184,7 @@ it("keeps every CI group in a failure-sensitive platform gate", async () => {
     "linux-standalone": [
       "bun --no-install test --timeout=30000 stage.test.ts",
       "bun --no-install test --timeout=30000 compile.test.ts",
-      "bun --no-install test --timeout=30000 tools/release/fixture-process.test.ts",
+      "bun --no-install test --timeout=30000 tools/release/fixture-process.test.ts tools/release/local-linux.test.ts",
     ],
   };
   expect(Object.keys(workflow.jobs).toSorted()).toEqual(

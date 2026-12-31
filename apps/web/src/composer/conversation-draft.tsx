@@ -39,8 +39,8 @@ import { useLocalDraft } from "./draft/use-local-draft";
 import { useRestoreRecall } from "./draft/use-restore-recall";
 import { useDeferredErrorToast } from "../feedback/use-deferred-error-toast";
 import { useUncertainSend } from "./draft/use-uncertain-send";
+import { useSendFeedback } from "./draft/use-send-feedback";
 import { sendAvailability } from "./draft/send-availability";
-import { sendErrorText } from "./draft/send-error-text";
 import {
   desktopSessionCommand,
   immediateSessionControl,
@@ -100,8 +100,6 @@ export function ConversationDraft({
     stoppingRef.current = value;
     setStopping(value);
   }, []);
-  const [sendError, setSendError] = useState("");
-  const [acceptedMessage, setAcceptedMessage] = useState("");
   const editor = useRef<HTMLTextAreaElement>(null);
   const latest = useRef("");
   const revision = useRef(0);
@@ -113,7 +111,7 @@ export function ConversationDraft({
   const mounted = useRef(true);
   const activeRef = useRef(active);
   const references = useSessionReferences();
-  const { report: reportSendError } = useDeferredErrorToast();
+  const { setSendError, reportFailure, reportEditedDraft, feedback } = useSendFeedback(activeRef);
   const { report: reportDraftError, clear: clearDraftError } = useDeferredErrorToast();
   const attachmentChanged = useCallback(() => {
     revision.current++;
@@ -365,6 +363,10 @@ export function ConversationDraft({
         compaction.start(session.sessionId, message, argument);
         return;
       }
+      if (!control && uncertainSend.current) {
+        announceForeground("Review the previous send before sending again.");
+        return;
+      }
       const sentRevision = revision.current;
       // Attachment changes share the draft revision but do not edit the text.
       const sentTextRevision = sentRevision - attachmentRevision.current;
@@ -426,28 +428,25 @@ export function ConversationDraft({
         }
         outcome = "accepted";
         if (canClearSentDraft()) clearText();
+        else if (
+          !control &&
+          mounted.current &&
+          revision.current - attachmentRevision.current !== sentTextRevision
+        )
+          reportEditedDraft(sessionLabel);
         if (!control && mounted.current)
           clearAttachments(new Set(selectedAttachments.map((item) => item.id)));
       } catch (failure) {
         acceptedAfterDisconnect = failure instanceof uploadSend.AcceptedSendError;
-        if (control || uploadSend.sendWasRejected(failure)) {
-          outcome = "rejected";
-        }
-        if (mounted.current) {
-          const detail = failure instanceof Error ? failure.message : "Cannot send the message.";
-          const message =
-            outcome === "uncertain" && !(failure instanceof uploadSend.AcceptedSendError)
-              ? `${detail} Send admission is uncertain; check the conversation before retrying.`
-              : detail;
-          setAcceptedMessage(acceptedAfterDisconnect ? message : "");
-          setSendError(message);
-          const label = acceptedAfterDisconnect ? "Send accepted" : "Cannot send";
-          reportSendError(
-            sendErrorText(message, label, activeRef.current ? undefined : sessionLabel()),
-            () => sendErrorText(message, label, sessionLabel()),
-            `${session.sessionId}\0${label}\0${message}`,
+        if (control || uploadSend.sendWasRejected(failure)) outcome = "rejected";
+        if (mounted.current)
+          reportFailure(
+            failure,
+            outcome === "uncertain",
+            acceptedAfterDisconnect,
+            session.sessionId,
+            sessionLabel,
           );
-        }
       } finally {
         requested.current = false;
         if (mounted.current) setSending(false);
@@ -468,11 +467,14 @@ export function ConversationDraft({
       compaction,
       isSwitchPaused,
       onSessionControl,
-      reportSendError,
+      reportEditedDraft,
+      reportFailure,
       references,
       session,
+      setSendError,
       setText,
       unavailable,
+      uncertainSend,
       writer,
       setUncertainSend,
     ],
@@ -568,9 +570,7 @@ export function ConversationDraft({
         busySend={busySend}
         send={send}
       />
-      {sendError && (
-        <p>{sendError === acceptedMessage ? sendError : sendErrorText(sendError, "Cannot send")}</p>
-      )}
+      {feedback}
       {uncertainRecovery}
       {recovery}
       {compaction.recovery}

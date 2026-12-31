@@ -38,7 +38,7 @@ body:
     id: version
     attributes:
       label: Goldfinch version
-      description: In the desktop app, open Updates (Alt+;). In a browser, open Settings and go to Logging and files.
+      description: In the desktop app, open Updates (Alt+;). In a browser, open Settings and go to Logging and files. In the Android app, open App Info.
     validations:
       required: true
   - type: input
@@ -54,6 +54,7 @@ body:
         - Desktop app
         - Desktop app connected to a remote backend
         - Web browser
+        - Android app
   - type: input
     id: browser
     attributes:

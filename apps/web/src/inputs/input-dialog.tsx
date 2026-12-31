@@ -177,7 +177,7 @@ export function InputDialog({
         )}
         {error && <p>{error}</p>}
         {confirming && (
-          <DialogFooter>
+          <DialogFooter className="flex-col sm:flex-row">
             <Button
               ref={keepEditing}
               type="button"
@@ -328,7 +328,7 @@ export function InputDialog({
               )}
             </div>
           )}
-          <DialogFooter>
+          <DialogFooter className="flex-col sm:flex-row">
             <Button
               type="button"
               variant="outline"

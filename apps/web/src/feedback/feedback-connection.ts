@@ -43,6 +43,7 @@ export function connectFeedback(
   onConnection?: (connection: string | null) => void,
   selectedSession?: () => string | undefined,
   progressState?: () => ProgressMuteSnapshot,
+  presentInFrontend: () => boolean = () => true,
 ): () => void {
   const desktop = window.__TAURI__?.core;
   if (!desktop?.Channel) throw new Error("Desktop feedback is unavailable.");
@@ -143,13 +144,14 @@ export function connectFeedback(
       }
       let delivered = false;
       let shortened = false;
-      if (isForeground() && value.sessionId === null) {
+      if (presentInFrontend() && isForeground() && value.sessionId === null) {
         delivered = toastForeground(
           value.message,
           value.kind === "error" ? "error" : "info",
           false,
         );
       } else if (
+        presentInFrontend() &&
         isForeground() &&
         "ariaNotify" in document &&
         typeof document.ariaNotify === "function"

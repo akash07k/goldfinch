@@ -35,6 +35,9 @@ it("identifies remote deletion as unavailable without using the local Recycle Bi
       ),
     );
     expect(document.body.textContent).toContain("Remote session deletion unavailable");
+    expect(document.body.textContent).toContain(
+      "This client does not offer deletion on a remote backend.",
+    );
     expect(document.body.textContent).toContain("Backend session file: /srv/session.jsonl");
     expect(document.body.textContent).not.toContain("Move to Recycle Bin");
     expect(beginDeletionDecision).not.toHaveBeenCalled();

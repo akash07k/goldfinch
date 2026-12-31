@@ -11,7 +11,8 @@ use windows_sys::Win32::UI::{
     Input::KeyboardAndMouse::{MOD_ALT, MOD_NOREPEAT, MOD_SHIFT},
     WindowsAndMessaging::{
         GetLastActivePopup, IDCANCEL, IDOK, IsWindowVisible, MB_DEFBUTTON2, MB_ICONERROR,
-        MB_ICONQUESTION, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, MessageBoxW, SetForegroundWindow,
+        MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, MessageBoxW,
+        SetForegroundWindow,
     },
 };
 
@@ -162,10 +163,42 @@ fn switch_existing(window: isize) -> io::Result<bool> {
             }
             let waiter = SwitchWaiter::new()?;
             window_owner::request_switch(window, waiter.request_id())?;
-            waiter.wait(&owner)
+            switch_result(|| waiter.wait(&owner), show_switch_canceled)
         }
         _ => Err(io::Error::last_os_error()),
     }
+}
+
+fn switch_result(
+    wait: impl FnOnce() -> io::Result<bool>,
+    canceled: impl FnOnce() -> io::Result<()>,
+) -> io::Result<bool> {
+    let ready = wait()?;
+    if !ready {
+        canceled()?;
+    }
+    Ok(ready)
+}
+
+fn show_switch_canceled() -> io::Result<()> {
+    let message: Vec<u16> = "The executable switch did not finish. The other Goldfinch may still be open. Start this executable again to retry."
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    let title: Vec<u16> = "Goldfinch".encode_utf16().chain([0]).collect();
+    // SAFETY: Both strings are NUL-terminated and the dialog has no owner.
+    if unsafe {
+        MessageBoxW(
+            ptr::null_mut(),
+            message.as_ptr(),
+            title.as_ptr(),
+            MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND,
+        )
+    } != IDOK
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// Handles focus changes and hides the main window on close.
@@ -439,5 +472,47 @@ pub fn report_failure(detail: &str) {
     } == 0
     {
         eprintln!("Goldfinch encountered an error: {detail}");
+    }
+}
+
+#[cfg(test)]
+mod switch_result_tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    #[test]
+    fn canceled_switch_notifies_without_starting_the_new_executable() {
+        let waiter = SwitchWaiter::new().unwrap();
+        let request = SwitchRequest::open(std::process::id(), waiter.request_id()).unwrap();
+        let owner = desktop_switch::owner_process(std::process::id()).unwrap();
+        drop(request);
+        let notified = Cell::new(false);
+        let result = switch_result(
+            || waiter.wait(&owner),
+            || {
+                notified.set(true);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(!result);
+        assert!(notified.get());
+    }
+
+    #[test]
+    fn successful_switch_does_not_report_cancellation() {
+        assert!(
+            switch_result(
+                || Ok(true),
+                || Err(io::Error::other("unexpected cancellation"))
+            )
+            .unwrap()
+        );
+    }
+
+    #[test]
+    fn cancellation_notice_failure_is_reported() {
+        assert!(switch_result(|| Ok(false), || Err(io::Error::other("notice failed"))).is_err());
     }
 }

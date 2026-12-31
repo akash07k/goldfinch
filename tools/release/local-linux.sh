@@ -8,6 +8,10 @@ for command in bun git tar wslpath; do
     exit 1
   fi
 done
+if [[ "$(bun --version)" != "1.5.0" && -x "$HOME/.bun/bin/bun" ]] &&
+  [[ "$("$HOME/.bun/bin/bun" --version)" == "1.5.0" ]]; then
+  export PATH="$HOME/.bun/bin:$PATH"
+fi
 if [[ "$(bun --version)" != "1.5.0" || "$(uname -sm)" != "Linux x86_64" ]]; then
   echo "WSL requires Linux x64 and Bun 1.5.0." >&2
   exit 1
@@ -36,7 +40,7 @@ bun install --frozen-lockfile
 bun x --no-install vp run --no-cache contracts#build
 bun run --filter backend test
 (cd tools/standalone && bun --no-install test --timeout=30000 stage.test.ts)
-mkdir "$work/package" "$work/home"
+mkdir "$work/package" "$work/home" "$work/home/agent"
 tar -xzf "$archive" -C "$work/package"
 test -x "$work/package/goldfinch-backend"
 cat > "$work/guard.js" <<'JS'

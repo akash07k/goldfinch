@@ -253,10 +253,11 @@ export function SessionStatus({
                 }
               : undefined;
           const activeQuestion = question ?? focusedQuestion;
-          const inInputRequest =
-            document.activeElement
-              ?.closest("[data-input-request-session]")
-              ?.getAttribute("data-input-request-session") === current.sessionId;
+          const inInputRequest = [
+            ...document.querySelectorAll<HTMLElement>(
+              "[data-input-request-session]:not([data-closed])",
+            ),
+          ].some((dialog) => dialog.dataset.inputRequestSession === current.sessionId);
           if (
             activity === "waiting" &&
             (inInputRequest ||
