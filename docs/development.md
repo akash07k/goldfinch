@@ -123,39 +123,93 @@ The debug app has a separate application ID and can be installed alongside the
 release app. These commands do not publish an APK.
 
 The release build uses the Android debug key unless a custom signing key is
-configured. A debug-signed APK is for testing, not distribution. For a
-distributable APK, keep your keystore outside the repository and provide all
-four of these environment variables:
+configured. A debug-signed APK is for testing, not distribution.
+
+### Configure an Android release key
+
+Use an existing keystore and key, or create a new keystore outside the
+repository. For example, with the JDK's `keytool` on `PATH`, replace the path
+and alias below with your own and run:
+
+```powershell
+keytool -genkeypair -storetype PKCS12 -keystore "C:\path\to\goldfinch-release.p12" -alias goldfinch-release -keyalg RSA -keysize 3072 -validity 10000
+```
+
+`keytool` prompts for the keystore password and certificate details. For the
+PKCS12 keystore created by this command, use the same password for the key.
+Keep a secure backup of the keystore, alias, and passwords: an installed app
+cannot normally be updated with an APK signed by a different key.
+
+Choose one of the following ways to configure signing. Do not commit the
+keystore or credentials. The build reports whether it is using a custom key
+or the debug key.
+
+#### Environment variables
+
+Set all four variables in the PowerShell session that will run the build:
+
+```powershell
+$env:GOLDFINCH_ANDROID_KEYSTORE = "C:\path\to\goldfinch-release.p12"
+$env:GOLDFINCH_ANDROID_KEY_ALIAS = "goldfinch-release"
+$storePassword = Read-Host "Keystore password" -AsSecureString
+$env:GOLDFINCH_ANDROID_KEYSTORE_PASSWORD = [System.Net.NetworkCredential]::new("", $storePassword).Password
+$keyPassword = Read-Host "Key password" -AsSecureString
+$env:GOLDFINCH_ANDROID_KEY_PASSWORD = [System.Net.NetworkCredential]::new("", $keyPassword).Password
+Remove-Variable storePassword, keyPassword
+vp run build:android:release
+```
+
+Use the actual keystore path, alias, and passwords. The password variables are
+available as plaintext to processes launched from that session; do not print
+them or share logs containing credentials. The variables are:
 
 - `GOLDFINCH_ANDROID_KEYSTORE`: absolute keystore path.
 - `GOLDFINCH_ANDROID_KEYSTORE_PASSWORD`: keystore password.
 - `GOLDFINCH_ANDROID_KEY_ALIAS`: signing key alias.
 - `GOLDFINCH_ANDROID_KEY_PASSWORD`: signing key password.
 
-Alternatively, put the settings below in the ignored
+#### Local properties file
+
+Alternatively, create the ignored
 `apps\android\signing.properties` file. In Java properties files, escape
-backslashes in Windows paths. Relative keystore paths are resolved from
-`apps\android`:
+backslashes in Windows paths and use Java `\u` escapes for non-Latin-1 text.
+Relative keystore paths are resolved from `apps\android`. Replace all four
+example values with your own:
 
 ```properties
-storeFile=C:\\path\\to\\release-key.jks
+storeFile=C:\\path\\to\\goldfinch-release.p12
 storePassword=your-keystore-password
-keyAlias=your-key-alias
+keyAlias=goldfinch-release
 keyPassword=your-key-password
 ```
 
 Environment variables take precedence when all four are present. A partial
 environment configuration fails the build; if no signing variables are set,
 an incomplete properties file also fails instead of falling back to a debug
-key. The properties file contains plaintext credentials; Git ignore rules are
-not access control. Protect the file and keystore, avoid exposing passwords in
-shell history or logs, and retain a secure backup of the signing key. An
-installed app cannot normally be updated with an APK signed by a different key.
+key. Clear signing environment variables or open a new PowerShell session to
+use the properties file. The file contains plaintext credentials; Git ignore
+rules are not access control. Protect the file and avoid exposing passwords in
+shell history or logs.
+
+#### Verify the release signer
+
+After building, compare the SHA-256 certificate digest shown by the Android
+SDK's `apksigner` with the digest shown by `keytool`. Replace the SDK path,
+build-tools version, keystore path, and alias:
+
+```powershell
+& "C:\path\to\Android\Sdk\build-tools\<version>\apksigner.bat" verify --print-certs "apps\android\app\build\outputs\apk\release\app-release.apk"
+keytool -list -v -keystore "C:\path\to\goldfinch-release.p12" -alias goldfinch-release
+```
+
+### Android versioning
 
 The Android version name follows the desktop version, including prerelease
 identifiers. The version code in `apps\android\app\build.gradle.kts` is
 maintained separately: increase it for every APK distributed as an update,
 including prereleases.
+
+### Android tests
 
 To run the Android unit tests and lint as well as build the debug app:
 
