@@ -1,6 +1,45 @@
+import java.io.IOException
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+val appVersion = providers.exec {
+    workingDir = rootDir
+    commandLine("bun", "--no-install", "tools/read-app-version.ts")
+}.standardOutput.asText.get().trim()
+
+val signingEnvironmentKeys = listOf(
+    "GOLDFINCH_ANDROID_KEYSTORE",
+    "GOLDFINCH_ANDROID_KEYSTORE_PASSWORD",
+    "GOLDFINCH_ANDROID_KEY_ALIAS",
+    "GOLDFINCH_ANDROID_KEY_PASSWORD",
+)
+val signingPropertyKeys = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+val signingEnvironment = signingEnvironmentKeys.map { providers.environmentVariable(it).orNull }
+val signingFile = rootProject.file("signing.properties")
+val releaseSigningValues = when {
+    signingEnvironment.any { it != null } -> signingEnvironment.map {
+        it?.takeUnless(String::isBlank)
+            ?: throw GradleException("All four GOLDFINCH_ANDROID signing environment variables must be non-empty.")
+    }
+    signingFile.exists() -> {
+        val properties = Properties()
+        try {
+            signingFile.inputStream().use { properties.load(it) }
+        } catch (_: IOException) {
+            throw GradleException("Cannot read Android signing.properties.")
+        } catch (_: IllegalArgumentException) {
+            throw GradleException("Invalid Android signing.properties.")
+        }
+        signingPropertyKeys.map {
+            properties.getProperty(it)?.takeUnless(String::isBlank)
+                ?: throw GradleException("Android signing.properties must contain all four non-empty signing fields.")
+        }
+    }
+    else -> null
 }
 
 val generatedFeedbackAssets = layout.buildDirectory.dir("generated/feedback-assets")
@@ -32,12 +71,32 @@ android {
         minSdk = 36
         targetSdk = 37
         versionCode = 1
-        versionName = "1.0"
+        versionName = appVersion
+    }
+
+    signingConfigs {
+        if (releaseSigningValues != null) {
+            create("release") {
+                storeFile = rootProject.file(releaseSigningValues[0])
+                storePassword = releaseSigningValues[1]
+                keyAlias = releaseSigningValues[2]
+                keyPassword = releaseSigningValues[3]
+            }
+        }
     }
 
     buildTypes {
         getByName("debug") {
             applicationIdSuffix = ".debug"
+        }
+        getByName("release") {
+            signingConfig = if (releaseSigningValues == null) {
+                logger.warn("WARNING: Release APKs will be signed with the Android debug key. Do not distribute as a production release.")
+                signingConfigs.getByName("debug")
+            } else {
+                logger.lifecycle("Release APK signing: custom key.")
+                signingConfigs.getByName("release")
+            }
         }
     }
 

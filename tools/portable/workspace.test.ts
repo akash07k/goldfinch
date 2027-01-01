@@ -63,6 +63,8 @@ it("reads the application version from the desktop Cargo manifest", async () => 
   const manifest = join(desktop, "Cargo.toml");
   await writeFile(manifest, '[package]\nversion = "1.2.3"\n');
   strictEqual(await readAppVersion(root), "1.2.3");
+  await writeFile(manifest, '[package]\nversion = "1.2.3-beta.1"\n');
+  strictEqual(await readAppVersion(root), "1.2.3-beta.1");
   await writeFile(manifest, '[package]\nversion = "../invalid"\n');
   await rejects(
     readAppVersion(root),

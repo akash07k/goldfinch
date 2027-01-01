@@ -74,6 +74,14 @@ export default defineConfig({
         command: 'bun --no-install "tools\\portable\\build.ts" --debug',
         cache: false,
       },
+      "build:android:debug": {
+        command: '"apps\\android\\gradlew.bat" -p "apps\\android" --no-daemon assembleDebug',
+        cache: false,
+      },
+      "build:android:release": {
+        command: '"apps\\android\\gradlew.bat" -p "apps\\android" --no-daemon assembleRelease',
+        cache: false,
+      },
     },
   },
   lint: {

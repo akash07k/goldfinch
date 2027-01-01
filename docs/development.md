@@ -110,15 +110,63 @@ that target directory as well.
 ## Android app
 
 The Android build needs Bun, a Java 17 JDK, and the Android SDK platform 37.
-From the repository root, build and test the debug app on Windows with:
+From the repository root, build an APK on Windows with:
+
+```powershell
+vp run build:android:debug
+vp run build:android:release
+```
+
+The debug APK is written under `apps\android\app\build\outputs\apk\debug`
+and the release APK under `apps\android\app\build\outputs\apk\release`.
+The debug app has a separate application ID and can be installed alongside the
+release app. These commands do not publish an APK.
+
+The release build uses the Android debug key unless a custom signing key is
+configured. A debug-signed APK is for testing, not distribution. For a
+distributable APK, keep your keystore outside the repository and provide all
+four of these environment variables:
+
+- `GOLDFINCH_ANDROID_KEYSTORE`: absolute keystore path.
+- `GOLDFINCH_ANDROID_KEYSTORE_PASSWORD`: keystore password.
+- `GOLDFINCH_ANDROID_KEY_ALIAS`: signing key alias.
+- `GOLDFINCH_ANDROID_KEY_PASSWORD`: signing key password.
+
+Alternatively, put the settings below in the ignored
+`apps\android\signing.properties` file. In Java properties files, escape
+backslashes in Windows paths. Relative keystore paths are resolved from
+`apps\android`:
+
+```properties
+storeFile=C:\\path\\to\\release-key.jks
+storePassword=your-keystore-password
+keyAlias=your-key-alias
+keyPassword=your-key-password
+```
+
+Environment variables take precedence when all four are present. A partial
+environment configuration fails the build; if no signing variables are set,
+an incomplete properties file also fails instead of falling back to a debug
+key. The properties file contains plaintext credentials; Git ignore rules are
+not access control. Protect the file and keystore, avoid exposing passwords in
+shell history or logs, and retain a secure backup of the signing key. An
+installed app cannot normally be updated with an APK signed by a different key.
+
+The Android version name follows the desktop version, including prerelease
+identifiers. The version code in `apps\android\app\build.gradle.kts` is
+maintained separately: increase it for every APK distributed as an update,
+including prereleases.
+
+To run the Android unit tests and lint as well as build the debug app:
 
 ```powershell
 cd apps\android
 .\gradlew.bat --no-daemon testDebugUnitTest assembleDebug lintDebug
 ```
 
-The debug APK is written under `app\build\outputs\apk\debug`. The Gradle
-wrapper downloads its configured distribution and dependencies when needed.
+The Gradle wrapper downloads its configured distribution and dependencies when
+needed. Google Play requires an Android App Bundle for new apps; these commands
+build APKs only.
 
 ## Standalone build
 
